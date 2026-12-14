@@ -32,6 +32,9 @@ abstract final class RouteIds {
   static String commandNode(String serverId) =>
       _hash([serverId, 'command-node']);
 
+  static String cloudflareNode(String serverId) =>
+      _hash([serverId, 'cloudflare-node']);
+
   static String tailcatNode(String serverId) =>
       _hash([serverId, 'tailcat-node']);
 

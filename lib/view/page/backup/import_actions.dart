@@ -427,6 +427,7 @@ abstract final class BackupImportActions {
       TailscaleNode() => node.withId(mappedId),
       TailcatNode() => node.withId(mappedId),
       CommandNode() => node.withId(mappedId),
+      CloudflareNode() => node.withId(mappedId),
       LocalNode() => node.withId(mappedId),
     };
   }

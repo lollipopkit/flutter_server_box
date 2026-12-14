@@ -142,7 +142,7 @@ void main() {
   });
 
   group('Cloudflare', () {
-    test('ssh:// rules with a hostname, through cloudflared', () {
+    test('ssh:// rules with a hostname use native CloudflareNode', () {
       final hosts = CloudflareDiscovery.hostsOf(
         {'name': 'home', 'status': 'healthy'},
         {
@@ -156,13 +156,12 @@ void main() {
           },
         },
       );
+      expect(CloudflareDiscovery.isSupported, isTrue);
       expect(hosts.single.host, 'ssh.example.com');
       expect(hosts.single.online, isTrue);
       expect(hosts.single.detail, 'home · ssh://localhost:22');
-      expect(
-        hosts.single.server.proxyCommand,
-        CloudflareDiscovery.proxyCommand,
-      );
+      expect(hosts.single.server.isCloudflare, isTrue);
+      expect(hosts.single.server.proxyCommand, isNull);
     });
 
     test('a locally managed tunnel has no configuration to read', () {

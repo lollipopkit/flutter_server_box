@@ -178,6 +178,8 @@ final class PveSectionState {
       TailcatNode(:final address, :final derpMapUrl) =>
         'tc:${address.trim()}:${derpMapUrl?.trim() ?? ''}',
       CommandNode(:final command) => 'cmd:${command.trim()}',
+      CloudflareNode(:final hostname, :final serviceTokenId) =>
+        'cf:${hostname?.trim() ?? ''}:${serviceTokenId?.trim() ?? ''}',
     };
   }
 

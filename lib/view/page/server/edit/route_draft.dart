@@ -135,6 +135,7 @@ final class RouteDraftState {
         case TailscaleNode():
         case TailcatNode():
         case CommandNode():
+        case CloudflareNode():
           return false;
       }
     }
@@ -252,7 +253,11 @@ final class RouteDraftState {
       SshNode n => n.copyWith(via: () => mapped),
       MonitorNode n => n.copyWith(via: () => mapped),
       ProxyNode n => n.copyWith(via: () => mapped),
-      TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
+      TailscaleNode() ||
+      TailcatNode() ||
+      CommandNode() ||
+      CloudflareNode() ||
+      LocalNode() => node,
     };
   }
 
@@ -282,6 +287,8 @@ final class RouteDraftState {
         TailcatNode(:final id, :final address, :final derpMapUrl) =>
           'tc:$id:$address:${derpMapUrl ?? ''}',
         CommandNode(:final id, :final command) => 'cmd:$id:$command',
+        CloudflareNode(:final id, :final hostname, :final serviceTokenId) =>
+          'cf:$id:${hostname ?? ''}:${serviceTokenId ?? ''}',
         LocalNode(:final id) => 'local:$id',
       });
       cur = n.via;

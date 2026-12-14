@@ -307,11 +307,22 @@ final class RouteDialer {
   }
 
   /// Whether [candidate] must NEVER run in parallel during a race (traverses a
-  /// `CommandNode` or an SSH hop requiring user interaction).
+  /// `CommandNode`, an SSH hop requiring user interaction, or an interactive
+  /// `CloudflareNode` with no service token and no cached device token).
   bool _isNeverRace(RouteCandidate candidate, RouteDialContext context) {
-    for (final hop in candidate.hops) {
+    final registry = context.dialers ?? NodeDialerRegistry.shared;
+    for (var i = 0; i < candidate.hops.length; i++) {
+      final hop = candidate.hops[i];
       if (hop is CommandNode) return true;
       if (hop is SshNode && context.sshHopRequiresInteraction(hop)) return true;
+      if (hop is CloudflareNode &&
+          context.allowsInteractiveBrowserAuth &&
+          !hop.hasServiceToken) {
+        final carried = candidate.chain[i];
+        final carriedHost = carried is SshNode ? carried.host : '';
+        final targetHost = hop.effectiveHostname(carriedHost);
+        if (!registry.hasCloudflareToken(targetHost)) return true;
+      }
     }
     return false;
   }
@@ -321,7 +332,7 @@ final class RouteDialer {
   bool _isSlowStart(RouteCandidate candidate, RouteDialContext context) {
     final registry = context.dialers ?? NodeDialerRegistry.shared;
     for (final hop in candidate.hops) {
-      if (hop is TailcatNode) return true;
+      if (hop is TailcatNode || hop is CloudflareNode) return true;
       if (hop is TailscaleNode) {
         final acc = context.tailscaleAccountsById[hop.accountId];
         if (acc == null || !registry.isTailscaleRunning(acc)) return true;

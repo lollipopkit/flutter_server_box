@@ -13,12 +13,13 @@ enum NodeKind {
   tailscale,
   tailcat,
   command,
+  cloudflare,
   local;
 
   /// Whether nodes of this kind can appear as a destination in `Spi.routes`.
   bool get isDestination => switch (this) {
     ssh || monitor || local => true,
-    proxy || tailscale || tailcat || command => false,
+    proxy || tailscale || tailcat || command || cloudflare => false,
   };
 
   /// Whether nodes of this kind can appear as another node's `via` hop.
@@ -27,7 +28,7 @@ enum NodeKind {
   /// Whether nodes of this kind originate on this device and therefore cannot
   /// carry a `via` hop of their own.
   bool get isDeviceLocalHop => switch (this) {
-    tailscale || tailcat || command => true,
+    tailscale || tailcat || command || cloudflare => true,
     ssh || monitor || proxy || local => false,
   };
 
@@ -36,7 +37,7 @@ enum NodeKind {
     ssh => CredentialKind.ssh,
     monitor => CredentialKind.monitor,
     proxy => CredentialKind.proxy,
-    tailscale || tailcat || command || local => null,
+    tailscale || tailcat || command || cloudflare || local => null,
   };
 
   static NodeKind? tryFromName(Object? raw) {
@@ -145,6 +146,7 @@ sealed class Node {
       NodeKind.tailscale => TailscaleNode.fromJson(json),
       NodeKind.tailcat => TailcatNode.fromJson(json),
       NodeKind.command => CommandNode.fromJson(json),
+      NodeKind.cloudflare => CloudflareNode.fromJson(json),
       NodeKind.local => LocalNode.fromJson(json),
     };
   }
@@ -944,6 +946,137 @@ final class CommandNode extends Node {
 
   @override
   String toString() => 'CommandNode($id)';
+}
+
+/// Native Cloudflare Access / Tunnel hop on this device (`flarepass`, #2130).
+///
+/// [hostname] optionally overrides the carried SSH node's host when connecting
+/// to Cloudflare's edge. [serviceTokenId] and [serviceTokenSecret] are optional
+/// Cloudflare Access service-token credentials; when omitted, browser-acquired
+/// device-local Access tokens (or unauthenticated tunnel access) are used.
+///
+/// [serviceTokenSecret] is a secret and must never appear in display labels or
+/// logs.
+final class CloudflareNode extends Node {
+  const CloudflareNode({
+    required super.id,
+    super.name,
+    super.ownerServerId,
+    this.hostname,
+    this.serviceTokenId,
+    this.serviceTokenSecret,
+  });
+
+  final String? hostname;
+  final String? serviceTokenId;
+  final String? serviceTokenSecret;
+
+  static const displayHost = 'cloudflare';
+
+  bool get hasServiceToken =>
+      (serviceTokenId != null && serviceTokenId!.trim().isNotEmpty) &&
+      (serviceTokenSecret != null && serviceTokenSecret!.trim().isNotEmpty);
+
+  /// Whether [id] and [secret] form a valid optional service-token pair:
+  /// either both are absent/empty, or both are non-empty.
+  static bool isValidServiceToken(String? id, String? secret) {
+    final hasId = id != null && id.trim().isNotEmpty;
+    final hasSecret = secret != null && secret.trim().isNotEmpty;
+    return hasId == hasSecret;
+  }
+
+  /// Resolves the target Cloudflare Tunnel hostname for a carried [fallbackHost].
+  String effectiveHostname(String fallbackHost) {
+    final override = hostname?.trim();
+    if (override != null && override.isNotEmpty) return override;
+    return fallbackHost.trim();
+  }
+
+  @override
+  NodeKind get kind => NodeKind.cloudflare;
+
+  @override
+  String derivedLabel({
+    String? sshUser,
+    String? tailscaleAccountName,
+  }) {
+    final h = hostname?.trim();
+    return (h != null && h.isNotEmpty) ? h : displayHost;
+  }
+
+  CloudflareNode copyWith({
+    String? id,
+    String? Function()? name,
+    String? Function()? ownerServerId,
+    String? Function()? hostname,
+    String? Function()? serviceTokenId,
+    String? Function()? serviceTokenSecret,
+  }) => CloudflareNode(
+    id: id ?? this.id,
+    name: name != null ? name() : this.name,
+    ownerServerId: ownerServerId != null ? ownerServerId() : this.ownerServerId,
+    hostname: hostname != null ? hostname() : this.hostname,
+    serviceTokenId: serviceTokenId != null
+        ? serviceTokenId()
+        : this.serviceTokenId,
+    serviceTokenSecret: serviceTokenSecret != null
+        ? serviceTokenSecret()
+        : this.serviceTokenSecret,
+  );
+
+  @override
+  CloudflareNode withOwnership({
+    required String? name,
+    required String? ownerServerId,
+  }) => copyWith(name: () => name, ownerServerId: () => ownerServerId);
+
+  @override
+  CloudflareNode withId(String id) => copyWith(id: id);
+
+  factory CloudflareNode.fromJson(Map<String, dynamic> json) => CloudflareNode(
+    id: json['id'] as String,
+    name: json['name'] as String?,
+    ownerServerId: json['ownerServerId'] as String?,
+    hostname: json['hostname'] as String?,
+    serviceTokenId: json['serviceTokenId'] as String?,
+    serviceTokenSecret: json['serviceTokenSecret'] as String?,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'kind': kind.name,
+    if (name != null) 'name': name,
+    if (ownerServerId != null) 'ownerServerId': ownerServerId,
+    if (hostname != null && hostname!.isNotEmpty) 'hostname': hostname,
+    if (serviceTokenId != null && serviceTokenId!.isNotEmpty)
+      'serviceTokenId': serviceTokenId,
+    if (serviceTokenSecret != null && serviceTokenSecret!.isNotEmpty)
+      'serviceTokenSecret': serviceTokenSecret,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is CloudflareNode &&
+      other.id == id &&
+      other.name == name &&
+      other.ownerServerId == ownerServerId &&
+      other.hostname == hostname &&
+      other.serviceTokenId == serviceTokenId &&
+      other.serviceTokenSecret == serviceTokenSecret;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    ownerServerId,
+    hostname,
+    serviceTokenId,
+    serviceTokenSecret,
+  );
+
+  @override
+  String toString() => 'CloudflareNode($id)';
 }
 
 /// Destination representing the local device itself.

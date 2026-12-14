@@ -938,6 +938,8 @@ final class LegacyRouteRows {
         tailcatDerpMapUrl = node.derpMapUrl;
       case CommandNode():
         command = node.command;
+      case CloudflareNode():
+        break;
       case LocalNode():
         break;
     }

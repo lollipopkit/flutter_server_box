@@ -373,6 +373,13 @@ RouteBatchTargetPlan _planOneTarget({
           ownerServerId: target.id,
           command: n.command,
         ),
+        CloudflareNode n => CloudflareNode(
+          id: nextId,
+          ownerServerId: target.id,
+          hostname: n.hostname,
+          serviceTokenId: n.serviceTokenId,
+          serviceTokenSecret: n.serviceTokenSecret,
+        ),
         TailscaleNode() || LocalNode() => null,
       };
       if (clonedNode == null) return null;

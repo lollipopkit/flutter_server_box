@@ -962,6 +962,11 @@ abstract final class ServerShareInstaller {
         name: () => null,
         ownerServerId: () => ownerServerId,
       ),
+      CloudflareNode() => rawNode.copyWith(
+        id: newId,
+        name: () => null,
+        ownerServerId: () => ownerServerId,
+      ),
       LocalNode() => rawNode.copyWith(
         id: newId,
         name: () => null,

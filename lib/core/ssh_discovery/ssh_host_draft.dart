@@ -26,7 +26,8 @@ final class SshHostDraft {
   });
 
   /// A server named [name] at [host]:[port], signed in to as [user].
-  /// [tailscaleAccountId] and [proxyCommand] are the hop, at most one.
+  /// [tailscaleAccountId], [proxyCommand], and [cloudflare] are the hop,
+  /// at most one.
   factory SshHostDraft({
     required String name,
     required String host,
@@ -39,17 +40,19 @@ final class SshHostDraft {
     String? alias,
     String? tailscaleAccountId,
     String? proxyCommand,
+    bool cloudflare = false,
     List<String> jumpServerIds = const [],
   }) {
     final ts = tailscaleAccountId?.trim().selfNotEmptyOrNull;
     final cmd = proxyCommand?.trim().selfNotEmptyOrNull;
-    assert(ts == null || cmd == null);
-    final Node? hop = switch ((ts, cmd)) {
-      (final String id, _) => TailscaleNode(
+    assert((ts != null ? 1 : 0) + (cmd != null ? 1 : 0) + (cloudflare ? 1 : 0) <= 1);
+    final Node? hop = switch ((ts, cmd, cloudflare)) {
+      (final String id, _, _) => TailscaleNode(
         id: RouteIds.tailscaleNode(id),
         accountId: id,
       ),
-      (_, final String command) => CommandNode(id: '', command: command),
+      (_, final String command, _) => CommandNode(id: '', command: command),
+      (_, _, true) => const CloudflareNode(id: ''),
       _ => null,
     };
     return SshHostDraft._(
@@ -99,9 +102,12 @@ final class SshHostDraft {
     _ => null,
   };
 
+  bool get isCloudflare => hop is CloudflareNode;
+
   /// Whether something stands between this device and [host] other than a
-  /// Tailscale account: a jump or a command.
-  bool get indirect => jumpServerIds.isNotEmpty || hop is CommandNode;
+  /// Tailscale account: a jump, a command, or a Cloudflare Access tunnel.
+  bool get indirect =>
+      jumpServerIds.isNotEmpty || hop is CommandNode || hop is CloudflareNode;
 
   SshHostDraft _copy({
     Spi? spi,
@@ -220,6 +226,16 @@ final class SshHostDraft {
             id: RouteIds.commandNode(sid),
             ownerServerId: sid,
             command: command.command,
+          );
+          nodes.add(own);
+          add(own.id, altEnabled: false);
+        case final CloudflareNode cf:
+          final own = CloudflareNode(
+            id: RouteIds.cloudflareNode(sid),
+            ownerServerId: sid,
+            hostname: cf.hostname,
+            serviceTokenId: cf.serviceTokenId,
+            serviceTokenSecret: cf.serviceTokenSecret,
           );
           nodes.add(own);
           add(own.id, altEnabled: false);

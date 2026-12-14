@@ -8067,6 +8067,63 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => '点选下方字段添加';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare Access';
+
+  @override
+  String get cloudflareHostname => '主机名覆盖';
+
+  @override
+  String get cloudflareHostnameHint => '可选，默认使用 SSH 主机';
+
+  @override
+  String get cloudflareAuthBrowser => '浏览器登录';
+
+  @override
+  String get cloudflareAuthServiceToken => '服务令牌';
+
+  @override
+  String get cloudflareServiceTokenId => '客户端 ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => '客户端密钥';
+
+  @override
+  String get cloudflareServiceTokenIncomplete => '需要同时填写客户端 ID 和客户端密钥';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => '打开浏览器';
+
+  @override
+  String get cloudflareWaitingLogin => '等待登录完成...';
+
+  @override
+  String get cloudflareSignedIn => '已登录';
+
+  @override
+  String get cloudflareNotSignedIn => '未登录';
+
+  @override
+  String get cloudflareSignInRequired => '需要登录 Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access 拒绝了请求';
+
+  @override
+  String get cloudflareSignOut => '退出登录';
+
+  @override
+  String get cloudflareSessionCleared => '已退出 Cloudflare Access';
+
+  @override
+  String get cloudflareNoPolicy => '该主机未启用 Cloudflare Access 策略';
+
+  @override
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access 仅支持承载 SSH。';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).

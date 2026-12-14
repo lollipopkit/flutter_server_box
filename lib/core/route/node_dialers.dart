@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
+import 'package:server_box/core/cloudflare/manager.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/tunnel.dart';
@@ -97,7 +99,11 @@ final class DialTarget {
           nodeId: node.id,
           originalHost: node.name ?? node.host,
         );
-      case TailscaleNode() || TailcatNode() || CommandNode() || LocalNode():
+      case TailscaleNode() ||
+          TailcatNode() ||
+          CommandNode() ||
+          CloudflareNode() ||
+          LocalNode():
         throw RouteConfigurationException(
           'Node ${node.id} (${node.kind.name}) has no network host:port target',
           nodeId: node.id,
@@ -128,6 +134,7 @@ final class RouteDialContext {
     this.onHostKeyAccepted,
     this.onHostKeyPrompt,
     this.unattended,
+    this.allowBrowserAuth,
     PromptQueue? promptQueue,
     HopPool<SSHClient>? sshHopPool,
     HopPool<MonitorHttpClient>? monitorHopPool,
@@ -168,6 +175,14 @@ final class RouteDialContext {
   final HostKeyPersistCallback? onHostKeyAccepted;
   final Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt;
   final NonInteractiveSsh? unattended;
+
+  /// Whether interactive browser authentication (e.g. Cloudflare Access login)
+  /// is allowed during this dial. Defaults to `unattended == null`.
+  final bool? allowBrowserAuth;
+
+  bool get allowsInteractiveBrowserAuth =>
+      allowBrowserAuth ?? (unattended == null);
+
   final PromptQueue promptQueue;
   final HopPool<SSHClient> sshHopPool;
   final HopPool<MonitorHttpClient> monitorHopPool;
@@ -200,6 +215,7 @@ final class RouteDialContext {
     onHostKeyAccepted: onHostKeyAccepted,
     onHostKeyPrompt: onHostKeyPrompt,
     unattended: unattended,
+    allowBrowserAuth: allowBrowserAuth,
     promptQueue: promptQueue,
     sshHopPool: sshHopPool,
     monitorHopPool: monitorHopPool,
@@ -433,7 +449,9 @@ class NodeDialerRegistry {
     NodeDialer? tailscale,
     NodeDialer? tailcat,
     NodeDialer? command,
+    NodeDialer? cloudflare,
     bool Function(TailscaleAccount account)? isTailscaleRunning,
+    bool Function(String host)? hasCloudflareToken,
   }) : directTcp = directTcp ?? const DirectTcpDialer(),
        sshHop = sshHop ?? const SshHopDialer(),
        monitorHop = monitorHop ?? const MonitorHopDialer(),
@@ -441,8 +459,11 @@ class NodeDialerRegistry {
        tailscale = tailscale ?? const TailscaleNodeDialer(),
        tailcat = tailcat ?? const TailcatNodeDialer(),
        command = command ?? const CommandNodeDialer(),
+       cloudflare = cloudflare ?? const CloudflareNodeDialer(),
        isTailscaleRunning =
-           isTailscaleRunning ?? _defaultIsTailscaleRunning;
+           isTailscaleRunning ?? _defaultIsTailscaleRunning,
+       hasCloudflareToken =
+           hasCloudflareToken ?? _defaultHasCloudflareToken;
 
   static final shared = NodeDialerRegistry();
 
@@ -453,11 +474,21 @@ class NodeDialerRegistry {
   final NodeDialer tailscale;
   final NodeDialer tailcat;
   final NodeDialer command;
+  final NodeDialer cloudflare;
   final bool Function(TailscaleAccount account) isTailscaleRunning;
+  final bool Function(String host) hasCloudflareToken;
 
   static bool _defaultIsTailscaleRunning(TailscaleAccount account) {
     try {
       return TailscaleManager.shared.stateOf(account.id).isRunning;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool _defaultHasCloudflareToken(String host) {
+    try {
+      return CloudflareAccessManager.shared.hasValidTokenForHost(host);
     } catch (_) {
       return false;
     }
@@ -470,6 +501,7 @@ class NodeDialerRegistry {
     TailscaleNode() => tailscale,
     TailcatNode() => tailcat,
     CommandNode() => command,
+    CloudflareNode() => cloudflare,
     LocalNode() => throw RouteConfigurationException(
       'LocalNode ${hop.id} cannot be used as a hop',
       nodeId: hop.id,
@@ -851,6 +883,96 @@ final class CommandNodeDialer implements NodeDialer {
     );
     return SshSocketRouteTransport(sock);
   }
+}
+
+/// Opens a `CloudflareNode` hop on this device via native `flarepass` (#2130).
+///
+/// Interactive dials (`context.unattended == null`) prompt via browser sign-in
+/// when Access requires authentication and cache the resulting token locally on
+/// this device; unattended/background dials never open a browser.
+final class CloudflareNodeDialer implements NodeDialer {
+  const CloudflareNodeDialer();
+
+  @override
+  Future<RouteTransport> open(
+    Node node, {
+    required DialTarget next,
+    required RouteDialContext context,
+    RouteTransport? via,
+    required DialCancel cancel,
+  }) async {
+    if (node is! CloudflareNode) {
+      throw RouteConfigurationException(
+        'Expected CloudflareNode, got ${node.kind.name}',
+        nodeId: node.id,
+      );
+    }
+    cancel.throwIfCancelled();
+    final targetHost = node.effectiveHostname(next.host);
+    if (targetHost.isEmpty) {
+      throw RouteConfigurationException(
+        'Empty Cloudflare Tunnel hostname',
+        nodeId: node.id,
+      );
+    }
+
+    if (SshDialHooks.current case final hooks?) {
+      final server = next.hookServer ?? context.spi;
+      try {
+        final sock = await hooks.open(
+          SshDialAttempt(
+            via: SshDialVia.cloudflare,
+            server: server,
+            host: targetHost,
+            port: next.port,
+            through: node.serviceTokenId,
+          ),
+        );
+        if (cancel.isCancelled) {
+          sock.destroy();
+          throw const DialCancelledException();
+        }
+        return SshSocketRouteTransport(sock);
+      } on CloudflareAccessErr catch (e, s) {
+        throw _wrapFailure(node, e, s);
+      }
+    }
+
+    final dialTimeout = context.timeout < const Duration(seconds: 15)
+        ? const Duration(seconds: 15)
+        : context.timeout;
+    try {
+      return await CloudflareAccessManager.shared.connect(
+        host: targetHost,
+        serviceTokenId: node.serviceTokenId,
+        serviceTokenSecret: node.serviceTokenSecret,
+        timeout: dialTimeout,
+        cancel: cancel,
+        interactive: context.allowsInteractiveBrowserAuth,
+        promptQueue: context.promptQueue,
+      );
+    } on CloudflareAccessErr catch (e, s) {
+      throw _wrapFailure(node, e, s);
+    }
+  }
+
+  static NodeDialFailure _wrapFailure(
+    CloudflareNode node,
+    CloudflareAccessErr e,
+    StackTrace s,
+  ) => NodeDialFailure(
+    nodeId: node.id,
+    failureClass: classifyDialFailure(e),
+    error: SSHErr(
+      type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
+      message: e.message,
+      cause: e,
+      retryable: e.isRetryable,
+    ),
+    stackTrace: s,
+    excludeNode:
+        e.isAuthDenial || e.type == CloudflareAccessErrType.loginRequired,
+  );
 }
 
 /// Opens a `direct-tcpip` channel through an `SshNode` hop (using an external

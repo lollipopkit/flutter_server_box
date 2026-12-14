@@ -10277,5 +10277,24 @@
   "termTitleEmptyTrack": "Tap fields below to add",
   "@termTitleEmptyTrack": {
     "description": "Placeholder shown when no visual title blocks are selected."
-  }
+  },
+  "sshRouteCloudflare": "Cloudflare Access",
+  "cloudflareHostname": "Hostname override",
+  "cloudflareHostnameHint": "Optional; defaults to SSH host",
+  "cloudflareAuthBrowser": "Browser sign-in",
+  "cloudflareAuthServiceToken": "Service token",
+  "cloudflareServiceTokenId": "Client ID",
+  "cloudflareServiceTokenSecret": "Client Secret",
+  "cloudflareServiceTokenIncomplete": "Both Client ID and Client Secret are required",
+  "cloudflareSignInTitle": "Cloudflare Access",
+  "cloudflareOpenBrowser": "Open browser",
+  "cloudflareWaitingLogin": "Waiting for sign-in...",
+  "cloudflareSignedIn": "Signed in",
+  "cloudflareNotSignedIn": "Not signed in",
+  "cloudflareSignInRequired": "Cloudflare Access sign-in required",
+  "cloudflareAccessDenied": "Cloudflare Access denied the request",
+  "cloudflareSignOut": "Sign out",
+  "cloudflareSessionCleared": "Signed out of Cloudflare Access",
+  "cloudflareNoPolicy": "No Cloudflare Access policy on this host",
+  "routeErrCloudflareOnlySsh": "Cloudflare Access can only carry SSH."
 }

@@ -14506,6 +14506,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap fields below to add'**
   String get termTitleEmptyTrack;
+
+  /// No description provided for @sshRouteCloudflare.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access'**
+  String get sshRouteCloudflare;
+
+  /// No description provided for @cloudflareHostname.
+  ///
+  /// In en, this message translates to:
+  /// **'Hostname override'**
+  String get cloudflareHostname;
+
+  /// No description provided for @cloudflareHostnameHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional; defaults to SSH host'**
+  String get cloudflareHostnameHint;
+
+  /// No description provided for @cloudflareAuthBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Browser sign-in'**
+  String get cloudflareAuthBrowser;
+
+  /// No description provided for @cloudflareAuthServiceToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Service token'**
+  String get cloudflareAuthServiceToken;
+
+  /// No description provided for @cloudflareServiceTokenId.
+  ///
+  /// In en, this message translates to:
+  /// **'Client ID'**
+  String get cloudflareServiceTokenId;
+
+  /// No description provided for @cloudflareServiceTokenSecret.
+  ///
+  /// In en, this message translates to:
+  /// **'Client Secret'**
+  String get cloudflareServiceTokenSecret;
+
+  /// No description provided for @cloudflareServiceTokenIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Both Client ID and Client Secret are required'**
+  String get cloudflareServiceTokenIncomplete;
+
+  /// No description provided for @cloudflareSignInTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access'**
+  String get cloudflareSignInTitle;
+
+  /// No description provided for @cloudflareOpenBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open browser'**
+  String get cloudflareOpenBrowser;
+
+  /// No description provided for @cloudflareWaitingLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for sign-in...'**
+  String get cloudflareWaitingLogin;
+
+  /// No description provided for @cloudflareSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in'**
+  String get cloudflareSignedIn;
+
+  /// No description provided for @cloudflareNotSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Not signed in'**
+  String get cloudflareNotSignedIn;
+
+  /// No description provided for @cloudflareSignInRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access sign-in required'**
+  String get cloudflareSignInRequired;
+
+  /// No description provided for @cloudflareAccessDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access denied the request'**
+  String get cloudflareAccessDenied;
+
+  /// No description provided for @cloudflareSignOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get cloudflareSignOut;
+
+  /// No description provided for @cloudflareSessionCleared.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed out of Cloudflare Access'**
+  String get cloudflareSessionCleared;
+
+  /// No description provided for @cloudflareNoPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'No Cloudflare Access policy on this host'**
+  String get cloudflareNoPolicy;
+
+  /// No description provided for @routeErrCloudflareOnlySsh.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access can only carry SSH.'**
+  String get routeErrCloudflareOnlySsh;
 }
 
 class _AppLocalizationsDelegate

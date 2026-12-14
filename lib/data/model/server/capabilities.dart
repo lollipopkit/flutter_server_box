@@ -144,7 +144,8 @@ abstract interface class ServerCapabilities {
     NodeKind.proxy ||
     NodeKind.tailscale ||
     NodeKind.tailcat ||
-    NodeKind.command => null,
+    NodeKind.command ||
+    NodeKind.cloudflare => null,
   };
 
   /// What a server can do across every way it is reachable.

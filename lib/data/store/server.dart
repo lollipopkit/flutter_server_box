@@ -496,7 +496,11 @@ class ServerStore extends EntityStore<Spi> {
       SshNode n => n.copyWith(via: () => mapped),
       MonitorNode n => n.copyWith(via: () => mapped),
       ProxyNode n => n.copyWith(via: () => mapped),
-      TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
+      TailscaleNode() ||
+      TailcatNode() ||
+      CommandNode() ||
+      CloudflareNode() ||
+      LocalNode() => node,
     };
   }
 

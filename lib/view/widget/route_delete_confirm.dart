@@ -372,6 +372,8 @@ String routeValidationErrorMessage(RouteValidationError error) =>
         l10n.routeErrDeviceLocalHasVia,
       RouteValidationErrorKind.tailcatOnlyForSsh => l10n.routeErrTailcatOnlySsh,
       RouteValidationErrorKind.commandOnlyForSsh => l10n.routeErrCommandOnlySsh,
+      RouteValidationErrorKind.cloudflareOnlyForSsh =>
+        l10n.routeErrCloudflareOnlySsh,
       RouteValidationErrorKind.viaCycle => l10n.routeErrViaCycle,
       RouteValidationErrorKind.missingNode => l10n.routeErrMissingNode,
       RouteValidationErrorKind.missingCredential =>
@@ -625,6 +627,7 @@ String _promoteItemLabel(NodePromotePreviewItem item) {
     NodeKind.tailscale => l10n.tailscaleAccounts,
     NodeKind.tailcat => l10n.sshRouteTailcat,
     NodeKind.command => l10n.sshRouteCommand,
+    NodeKind.cloudflare => l10n.sshRouteCloudflare,
     NodeKind.local => l10n.thisDevice,
     null => l10n.sharedNodes,
   };

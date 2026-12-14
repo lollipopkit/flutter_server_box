@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart' show kDebugMode, visibleForTesting;
 import 'package:server_box/data/model/server/server_private_info.dart';
 
 /// How a stream [SshDialAttempt] names is opened from this device.
-enum SshDialVia { direct, proxy, tailscale, command, tailcat, master }
+enum SshDialVia { direct, proxy, tailscale, command, tailcat, cloudflare, master }
 
 /// One stream the route-layer SSH dialer opens to [host]:[port], [via] what.
 ///

@@ -62,6 +62,11 @@ abstract final class KnownIdentifiers {
         case CommandNode():
           _add(out, node.name, '<node-$n>');
           _add(out, node.command, '<cmd-$n>');
+        case CloudflareNode():
+          _add(out, node.name, '<node-$n>');
+          _add(out, node.hostname, '<cf-host-$n>');
+          _add(out, node.serviceTokenId, '<cf-token-id-$n>');
+          _add(out, node.serviceTokenSecret, '<cf-token-secret-$n>');
         case TailscaleNode() || LocalNode():
           _add(out, node.name, '<node-$n>');
       }

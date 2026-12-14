@@ -16,6 +16,7 @@ enum RouteValidationErrorKind {
   deviceLocalNodeHasVia,
   tailcatOnlyForSsh,
   commandOnlyForSsh,
+  cloudflareOnlyForSsh,
   viaCycle,
   missingNode,
   missingCredential,

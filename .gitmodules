@@ -37,3 +37,7 @@
 	path = packages/mosh.rs
 	url = https://github.com/lollipopkit/mosh.rs
 	branch = main
+[submodule "packages/flarepass"]
+	path = packages/flarepass
+	url = https://github.com/rock2z/flarepass
+	branch = main

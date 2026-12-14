@@ -206,7 +206,8 @@ abstract final class SpiRouteQuery {
         NodeKind.proxy ||
         NodeKind.tailscale ||
         NodeKind.tailcat ||
-        NodeKind.command => null,
+        NodeKind.command ||
+        NodeKind.cloudflare => null,
       };
       if (t == null) continue;
       if (allowed != null && !allowed.contains(t)) continue;
@@ -522,7 +523,11 @@ abstract final class SpiRouteQuery {
                     : trimmedHost);
           final hostPort = '$host:${first.port}';
           return user == null || user.isEmpty ? hostPort : '$user@$hostPort';
-        case ProxyNode() || TailscaleNode() || TailcatNode() || CommandNode():
+        case ProxyNode() ||
+            TailscaleNode() ||
+            TailcatNode() ||
+            CommandNode() ||
+            CloudflareNode():
           break;
       }
     }

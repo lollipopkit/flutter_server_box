@@ -1,6 +1,8 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
+import 'package:server_box/core/cloudflare/manager.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/control_master.dart';
@@ -29,6 +31,7 @@ const _editableSharedNodeKinds = [
   NodeKind.monitor,
   NodeKind.proxy,
   NodeKind.tailcat,
+  NodeKind.cloudflare,
   NodeKind.command,
 ];
 
@@ -39,6 +42,7 @@ String nodeKindLabel(NodeKind kind) => switch (kind) {
   NodeKind.tailscale => l10n.tailscaleAccounts,
   NodeKind.tailcat => l10n.sshRouteTailcat,
   NodeKind.command => l10n.sshRouteCommand,
+  NodeKind.cloudflare => l10n.sshRouteCloudflare,
   NodeKind.local => l10n.thisDevice,
 };
 
@@ -49,6 +53,7 @@ IconData nodeKindIcon(NodeKind kind) => switch (kind) {
   NodeKind.tailscale => Icons.hub_outlined,
   NodeKind.tailcat => Icons.qr_code_2,
   NodeKind.command => Icons.code,
+  NodeKind.cloudflare => Icons.cloud_outlined,
   NodeKind.local => Icons.computer,
 };
 
@@ -358,8 +363,12 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
   final _tailcatAddrCtrl = TextEditingController();
   final _derpCtrl = TextEditingController();
   final _commandCtrl = TextEditingController();
+  final _cfHostnameCtrl = TextEditingController();
+  final _cfTokenIdCtrl = TextEditingController();
+  final _cfTokenSecretCtrl = TextEditingController();
 
   ProxyType _proxyType = ProxyType.socks5;
+  bool _cfUseServiceToken = false;
   String? _credentialId;
   bool _credEdited = false;
   String? _viaNodeId;
@@ -452,6 +461,17 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           _derpCtrl.text = derpMapUrl ?? '';
         case CommandNode(:final command):
           _commandCtrl.text = command;
+        case CloudflareNode(
+          :final hostname,
+          :final serviceTokenId,
+          :final serviceTokenSecret,
+        ):
+          _cfHostnameCtrl.text = hostname ?? '';
+          _cfTokenIdCtrl.text = serviceTokenId ?? '';
+          _cfTokenSecretCtrl.text = serviceTokenSecret ?? '';
+          _cfUseServiceToken =
+              (serviceTokenId != null && serviceTokenId.isNotEmpty) ||
+              (serviceTokenSecret != null && serviceTokenSecret.isNotEmpty);
         case TailscaleNode():
         case LocalNode():
           break;
@@ -472,6 +492,9 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     _tailcatAddrCtrl.dispose();
     _derpCtrl.dispose();
     _commandCtrl.dispose();
+    _cfHostnameCtrl.dispose();
+    _cfTokenIdCtrl.dispose();
+    _cfTokenSecretCtrl.dispose();
     super.dispose();
   }
 
@@ -783,6 +806,77 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
             maxLines: 3,
           ),
         ];
+      case NodeKind.cloudflare:
+        final hostForSession = _cfHostnameCtrl.text.trim();
+        final cachedToken = !_cfUseServiceToken && hostForSession.isNotEmpty
+            ? CloudflareAccessManager.shared.tokenForHost(hostForSession)
+            : null;
+        return [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: SegmentedTabs<bool>(
+              expand: true,
+              selected: _cfUseServiceToken,
+              onSelected: (v) => setState(() => _cfUseServiceToken = v),
+              segments: [
+                SegmentedTab(value: false, label: l10n.cloudflareAuthBrowser),
+                SegmentedTab(
+                  value: true,
+                  label: l10n.cloudflareAuthServiceToken,
+                ),
+              ],
+            ),
+          ),
+          Input(
+            controller: _cfHostnameCtrl,
+            label: l10n.cloudflareHostname,
+            icon: Icons.cloud_outlined,
+            hint: l10n.cloudflareHostnameHint,
+            onChanged: (_) => setState(() {}),
+          ),
+          if (_cfUseServiceToken) ...[
+            Input(
+              controller: _cfTokenIdCtrl,
+              label: l10n.cloudflareServiceTokenId,
+              icon: Icons.badge_outlined,
+              hint: 'xxxxxxxx.access',
+            ),
+            Input(
+              controller: _cfTokenSecretCtrl,
+              label: l10n.cloudflareServiceTokenSecret,
+              icon: Icons.password,
+              obscureText: true,
+            ),
+          ] else if (hostForSession.isNotEmpty)
+            ListTile(
+              leading: Icon(
+                cachedToken != null
+                    ? Icons.verified_user_outlined
+                    : Icons.login,
+              ),
+              title: Text(
+                cachedToken != null
+                    ? l10n.cloudflareSignedIn
+                    : l10n.cloudflareNotSignedIn,
+              ),
+              subtitle: cachedToken != null
+                  ? Text(cachedToken.authDomain, style: UIs.text12Grey)
+                  : null,
+              trailing: cachedToken != null
+                  ? Btn.text(
+                      text: l10n.cloudflareSignOut,
+                      onTap: () {
+                        CloudflareAccessManager.shared.signOut(hostForSession);
+                        Toast.show(l10n.cloudflareSessionCleared);
+                        setState(() {});
+                      },
+                    )
+                  : Btn.text(
+                      text: l10n.tailscaleSignIn,
+                      onTap: () => _signInCloudflare(hostForSession),
+                    ),
+            ).cardx,
+        ];
       case NodeKind.tailscale:
       case NodeKind.local:
         return const [];
@@ -975,7 +1069,9 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
             n is! LocalNode &&
             n is! TailscaleNode &&
             (_kind == NodeKind.ssh ||
-                (n is! TailcatNode && n is! CommandNode)) &&
+                (n is! TailcatNode &&
+                    n is! CommandNode &&
+                    n is! CloudflareNode)) &&
             !wouldCycle(n.id))
           n,
     ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
@@ -1056,6 +1152,17 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
 
   void _openServer(Spi spi) {
     ServerEditPage.route.go(context, args: ServerEditArgs(spi));
+  }
+
+  Future<void> _signInCloudflare(String host) async {
+    try {
+      await CloudflareAccessManager.shared.signIn(host: host);
+      if (mounted) setState(() {});
+    } on CloudflareAccessErr catch (e) {
+      if (e.type != CloudflareAccessErrType.loginCancelled) {
+        Toast.error(e.message);
+      }
+    }
   }
 
   Future<void> _onDelete(Node existing) async {
@@ -1221,6 +1328,24 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           return;
         }
         built = CommandNode(id: id, name: name, command: cmd);
+      case NodeKind.cloudflare:
+        final cfHost = _cfHostnameCtrl.text.trim();
+        final tokenId = _cfUseServiceToken ? _cfTokenIdCtrl.text.trim() : '';
+        final tokenSecret = _cfUseServiceToken
+            ? _cfTokenSecretCtrl.text.trim()
+            : '';
+        if (_cfUseServiceToken &&
+            (tokenId.isEmpty || tokenSecret.isEmpty)) {
+          Toast.show(l10n.cloudflareServiceTokenIncomplete);
+          return;
+        }
+        built = CloudflareNode(
+          id: id,
+          name: name,
+          hostname: cfHost.isEmpty ? null : cfHost,
+          serviceTokenId: tokenId.isEmpty ? null : tokenId,
+          serviceTokenSecret: tokenSecret.isEmpty ? null : tokenSecret,
+        );
       case NodeKind.tailscale:
       case NodeKind.local:
         return;

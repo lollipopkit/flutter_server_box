@@ -8616,4 +8616,63 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Toca los campos abajo para añadir';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare Access';
+
+  @override
+  String get cloudflareHostname => 'Hostname override';
+
+  @override
+  String get cloudflareHostnameHint => 'Optional; defaults to SSH host';
+
+  @override
+  String get cloudflareAuthBrowser => 'Browser sign-in';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Service token';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Client Secret';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Both Client ID and Client Secret are required';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Open browser';
+
+  @override
+  String get cloudflareWaitingLogin => 'Waiting for sign-in...';
+
+  @override
+  String get cloudflareSignedIn => 'Signed in';
+
+  @override
+  String get cloudflareNotSignedIn => 'Not signed in';
+
+  @override
+  String get cloudflareSignInRequired => 'Cloudflare Access sign-in required';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access denied the request';
+
+  @override
+  String get cloudflareSignOut => 'Sign out';
+
+  @override
+  String get cloudflareSessionCleared => 'Signed out of Cloudflare Access';
+
+  @override
+  String get cloudflareNoPolicy => 'No Cloudflare Access policy on this host';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access can only carry SSH.';
 }

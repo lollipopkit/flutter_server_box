@@ -282,6 +282,16 @@ final class RoutePlanner {
         );
       }
 
+      if (hop is CloudflareNode && current is! SshNode) {
+        errors.add(
+          RouteValidationError(
+            kind: RouteValidationErrorKind.cloudflareOnlyForSsh,
+            nodeId: current.id,
+            relatedId: hop.id,
+          ),
+        );
+      }
+
       // Ownership rule along `via`:
       // - Shared nodes never reference owned nodes.
       // - Owned nodes may reference shared nodes, same-server owned nodes, or
@@ -567,7 +577,8 @@ final class RoutePlanner {
         }
         if (next is LocalNode ||
             (next is TailcatNode && cur is! SshNode) ||
-            (next is CommandNode && cur is! SshNode)) {
+            (next is CommandNode && cur is! SshNode) ||
+            (next is CloudflareNode && cur is! SshNode)) {
           pendingRef ??= next.id;
           break;
         }
@@ -692,7 +703,11 @@ final class RoutePlanner {
     SshNode(:final host) => host,
     MonitorNode(:final url) => url.host,
     ProxyNode(:final host) => host,
-    TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => null,
+    TailscaleNode() ||
+    TailcatNode() ||
+    CommandNode() ||
+    CloudflareNode() ||
+    LocalNode() => null,
   };
 
   static bool _matchesPeer(String rawHost, Set<String> peers) {

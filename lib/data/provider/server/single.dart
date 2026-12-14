@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/scheduler.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
@@ -208,6 +209,7 @@ mixin _ServerCore on _$ServerNotifier {
     Spi spi, {
     required Duration timeout,
     SSHKeyboardInteractiveHandler? onKeyboardInteractive,
+    bool? allowBrowserAuth,
   });
   void recordActiveRoute(
     Spi spi,
@@ -360,6 +362,7 @@ class ServerNotifier extends _$ServerNotifier
     required Duration timeout,
     SSHKeyboardInteractiveHandler? onKeyboardInteractive,
     NonInteractiveSsh? unattended,
+    bool? allowBrowserAuth,
   }) async {
     if (_customSshClientFactory case final custom?) {
       final client = await custom(
@@ -381,6 +384,7 @@ class ServerNotifier extends _$ServerNotifier
       timeout: timeout,
       onKeyboardInteractive: onKeyboardInteractive,
       unattended: unattended,
+      allowBrowserAuth: allowBrowserAuth,
     );
     return (
       client: conn.client,

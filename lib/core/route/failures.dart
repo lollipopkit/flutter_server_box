@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/ssh/key_unlock.dart' show PrivateKeyChangedException;
 import 'package:server_box/core/ssh/noninteractive.dart';
@@ -254,6 +255,20 @@ DialFailureClass classifyDialFailure(
         return DialFailureClass.configuration;
       }
       return DialFailureClass.unreachable;
+    case CloudflareAccessErr(:final type):
+      return switch (type) {
+        CloudflareAccessErrType.invalidHost ||
+        CloudflareAccessErrType.metadataInvalid =>
+          DialFailureClass.configuration,
+        CloudflareAccessErrType.loginCancelled =>
+          DialFailureClass.userDecision,
+        CloudflareAccessErrType.denied => DialFailureClass.proxyDenial,
+        CloudflareAccessErrType.loginRequired ||
+        CloudflareAccessErrType.loginTimeout ||
+        CloudflareAccessErrType.upgradeFailed ||
+        CloudflareAccessErrType.transport ||
+        CloudflareAccessErrType.closed => DialFailureClass.unreachable,
+      };
     case SocketException() || TimeoutException() || HandshakeException() || HttpException():
       return DialFailureClass.unreachable;
     default:

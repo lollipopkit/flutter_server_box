@@ -47,7 +47,7 @@ class NodeStore extends EntityStore<Node> {
         'n.host, n.port, n.legacy_algorithms, n.control_path, '
         'n.url, n.cert_sha256, n.allow_insecure, '
         'n.proxy_type, n.tailcat_address, n.tailcat_derp_map_url, n.command, '
-        'n.alias '
+        'n.alias, n.cf_hostname, n.cf_service_token_id, n.cf_service_token_secret '
         'FROM node n '
         'LEFT JOIN server s ON s.id = n.owner_server_id '
         'WHERE n.held = 0 '
@@ -67,7 +67,8 @@ class NodeStore extends EntityStore<Node> {
       'SELECT n.id, n.kind, n.name, n.owner_server_id, n.via, n.credential_id, '
       'n.account_id, n.host, n.port, n.legacy_algorithms, n.control_path, '
       'n.url, n.cert_sha256, n.allow_insecure, n.proxy_type, '
-      'n.tailcat_address, n.tailcat_derp_map_url, n.command, n.alias '
+      'n.tailcat_address, n.tailcat_derp_map_url, n.command, n.alias, '
+      'n.cf_hostname, n.cf_service_token_id, n.cf_service_token_secret '
       'FROM node n '
       'LEFT JOIN server s ON s.id = n.owner_server_id '
       'WHERE n.id IN ($placeholders) AND n.held = 0 '
@@ -146,6 +147,14 @@ class NodeStore extends EntityStore<Node> {
         ownerServerId: ownerServerId,
         command: row['command'] as String,
       ),
+      NodeKind.cloudflare => CloudflareNode(
+        id: id,
+        name: name,
+        ownerServerId: ownerServerId,
+        hostname: row['cf_hostname'] as String?,
+        serviceTokenId: row['cf_service_token_id'] as String?,
+        serviceTokenSecret: row['cf_service_token_secret'] as String?,
+      ),
       NodeKind.local => LocalNode(
         id: id,
         name: name,
@@ -169,6 +178,9 @@ class NodeStore extends EntityStore<Node> {
     String? tailcatAddress;
     String? tailcatDerpMapUrl;
     String? command;
+    String? cfHostname;
+    String? cfServiceTokenId;
+    String? cfServiceTokenSecret;
 
     switch (item) {
       case SshNode():
@@ -192,6 +204,20 @@ class NodeStore extends EntityStore<Node> {
         tailcatDerpMapUrl = item.derpMapUrl;
       case CommandNode():
         command = item.command;
+      case CloudflareNode():
+        final trimmedHost = item.hostname?.trim();
+        cfHostname = (trimmedHost != null && trimmedHost.isNotEmpty)
+            ? trimmedHost
+            : null;
+        final trimmedId = item.serviceTokenId?.trim();
+        final trimmedSecret = item.serviceTokenSecret?.trim();
+        if (trimmedId != null &&
+            trimmedId.isNotEmpty &&
+            trimmedSecret != null &&
+            trimmedSecret.isNotEmpty) {
+          cfServiceTokenId = trimmedId;
+          cfServiceTokenSecret = trimmedSecret;
+        }
       case LocalNode():
         break;
     }
@@ -237,6 +263,9 @@ class NodeStore extends EntityStore<Node> {
         'tailcat_derp_map_url',
         'command',
         'alias',
+        'cf_hostname',
+        'cf_service_token_id',
+        'cf_service_token_secret',
       ],
       [
         item.id,
@@ -261,6 +290,9 @@ class NodeStore extends EntityStore<Node> {
         tailcatDerpMapUrl,
         command,
         alias,
+        cfHostname,
+        cfServiceTokenId,
+        cfServiceTokenSecret,
       ],
     );
     if (prevMonitorUrl != null &&

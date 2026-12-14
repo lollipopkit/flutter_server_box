@@ -1,6 +1,8 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
+import 'package:server_box/core/cloudflare/manager.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
@@ -833,7 +835,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                             ? null
                             : merged.nodesById[activeVia];
                         final sshOnlyVia =
-                            viaNode is TailcatNode || viaNode is CommandNode;
+                            viaNode is TailcatNode ||
+                            viaNode is CommandNode ||
+                            viaNode is CloudflareNode;
                         final segments = [
                           const SegmentedTab(
                             value: NodeKind.ssh,
@@ -1302,6 +1306,13 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             selected: false,
             onTap: () => sheetCtx.popSheet(_HopCategory.tailcat),
           ),
+        if (isSsh)
+          SheetChoiceTile(
+            icon: Icons.cloud_outlined,
+            title: l10n.sshRouteCloudflare,
+            selected: false,
+            onTap: () => sheetCtx.popSheet(_HopCategory.cloudflare),
+          ),
         SheetChoiceTile(
           icon: Icons.alt_route,
           title: l10n.sshProxy,
@@ -1348,6 +1359,8 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
         await _pickTailscaleHop(tsAccounts.values.toList(), mergedNodes);
       case _HopCategory.tailcat:
         await _pickTailcatHop(mergedNodes);
+      case _HopCategory.cloudflare:
+        await _pickCloudflareHop(mergedNodes);
       case _HopCategory.proxy:
         await _pickProxyHop(mergedNodes);
       case _HopCategory.command:
@@ -1663,6 +1676,171 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     });
   }
 
+  Future<void> _pickCloudflareHop(Map<String, Node> mergedNodes) async {
+    final existing = _viaNodeId == null ? null : mergedNodes[_viaNodeId];
+    final hostCtrl = TextEditingController(
+      text: existing is CloudflareNode ? (existing.hostname ?? '') : '',
+    );
+    final tokenIdCtrl = TextEditingController(
+      text: existing is CloudflareNode ? (existing.serviceTokenId ?? '') : '',
+    );
+    final tokenSecretCtrl = TextEditingController(
+      text:
+          existing is CloudflareNode ? (existing.serviceTokenSecret ?? '') : '',
+    );
+    var useServiceToken =
+        existing is CloudflareNode && existing.hasServiceToken;
+
+    final result =
+        await context.showSheet<
+          ({String? hostname, String? serviceTokenId, String? serviceTokenSecret})
+        >(
+          title: l10n.sshRouteCloudflare,
+          childBuilder: (sheetCtx) => DisposeWith(
+            notifiers: [hostCtrl, tokenIdCtrl, tokenSecretCtrl],
+            child: StatefulBuilder(
+              builder: (ctx, setSheetState) {
+                final sessionHost = hostCtrl.text.trim().isNotEmpty
+                    ? hostCtrl.text.trim()
+                    : _hostCtrl.text.trim();
+                final cached = !useServiceToken && sessionHost.isNotEmpty
+                    ? CloudflareAccessManager.shared.tokenForHost(sessionHost)
+                    : null;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SegmentedTabs<bool>(
+                      expand: true,
+                      selected: useServiceToken,
+                      onSelected: (v) =>
+                          setSheetState(() => useServiceToken = v),
+                      segments: [
+                        SegmentedTab(
+                          value: false,
+                          label: l10n.cloudflareAuthBrowser,
+                        ),
+                        SegmentedTab(
+                          value: true,
+                          label: l10n.cloudflareAuthServiceToken,
+                        ),
+                      ],
+                    ),
+                    UIs.height7,
+                    Input(
+                      controller: hostCtrl,
+                      label: l10n.cloudflareHostname,
+                      icon: Icons.cloud_outlined,
+                      hint: l10n.cloudflareHostnameHint,
+                      onChanged: (_) => setSheetState(() {}),
+                    ),
+                    if (useServiceToken) ...[
+                      Input(
+                        controller: tokenIdCtrl,
+                        label: l10n.cloudflareServiceTokenId,
+                        icon: Icons.badge_outlined,
+                        hint: 'xxxxxxxx.access',
+                      ),
+                      Input(
+                        controller: tokenSecretCtrl,
+                        label: l10n.cloudflareServiceTokenSecret,
+                        icon: Icons.password,
+                        obscureText: true,
+                      ),
+                    ] else if (sessionHost.isNotEmpty)
+                      ListTile(
+                        leading: Icon(
+                          cached != null
+                              ? Icons.verified_user_outlined
+                              : Icons.login,
+                        ),
+                        title: Text(
+                          cached != null
+                              ? l10n.cloudflareSignedIn
+                              : l10n.cloudflareNotSignedIn,
+                        ),
+                        subtitle: cached != null
+                            ? Text(cached.authDomain, style: UIs.text12Grey)
+                            : null,
+                        trailing: cached != null
+                            ? Btn.text(
+                                text: l10n.cloudflareSignOut,
+                                onTap: () {
+                                  CloudflareAccessManager.shared.signOut(
+                                    sessionHost,
+                                  );
+                                  Toast.show(l10n.cloudflareSessionCleared);
+                                  setSheetState(() {});
+                                },
+                              )
+                            : Btn.text(
+                                text: l10n.tailscaleSignIn,
+                                onTap: () async {
+                                  try {
+                                    await CloudflareAccessManager.shared.signIn(
+                                      host: sessionHost,
+                                    );
+                                    if (ctx.mounted) setSheetState(() {});
+                                  } on CloudflareAccessErr catch (e) {
+                                    if (e.type !=
+                                        CloudflareAccessErrType.loginCancelled) {
+                                      Toast.error(e.message);
+                                    }
+                                  }
+                                },
+                              ),
+                      ).cardx,
+                  ],
+                );
+              },
+            ),
+          ),
+          actions: [
+            Btn.cancel(),
+            Btn.ok(
+              onTap: () {
+                final cfHost = hostCtrl.text.trim();
+                final id = useServiceToken ? tokenIdCtrl.text.trim() : '';
+                final secret = useServiceToken
+                    ? tokenSecretCtrl.text.trim()
+                    : '';
+                if (useServiceToken && (id.isEmpty || secret.isEmpty)) {
+                  Toast.show(l10n.cloudflareServiceTokenIncomplete);
+                  return;
+                }
+                context.popSheet((
+                  hostname: cfHost.isEmpty ? null : cfHost,
+                  serviceTokenId: id.isEmpty ? null : id,
+                  serviceTokenSecret: secret.isEmpty ? null : secret,
+                ));
+              },
+            ),
+          ],
+        );
+    if (result == null || !mounted) return;
+    final nodeId =
+        existing is CloudflareNode &&
+            existing.isOwned &&
+            existing.ownerServerId == widget.serverId &&
+            !_isHopUsedByOtherRoute(existing.id, mergedNodes)
+        ? existing.id
+        : RouteDraftState.newId();
+    final cfNode = CloudflareNode(
+      id: nodeId,
+      ownerServerId: widget.serverId,
+      hostname: result.hostname,
+      serviceTokenId: result.serviceTokenId,
+      serviceTokenSecret: result.serviceTokenSecret,
+    );
+    setState(() {
+      _draft = _draft.copyWith(
+        ownedNodes: {..._draft.ownedNodes, nodeId: cfNode},
+      );
+      _viaNodeId = nodeId;
+      _viaEdited = true;
+    });
+  }
+
   bool _isHopUsedByOtherRoute(String hopId, Map<String, Node> mergedNodes) {
     for (var i = 0; i < _draft.routes.length; i++) {
       if (i == widget.routeIndex) continue;
@@ -1687,7 +1865,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             n is! LocalNode &&
             n is! TailscaleNode &&
             (_destKind == NodeKind.ssh ||
-                (n is! TailcatNode && n is! CommandNode)))
+                (n is! TailcatNode &&
+                    n is! CommandNode &&
+                    n is! CloudflareNode)))
           n,
     ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
     if (candidates.isEmpty) {
@@ -1698,7 +1878,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
           created is! LocalNode &&
           created is! TailscaleNode &&
           (_destKind == NodeKind.ssh ||
-              (created is! TailcatNode && created is! CommandNode));
+              (created is! TailcatNode &&
+                  created is! CommandNode &&
+                  created is! CloudflareNode));
       if (validHop && mounted) {
         setState(() => _viaNodeId = created.id);
       }
@@ -1884,6 +2066,7 @@ enum _HopCategory {
   throughServer,
   tailscale,
   tailcat,
+  cloudflare,
   proxy,
   command,
   sharedNode,

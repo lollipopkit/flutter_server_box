@@ -7,6 +7,7 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m053_node_alias.dart';
+import 'package:server_box/data/store/migrations/m054_cloudflare_node.dart';
 import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
@@ -59,6 +60,8 @@ void main() {
     expect(_nodeColumns().containsKey('alias'), isFalse);
 
     await const NodeAliasMigration().apply();
+    expect(_nodeColumns()['alias'], fresh['alias']);
+    await const CloudflareNodeMigration().apply();
     expect(_nodeColumns(), fresh);
     expect(_nodeColumns().keys.toList(), fresh.keys.toList());
   });
@@ -84,6 +87,7 @@ void main() {
     );
 
     await const NodeAliasMigration().apply();
+    await const CloudflareNodeMigration().apply();
 
     final node = NodeStore().fetchOneRaw('n1')! as SshNode;
     expect(node.alias, isNull);

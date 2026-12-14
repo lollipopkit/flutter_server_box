@@ -1,0 +1,732 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
+import 'package:server_box/core/cloudflare/manager.dart';
+import 'package:server_box/core/cloudflare/socket.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/node_dialers.dart';
+import 'package:server_box/core/route/route_dialer.dart';
+import 'package:server_box/core/route/route_planner.dart';
+import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/core/ssh/noninteractive.dart';
+import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
+import 'package:server_box/core/sync/backup_restore.dart';
+import 'package:server_box/core/sync/category.dart';
+import 'package:server_box/data/model/route/credential.dart';
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/src/rust/api/cloudflare.dart';
+
+import '../../helpers/test_db.dart';
+
+final class _FakeStreamBackend implements CloudflareStreamBackend {
+  final List<Uint8List?> _reads = [];
+  final List<List<int>> writes = [];
+  Completer<Uint8List?>? _pendingRead;
+  var closed = false;
+  var flushed = 0;
+
+  void enqueueRead(Uint8List? chunk) {
+    if (_pendingRead != null && !_pendingRead!.isCompleted) {
+      final c = _pendingRead!;
+      _pendingRead = null;
+      c.complete(chunk);
+    } else {
+      _reads.add(chunk);
+    }
+  }
+
+  @override
+  Future<Uint8List?> readChunk() {
+    if (closed) return Future.value(null);
+    if (_reads.isNotEmpty) return Future.value(_reads.removeAt(0));
+    return (_pendingRead ??= Completer<Uint8List?>()).future;
+  }
+
+  @override
+  Future<void> write(List<int> data) async {
+    if (closed) throw const CloudflareBridgeError.closed();
+    writes.add(List<int>.of(data));
+  }
+
+  @override
+  Future<void> flush() async {
+    flushed++;
+  }
+
+  @override
+  void close() {
+    closed = true;
+    if (_pendingRead != null && !_pendingRead!.isCompleted) {
+      _pendingRead!.complete(null);
+      _pendingRead = null;
+    }
+  }
+}
+
+final class _FakeLoginHandle implements CloudflareLoginHandle {
+  _FakeLoginHandle({
+    required this.loginUrl,
+    required this.app,
+    Completer<CloudflareTokens>? completer,
+  }) : completer = completer ?? Completer<CloudflareTokens>();
+
+  @override
+  final String loginUrl;
+  @override
+  final CloudflareAccessApp app;
+  final Completer<CloudflareTokens> completer;
+  var cancelled = false;
+
+  @override
+  void cancel() {
+    cancelled = true;
+    if (!completer.isCompleted) {
+      completer.completeError(const CloudflareBridgeError.cancelled());
+    }
+  }
+
+  @override
+  Future<CloudflareTokens> wait() => completer.future;
+}
+
+final class _FakeAccessBackend implements CloudflareAccessBackend {
+  final List<({String host, CloudflareAuth auth})> connectCalls = [];
+  final List<String> startLoginCalls = [];
+
+  Future<CloudflareStreamBackend> Function(
+    String host,
+    CloudflareAuth auth,
+  )?
+  onConnect;
+  Future<CloudflareLoginHandle?> Function(String host)? onStartLogin;
+
+  @override
+  Future<CloudflareStreamBackend> connect({
+    required String host,
+    required CloudflareAuth auth,
+    required Duration timeout,
+  }) async {
+    connectCalls.add((host: host, auth: auth));
+    if (onConnect != null) return onConnect!(host, auth);
+    return _FakeStreamBackend();
+  }
+
+  @override
+  Future<CloudflareLoginHandle?> startLogin({
+    required String host,
+    required Duration timeout,
+  }) async {
+    startLoginCalls.add(host);
+    if (onStartLogin != null) return onStartLogin!(host);
+    return null;
+  }
+
+  @override
+  Future<CloudflareAccessApp?> discover({required String host}) async => null;
+}
+
+void main() {
+  group('CloudflareNode model & validation', () {
+    test('JSON roundtrip, effectiveHostname, and secret redaction', () {
+      const node = CloudflareNode(
+        id: 'cf1',
+        name: 'Work CF',
+        hostname: 'ssh.work.example.com',
+        serviceTokenId: 'id-abc.access',
+        serviceTokenSecret: 'top-secret-value',
+      );
+      final decoded = Node.fromJson(node.toJson());
+      expect(decoded, node);
+      expect(node.hasServiceToken, isTrue);
+      expect(node.effectiveHostname('fallback.example.com'), 'ssh.work.example.com');
+      expect(node.derivedLabel(), 'ssh.work.example.com');
+      expect(node.toString(), isNot(contains('top-secret-value')));
+
+      const minimal = CloudflareNode(id: 'cf2', ownerServerId: 's1');
+      expect(minimal.hasServiceToken, isFalse);
+      expect(minimal.effectiveHostname('ssh.example.com'), 'ssh.example.com');
+      expect(minimal.derivedLabel(), CloudflareNode.displayHost);
+      expect(CloudflareNode.isValidServiceToken(null, null), isTrue);
+      expect(CloudflareNode.isValidServiceToken('id', 'secret'), isTrue);
+      expect(CloudflareNode.isValidServiceToken('id', ''), isFalse);
+    });
+
+    test('RoutePlanner allows SshNode via CloudflareNode and rejects MonitorNode', () {
+      const cf = CloudflareNode(id: 'cf1', ownerServerId: 's1');
+      const sshCred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const monCred = MonitorCredential(id: 'c2', ownerServerId: 's1');
+      const ssh = SshNode(
+        id: 'ssh1',
+        ownerServerId: 's1',
+        host: 'ssh.example.com',
+        credentialId: 'c1',
+        via: 'cf1',
+      );
+      final mon = MonitorNode(
+        id: 'mon1',
+        ownerServerId: 's1',
+        url: Uri.parse('https://mon.example.com:3770'),
+        credentialId: 'c2',
+        via: 'cf1',
+      );
+
+      final validPlanner = RoutePlanner(
+        nodesById: {'cf1': cf, 'ssh1': ssh},
+        credentialsById: {'c1': sshCred},
+        tailscaleAccountsById: const {},
+      );
+      expect(
+        validPlanner
+            .validate(
+              const Spi(
+                id: 's1',
+                name: 'S1',
+                routes: [ServerRoute(nodeId: 'ssh1')],
+              ),
+            )
+            .isValid,
+        isTrue,
+      );
+
+      final invalidPlanner = RoutePlanner(
+        nodesById: {'cf1': cf, 'mon1': mon},
+        credentialsById: {'c2': monCred},
+        tailscaleAccountsById: const {},
+      );
+      final res = invalidPlanner.validate(
+        const Spi(
+          id: 's1',
+          name: 'S1',
+          routes: [ServerRoute(nodeId: 'mon1')],
+        ),
+      );
+      expect(
+        res.errors.map((e) => e.kind),
+        contains(RouteValidationErrorKind.cloudflareOnlyForSsh),
+      );
+    });
+
+    test('SshHostDraft(cloudflare: true) produces owned CloudflareNode', () {
+      final draft = SshHostDraft(
+        name: 'ssh.example.com',
+        host: 'ssh.example.com',
+        cloudflare: true,
+      );
+      expect(draft.isCloudflare, isTrue);
+      expect(draft.indirect, isTrue);
+      final built = draft.toServer(
+        jumpNodeIds: (_) => const [],
+        tailscaleAccountName: (_) => null,
+      );
+      final cfNode = built.nodes.whereType<CloudflareNode>().single;
+      final sshNode = built.nodes.whereType<SshNode>().single;
+      expect(sshNode.via, cfNode.id);
+      expect(cfNode.ownerServerId, built.spi.id);
+    });
+  });
+
+  group('CloudflareAccessErr classification', () {
+    test('maps bridge errors to typed DialFailureClass without string matching', () {
+      expect(
+        classifyDialFailure(
+          CloudflareAccessErr.fromBridge(
+            const CloudflareBridgeError.invalidUrl(message: 'bad'),
+          ),
+        ),
+        DialFailureClass.configuration,
+      );
+      expect(
+        classifyDialFailure(
+          CloudflareAccessErr.fromBridge(
+            const CloudflareBridgeError.metadata(message: 'bad sig'),
+          ),
+        ),
+        DialFailureClass.configuration,
+      );
+      expect(
+        classifyDialFailure(
+          CloudflareAccessErr.fromBridge(
+            const CloudflareBridgeError.cancelled(),
+          ),
+        ),
+        DialFailureClass.userDecision,
+      );
+      expect(
+        classifyDialFailure(
+          CloudflareAccessErr.fromBridge(
+            const CloudflareBridgeError.denied(message: '403'),
+          ),
+        ),
+        DialFailureClass.proxyDenial,
+      );
+      expect(
+        classifyDialFailure(
+          CloudflareAccessErr.fromBridge(
+            const CloudflareBridgeError.loginRequired(),
+          ),
+        ),
+        DialFailureClass.unreachable,
+      );
+      expect(
+        classifyDialFailure(
+          CloudflareAccessErr.fromBridge(
+            const CloudflareBridgeError.transport(message: 'reset'),
+          ),
+        ),
+        DialFailureClass.unreachable,
+      );
+    });
+  });
+
+  group('CloudflareTunnelTransport', () {
+    test('carries ordered writes and inbound chunks until EOF', () async {
+      final backend = _FakeStreamBackend();
+      final transport = CloudflareTunnelTransport(backend, host: 'ssh.example.com');
+      expect(transport.halfClose, isFalse);
+
+      final received = <List<int>>[];
+      final sub = transport.stream.listen(received.add);
+
+      transport.sink.add(Uint8List.fromList([1, 2, 3]));
+      transport.sink.add(Uint8List.fromList([4, 5]));
+      await transport.flush();
+      expect(backend.writes, [
+        [1, 2, 3],
+        [4, 5],
+      ]);
+      expect(backend.flushed, 1);
+
+      backend.enqueueRead(Uint8List.fromList([9, 8]));
+      backend.enqueueRead(null);
+      await transport.done;
+      await sub.cancel();
+
+      expect(received, [
+        [9, 8],
+      ]);
+      expect(backend.closed, isTrue);
+    });
+  });
+
+  group('CloudflareTokenStore & CloudflareAccessManager', () {
+    setUp(() async {
+      await openTestDb();
+      await Stores.cloudflareToken.init();
+    });
+    tearDown(() async => closeTestDb());
+
+    test('device-local token cache matches exact and wildcard hosts, respects expiry, and is excluded from sync/backup', () async {
+      final store = Stores.cloudflareToken;
+      final beforeMod = Stores.lastModTime;
+      final now = DateTime.utc(2026, 12, 14, 12, 0);
+      final validExp = now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000;
+      final expiredExp = now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch ~/ 1000;
+
+      expect(
+        store.saveToken(
+          appHostname: '*.example.com',
+          authDomain: 'team.cloudflareaccess.com',
+          aud: 'aud-wildcard',
+          appToken: 'tok-wildcard',
+          expiresAtSec: validExp,
+          forHost: 'ssh1.example.com',
+        ),
+        isTrue,
+      );
+
+      // Exact mapped host and sibling subdomain both resolve the wildcard token.
+      expect(store.tokenForHost('ssh1.example.com', now: now)?.appToken, 'tok-wildcard');
+      expect(store.tokenForHost('ssh2.example.com', now: now)?.appToken, 'tok-wildcard');
+      expect(store.tokenForHost('other.org', now: now), isNull);
+
+      // Expired token is ignored.
+      store.saveToken(
+        appHostname: 'expired.example.org',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud-exp',
+        appToken: 'tok-expired',
+        expiresAtSec: expiredExp,
+      );
+      expect(store.tokenForHost('expired.example.org', now: now), isNull);
+
+      // Never moves Stores.lastModTime and never appears in BackupArchive.
+      expect(Stores.lastModTime, beforeMod);
+      final backup = await BackupArchive.loadFromStore(
+        only: const {SyncCategory.secrets, SyncCategory.passphrases},
+      );
+      expect(backup.stores.containsKey(store.name), isFalse);
+
+      // Forget clears both the app token and host mapping.
+      store.forgetForHost('ssh1.example.com');
+      expect(store.tokenForHost('ssh1.example.com', now: now), isNull);
+      expect(store.tokenForHost('ssh2.example.com', now: now), isNull);
+    });
+
+    test('background dial never opens browser and evicts revoked token', () async {
+      final store = Stores.cloudflareToken;
+      final futureExp = DateTime.now().toUtc().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
+      store.saveToken(
+        appHostname: 'ssh.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud1',
+        appToken: 'revoked-token',
+        expiresAtSec: futureExp,
+      );
+
+      final backend = _FakeAccessBackend()
+        ..onConnect = (host, auth) async {
+          throw const CloudflareBridgeError.loginRequired();
+        };
+      var promptCount = 0;
+      final mgr = CloudflareAccessManager(
+        backend: backend,
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) async {
+          promptCount++;
+          throw StateError('must not prompt in background');
+        },
+      );
+
+      await expectLater(
+        mgr.connect(
+          host: 'ssh.example.com',
+          cancel: DialCancel(),
+          interactive: false,
+          tokenStore: store,
+        ),
+        throwsA(
+          isA<CloudflareAccessErr>().having(
+            (e) => e.type,
+            'type',
+            CloudflareAccessErrType.loginRequired,
+          ),
+        ),
+      );
+      expect(promptCount, 0);
+      expect(backend.startLoginCalls, isEmpty);
+      expect(store.tokenForHost('ssh.example.com'), isNull);
+    });
+
+    test('interactive dial runs browser login once, caches token, and reuses it', () async {
+      final store = Stores.cloudflareToken;
+      final futureExp = BigInt.from(
+        DateTime.now().toUtc().add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000,
+      );
+      final backend = _FakeAccessBackend()
+        ..onConnect = (host, auth) async {
+          if (auth case CloudflareAuth_Token(:final token) when token == 'fresh-jwt') {
+            return _FakeStreamBackend();
+          }
+          throw const CloudflareBridgeError.loginRequired();
+        }
+        ..onStartLogin = (host) async {
+          final handle = _FakeLoginHandle(
+            loginUrl: 'https://$host/cdn-cgi/access/cli?token=pub',
+            app: const CloudflareAccessApp(
+              authDomain: 'team.cloudflareaccess.com',
+              aud: 'aud-1',
+              hostname: '*.example.com',
+            ),
+          );
+          handle.completer.complete(
+            CloudflareTokens(
+              appToken: 'fresh-jwt',
+              orgToken: 'org-jwt',
+              expiresAt: futureExp,
+            ),
+          );
+          return handle;
+        };
+
+      var promptCount = 0;
+      final mgr = CloudflareAccessManager(
+        backend: backend,
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) async {
+          promptCount++;
+          return waitForTokens();
+        },
+      );
+
+      // First interactive dial triggers login and reconnects with the new token.
+      final t1 = await mgr.connect(
+        host: 'a.example.com',
+        cancel: DialCancel(),
+        interactive: true,
+        tokenStore: store,
+      );
+      t1.destroy();
+      expect(promptCount, 1);
+      expect(backend.connectCalls.length, 2);
+      expect(backend.connectCalls.first.auth, const CloudflareAuth.none());
+      expect(
+        backend.connectCalls.last.auth,
+        const CloudflareAuth.token(token: 'fresh-jwt'),
+      );
+
+      // Second dial to a sibling host under the same wildcard reuses cached token
+      // even in background (interactive: false) without prompting.
+      final t2 = await mgr.connect(
+        host: 'b.example.com',
+        cancel: DialCancel(),
+        interactive: false,
+        tokenStore: store,
+      );
+      t2.destroy();
+      expect(promptCount, 1);
+      expect(backend.connectCalls.length, 3);
+      expect(
+        backend.connectCalls.last.auth,
+        const CloudflareAuth.token(token: 'fresh-jwt'),
+      );
+    });
+
+    test('service token authenticates directly and never prompts on denial', () async {
+      final backend = _FakeAccessBackend()
+        ..onConnect = (host, auth) async {
+          expect(
+            auth,
+            const CloudflareAuth.service(id: 'id.access', secret: 'sec'),
+          );
+          throw const CloudflareBridgeError.denied(message: '403');
+        };
+      var prompted = false;
+      final mgr = CloudflareAccessManager(
+        backend: backend,
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) async {
+          prompted = true;
+          throw StateError('must not prompt');
+        },
+      );
+
+      await expectLater(
+        mgr.connect(
+          host: 'ssh.example.com',
+          serviceTokenId: 'id.access',
+          serviceTokenSecret: 'sec',
+          cancel: DialCancel(),
+          interactive: true,
+        ),
+        throwsA(
+          isA<CloudflareAccessErr>().having(
+            (e) => e.type,
+            'type',
+            CloudflareAccessErrType.denied,
+          ),
+        ),
+      );
+      expect(prompted, isFalse);
+    });
+
+    test('RouteDialer defers interactive unauthenticated CloudflareNode out of parallel race', () async {
+      const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const directSsh = SshNode(
+        id: 'ssh_direct',
+        ownerServerId: 's1',
+        host: '192.168.1.10',
+        credentialId: 'c1',
+      );
+      const cfHop = CloudflareNode(id: 'cf_hop', ownerServerId: 's1');
+      const cfSsh = SshNode(
+        id: 'ssh_cf',
+        ownerServerId: 's1',
+        host: 'ssh.example.com',
+        credentialId: 'c1',
+        via: 'cf_hop',
+      );
+      const spi = Spi(
+        id: 's1',
+        name: 'S1',
+        routes: [
+          ServerRoute(nodeId: 'ssh_cf'),
+          ServerRoute(nodeId: 'ssh_direct'),
+        ],
+      );
+      final planner = RoutePlanner(
+        nodesById: {'ssh_direct': directSsh, 'cf_hop': cfHop, 'ssh_cf': cfSsh},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+      );
+      final candidates = planner.candidates(spi);
+
+      final verifiedOrder = <String>[];
+      final dialer = RouteDialer(
+        raceStagger: const Duration(milliseconds: 5),
+        verifySsh: (candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          verifiedOrder.add(candidate.destination.id);
+          return VerifiedSshHandle(
+            client: _FakeSshClient(),
+            transport: _NoopTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, verified, {required cancel}) async =>
+            SshConnection(
+              route: candidate.route,
+              destination: candidate.destination as SshNode,
+              client: verified.client,
+            ),
+      );
+
+      final context = RouteDialContext(
+        spi: spi,
+        nodesById: planner.nodesById,
+        credentialsById: planner.credentialsById,
+        dialers: NodeDialerRegistry(hasCloudflareToken: (_) => false),
+      );
+      final res = await dialer.dial(
+        candidates,
+        context: context,
+        mode: DialMode.race,
+      );
+      // Even though `ssh_cf` is listed first, it has no cached token, so
+      // `ssh_direct` runs in the race wave and wins without ever launching `ssh_cf`.
+      expect(res.connection.route.nodeId, 'ssh_direct');
+      expect(verifiedOrder, ['ssh_direct']);
+    });
+
+    test('RouteDialer allows unattended CloudflareNode in race (no browser popup)', () async {
+      const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const cfHop = CloudflareNode(id: 'cf_hop', ownerServerId: 's1');
+      const cfSsh = SshNode(
+        id: 'ssh_cf',
+        ownerServerId: 's1',
+        host: 'ssh.example.com',
+        credentialId: 'c1',
+        via: 'cf_hop',
+      );
+      const directSsh = SshNode(
+        id: 'ssh_direct',
+        ownerServerId: 's1',
+        host: '192.168.1.10',
+        credentialId: 'c1',
+      );
+      const spi = Spi(
+        id: 's1',
+        name: 'S1',
+        routes: [
+          ServerRoute(nodeId: 'ssh_cf'),
+          ServerRoute(nodeId: 'ssh_direct'),
+        ],
+      );
+      final planner = RoutePlanner(
+        nodesById: {'ssh_direct': directSsh, 'cf_hop': cfHop, 'ssh_cf': cfSsh},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+      );
+      final candidates = planner.candidates(spi);
+
+      final verifiedOrder = <String>[];
+      final dialer = RouteDialer(
+        raceStagger: const Duration(milliseconds: 5),
+        verifySsh: (candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          verifiedOrder.add(candidate.destination.id);
+          if (candidate.destination.id == 'ssh_direct') {
+            throw const CloudflareAccessErr(
+              type: CloudflareAccessErrType.transport,
+              message: 'direct down',
+            );
+          }
+          return VerifiedSshHandle(
+            client: _FakeSshClient(),
+            transport: _NoopTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, verified, {required cancel}) async =>
+            SshConnection(
+              route: candidate.route,
+              destination: candidate.destination as SshNode,
+              client: verified.client,
+            ),
+      );
+
+      final context = RouteDialContext(
+        spi: spi,
+        nodesById: planner.nodesById,
+        credentialsById: planner.credentialsById,
+        unattended: NonInteractiveSsh(),
+        dialers: NodeDialerRegistry(hasCloudflareToken: (_) => false),
+      );
+      final res = await dialer.dial(
+        candidates,
+        context: context,
+        mode: DialMode.race,
+      );
+      expect(res.connection.route.nodeId, 'ssh_cf');
+      // Fast direct route starts first; slow-start Cloudflare route launches second.
+      expect(verifiedOrder, ['ssh_direct', 'ssh_cf']);
+    });
+  });
+}
+
+final class _FakeSshClient implements SSHClient {
+  @override
+  void close() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _NoopTransport implements RouteTransport {
+  @override
+  Future<void> closeWrite() async {}
+
+  @override
+  void destroy() {}
+
+  @override
+  Future<void> get done => Future.value();
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  bool get halfClose => false;
+
+  @override
+  String? get remoteIp => null;
+
+  @override
+  StreamSink<List<int>> get sink => StreamController<List<int>>().sink;
+
+  @override
+  Stream<Uint8List> get stream => const Stream.empty();
+}
