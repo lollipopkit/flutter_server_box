@@ -8514,4 +8514,49 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get resolved => 'Решено';
+
+  @override
+  String get termTitleFormat => 'Формат заголовка терминала';
+
+  @override
+  String get termTitleFormatVars => 'Переменные';
+
+  @override
+  String get termTitleFormatPresets => 'Шаблоны';
+
+  @override
+  String get termTitleVarDir => 'Краткий путь';
+
+  @override
+  String get termTitleVarFullDir => 'Полный путь';
+
+  @override
+  String get termTitleVarBin => 'Программа';
+
+  @override
+  String get termTitleVarOsc => 'Заголовок OSC';
+
+  @override
+  String get termTitleVarServer => 'Сервер';
+
+  @override
+  String get termTitleVarProto => 'Протокол';
+
+  @override
+  String get termTitleModeBlocks => 'Блоки';
+
+  @override
+  String get termTitleModeTemplate => 'Шаблон';
+
+  @override
+  String get termTitleOrder => 'Порядок';
+
+  @override
+  String get termTitleSeparator => 'Разделитель';
+
+  @override
+  String get termTitleSepSpace => 'Пробел';
+
+  @override
+  String get termTitleEmptyTrack => 'Нажмите на поля ниже, чтобы добавить';
 }

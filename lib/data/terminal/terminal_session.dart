@@ -34,8 +34,10 @@ import 'package:server_box/data/terminal/terminal_output_buffer.dart';
 import 'package:server_box/data/terminal/terminal_platform.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
+import 'package:server_box/data/terminal/terminal_title.dart';
 import 'package:server_box/data/terminal/tmux/terminal_tmux_state.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_shell_session.dart';
+import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
 import 'package:xterm_plus/core.dart';
 import 'package:xterm_plus/ui.dart' show TerminalPredictionOverlay;
 
@@ -135,6 +137,8 @@ class TerminalSession {
   }) {
     terminal.onPrivateOSC = _handlePrivateOSC;
     terminal.onStatus = _handleTerminalStatus;
+    terminal.onTitleChange = _handleTitleChange;
+    tmux.activePaneMeta.addListener(_handleTmuxPaneMetaChanged);
     colorScheme.addListener(_syncColorScheme);
   }
 
@@ -177,6 +181,48 @@ class TerminalSession {
   /// What the programs in this terminal report about themselves. Outlives a
   /// reconnect: a tmux pane's programs are still running behind it.
   final status = TerminalStatus();
+
+  /// Notifies listeners whenever [terminalTitle] (OSC 0/2) or
+  /// [workingDirectory] (OSC 7) changes.
+  Listenable get titleMeta => _titleMeta;
+  final _titleMeta = _TerminalTitleMeta();
+
+  /// The last non-empty title reported by the terminal (OSC 0 / OSC 2 /
+  /// `ESC k ... ST`), or null when none has been reported for the active shell.
+  String? get terminalTitle => _terminalTitle;
+  String? _terminalTitle;
+  TmuxPaneId? _lastTmuxPaneId;
+  bool _disposed = false;
+
+  void _handleTitleChange(String raw) {
+    if (_disposed) return;
+    final cleaned = TerminalTitleFormat.sanitizeText(raw, maxLength: 256);
+    final next = cleaned.isEmpty ? null : cleaned;
+    if (_terminalTitle == next) return;
+    _terminalTitle = next;
+    _titleMeta.bump();
+  }
+
+  void _handleTmuxPaneMetaChanged() {
+    if (_disposed) return;
+    final paneId = tmux.activePaneId;
+    if (paneId != _lastTmuxPaneId) {
+      _lastTmuxPaneId = paneId;
+      _workingDirectory = null;
+      _terminalTitle = null;
+      _osc7Host = null;
+    }
+    _titleMeta.bump();
+  }
+
+  void _clearTitleSignals() {
+    if (_disposed) return;
+    final changed = _workingDirectory != null || _terminalTitle != null;
+    _workingDirectory = null;
+    _terminalTitle = null;
+    _osc7Host = null;
+    if (changed) _titleMeta.bump();
+  }
 
   /// The live tmux control client and restore metadata owned by this session.
   final tmux = TerminalTmuxState();
@@ -717,8 +763,7 @@ class TerminalSession {
       _lastOpenSize = (openWidth, openHeight);
       // A new shell: where the last one was says nothing about it.
       _shellOpenedAt = DateTime.now();
-      _workingDirectory = null;
-      _osc7Host = null;
+      _clearTitleSignals();
     }
     return shell;
   }
@@ -787,7 +832,16 @@ class TerminalSession {
     if (uri == null || uri.scheme != 'file') return null;
     if (!uri.path.startsWith('/')) return null;
     // Decoded: the shells percent-encode what a URL cannot hold (a space).
-    return (host: uri.host, path: Uri.decodeComponent(uri.path));
+    // Preserve exact filesystem path for callers like SFTP file browser;
+    // display-layer sanitization happens in TerminalTitleFormat.format.
+    final String decoded;
+    try {
+      decoded = Uri.decodeComponent(uri.path);
+    } on ArgumentError {
+      return null;
+    }
+    if (!decoded.startsWith('/') || decoded.contains('\x00')) return null;
+    return (host: uri.host, path: decoded);
   }
 
   void _handlePrivateOSC(String code, List<String> args) {
@@ -797,7 +851,11 @@ class TerminalSession {
       final host = _osc7Host ??= report.host;
       // Another host: the directory there is not this server's, and where
       // this shell is stays unknown until it reports again.
-      _workingDirectory = report.host == host ? report.path : null;
+      final nextDir = report.host == host ? report.path : null;
+      if (_workingDirectory != nextDir) {
+        _workingDirectory = nextDir;
+        _titleMeta.bump();
+      }
       return;
     }
     // Selection and payload; base64 has no `;`, so more fields are malformed.
@@ -866,6 +924,7 @@ class TerminalSession {
 
     // Whatever ran in the terminal before has exited; a tmux pane has not.
     status.shell.processExited();
+    _clearTitleSignals();
     _detachMoshCallbacks();
     if (session is TmuxControlShellSession) {
       session
@@ -1079,10 +1138,18 @@ class TerminalSession {
   /// for the end of the session ([close]): a page showing a session its tab
   /// holds leaves it running, output and tmux client included.
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    terminal.onTitleChange = null;
+    terminal.onPrivateOSC = null;
+    terminal.onStatus = null;
+    tmux.activePaneMeta.removeListener(_handleTmuxPaneMetaChanged);
     colorScheme.removeListener(_syncColorScheme);
     _flushTimer?.cancel();
     _flushTimer = null;
     _cancelOutputSubscriptions();
+    status.dispose();
+    _titleMeta.dispose();
     unawaited(tmux.disposeClient());
   }
 
@@ -1296,4 +1363,8 @@ class TerminalSession {
       _flush(scheduleNext: false);
     }
   }
+}
+
+final class _TerminalTitleMeta extends ChangeNotifier {
+  void bump() => notifyListeners();
 }

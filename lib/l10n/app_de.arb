@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "Adresse & Zugangsdaten jedes Servers behalten",
   "routeBatchAppliedCount": "{count, plural, =1{Routen auf 1 Server angewendet} other{Routen auf {count} Server angewendet}}",
   "routeBatchSkippedCount": "{count, plural, =1{1 Server übersprungen} other{{count} Server übersprungen}}",
-  "resolved": "Behoben"
+  "resolved": "Behoben",
+  "termTitleFormat": "Terminaltitel-Format",
+  "termTitleFormatVars": "Variablen",
+  "termTitleFormatPresets": "Vorlagen",
+  "termTitleVarDir": "Kurzer Pfad",
+  "termTitleVarFullDir": "Voller Pfad",
+  "termTitleVarBin": "Programm",
+  "termTitleVarOsc": "OSC-Titel",
+  "termTitleVarServer": "Server",
+  "termTitleVarProto": "Protokoll",
+  "termTitleModeBlocks": "Blöcke",
+  "termTitleModeTemplate": "Vorlage",
+  "termTitleOrder": "Reihenfolge",
+  "termTitleSeparator": "Trennzeichen",
+  "termTitleSepSpace": "Leerzeichen",
+  "termTitleEmptyTrack": "Felder unten zum Hinzufügen antippen"
 }

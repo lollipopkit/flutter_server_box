@@ -8454,4 +8454,49 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get resolved => 'Resolved';
+
+  @override
+  String get termTitleFormat => 'Terminal title format';
+
+  @override
+  String get termTitleFormatVars => 'Variables';
+
+  @override
+  String get termTitleFormatPresets => 'Presets';
+
+  @override
+  String get termTitleVarDir => 'Short dir';
+
+  @override
+  String get termTitleVarFullDir => 'Full dir';
+
+  @override
+  String get termTitleVarBin => 'Binary';
+
+  @override
+  String get termTitleVarOsc => 'OSC title';
+
+  @override
+  String get termTitleVarServer => 'Server';
+
+  @override
+  String get termTitleVarProto => 'Protocol';
+
+  @override
+  String get termTitleModeBlocks => 'Blocks';
+
+  @override
+  String get termTitleModeTemplate => 'Template';
+
+  @override
+  String get termTitleOrder => 'Order';
+
+  @override
+  String get termTitleSeparator => 'Separator';
+
+  @override
+  String get termTitleSepSpace => 'Space';
+
+  @override
+  String get termTitleEmptyTrack => 'Tap fields below to add';
 }

@@ -13,7 +13,13 @@ import 'package:xterm_plus/core.dart';
 /// they go when the pane closes.
 final class TerminalStatus extends ChangeNotifier {
   TerminalStatus() {
-    shell.addListener(notifyListeners);
+    shell.addListener(_onChildChanged);
+  }
+
+  bool _suppressNotify = false;
+
+  void _onChildChanged() {
+    if (!_suppressNotify) notifyListeners();
   }
 
   /// The terminal's own records, when no tmux client runs in it.
@@ -32,6 +38,57 @@ final class TerminalStatus extends ChangeNotifier {
   bool get hasReports => [shell, ..._panes.values].any(
     (records) => records.records.isNotEmpty || records.progress != null,
   );
+
+  /// Total number of active program reports and OSC 9;4 progress bars across
+  /// the shell and every tmux pane, matching the rows shown in the status sheet.
+  int get reportCount {
+    var count = 0;
+    for (final records in [shell, ..._panes.values]) {
+      count += records.records.length;
+      if (records.progress != null) count++;
+    }
+    return count;
+  }
+
+  /// Number of persistent (`done` / `error`) records across the shell and
+  /// every tmux pane.
+  int get persistentReportCount {
+    var count = 0;
+    for (final records in [shell, ..._panes.values]) {
+      for (final record in records.records) {
+        if (record.state.persists) count++;
+      }
+    }
+    return count;
+  }
+
+  /// Dismisses all persistent (`done` / `error`) records across the shell and
+  /// every tmux pane, emitting a single change notification.
+  void dismissAllPersistent() {
+    var changed = false;
+    _suppressNotify = true;
+    try {
+      for (final record in shell.records.toList()) {
+        if (record.state.persists) {
+          dismiss(record.id);
+          changed = true;
+        }
+      }
+      for (final paneId in _panes.keys.toList()) {
+        final records = _panes[paneId];
+        if (records == null) continue;
+        for (final record in records.records.toList()) {
+          if (record.state.persists) {
+            dismiss(record.id, pane: paneId);
+            changed = true;
+          }
+        }
+      }
+    } finally {
+      _suppressNotify = false;
+    }
+    if (changed) notifyListeners();
+  }
 
   /// Every record as plain lines, for a reader that is not a person: the
   /// Agent. Empty when nothing is reported. The text in it is the programs'
@@ -93,30 +150,59 @@ final class TerminalStatus extends ChangeNotifier {
   /// What to say about the session: its most urgent state, the record saying
   /// so (the most recently reported, among equals) and how far along it is.
   /// Null when nothing reports a state.
-  TerminalStatusHeadline? get headline =>
-      _headline([shell, ..._panes.values]);
+  TerminalStatusHeadline? get headline => _headlineWithOwner([
+    (pane: null, records: shell),
+    for (final entry in _panes.entries) (pane: entry.key, records: entry.value),
+  ]);
 
   /// [headline] of [panes] alone, such as the panes of one tmux window.
   TerminalStatusHeadline? headlineOf(Iterable<TmuxPaneId> panes) =>
-      _headline(panes.map((id) => _panes[id]).nonNulls.toList());
+      _headlineWithOwner([
+        for (final id in panes)
+          if (_panes[id] case final records?) (pane: id, records: records),
+      ]);
 
-  static TerminalStatusHeadline? _headline(List<ProgramStatusRecords> all) {
-    final state = _mostUrgent(all);
+  static TerminalStatusHeadline? _headlineWithOwner(
+    List<({TmuxPaneId? pane, ProgramStatusRecords records})> all,
+  ) {
+    final state = _mostUrgent(all.map((e) => e.records));
     if (state == null) return null;
-    ProgramStatusReport? report;
+    ProgramStatusRecord? matchedRecord;
+    ProgramStatusRecords? matchedOwner;
+    TmuxPaneId? matchedPane;
     TerminalProgress? bar;
-    for (final records in all) {
-      for (final record in records.records) {
-        if (record.state == state) report = record.report;
+    for (final entry in all) {
+      for (final record in entry.records.records) {
+        if (record.state == state) {
+          matchedRecord = record;
+          matchedOwner = entry.records;
+          matchedPane = entry.pane;
+        }
       }
-      bar ??= records.progress;
+      final progress = entry.records.progress;
+      if (progress != null && _progressProgramState(progress) == state) {
+        bar = progress;
+      }
     }
+    final report = matchedRecord?.report;
     return TerminalStatusHeadline(
       state: state,
       report: report,
+      app: matchedRecord != null ? matchedOwner?.appOf(matchedRecord) : null,
+      recordId: matchedRecord?.id,
+      pane: matchedPane,
       progress: report?.progress ?? (report == null ? bar?.percent : null),
     );
   }
+
+  static ProgramState _progressProgramState(TerminalProgress progress) =>
+      switch (progress.state) {
+        TerminalProgressState.error => ProgramState.error,
+        TerminalProgressState.paused => ProgramState.blocked,
+        TerminalProgressState.normal ||
+        TerminalProgressState.indeterminate ||
+        null => ProgramState.working,
+      };
 
   void applyPane(TmuxPaneId id, TerminalStatusEvent event) {
     final existing = _panes[id];
@@ -127,8 +213,8 @@ final class TerminalStatus extends ChangeNotifier {
     }
     final records = ProgramStatusRecords()..apply(event);
     if (records.isEmpty) return;
-    _panes[id] = records..addListener(notifyListeners);
-    notifyListeners();
+    _panes[id] = records..addListener(_onChildChanged);
+    _onChildChanged();
   }
 
   /// Drops the records of every pane not in [live]: those panes have closed.
@@ -137,9 +223,9 @@ final class TerminalStatus extends ChangeNotifier {
     final gone = _panes.keys.where((id) => !keep.contains(id)).toList();
     if (gone.isEmpty) return;
     for (final id in gone) {
-      _panes.remove(id)!.removeListener(notifyListeners);
+      _panes.remove(id)!.removeListener(_onChildChanged);
     }
-    notifyListeners();
+    _onChildChanged();
   }
 
   /// No tmux client runs any more: nothing would update or close its panes'
@@ -147,7 +233,7 @@ final class TerminalStatus extends ChangeNotifier {
   void clearPanes() => retainPanes(const []);
 
   void _removePane(TmuxPaneId id) {
-    _panes.remove(id)?.removeListener(notifyListeners);
+    _panes.remove(id)?.removeListener(_onChildChanged);
   }
 
   static ProgramState? _mostUrgent(Iterable<ProgramStatusRecords> records) {
@@ -163,9 +249,9 @@ final class TerminalStatus extends ChangeNotifier {
 
   @override
   void dispose() {
-    shell.removeListener(notifyListeners);
+    shell.removeListener(_onChildChanged);
     for (final records in _panes.values) {
-      records.removeListener(notifyListeners);
+      records.removeListener(_onChildChanged);
     }
     _panes.clear();
     super.dispose();
@@ -177,6 +263,9 @@ final class TerminalStatusHeadline {
   const TerminalStatusHeadline({
     required this.state,
     this.report,
+    this.app,
+    this.recordId,
+    this.pane,
     this.progress,
   });
 
@@ -184,6 +273,15 @@ final class TerminalStatusHeadline {
 
   /// Null when only an OSC 9;4 progress bar says it.
   final ProgramStatusReport? report;
+
+  /// Resolved app name (including inherited parent `app`) for [report].
+  final String? app;
+
+  /// Path identifier of the record backing [report], for one-tap dismissal.
+  final List<String>? recordId;
+
+  /// Tmux pane owning [recordId], or null when owned by the shell itself.
+  final TmuxPaneId? pane;
 
   /// 0–100, or null when unknown.
   final int? progress;

@@ -112,6 +112,15 @@ extension TerminalStatusHeadlineUi on TerminalStatusHeadline {
     ProgramState.idle => l10n.programIdle,
   };
 
+  /// Compact state label for the terminal AppBar second line: shows just the
+  /// percentage (`78%`) while working with determinate progress.
+  String get compactStateLabel {
+    if (state == ProgramState.working && progress != null) {
+      return '$progress%';
+    }
+    return stateLabel;
+  }
+
   /// One line: the record's title, the state and progress, and its message.
   String describe() {
     final progress = this.progress;

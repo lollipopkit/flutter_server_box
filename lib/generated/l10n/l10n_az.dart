@@ -8448,4 +8448,50 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get resolved => 'Həll edildi';
+
+  @override
+  String get termTitleFormat => 'Terminal başlığı formatı';
+
+  @override
+  String get termTitleFormatVars => 'Dəyişənlər';
+
+  @override
+  String get termTitleFormatPresets => 'Şablonlar';
+
+  @override
+  String get termTitleVarDir => 'Qısa qovluq';
+
+  @override
+  String get termTitleVarFullDir => 'Tam yol';
+
+  @override
+  String get termTitleVarBin => 'Proqram';
+
+  @override
+  String get termTitleVarOsc => 'OSC başlığı';
+
+  @override
+  String get termTitleVarServer => 'Server';
+
+  @override
+  String get termTitleVarProto => 'Protokol';
+
+  @override
+  String get termTitleModeBlocks => 'Bloklar';
+
+  @override
+  String get termTitleModeTemplate => 'Şablon';
+
+  @override
+  String get termTitleOrder => 'Sıra';
+
+  @override
+  String get termTitleSeparator => 'Ayırıcı';
+
+  @override
+  String get termTitleSepSpace => 'Boşluq';
+
+  @override
+  String get termTitleEmptyTrack =>
+      'Əlavə etmək üçün aşağıdakı sahələrə toxunun';
 }

@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "各サーバーのアドレスと認証情報を保持",
   "routeBatchAppliedCount": "{count, plural, other{{count}台のサーバーにルートを適用しました}}",
   "routeBatchSkippedCount": "{count, plural, other{{count}台のサーバーをスキップしました}}",
-  "resolved": "解決済み"
+  "resolved": "解決済み",
+  "termTitleFormat": "ターミナルタイトル形式",
+  "termTitleFormatVars": "変数",
+  "termTitleFormatPresets": "プリセット",
+  "termTitleVarDir": "短縮ディレクトリ",
+  "termTitleVarFullDir": "フルパス",
+  "termTitleVarBin": "実行ファイル",
+  "termTitleVarOsc": "OSC タイトル",
+  "termTitleVarServer": "サーバー",
+  "termTitleVarProto": "プロトコル",
+  "termTitleModeBlocks": "ブロック",
+  "termTitleModeTemplate": "テンプレート",
+  "termTitleOrder": "順序",
+  "termTitleSeparator": "区切り",
+  "termTitleSepSpace": "スペース",
+  "termTitleEmptyTrack": "下の項目をタップして追加"
 }

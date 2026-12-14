@@ -4,9 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
-import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/app/tag_entry.dart';
@@ -21,13 +19,15 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
+import 'package:server_box/data/terminal/terminal_title.dart';
 import 'package:server_box/view/agent/screen.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/present_server.dart';
+import 'package:server_box/view/page/ssh/widget/terminal_header.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_dot.dart';
-import 'package:server_box/view/page/ssh/widget/terminal_status_sheet.dart';
+import 'package:server_box/view/page/ssh/widget/terminal_title_format_sheet.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/marked_title.dart';
@@ -127,19 +127,26 @@ class _SshSession {
   bool get isReadyForHandOff => pageKey.currentState?.isReadyForHandOff ?? false;
 
   /// Short transport/mode badge for headers, rail rows, and session cards.
-  String get protocolLabel {
-    final s = held;
-    if (s?.tmux.client != null) return 'tmux';
-    final backend = s?.backend;
-    if (backend is MoshShellBackend) return 'Mosh';
-    if (backend is MonitorShellBackend) return 'Monitor';
-    if (backend is LocalShellBackend ||
-        source is LocalSource ||
-        (spi != null && SpiRouteQuery.isLocalServer(spi!))) {
-      return 'Local';
-    }
-    return 'SSH';
-  }
+  String get protocolLabel => resolveTerminalProtocolLabel(
+    session: held,
+    source: source,
+    spi: spi,
+  );
+
+  /// Local shell executable path used as a fallback `{bin}` value for local
+  /// non-rootfs terminals when no foreground command is reported.
+  String? get fallbackShellPath => resolveTerminalFallbackShellPath(source);
+
+  /// Configured SSH username fallback for `~` shortening before the session
+  /// reports a connected SSH user.
+  String? get fallbackUser => resolveTerminalFallbackUser(spi);
+
+  /// Live signals used for formatting the AppBar title and preview sheet.
+  TerminalTitleSignals get titleSignals => resolveTerminalTitleSignals(
+    held,
+    fallbackUser: fallbackUser,
+    fallbackShellPath: fallbackShellPath,
+  );
 
   /// Accent color for [protocolLabel], or null for neutral chip styling.
   Color? protocolColor(ColorScheme scheme) =>
@@ -280,6 +287,11 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
   /// Cached listenable for the server pickers so rebuilds do not churn
   /// listener subscriptions in `didUpdateWidget`.
   late final _pickerVersion = Listenable.merge([_sortVersion, _search]);
+
+  /// Cached listenable for the narrow launchpad [SessionTabBar].
+  late final _tabBarVersion = Listenable.merge([_sessions, _sortVersion]);
+
+  double _headerDragDelta = 0;
 
   /// Active server tag filter shared between the wide rail and the launchpad.
   final _tag = ValueNotifier<String>(TagSwitcher.kDefaultTag);
@@ -428,10 +440,11 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
           builder: (_, tab) => tab.data.page,
         );
 
+        final showSessionBar = split || _sessions.index > 0;
         return Scaffold(
-          appBar: split
-              ? _sessionBar
-              : (wide && _sessions.index == 0)
+          appBar: showSessionBar
+              ? _buildSessionAppBar(wide: split)
+              : wide
               ? _launchpadBar
               : _tabBar,
           // Keep the same Column tree across split/narrow transitions so
@@ -439,13 +452,13 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
           // unmounted when resizing across the breakpoint.
           body: Column(
             children: [
-              if (!split && _sessions.index > 0)
-                _QuickSessionStrip(
+              Expanded(child: tabsView),
+              if (!split && _sessions.index > 0 && _sessions.tabs.length >= 2)
+                _BottomSessionDock(
                   sessions: _sessions,
                   onSelect: _sessions.select,
                   onOpenLaunchpad: () => _sessions.select(0),
                 ),
-              Expanded(child: tabsView),
             ],
           ),
         );
@@ -454,9 +467,8 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
   }
 
   PreferredSizeWidget get _tabBar {
-    final reader = MediaQuery.accessibleNavigationOf(context);
     return PreferredSizeListenBuilder(
-      listenable: Listenable.merge([_sessions, _sortVersion]),
+      listenable: _tabBarVersion,
       preferSize: const Size.fromHeight(SessionTabBar.height),
       builder: () => SessionTabBar(
         names: _sessions.names,
@@ -466,14 +478,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
         onClose: _confirmClose,
         detailOf: _sessionAddr,
         leadingOf: _sessions.statusOf,
-        sessionActions: _serverActions(textView: reader, onBar: true),
-        sessionMenu: reader
-            ? null
-            : () => [
-                if (_sessions.current case final cur?)
-                  _textViewMenuItemFor(cur),
-              ],
-        sessionMenuActions: _serverActions(textView: reader, onBar: false),
+        sessionActions: const [],
         leadingActions: [_sortAction, _searchAction, _settingsAction],
         search: _search,
       ),
@@ -523,159 +528,172 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     );
   }
 
-  PreferredSizeWidget get _sessionBar {
+  PreferredSizeWidget _buildSessionAppBar({required bool wide}) {
     final reader = MediaQuery.accessibleNavigationOf(context);
     return PreferredSizeListenBuilder(
       listenable: _sessions,
       preferSize: const Size.fromHeight(
-        CustomAppBar.appBarHeight + Hairline.thickness,
+        CustomAppBar.appBarHeight + TerminalHeaderProgressHairline.height,
       ),
       builder: () {
         final current = _sessions.current;
-        final hairline = Hairline.color(context);
-        final divider = PreferredSize(
-          preferredSize: const Size.fromHeight(Hairline.thickness),
-          child: Divider(
-            height: Hairline.thickness,
-            thickness: Hairline.thickness,
-            color: hairline,
-          ),
-        );
         if (current == null) {
+          final hairline = Hairline.color(context);
           return CustomAppBar(
             title: Text(
               libL10n.terminal,
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
             actions: [_settingsAction.button(), const SizedBox(width: 7)],
-            bottom: divider,
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(
+                TerminalHeaderProgressHairline.height,
+              ),
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Divider(
+                  height: Hairline.thickness,
+                  thickness: Hairline.thickness,
+                  color: hairline,
+                ),
+              ),
+            ),
           );
         }
 
-        final primary = _wideBarActions(textView: reader);
-        return CustomAppBar(
-          title: _WideSessionTitle(tab: current),
+        final primary = _sessionBarActions(
+          current,
+          wide: wide,
+          textView: reader,
+        );
+        final bar = CustomAppBar(
+          title: TerminalHeaderTitle(
+            session: current.data.session,
+            lifecycle: current.data.lifecycle,
+            serverName: current.name,
+            protocolLabel: () => current.data.protocolLabel,
+            fallbackUser: () => current.data.fallbackUser,
+            fallbackShellPath: current.data.fallbackShellPath,
+            trailingBadge: wide
+                ? (scheme) => _ProtoPill(
+                    label: current.data.protocolLabel,
+                    color: current.data.protocolColor(scheme),
+                  )
+                : null,
+            onTapTitle: wide ? null : _showSessionSwitcherSheet,
+            paneLabel: (pane) =>
+                current.data.pageKey.currentState?.tmuxPaneLabel(pane),
+          ),
           actions: [
             for (final action in primary) action.button(),
             ContextMenuButton(
               tooltip: libL10n.more,
-              actions: () =>
-                  _wideOverflowMenu(current, includeTextView: !reader),
+              actions: () => _sessionOverflowMenu(
+                current,
+                wide: wide,
+                includeTextView: !reader,
+              ),
             ),
             const SizedBox(width: 7),
           ],
-          bottom: divider,
+          bottom: TerminalHeaderProgressHairline(
+            session: current.data.session,
+          ),
+        );
+        if (wide) return bar;
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: (_) => _headerDragDelta = 0,
+          onHorizontalDragUpdate: (d) => _headerDragDelta += d.delta.dx,
+          onHorizontalDragEnd: _onSessionHeaderSwipe,
+          onHorizontalDragCancel: () => _headerDragDelta = 0,
+          child: bar,
         );
       },
     );
   }
-}
 
-/// Active session title for the wide desktop header: shows a second line at
-/// rest for program status, local shells, and Linux userland; hides private
-/// remote server addresses until hovered.
-final class _WideSessionTitle extends StatelessWidget {
-  const _WideSessionTitle({required this.tab});
+  void _onSessionHeaderSwipe(DragEndDetails details) {
+    final delta = _headerDragDelta;
+    _headerDragDelta = 0;
+    if (_sessions.tabs.length <= 1) return;
+    final velocity = details.primaryVelocity ?? 0;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final dir = rtl ? -1 : 1;
+    final signedVelocity = velocity * dir;
+    final signedDelta = delta * dir;
+    final goNext = signedVelocity < -250 || signedDelta <= -48;
+    final goPrev = signedVelocity > 250 || signedDelta >= 48;
+    final idx = _sessions.index;
+    if (goNext && idx < _sessions.tabs.length) {
+      _sessions.select(idx + 1);
+    } else if (goPrev && idx > 1) {
+      _sessions.select(idx - 1);
+    }
+  }
 
-  final SessionTab<_SshSession> tab;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenBuilder(
-      listenable: Listenable.merge([tab.data.session, tab.data.lifecycle]),
-      builder: () {
-        final session = tab.data.session.value;
-        Widget buildContent() {
-          final scheme = Theme.of(context).colorScheme;
-          final dark = scheme.brightness == Brightness.dark;
-          final liveColor = tab.data.isLive
-              ? (dark ? const Color(0xFF34D399) : const Color(0xFF15803D))
-              : scheme.error;
-          final proto = tab.data.protocolLabel;
-          final protoColor = tab.data.protocolColor(scheme);
-          final sub = tab.data.subtitleOf(scheme);
-          final scale = MediaQuery.textScalerOf(context).scale(1);
-          final canShowSub = sub != null && scale <= 1.35;
-          final duration = context.motion(Durations.short3);
-
-          return Hover(
-            builder: (hovered) {
-              final showSub = canShowSub && (!sub.isPrivate || hovered);
-              return Row(
-                children: [
-                  TerminalStatusDot(
-                    tab.data.session,
-                    idle: SideMarkDot(color: liveColor, ringed: false),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                tab.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.2,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            _ProtoPill(label: proto, color: protoColor),
-                          ],
-                        ),
-                        AnimatedSize(
-                          duration: duration,
-                          curve: Curves.easeOutCubic,
-                          alignment: AlignmentDirectional.topStart,
-                          child: showSub
-                              ? Text(
-                                  sub.text,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: UIs.text11Grey.copyWith(
-                                    color: sub.color,
-                                    fontFamily: sub.mono ? 'monospace' : null,
-                                    fontWeight: sub.color != null
-                                        ? FontWeight.w500
-                                        : null,
-                                    height: 1.15,
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          );
-        }
-
-        if (session == null) return buildContent();
-        return ListenBuilder(
-          listenable: Listenable.merge([session.status, session.tmux]),
-          builder: buildContent,
-        );
-      },
+  Future<void> _showSessionSwitcherSheet() async {
+    final tabs = List<SessionTab<_SshSession>>.of(_sessions.tabs);
+    if (tabs.isEmpty) return;
+    final result = await showRowsSheet<({String? id, bool close})>(
+      context,
+      title: libL10n.terminal,
+      rows: (ctx) => [
+        for (var i = 0; i < tabs.length; i++)
+          () {
+            final tab = tabs[i];
+            final selected = _sessions.current?.id == tab.id;
+            final signals = tab.data.titleSignals;
+            final formatted = TerminalTitleFormat.format(
+              template: Stores.setting.termTitleFormat.fetch(),
+              serverName: tab.name,
+              protocol: tab.data.protocolLabel,
+              workingDir: signals.workingDir,
+              userName: signals.userName,
+              binaryName: signals.binaryName,
+              oscTitle: signals.oscTitle,
+            );
+            final sub =
+                tab.data.publicDetail ??
+                (formatted != tab.name ? formatted : null);
+            return SheetChoiceTile(
+              leading: _sessions.statusOf(i + 1),
+              title: tab.name,
+              subtitle: sub,
+              selected: selected,
+              action: IconButton(
+                icon: const Icon(Icons.close, size: 18),
+                tooltip: libL10n.close,
+                onPressed: () =>
+                    Navigator.of(ctx).pop((id: tab.id, close: true)),
+              ),
+              onTap: () => Navigator.of(ctx).pop((id: tab.id, close: false)),
+            );
+          }(),
+        SheetChoiceTile(
+          icon: Icons.add,
+          title: libL10n.select,
+          selected: false,
+          onTap: () => Navigator.of(ctx).pop((id: null, close: false)),
+        ),
+      ],
     );
+    if (result == null || !mounted) return;
+    if (result.id == null) {
+      _sessions.select(0);
+    } else if (result.close) {
+      await _confirmCloseById(result.id!);
+    } else {
+      _reveal(result.id!);
+    }
   }
 }
 
-/// Compact 1-tap horizontal session switcher shown below the narrow `SessionTabBar`
-/// while a terminal is active so switching between live sessions stays one tap away
-/// and the launchpad trigger remains pinned at the trailing edge.
-final class _QuickSessionStrip extends StatelessWidget {
-  const _QuickSessionStrip({
+/// Thumb-zone horizontal session switcher anchored at the bottom of the narrow
+/// terminal view when two or more sessions are open, collapsing completely for
+/// a single session or while the software keyboard is open.
+final class _BottomSessionDock extends StatelessWidget {
+  const _BottomSessionDock({
     required this.sessions,
     required this.onSelect,
     required this.onOpenLaunchpad,
@@ -687,133 +705,145 @@ final class _QuickSessionStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+      return const SizedBox.shrink();
+    }
     final scheme = Theme.of(context).colorScheme;
     final hairline = Hairline.color(context);
     final textHeight = MediaQuery.textScalerOf(context).scale(16);
-    final barHeight = (textHeight + 24).clamp(40.0, 56.0);
+    final barHeight = (textHeight + 20).clamp(36.0, 52.0);
     return sessions.listenSessions(() {
       final tabs = sessions.tabs;
-      if (tabs.isEmpty) return const SizedBox.shrink();
+      if (tabs.length < 2) return const SizedBox.shrink();
       return DecoratedBox(
+        key: const ValueKey('bottom-session-dock'),
         decoration: BoxDecoration(
           color: scheme.surfaceContainerLow,
           border: Border(
-            bottom: BorderSide(color: hairline, width: Hairline.thickness),
+            top: BorderSide(color: hairline, width: Hairline.thickness),
           ),
         ),
-        child: SizedBox(
-          height: barHeight,
-          child: Row(
-            children: [
-              Expanded(
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  itemCount: tabs.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 6),
-                  itemBuilder: (context, i) {
-                    final tab = tabs[i];
-                    final selected = sessions.index == i + 1;
-                    final dark = scheme.brightness == Brightness.dark;
-                    final liveColor = tab.data.isLive
-                        ? (dark
-                              ? const Color(0xFF34D399)
-                              : const Color(0xFF15803D))
-                        : scheme.error;
-                    return Semantics(
-                      button: true,
-                      selected: selected,
-                      child: Material(
-                        key: ValueKey('strip-${tab.id}'),
-                        color: selected
-                            ? scheme.primaryContainer
-                            : Theme.of(context).cardColor,
-                        shape: StadiumBorder(
-                          side: selected
-                              ? BorderSide.none
-                              : BorderSide(
-                                  color: hairline,
-                                  width: Hairline.thickness,
-                                ),
-                        ),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => onSelect(i + 1),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                TerminalStatusDot(
-                                  tab.data.session,
-                                  idle: SideMarkDot(
-                                    color: liveColor,
-                                    ringed: false,
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: barHeight,
+            child: Row(
+              children: [
+                Expanded(
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    itemCount: tabs.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 6),
+                    itemBuilder: (context, i) {
+                      final tab = tabs[i];
+                      final selected = sessions.index == i + 1;
+                      final dark = scheme.brightness == Brightness.dark;
+                      final liveColor = tab.data.isLive
+                          ? (dark
+                                ? const Color(0xFF34D399)
+                                : const Color(0xFF15803D))
+                          : scheme.error;
+                      return Semantics(
+                        button: true,
+                        selected: selected,
+                        child: Material(
+                          key: ValueKey('strip-${tab.id}'),
+                          color: selected
+                              ? scheme.primaryContainer
+                              : Theme.of(context).cardColor,
+                          shape: StadiumBorder(
+                            side: selected
+                                ? BorderSide.none
+                                : BorderSide(
+                                    color: hairline,
+                                    width: Hairline.thickness,
                                   ),
-                                ),
-                                const SizedBox(width: 6),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 132,
-                                  ),
-                                  child: Text(
-                                    tab.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: UIs.text12.copyWith(
-                                      color: selected
-                                          ? scheme.onPrimaryContainer
-                                          : scheme.onSurfaceVariant,
-                                      fontWeight: selected
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => onSelect(i + 1),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  TerminalStatusDot(
+                                    tab.data.session,
+                                    idle: SideMarkDot(
+                                      color: liveColor,
+                                      ringed: false,
                                     ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 6),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 132,
+                                    ),
+                                    child: Text(
+                                      tab.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: UIs.text12.copyWith(
+                                        color: selected
+                                            ? scheme.onPrimaryContainer
+                                            : scheme.onSurfaceVariant,
+                                        fontWeight: selected
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
-              ),
-              VerticalDivider(
-                width: Hairline.thickness,
-                thickness: Hairline.thickness,
-                indent: 8,
-                endIndent: 8,
-                color: hairline,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                child: Tooltip(
-                  message: libL10n.select,
-                  child: Semantics(
-                    button: true,
-                    label: libL10n.select,
-                    child: Material(
-                      color: Colors.transparent,
-                      shape: StadiumBorder(
-                        side: BorderSide(
-                          color: hairline,
-                          width: Hairline.thickness,
+                VerticalDivider(
+                  width: Hairline.thickness,
+                  thickness: Hairline.thickness,
+                  indent: 7,
+                  endIndent: 7,
+                  color: hairline,
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Tooltip(
+                    message: libL10n.select,
+                    child: Semantics(
+                      button: true,
+                      label: libL10n.select,
+                      child: Material(
+                        color: Colors.transparent,
+                        shape: StadiumBorder(
+                          side: BorderSide(
+                            color: hairline,
+                            width: Hairline.thickness,
+                          ),
                         ),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: onOpenLaunchpad,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Center(
-                            child: Icon(
-                              Icons.add,
-                              size: 16,
-                              color: scheme.onSurfaceVariant,
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: onOpenLaunchpad,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Center(
+                              child: Icon(
+                                Icons.add,
+                                size: 16,
+                                color: scheme.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ),
@@ -821,8 +851,8 @@ final class _QuickSessionStrip extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -956,9 +986,13 @@ extension _Sessions on _SSHTabPageState {
   void _closeTab(String id) {
     final tab = _sessions.byId(id);
     if (tab == null) return;
-    tab.data.held?.close();
+    final held = tab.data.held;
     _sessions.remove(id);
+    // Defer session disposal until after the frame unmounts the tab's page and
+    // header listeners so ChangeNotifiers (tmux/status/titleMeta) are never
+    // disposed while still observed by departing widgets.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      held?.close();
       tab.data.disposeNotifiers();
     });
   }
@@ -978,55 +1012,32 @@ extension _Actions on _SSHTabPageState {
     }
   }
 
-  List<BarAction> _serverActions({required bool textView, bool? onBar}) {
-    final current = _sessions.current;
-    if (current == null) return const [];
-    final args = current.data.page.args;
-    final onServer = args.spi != null;
-    final status = terminalStatusAction(
-      session: current.data.session,
-      paneLabel: (pane) =>
-          current.data.pageKey.currentState?.tmuxPaneLabel(pane),
-    );
-    final all = <(BarAction, bool)>[
-      (status, true),
-      if (args.canReconnect) (_reconnectAction, false),
-      if (onServer) (_agentAction, true),
-      (_snippetAction, false),
-      if (textView) (_textViewAction, true),
-      if (onServer) (_duplicateAction, false),
-      (_settingsAction, false),
-      if (onServer) (_moveActionFor(current), false),
-      (_floatAction, true),
-    ];
-    return [
-      for (final (action, bar) in all)
-        if (onBar == null || onBar == bar) action,
-    ];
-  }
-
-  /// Primary actions placed directly on the wide session header.
-  List<BarAction> _wideBarActions({required bool textView}) {
-    final current = _sessions.current;
-    if (current == null) return const [];
+  /// Primary actions placed directly on the unified session AppBar.
+  List<BarAction> _sessionBarActions(
+    SessionTab<_SshSession> current, {
+    required bool wide,
+    required bool textView,
+  }) {
     final onServer = current.data.spi != null;
-    final status = terminalStatusAction(
-      session: current.data.session,
-      paneLabel: (pane) =>
-          current.data.pageKey.currentState?.tmuxPaneLabel(pane),
-    );
     return [
-      status,
+      if (!wide && _sessions.tabs.length <= 1) _openLaunchpadAction,
       if (onServer) _agentAction,
-      _snippetAction,
+      if (wide) _snippetAction,
       if (textView) _textViewAction,
       _floatAction,
     ];
   }
 
-  /// Secondary actions grouped behind `⋮` on the wide session header.
-  List<ContextMenuAction> _wideOverflowMenu(
+  BarAction get _openLaunchpadAction => BarAction(
+    icon: Icons.add,
+    label: libL10n.select,
+    onTap: () => _sessions.select(0),
+  );
+
+  /// Secondary actions grouped behind `⋮` on the unified session AppBar.
+  List<ContextMenuAction> _sessionOverflowMenu(
     SessionTab<_SshSession> tab, {
+    required bool wide,
     required bool includeTextView,
   }) {
     final args = tab.data.page.args;
@@ -1039,6 +1050,12 @@ extension _Actions on _SSHTabPageState {
           text: l10n.reconnect,
           onTap: () => tab.data.pageKey.currentState?.reconnect(),
         ),
+      if (!wide)
+        ContextMenuAction(
+          icon: Icons.code,
+          text: libL10n.snippet,
+          onTap: () => tab.data.pageKey.currentState?.pickSnippet(),
+        ),
       if (spi != null)
         ContextMenuAction(
           icon: Icons.add,
@@ -1046,6 +1063,22 @@ extension _Actions on _SSHTabPageState {
           onTap: () => _openServer(spi, skipAutoTmux: true),
         ),
       if (includeTextView) _textViewMenuItemFor(tab),
+      ContextMenuAction(
+        icon: Icons.title,
+        text: l10n.termTitleFormat,
+        onTap: () {
+          final signals = tab.data.titleSignals;
+          showTerminalTitleFormatSheet(
+            context,
+            sampleServer: tab.name,
+            sampleProto: tab.data.protocolLabel,
+            sampleDir: signals.workingDir,
+            sampleUser: signals.userName,
+            sampleBin: signals.binaryName,
+            sampleOscTitle: signals.oscTitle,
+          );
+        },
+      ),
       if (spi != null)
         ContextMenuAction(
           icon: Icons.space_dashboard_outlined,
@@ -1115,24 +1148,6 @@ extension _Actions on _SSHTabPageState {
     onTap: () => _sessions.current?.data.pageKey.currentState?.openAgent(),
   );
 
-  BarAction get _duplicateAction => BarAction(
-    icon: Icons.add,
-    label: l10n.termNewShellHere,
-    onTap: () {
-      final spi = _sessions.current?.data.spi;
-      if (spi != null) _openServer(spi, skipAutoTmux: true);
-    },
-  );
-
-  BarAction _moveActionFor(SessionTab<_SshSession> tab) => BarAction.listen(
-    listenable: tab.data.lifecycle,
-    build: (_) => BarAction(
-      icon: Icons.space_dashboard_outlined,
-      label: l10n.workspaceMoveTo,
-      onTap: tab.data.isReadyForHandOff ? () => _moveTabToWorkspace(tab) : null,
-    ),
-  );
-
   Future<void> _moveTabToWorkspace(SessionTab<_SshSession> tab) async {
     final state = tab.data.pageKey.currentState;
     final spi = tab.data.spi;
@@ -1178,12 +1193,6 @@ extension _Actions on _SSHTabPageState {
       l10n.workspaceMoved(spi.name, ref.read(workspacesProvider).current.name),
     );
   }
-
-  BarAction get _reconnectAction => BarAction(
-    icon: Icons.refresh,
-    label: l10n.reconnect,
-    onTap: () => _sessions.current?.data.pageKey.currentState?.reconnect(),
-  );
 
   BarAction get _snippetAction => BarAction(
     icon: Icons.code,

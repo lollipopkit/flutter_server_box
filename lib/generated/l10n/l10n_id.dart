@@ -8454,4 +8454,49 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get resolved => 'Terselesaikan';
+
+  @override
+  String get termTitleFormat => 'Format judul terminal';
+
+  @override
+  String get termTitleFormatVars => 'Variabel';
+
+  @override
+  String get termTitleFormatPresets => 'Prasetel';
+
+  @override
+  String get termTitleVarDir => 'Dir. singkat';
+
+  @override
+  String get termTitleVarFullDir => 'Dir. lengkap';
+
+  @override
+  String get termTitleVarBin => 'Biner';
+
+  @override
+  String get termTitleVarOsc => 'Judul OSC';
+
+  @override
+  String get termTitleVarServer => 'Server';
+
+  @override
+  String get termTitleVarProto => 'Protokol';
+
+  @override
+  String get termTitleModeBlocks => 'Blok';
+
+  @override
+  String get termTitleModeTemplate => 'Templat';
+
+  @override
+  String get termTitleOrder => 'Urutan';
+
+  @override
+  String get termTitleSeparator => 'Pemisah';
+
+  @override
+  String get termTitleSepSpace => 'Spasi';
+
+  @override
+  String get termTitleEmptyTrack => 'Ketuk bidang di bawah untuk menambah';
 }

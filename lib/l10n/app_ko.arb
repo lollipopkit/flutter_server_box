@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "각 서버의 주소 및 자격 증명 유지",
   "routeBatchAppliedCount": "{count, plural, other{{count}개 서버에 경로를 적용했습니다}}",
   "routeBatchSkippedCount": "{count, plural, other{{count}개 서버를 건너뛰었습니다}}",
-  "resolved": "해결됨"
+  "resolved": "해결됨",
+  "termTitleFormat": "터미널 제목 형식",
+  "termTitleFormatVars": "변수",
+  "termTitleFormatPresets": "프리셋",
+  "termTitleVarDir": "축약 경로",
+  "termTitleVarFullDir": "전체 경로",
+  "termTitleVarBin": "실행 파일",
+  "termTitleVarOsc": "OSC 제목",
+  "termTitleVarServer": "서버",
+  "termTitleVarProto": "프로토콜",
+  "termTitleModeBlocks": "블록",
+  "termTitleModeTemplate": "템플릿",
+  "termTitleOrder": "순서",
+  "termTitleSeparator": "구분자",
+  "termTitleSepSpace": "공백",
+  "termTitleEmptyTrack": "아래 항목을 눌러 추가"
 }

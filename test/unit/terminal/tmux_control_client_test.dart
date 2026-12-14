@@ -509,7 +509,7 @@ void main() {
         contains(
           'list-panes -F \'#{pane_id}\t#{pane_index}\t#{pane_active}'
           '\t#{q:pane_title}\t#{q:pane_current_command}'
-          '\t#{cursor_x}\t#{cursor_y}\t#{pane_height}\'',
+          '\t#{cursor_x}\t#{cursor_y}\t#{pane_height}\t#{q:pane_current_path}\'',
         ),
       );
 
@@ -521,6 +521,7 @@ void main() {
       expect(shell.writes.indexOf("select-pane -t '%3'"), greaterThan(selectWindow));
       expect(client.snapshot!.activePaneId, TmuxPaneId('%3'));
       expect(client.snapshot!.activeWindow!.panes.last.active, isTrue);
+      expect(client.snapshot!.activePane?.currentPath, '/var/log');
       expect(shell.writes, contains("capture-pane -p -e -S -1000 -t '%3'"));
       await client.dispose();
       shell.close();
@@ -1096,14 +1097,14 @@ final class _FakeTmuxShell implements ShellSession {
     }
     if (command.startsWith('list-panes')) {
       if (activeWindowId == '@1') {
-        _result('%3\t0\t1\tlogs\tcat\t0\t0\t$paneHeight');
+        _result('%3\t0\t1\tlogs\tcat\t0\t0\t$paneHeight\t/var/log');
       } else if (splitPanes) {
         _result(
-          '%0\t0\t${activePaneId == '%0' ? 1 : 0}\tshell\tzsh\t5\t2\t$paneHeight\n'
-          '%3\t1\t${activePaneId == '%3' ? 1 : 0}\tlogs\tcat\t0\t0\t$paneHeight',
+          '%0\t0\t${activePaneId == '%0' ? 1 : 0}\tshell\tzsh\t5\t2\t$paneHeight\t/home/ops/proj\n'
+          '%3\t1\t${activePaneId == '%3' ? 1 : 0}\tlogs\tcat\t0\t0\t$paneHeight\t/var/log',
         );
       } else {
-        _result('$activePaneId\t0\t1\tshell\tzsh\t5\t2\t$paneHeight');
+        _result('$activePaneId\t0\t1\tshell\tzsh\t5\t2\t$paneHeight\t/home/ops/proj');
       }
       return;
     }
