@@ -8069,7 +8069,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get termTitleEmptyTrack => '点选下方字段添加';
 
   @override
-  String get sshRouteCloudflare => 'Cloudflare Access';
+  String get sshRouteCloudflare => 'Cloudflare';
 
   @override
   String get cloudflareHostname => '主机名覆盖';

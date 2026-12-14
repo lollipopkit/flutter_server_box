@@ -8501,7 +8501,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get termTitleEmptyTrack => 'Ketuk bidang di bawah untuk menambah';
 
   @override
-  String get sshRouteCloudflare => 'Cloudflare Access';
+  String get sshRouteCloudflare => 'Cloudflare';
 
   @override
   String get cloudflareHostname => 'Hostname override';

@@ -8618,7 +8618,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get termTitleEmptyTrack => 'Toca los campos abajo para añadir';
 
   @override
-  String get sshRouteCloudflare => 'Cloudflare Access';
+  String get sshRouteCloudflare => 'Cloudflare';
 
   @override
   String get cloudflareHostname => 'Hostname override';

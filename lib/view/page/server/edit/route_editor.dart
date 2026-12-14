@@ -1695,7 +1695,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
         await context.showSheet<
           ({String? hostname, String? serviceTokenId, String? serviceTokenSecret})
         >(
-          title: l10n.sshRouteCloudflare,
+          title: l10n.cloudflareSignInTitle,
           childBuilder: (sheetCtx) => DisposeWith(
             notifiers: [hostCtrl, tokenIdCtrl, tokenSecretCtrl],
             child: StatefulBuilder(

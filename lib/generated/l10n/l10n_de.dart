@@ -8609,7 +8609,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get termTitleEmptyTrack => 'Felder unten zum Hinzufügen antippen';
 
   @override
-  String get sshRouteCloudflare => 'Cloudflare Access';
+  String get sshRouteCloudflare => 'Cloudflare';
 
   @override
   String get cloudflareHostname => 'Hostname override';

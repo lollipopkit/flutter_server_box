@@ -2395,7 +2395,7 @@
   "termTitleSeparator": "分隔符",
   "termTitleSepSpace": "空格",
   "termTitleEmptyTrack": "点选下方字段添加",
-  "sshRouteCloudflare": "Cloudflare Access",
+  "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "主机名覆盖",
   "cloudflareHostnameHint": "可选，默认使用 SSH 主机",
   "cloudflareAuthBrowser": "浏览器登录",

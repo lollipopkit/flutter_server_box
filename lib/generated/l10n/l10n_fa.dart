@@ -8552,7 +8552,7 @@ class AppLocalizationsFa extends AppLocalizations {
   String get termTitleEmptyTrack => 'برای افزودن روی فیلدهای پایین بزنید';
 
   @override
-  String get sshRouteCloudflare => 'Cloudflare Access';
+  String get sshRouteCloudflare => 'Cloudflare';
 
   @override
   String get cloudflareHostname => 'Hostname override';

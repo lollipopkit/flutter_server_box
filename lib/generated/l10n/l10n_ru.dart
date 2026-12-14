@@ -8561,7 +8561,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get termTitleEmptyTrack => 'Нажмите на поля ниже, чтобы добавить';
 
   @override
-  String get sshRouteCloudflare => 'Cloudflare Access';
+  String get sshRouteCloudflare => 'Cloudflare';
 
   @override
   String get cloudflareHostname => 'Hostname override';

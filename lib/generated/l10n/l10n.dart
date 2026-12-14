@@ -14510,7 +14510,7 @@ abstract class AppLocalizations {
   /// No description provided for @sshRouteCloudflare.
   ///
   /// In en, this message translates to:
-  /// **'Cloudflare Access'**
+  /// **'Cloudflare'**
   String get sshRouteCloudflare;
 
   /// No description provided for @cloudflareHostname.

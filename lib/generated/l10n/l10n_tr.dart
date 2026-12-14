@@ -8494,7 +8494,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get termTitleEmptyTrack => 'Eklemek için aşağıdaki alanlara dokunun';
 
   @override
-  String get sshRouteCloudflare => 'Cloudflare Access';
+  String get sshRouteCloudflare => 'Cloudflare';
 
   @override
   String get cloudflareHostname => 'Hostname override';

@@ -8193,7 +8193,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get termTitleEmptyTrack => '下の項目をタップして追加';
 
   @override
-  String get sshRouteCloudflare => 'Cloudflare Access';
+  String get sshRouteCloudflare => 'Cloudflare';
 
   @override
   String get cloudflareHostname => 'Hostname override';

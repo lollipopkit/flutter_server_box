@@ -8496,7 +8496,7 @@ class AppLocalizationsAz extends AppLocalizations {
       'Əlavə etmək üçün aşağıdakı sahələrə toxunun';
 
   @override
-  String get sshRouteCloudflare => 'Cloudflare Access';
+  String get sshRouteCloudflare => 'Cloudflare';
 
   @override
   String get cloudflareHostname => 'Hostname override';

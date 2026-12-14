@@ -10278,7 +10278,7 @@
   "@termTitleEmptyTrack": {
     "description": "Placeholder shown when no visual title blocks are selected."
   },
-  "sshRouteCloudflare": "Cloudflare Access",
+  "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Hostname override",
   "cloudflareHostnameHint": "Optional; defaults to SSH host",
   "cloudflareAuthBrowser": "Browser sign-in",
