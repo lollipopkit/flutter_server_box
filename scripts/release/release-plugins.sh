@@ -267,7 +267,7 @@ NOTES
     to_upload=()
     for pkg in "${pkgs[@]}"; do
       name="$(basename "$pkg")"
-      if [ "$OVERWRITE" -eq 1 ] || ! printf '%s\n' "$existing_assets" | grep -Fxq -- "$name"; then
+      if [ "$OVERWRITE" -eq 1 ] || ! grep -Fxq -- "$name" <<< "$existing_assets"; then
         to_upload+=("$pkg")
       fi
     done
