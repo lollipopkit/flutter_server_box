@@ -180,4 +180,33 @@ void main() {
       throwsA(isA<StorageCommandFailed>()),
     );
   });
+
+  test(
+    'health runs HEALTH_COMMAND directly under sh without sudo -n true probe when no password is given (#2168)',
+    () async {
+      final diskGroup = _QueueExec([
+        const ExecResult(
+          exitCode: 0,
+          stdout:
+              '### /dev/sda\n{"smartctl":{"exit_status":0},"device":{"type":"nvme"},"nvme_smart_health_information_log":{"temperature":35,"power_on_hours":100,"media_errors":0}}\n',
+          stderr: '',
+        ),
+      ]);
+      final disks = await StorageManager.health(diskGroup, isRoot: false);
+      expect(disks, hasLength(1));
+      expect(diskGroup.scripts, [ffi.storageHealthScript()]);
+
+      final needsPwd = _QueueExec([
+        const ExecResult(
+          exitCode: 0,
+          stdout: '### /dev/sda\n',
+          stderr: 'sudo: a password is required\n',
+        ),
+      ]);
+      await expectLater(
+        StorageManager.health(needsPwd, isRoot: false),
+        throwsA(isA<SudoRejected>()),
+      );
+    },
+  );
 }

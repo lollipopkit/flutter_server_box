@@ -64,12 +64,23 @@ abstract final class StorageManager {
     required bool isRoot,
     String? password,
   }) async {
-    final result = await PrivilegedExec.run(
-      exec,
-      ffi.storageHealthScript(),
-      isRoot: isRoot,
-      password: password,
-    );
+    // When no password is supplied on a non-root account, run HEALTH_COMMAND
+    // under `sh` directly first so accounts in the `disk` group or granted
+    // scoped `NOPASSWD: /usr/sbin/smartctl` succeed without needing
+    // `sudo -n true` / full `sudo sh` (#2168). If its internal `sudo -n
+    // smartctl` is refused, `runWithSudo` flags `sudoRejected` and callers
+    // retry with a password via `PrivilegedExec`.
+    final ExecResult result;
+    if (!isRoot && password == null) {
+      result = await exec.runWithSudo(ffi.storageHealthScript(), entry: 'sh');
+    } else {
+      result = await PrivilegedExec.run(
+        exec,
+        ffi.storageHealthScript(),
+        isRoot: isRoot,
+        password: password,
+      );
+    }
     _check(result, fallback: 'Unable to read disk health');
     return ffi.storageParseHealth(raw: result.stdout);
   }

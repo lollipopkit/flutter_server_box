@@ -191,13 +191,31 @@ final class _SharesPageNotifier extends Notifier<_SharesState> {
     }
   }
 
+  String? _rejectedQuietPassword;
+
   Future<void> readConnectionsQuiet() async {
     try {
-      final connections = await SharesManager.connections(
-        await _exec(),
-        isRoot: _isRoot,
-      );
+      final exec = await _exec();
+      Connections connections;
+      try {
+        connections = await SharesManager.connections(exec, isRoot: _isRoot);
+      } on SudoRejected {
+        final pwd = SudoPassword.known(_serverId);
+        if (pwd == null || pwd == _rejectedQuietPassword) rethrow;
+        try {
+          connections = await SharesManager.connections(
+            exec,
+            isRoot: _isRoot,
+            password: pwd,
+          );
+        } on SudoRejected {
+          _rejectedQuietPassword = pwd;
+          SudoPassword.forget(_serverId, onlyIf: pwd);
+          rethrow;
+        }
+      }
       if (!ref.mounted) return;
+      _rejectedQuietPassword = null;
       state = state.copyWith(connections: connections, connectionsLocked: false);
     } on SudoRejected {
       if (ref.mounted) state = state.copyWith(connectionsLocked: true);

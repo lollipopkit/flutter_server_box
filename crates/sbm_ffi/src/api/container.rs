@@ -218,6 +218,33 @@ pub fn container_runtime_command(
     ))
 }
 
+/// Prepared interactive terminal command for running a container command in a
+/// PTY, plus whether sudo will be prompted.
+pub struct ContainerInteractiveCommand {
+    pub command: String,
+    pub need_sudo: bool,
+}
+
+/// Interactive variant of [`container_runtime_command`]: uses plain `sudo env`
+/// on Unix so the PTY prompt remains visible.
+#[flutter_rust_bridge::frb(sync)]
+pub fn container_interactive_command(
+    command: String,
+    runtime_name: String,
+    container_host: Option<String>,
+    sudo: bool,
+    is_windows: Option<bool>,
+) -> Result<ContainerInteractiveCommand, String> {
+    let prepared = container::build_interactive_runtime_command_for_os(
+        &command,
+        runtime(&runtime_name)?,
+        container_host.as_deref(),
+        sudo,
+        is_windows.unwrap_or(false),
+    );
+    Ok(ContainerInteractiveCommand { command: prepared.command, need_sudo: prepared.need_sudo })
+}
+
 /// `start`, `stop`, `restart` or `remove` (with `id`), `prune_containers` or
 /// `prune_volumes`.
 #[flutter_rust_bridge::frb(sync)]

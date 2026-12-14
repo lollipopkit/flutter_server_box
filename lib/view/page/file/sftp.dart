@@ -815,14 +815,19 @@ extension _Edit on _SftpPageState {
 
     final editor = Stores.setting.sftpEditor.fetch();
     if (editor.isNotEmpty && (forceEditor || isTextLike)) {
+      final useSudo = _sudoMode.value && _sudoHelper.enabled;
       final cmd = files.filesEditorCommand(
         editor: editor,
         path: remotePath,
-        sudo: _sudoMode.value && _sudoHelper.enabled,
+        sudo: useSudo,
       );
       await AppRoutes.openSsh(
         context,
-        SshPageArgs(source: ServerSource(_spi), initCmd: cmd),
+        SshPageArgs(
+          source: ServerSource(_spi),
+          initCmd: cmd,
+          initCmdSudo: useSudo,
+        ),
       );
       await handle.refresh();
       return;

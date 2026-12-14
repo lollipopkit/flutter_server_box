@@ -7,6 +7,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
@@ -211,7 +212,12 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
         graph: frozenGraph,
       );
     }
-    try {
+    final typedPassword = password == null || password.isEmpty ? null : password;
+    Future<void> trigger(String? pwd) async {
+      _legacyClient?.dispose();
+      _legacyClient = null;
+      _routeHolder?.release();
+      _routeHolder = null;
       if (way == _Way.legacy) {
         final direct = legacyDirect!;
         final client = _legacyClient = MonitorHttpClient.toUpdate(
@@ -221,7 +227,7 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
         );
         final out = await client.exec(
           rust.monitorStartUpdateScript(),
-          stdin: password == null ? null : '$password\n',
+          stdin: pwd == null ? null : '$pwd\n',
         );
         if (out.exitCode == rust.monitorUpdateSudoRefusedExit()) {
           throw const MonitorHttpErr(type: MonitorHttpErrType.sudoRefused);
@@ -260,16 +266,51 @@ final class _UpdateDialogNotifier extends Notifier<_UpdateDialogStateData> {
           lease.destination.id,
           graph: frozenGraph,
         );
-        await holder.run((c) => c.startUpdate(password: password));
+        await holder.run((c) => c.startUpdate(password: pwd));
+      }
+    }
+
+    String? attemptedPassword;
+    var triedKnown = false;
+    try {
+      if (typedPassword != null) {
+        attemptedPassword = typedPassword;
+        await trigger(typedPassword);
+        SudoPassword.remember(spi.id, typedPassword);
+      } else if (state.askPassword) {
+        final known = SudoPassword.known(spi.id);
+        if (known != null) {
+          triedKnown = true;
+          attemptedPassword = known;
+          await trigger(known);
+        } else {
+          await trigger(null);
+        }
+      } else {
+        try {
+          await trigger(null);
+        } on MonitorHttpErr catch (e) {
+          if (e.type != MonitorHttpErrType.sudoRefused) rethrow;
+          final known = SudoPassword.known(spi.id);
+          if (known == null) rethrow;
+          triedKnown = true;
+          attemptedPassword = known;
+          await trigger(known);
+        }
       }
     } on MonitorHttpErr catch (e) {
       if (!ref.mounted) return;
       if (e.type == MonitorHttpErrType.sudoRefused) {
+        if (attemptedPassword != null) {
+          SudoPassword.forget(spi.id, onlyIf: attemptedPassword);
+        }
         // Asked for now where it was not known to be needed (an old agent
         // does not say), and wrong where it was given.
         state = state.copyWith(
           phase: _Phase.idle,
-          error: state.askPassword ? l10n.monitorUpdateSudoRefused : null,
+          error: (typedPassword != null || (state.askPassword && !triedKnown))
+              ? l10n.monitorUpdateSudoRefused
+              : null,
           askPassword: true,
         );
       } else {
@@ -570,7 +611,14 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
         onPressed: () {
           final page = context;
           context.popSheet();
-          SSHPage.route.go(page, SshPageArgs(source: ServerSource(widget.spi), initCmd: command));
+          SSHPage.route.go(
+            page,
+            SshPageArgs(
+              source: ServerSource(widget.spi),
+              initCmd: command,
+              initCmdSudo: command.contains('sudo '),
+            ),
+          );
         },
       ),
       _Way.shown => null,

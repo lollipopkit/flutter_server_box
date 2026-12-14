@@ -279,6 +279,18 @@ void main() {
       expect(exec.stdin, isNull);
     });
 
+    test('GNU sudo -S EOF "no password was provided" is treated as rejected (#2168)', () async {
+      final exec = _RecordingExec()
+        ..result = const ExecResult(
+          exitCode: 1,
+          stdout: '',
+          stderr: 'sudo: no password was provided\n',
+        );
+      final result = await exec.runWithSudo('sudo -S reboot');
+      expect(result.sudoRejected, isTrue);
+      expect(result.succeeded, isFalse);
+    });
+
     test('an ordinary failure keeps its own exit code', () async {
       final exec = _RecordingExec()
         ..result = const ExecResult(
@@ -301,7 +313,10 @@ void main() {
         runtimeName: 'docker',
         sudo: true,
       );
-      expect(command, startsWith("sudo -S -p '' env "));
+      expect(
+        command,
+        startsWith("env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -S -p '' env "),
+      );
       expect(command, isNot(contains('base64')));
       expect(command, isNot(contains('echo')));
     });

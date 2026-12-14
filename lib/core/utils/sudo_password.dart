@@ -58,8 +58,14 @@ abstract final class SudoPassword {
   }
 
   /// Drops what was typed for [serverId] this session: sudo refused it, or
-  /// the server changed or is gone. The saved one is the editor's to change.
-  static void forget(String serverId) => _typed.remove(serverId);
+  /// the server changed or is gone. When [onlyIf] is supplied, drops it only if
+  /// the currently stored session password still matches [onlyIf] so a late
+  /// rejection of an older/saved password cannot erase a newer typed password.
+  /// The saved one is the editor's to change.
+  static void forget(String serverId, {String? onlyIf}) {
+    if (onlyIf != null && _typed[serverId] != onlyIf) return;
+    _typed.remove(serverId);
+  }
 
   /// Drops every sudo password kept in memory for this session.
   static void forgetAll() {
@@ -105,13 +111,13 @@ abstract final class SudoPassword {
       if (!context.mounted) return null;
       result = await attempt(pwd);
       if (result == null || !rejected(result)) return result;
-      forget(serverId);
+      forget(serverId, onlyIf: pwd);
     }
     if (!context.mounted) return null;
     final pwd = await ask(context, serverId, label: label);
     if (pwd == null || !context.mounted) return null;
     result = await attempt(pwd);
-    if (result != null && rejected(result)) forget(serverId);
+    if (result != null && rejected(result)) forget(serverId, onlyIf: pwd);
     return result;
   }
 

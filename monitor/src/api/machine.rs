@@ -416,7 +416,7 @@ mod tests {
         assert_eq!(env[ROOT_SCRIPT_VAR], "kill -s TERM 42");
 
         let (cmd, stdin, env) = root_invocation("kill -s TERM 42", None);
-        assert!(cmd.starts_with("sudo -n "), "{cmd}");
+        assert_eq!(cmd, SudoEntry::SudoNoPassword.wrap(&format!(r#"sh -c "${ROOT_SCRIPT_VAR}""#)));
         assert_eq!(stdin, None);
         assert_eq!(env[ROOT_SCRIPT_VAR], "kill -s TERM 42");
     }

@@ -19,12 +19,17 @@ pub enum SudoEntry {
 }
 
 impl SudoEntry {
+    /// Forces `sudo`'s own diagnostic messages to POSIX English (`C` locale)
+    /// without overriding `LC_CTYPE`, so non-ASCII filenames/labels keep UTF-8
+    /// while `sudo_password_rejected` reliably matches on any server locale.
+    const LOCALE_PREFIX: &str = "env LC_ALL= LC_MESSAGES=C LANGUAGE=";
+
     /// [body], a command line, run this way.
     pub fn wrap(self, body: &str) -> String {
         match self {
             SudoEntry::Direct => body.to_owned(),
-            SudoEntry::SudoNoPassword => format!("sudo -n {body}"),
-            SudoEntry::SudoPassword => format!("sudo -S -p '' {body}"),
+            SudoEntry::SudoNoPassword => format!("{} sudo -n {body}", Self::LOCALE_PREFIX),
+            SudoEntry::SudoPassword => format!("{} sudo -S -p '' {body}", Self::LOCALE_PREFIX),
         }
     }
 }
@@ -36,8 +41,14 @@ mod tests {
     #[test]
     fn each_form_and_never_a_password_in_the_command() {
         assert_eq!(SudoEntry::Direct.wrap("sh"), "sh");
-        assert_eq!(SudoEntry::SudoNoPassword.wrap("sh"), "sudo -n sh");
-        assert_eq!(SudoEntry::SudoPassword.wrap("sh"), "sudo -S -p '' sh");
+        assert_eq!(
+            SudoEntry::SudoNoPassword.wrap("sh"),
+            "env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -n sh"
+        );
+        assert_eq!(
+            SudoEntry::SudoPassword.wrap("sh"),
+            "env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -S -p '' sh"
+        );
     }
 
     #[test]

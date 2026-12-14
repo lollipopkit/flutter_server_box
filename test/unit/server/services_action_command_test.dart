@@ -15,6 +15,8 @@ import 'package:server_box/data/model/admin/service.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/services.dart';
+import 'package:server_box/src/rust/api/exec_session.dart'
+    show SudoEntry, sudoEntry;
 import 'package:server_box/src/rust/api/service.dart' as ffi;
 
 import '../../helpers/route_fixture.dart';
@@ -83,7 +85,10 @@ void main() {
     await notifier.runAction(unit, ServiceAction.restart);
 
     final ran = exec.runs.last;
-    expect(ran.entry, startsWith('sudo '));
+    expect(
+      ran.entry,
+      sudoEntry(entry: SudoEntry.sudoNoPassword, body: 'sh'),
+    );
     expect(shown, 'sudo ${ran.script}');
   });
 }
