@@ -2379,5 +2379,20 @@
   "routeBatchKeepEndpoints": "保留各服务器地址与凭据",
   "routeBatchAppliedCount": "{count, plural, other{已应用路由到 {count} 台服务器}}",
   "routeBatchSkippedCount": "{count, plural, other{已跳过 {count} 台服务器}}",
-  "resolved": "已解决"
+  "resolved": "已解决",
+  "termTitleFormat": "终端标题格式",
+  "termTitleFormatVars": "变量",
+  "termTitleFormatPresets": "预设",
+  "termTitleVarDir": "缩写目录",
+  "termTitleVarFullDir": "完整目录",
+  "termTitleVarBin": "程序名",
+  "termTitleVarOsc": "OSC 标题",
+  "termTitleVarServer": "服务器",
+  "termTitleVarProto": "协议",
+  "termTitleModeBlocks": "编排",
+  "termTitleModeTemplate": "模板",
+  "termTitleOrder": "顺序",
+  "termTitleSeparator": "分隔符",
+  "termTitleSepSpace": "空格",
+  "termTitleEmptyTrack": "点选下方字段添加"
 }

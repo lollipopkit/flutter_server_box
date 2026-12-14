@@ -21,6 +21,7 @@ import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/res/default.dart';
 import 'package:server_box/data/store/field_prop.dart';
+import 'package:server_box/data/terminal/terminal_title.dart';
 
 /// The virtual-key lists, read as names and nothing else.
 ///
@@ -856,6 +857,13 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// The server's CPU, memory, network and disk under its terminal — see
   /// `TerminalMetricsBar`.
   late final termMetricsBar = propertyDefault('termMetricsBar', false);
+
+  /// Template for the first line of the unified terminal AppBar title — see
+  /// [TerminalTitleFormat].
+  late final termTitleFormat = propertyDefault(
+    'termTitleFormat',
+    TerminalTitleFormat.defaultTemplate,
+  );
   late final sshBgImage = propertyDefault('sshBgImage', '');
   late final sshBgOpacity = propertyDefault('sshBgOpacity', 0.3);
   late final sshBlurRadius = propertyDefault('sshBlurRadius', 0.0);

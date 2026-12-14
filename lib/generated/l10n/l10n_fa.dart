@@ -8505,4 +8505,49 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get resolved => 'برطرف شد';
+
+  @override
+  String get termTitleFormat => 'قالب عنوان ترمینال';
+
+  @override
+  String get termTitleFormatVars => 'متغیرها';
+
+  @override
+  String get termTitleFormatPresets => 'پیش‌تنظیم‌ها';
+
+  @override
+  String get termTitleVarDir => 'مسیر کوتاه';
+
+  @override
+  String get termTitleVarFullDir => 'مسیر کامل';
+
+  @override
+  String get termTitleVarBin => 'برنامه';
+
+  @override
+  String get termTitleVarOsc => 'عنوان OSC';
+
+  @override
+  String get termTitleVarServer => 'سرور';
+
+  @override
+  String get termTitleVarProto => 'پروتکل';
+
+  @override
+  String get termTitleModeBlocks => 'بلوک‌ها';
+
+  @override
+  String get termTitleModeTemplate => 'الگو';
+
+  @override
+  String get termTitleOrder => 'ترتیب';
+
+  @override
+  String get termTitleSeparator => 'جداکننده';
+
+  @override
+  String get termTitleSepSpace => 'فاصله';
+
+  @override
+  String get termTitleEmptyTrack => 'برای افزودن روی فیلدهای پایین بزنید';
 }

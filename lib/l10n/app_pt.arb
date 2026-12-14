@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "Manter endereço e credenciais de cada servidor",
   "routeBatchAppliedCount": "{count, plural, =1{Rotas aplicadas a 1 servidor} other{Rotas aplicadas a {count} servidores}}",
   "routeBatchSkippedCount": "{count, plural, =1{1 servidor ignorado} other{{count} servidores ignorados}}",
-  "resolved": "Resolvido"
+  "resolved": "Resolvido",
+  "termTitleFormat": "Formato do título do terminal",
+  "termTitleFormatVars": "Variáveis",
+  "termTitleFormatPresets": "Predefinições",
+  "termTitleVarDir": "Dir. curto",
+  "termTitleVarFullDir": "Dir. completo",
+  "termTitleVarBin": "Binário",
+  "termTitleVarOsc": "Título OSC",
+  "termTitleVarServer": "Servidor",
+  "termTitleVarProto": "Protocolo",
+  "termTitleModeBlocks": "Blocos",
+  "termTitleModeTemplate": "Modelo",
+  "termTitleOrder": "Ordem",
+  "termTitleSeparator": "Separador",
+  "termTitleSepSpace": "Espaço",
+  "termTitleEmptyTrack": "Toque nos campos abaixo para adicionar"
 }

@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "Hər serverin ünvanını və məlumatlarını saxla",
   "routeBatchAppliedCount": "{count, plural, =1{Marşrutlar 1 serverə tətbiq edildi} other{Marşrutlar {count} serverə tətbiq edildi}}",
   "routeBatchSkippedCount": "{count, plural, =1{1 server ötürüldü} other{{count} server ötürüldü}}",
-  "resolved": "Həll edildi"
+  "resolved": "Həll edildi",
+  "termTitleFormat": "Terminal başlığı formatı",
+  "termTitleFormatVars": "Dəyişənlər",
+  "termTitleFormatPresets": "Şablonlar",
+  "termTitleVarDir": "Qısa qovluq",
+  "termTitleVarFullDir": "Tam yol",
+  "termTitleVarBin": "Proqram",
+  "termTitleVarOsc": "OSC başlığı",
+  "termTitleVarServer": "Server",
+  "termTitleVarProto": "Protokol",
+  "termTitleModeBlocks": "Bloklar",
+  "termTitleModeTemplate": "Şablon",
+  "termTitleOrder": "Sıra",
+  "termTitleSeparator": "Ayırıcı",
+  "termTitleSepSpace": "Boşluq",
+  "termTitleEmptyTrack": "Əlavə etmək üçün aşağıdakı sahələrə toxunun"
 }

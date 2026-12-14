@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "Pertahankan alamat & kredensial setiap server",
   "routeBatchAppliedCount": "{count, plural, other{Rute diterapkan ke {count} server}}",
   "routeBatchSkippedCount": "{count, plural, other{{count} server dilewati}}",
-  "resolved": "Terselesaikan"
+  "resolved": "Terselesaikan",
+  "termTitleFormat": "Format judul terminal",
+  "termTitleFormatVars": "Variabel",
+  "termTitleFormatPresets": "Prasetel",
+  "termTitleVarDir": "Dir. singkat",
+  "termTitleVarFullDir": "Dir. lengkap",
+  "termTitleVarBin": "Biner",
+  "termTitleVarOsc": "Judul OSC",
+  "termTitleVarServer": "Server",
+  "termTitleVarProto": "Protokol",
+  "termTitleModeBlocks": "Blok",
+  "termTitleModeTemplate": "Templat",
+  "termTitleOrder": "Urutan",
+  "termTitleSeparator": "Pemisah",
+  "termTitleSepSpace": "Spasi",
+  "termTitleEmptyTrack": "Ketuk bidang di bawah untuk menambah"
 }

@@ -8146,4 +8146,49 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get resolved => '해결됨';
+
+  @override
+  String get termTitleFormat => '터미널 제목 형식';
+
+  @override
+  String get termTitleFormatVars => '변수';
+
+  @override
+  String get termTitleFormatPresets => '프리셋';
+
+  @override
+  String get termTitleVarDir => '축약 경로';
+
+  @override
+  String get termTitleVarFullDir => '전체 경로';
+
+  @override
+  String get termTitleVarBin => '실행 파일';
+
+  @override
+  String get termTitleVarOsc => 'OSC 제목';
+
+  @override
+  String get termTitleVarServer => '서버';
+
+  @override
+  String get termTitleVarProto => '프로토콜';
+
+  @override
+  String get termTitleModeBlocks => '블록';
+
+  @override
+  String get termTitleModeTemplate => '템플릿';
+
+  @override
+  String get termTitleOrder => '순서';
+
+  @override
+  String get termTitleSeparator => '구분자';
+
+  @override
+  String get termTitleSepSpace => '공백';
+
+  @override
+  String get termTitleEmptyTrack => '아래 항목을 눌러 추가';
 }

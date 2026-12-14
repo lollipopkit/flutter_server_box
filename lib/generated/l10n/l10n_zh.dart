@@ -8022,6 +8022,51 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get resolved => '已解决';
+
+  @override
+  String get termTitleFormat => '终端标题格式';
+
+  @override
+  String get termTitleFormatVars => '变量';
+
+  @override
+  String get termTitleFormatPresets => '预设';
+
+  @override
+  String get termTitleVarDir => '缩写目录';
+
+  @override
+  String get termTitleVarFullDir => '完整目录';
+
+  @override
+  String get termTitleVarBin => '程序名';
+
+  @override
+  String get termTitleVarOsc => 'OSC 标题';
+
+  @override
+  String get termTitleVarServer => '服务器';
+
+  @override
+  String get termTitleVarProto => '协议';
+
+  @override
+  String get termTitleModeBlocks => '编排';
+
+  @override
+  String get termTitleModeTemplate => '模板';
+
+  @override
+  String get termTitleOrder => '顺序';
+
+  @override
+  String get termTitleSeparator => '分隔符';
+
+  @override
+  String get termTitleSepSpace => '空格';
+
+  @override
+  String get termTitleEmptyTrack => '点选下方字段添加';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -15961,4 +16006,49 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get resolved => '已解決';
+
+  @override
+  String get termTitleFormat => '終端標題格式';
+
+  @override
+  String get termTitleFormatVars => '變數';
+
+  @override
+  String get termTitleFormatPresets => '預設';
+
+  @override
+  String get termTitleVarDir => '縮寫目錄';
+
+  @override
+  String get termTitleVarFullDir => '完整目錄';
+
+  @override
+  String get termTitleVarBin => '程式名稱';
+
+  @override
+  String get termTitleVarOsc => 'OSC 標題';
+
+  @override
+  String get termTitleVarServer => '伺服器';
+
+  @override
+  String get termTitleVarProto => '協定';
+
+  @override
+  String get termTitleModeBlocks => '編排';
+
+  @override
+  String get termTitleModeTemplate => '範本';
+
+  @override
+  String get termTitleOrder => '順序';
+
+  @override
+  String get termTitleSeparator => '分隔符號';
+
+  @override
+  String get termTitleSepSpace => '空格';
+
+  @override
+  String get termTitleEmptyTrack => '點選下方欄位加入';
 }

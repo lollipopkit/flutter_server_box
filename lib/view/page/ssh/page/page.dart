@@ -6,6 +6,7 @@ import 'dart:ui';
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show Composer;
+import 'package:fl_tty/fl_tty.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,7 +25,6 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/keybinding.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
-import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/app/keybindings.dart';
@@ -60,7 +60,9 @@ import 'package:server_box/view/page/ssh/present_server.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
 import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_connection_progress.dart';
+import 'package:server_box/view/page/ssh/widget/terminal_header.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_dot.dart';
+import 'package:server_box/view/page/ssh/widget/terminal_title_format_sheet.dart';
 import 'package:server_box/view/page/ssh/widget/tmux_session_picker_sheet.dart';
 import 'package:server_box/view/page/ssh/widget/tmux_window_bar.dart';
 import 'package:server_box/view/page/ssh/widget/virtual_key_semantics.dart';
@@ -478,12 +480,29 @@ class SSHPageState extends ConsumerState<SSHPage>
     _notifyHostLifecycle();
   }
 
+  ValueNotifier<TerminalSession?>? _headerSession;
+  ValueNotifier<TermSessionLifecycle>? _headerLifecycle;
+
+  ValueNotifier<TerminalSession?> _ensureHeaderSession() =>
+      _headerSession ??= ValueNotifier(_sess);
+
+  ValueNotifier<TermSessionLifecycle> _ensureHeaderLifecycle() =>
+      _headerLifecycle ??= ValueNotifier((
+        status: _sessionStatus,
+        handOffReady: isReadyForHandOff,
+      ));
+
   void _notifyHostLifecycle() {
-    widget.args.onLifecycleChanged?.call((
-      status: _sessionStatus,
-      handOffReady: isReadyForHandOff,
-    ));
+    final next = (status: _sessionStatus, handOffReady: isReadyForHandOff);
+    _headerLifecycle?.value = next;
+    widget.args.onLifecycleChanged?.call(next);
   }
+
+  String _protocolLabel() => resolveTerminalProtocolLabel(
+    session: _sess,
+    source: widget.args.source,
+    spi: widget.args.spi,
+  );
 
   late final String _sessionId = ShortId.generate();
 
@@ -579,6 +598,8 @@ class SSHPageState extends ConsumerState<SSHPage>
     _terminalController.dispose();
     _terminalScroll.dispose();
     _virtKeyPage.dispose();
+    _headerSession?.dispose();
+    _headerLifecycle?.dispose();
     _reconnectCoordinator.dispose();
     _dismissReconnectingDialog(deferred: true);
     if (session.onSwitched == _followBottom) session.onSwitched = null;
@@ -771,10 +792,24 @@ class SSHPageState extends ConsumerState<SSHPage>
             appBar: widget.args.notFromTab
                 ? CustomAppBar(
                     leading: BackButton(onPressed: context.pop),
-                    title: Text(widget.args.source.label),
+                    title: TerminalHeaderTitle(
+                      session: _ensureHeaderSession(),
+                      lifecycle: _ensureHeaderLifecycle(),
+                      serverName: widget.args.source.label,
+                      protocolLabel: _protocolLabel,
+                      fallbackUser: () =>
+                          resolveTerminalFallbackUser(widget.args.spi),
+                      fallbackShellPath: resolveTerminalFallbackShellPath(
+                        widget.args.source,
+                      ),
+                      paneLabel: tmuxPaneLabel,
+                    ),
                     centerTitle: false,
                     backgroundColor: Colors.transparent,
                     actions: _buildAppBarActions(),
+                    bottom: TerminalHeaderProgressHairline(
+                      session: _ensureHeaderSession(),
+                    ),
                   )
                 : null,
             body: _buildBody(look),
@@ -1179,64 +1214,86 @@ class SSHPageState extends ConsumerState<SSHPage>
   }
 
   List<Widget> _buildAppBarActions() {
+    final reader = MediaQuery.accessibleNavigationOf(context);
     final actions = <Widget>[
-      // A link that dropped is noticed by the terminal, but a link that is
-      // alive-looking and dead — a half-open socket, a NAT that gave up, a
-      // server that stopped answering — is not. This is the reconnect the
-      // health check runs, asked for by hand: it re-attaches tmux when there
-      // is a session to re-attach, and says so plainly if it cannot.
-      // Not this device's shell: there is no link to re-establish, and a
-      // "reconnect" would only end the shell. Always enabled: a reconnect in
-      // progress, or the question after a lost link, is a modal dialog.
+      // Keep reconnect one tap away on standalone server/console routes while
+      // folding secondary actions into the overflow menu so narrow headers
+      // keep enough room for the two-line title and OSC 7501 status row.
       if (widget.args.canReconnect)
         IconButton(
           onPressed: reconnect,
           tooltip: l10n.reconnect,
           icon: const Icon(Icons.refresh),
         ),
-      if (widget.args.detachInput != null)
-        IconButton(
-          onPressed: detach,
-          tooltip: l10n.disconnect,
-          icon: const Icon(Icons.link_off),
-        ),
       // The agent's tools all name a server, so on this device the button
-      // would look tappable and do nothing. Snippets are different: the ones
-      // that do not mention a server run here fine — see [_pickSnippet].
+      // would look tappable and do nothing.
       if (widget.args.spi != null)
         IconButton(
           onPressed: openAgent,
-          tooltip: 'SSH Agent',
+          tooltip: l10n.askAi,
           icon: const Icon(Icons.auto_awesome),
         ),
-      IconButton(
-        onPressed: _pickSnippet,
-        tooltip: libL10n.snippet,
-        icon: const Icon(Icons.code),
-      ),
-      // Only for a screen reader, which has no other way to the output: a
-      // phone's title bar is short of room, and there is no menu in it to put
-      // this behind for everyone else, who can select on the terminal itself.
-      if (MediaQuery.accessibleNavigationOf(context))
+      if (reader)
         IconButton(
           onPressed: openTextView,
           tooltip: l10n.termTextView,
           icon: const Icon(Icons.article_outlined),
         ),
+      ContextMenuButton(
+        tooltip: libL10n.more,
+        actions: () => _buildStandaloneOverflowMenu(includeTextView: !reader),
+      ),
+      const SizedBox(width: 4),
     ];
-    // Only where there is a sudo password to insert. This device's shell is
-    // already whoever is running the app; hide only when the connected shell
-    // is confirmed to be root so non-root failover routes keep the button.
-    if (widget.args.spi != null && _sess.connectedSshUser != 'root') {
-      actions.add(
-        IconButton(
-          onPressed: _insertSudoPassword,
-          tooltip: l10n.trySudo,
-          icon: const Icon(Icons.password),
-        ),
-      );
-    }
     return actions;
+  }
+
+  List<ContextMenuAction> _buildStandaloneOverflowMenu({
+    required bool includeTextView,
+  }) {
+    final signals = resolveTerminalTitleSignals(
+      _sess,
+      fallbackUser: resolveTerminalFallbackUser(widget.args.spi),
+      fallbackShellPath: resolveTerminalFallbackShellPath(widget.args.source),
+    );
+    return [
+      if (widget.args.detachInput != null)
+        ContextMenuAction(
+          icon: Icons.link_off,
+          text: l10n.disconnect,
+          onTap: detach,
+        ),
+      ContextMenuAction(
+        icon: Icons.code,
+        text: libL10n.snippet,
+        onTap: _pickSnippet,
+      ),
+      if (includeTextView)
+        ContextMenuAction(
+          icon: Icons.article_outlined,
+          text: l10n.termTextView,
+          onTap: openTextView,
+        ),
+      ContextMenuAction(
+        icon: Icons.title,
+        text: l10n.termTitleFormat,
+        onTap: () => showTerminalTitleFormatSheet(
+          context,
+          sampleServer: widget.args.source.label,
+          sampleProto: _protocolLabel(),
+          sampleDir: signals.workingDir,
+          sampleUser: signals.userName,
+          sampleBin: signals.binaryName,
+          sampleOscTitle: signals.oscTitle,
+        ),
+      ),
+      if (widget.args.spi != null && _sess.connectedSshUser != 'root')
+        ContextMenuAction(
+          icon: Icons.password,
+          text: l10n.trySudo,
+          onTap: _insertSudoPassword,
+        ),
+    ];
   }
 
   Future<void> _pickSnippet() async {

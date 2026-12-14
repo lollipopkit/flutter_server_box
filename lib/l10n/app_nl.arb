@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "Adres en inloggegevens van elke server behouden",
   "routeBatchAppliedCount": "{count, plural, =1{Routes toegepast op 1 server} other{Routes toegepast op {count} servers}}",
   "routeBatchSkippedCount": "{count, plural, =1{1 server overgeslagen} other{{count} servers overgeslagen}}",
-  "resolved": "Opgelost"
+  "resolved": "Opgelost",
+  "termTitleFormat": "Terminaltitel-opmaak",
+  "termTitleFormatVars": "Variabelen",
+  "termTitleFormatPresets": "Voorinstellingen",
+  "termTitleVarDir": "Korte map",
+  "termTitleVarFullDir": "Volledig pad",
+  "termTitleVarBin": "Programma",
+  "termTitleVarOsc": "OSC-titel",
+  "termTitleVarServer": "Server",
+  "termTitleVarProto": "Protocol",
+  "termTitleModeBlocks": "Blokken",
+  "termTitleModeTemplate": "Sjabloon",
+  "termTitleOrder": "Volgorde",
+  "termTitleSeparator": "Scheiding",
+  "termTitleSepSpace": "Spatie",
+  "termTitleEmptyTrack": "Tik op velden hieronder om toe te voegen"
 }

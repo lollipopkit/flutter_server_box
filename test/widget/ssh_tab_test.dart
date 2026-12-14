@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -10,10 +11,13 @@ import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/tab.dart';
+import 'package:server_box/view/page/ssh/widget/terminal_header.dart';
+import 'package:xterm_plus/core.dart';
 
 import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
@@ -293,7 +297,7 @@ void main() {
     });
 
     testWidgets(
-      'phone shows 1-tap session strip and returns to launchpad with running card',
+      'phone hides bottom dock for 1 session, shows 1-tap dock for 2+, and returns to launchpad',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);
         final web = seedSshServer(
@@ -311,43 +315,75 @@ void main() {
 
         await pump(tester, size: const Size(400, 800));
 
-        // Open two sessions via terminal requests.
+        // Open first session: bottom dock stays hidden, AppBar shows '+' and title.
         final container = ProviderScope.containerOf(
           tester.element(find.byType(SSHTabPage)),
         );
         container.read(terminalRequestsProvider.notifier).add(web);
         await settleFrames(tester);
+
+        expect(find.byKey(const ValueKey('bottom-session-dock')), findsNothing);
+        expect(find.byType(TerminalHeaderTitle), findsOneWidget);
+        expect(find.byTooltip(libL10n.select), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(TerminalHeaderTitle),
+            matching: find.text('edge-1'),
+          ),
+          findsOneWidget,
+        );
+
+        // Open second session: bottom dock appears with both pills + pinned '+'.
         container.read(terminalRequestsProvider.notifier).add(db);
         await settleFrames(tester);
 
-        // Quick session strip exposes both sessions and the pinned launchpad "+".
-        final tabBar = find.byType(SessionTabBar);
-        String activeTabName() {
-          final bar = tester.widget<SessionTabBar>(tabBar);
-          return bar.names[bar.index];
-        }
-
+        expect(
+          find.byKey(const ValueKey('bottom-session-dock')),
+          findsOneWidget,
+        );
+        // Opening the software keyboard hides the dock; closing restores it.
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await settleFrames(tester, 6);
+        expect(find.byKey(const ValueKey('bottom-session-dock')), findsNothing);
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await settleFrames(tester, 6);
+        expect(
+          find.byKey(const ValueKey('bottom-session-dock')),
+          findsOneWidget,
+        );
         expect(find.byTooltip(libL10n.select), findsOneWidget);
-        expect(activeTabName(), 'edge-2');
+        expect(
+          find.descendant(
+            of: find.byType(TerminalHeaderTitle),
+            matching: find.text('edge-2'),
+          ),
+          findsOneWidget,
+        );
 
-        // 1-tap switch to edge-1 via strip and confirm active tab updates.
-        final edge1StripPill = find.byWidgetPredicate(
+        // 1-tap switch to edge-1 via bottom dock and confirm header updates.
+        final stripPills = find.byWidgetPredicate(
           (w) =>
               w is Material &&
               w.key is ValueKey<String> &&
               (w.key! as ValueKey<String>).value.startsWith('strip-'),
         );
-        expect(edge1StripPill, findsNWidgets(2));
+        expect(stripPills, findsNWidgets(2));
         await tester.tap(
-          find.descendant(of: edge1StripPill.first, matching: find.text('edge-1')),
+          find.descendant(of: stripPills.first, matching: find.text('edge-1')),
         );
         await settleFrames(tester, 10);
-        expect(activeTabName(), 'edge-1');
+        expect(
+          find.descendant(
+            of: find.byType(TerminalHeaderTitle),
+            matching: find.text('edge-1'),
+          ),
+          findsOneWidget,
+        );
 
-        // Open launchpad via the pinned "+" button.
+        // Open launchpad via the pinned "+" button on the bottom dock.
         await tester.tap(find.byTooltip(libL10n.select));
         await settleFrames(tester, 10);
-        expect(tester.widget<SessionTabBar>(tabBar).index, 0);
+        expect(tester.widget<SessionTabBar>(find.byType(SessionTabBar)).index, 0);
 
         // Launchpad displays Running section and live-count pills for both servers,
         // while keeping remote server IPs hidden at rest until revealed via menu.
@@ -381,8 +417,14 @@ void main() {
           ),
         );
         await settleFrames(tester, 10);
-        expect(activeTabName(), 'edge-2');
-        expect(edge1StripPill, findsNWidgets(2));
+        expect(
+          find.descendant(
+            of: find.byType(TerminalHeaderTitle),
+            matching: find.text('edge-2'),
+          ),
+          findsOneWidget,
+        );
+        expect(stripPills, findsNWidgets(2));
 
         await closeAll(tester);
       },
@@ -565,15 +607,6 @@ void main() {
         await settleFrames(tester);
         expect(find.text(srvAddr), findsNothing);
 
-        // Hovering the wide session header reveals the address.
-        final headerTitle = find.descendant(
-          of: find.byType(CustomAppBar),
-          matching: find.text('secret-box'),
-        );
-        await mouse.moveTo(tester.getCenter(headerTitle));
-        await settleFrames(tester, 8);
-        expect(find.text(srvAddr), findsOneWidget);
-
         // Moving to the rail server row reveals only that row's address.
         await mouse.moveTo(
           tester.getCenter(find.byKey(ValueKey('srv-${srv.id}'))),
@@ -586,6 +619,308 @@ void main() {
           ),
           findsOneWidget,
         );
+
+        await closeAll(tester);
+      },
+    );
+
+    testWidgets(
+      'unified AppBar renders customizable title, OSC 7501 line 2, progress hairline, and inline dismiss',
+      (tester) async {
+        String b64(String v) => base64.encode(utf8.encode(v));
+        Stores.setting.sshTermHelpShown.put(true);
+        final srv = seedSshServer(
+          id: 'srv-osc',
+          name: 'pve',
+          host: '10.8.0.1',
+          user: 'ops',
+        );
+
+        await pump(tester, size: const Size(400, 800), textScale: 1.6);
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(SSHTabPage)),
+        );
+        container.read(terminalRequestsProvider.notifier).add(srv);
+        await settleFrames(tester);
+
+        final sshState = tester.state<SSHPageState>(find.byType(SSHPage));
+        final session = sshState.session;
+
+        // Before OSC signals, falls back to server name and hides Line 2.
+        expect(
+          find.descendant(
+            of: find.byType(TerminalHeaderTitle),
+            matching: find.text('pve'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('terminal-status-line')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('terminal-status-progress')),
+          findsNothing,
+        );
+
+        // Emit OSC 7 cwd and OSC 2 title: default template `{dir} · {bin}`.
+        session.terminal.write('\x1b]7;file://pve/home/ops/proj/sbm\x07');
+        session.terminal.write('\x1b]2;cargo build --release\x07');
+        await settleFrames(tester, 6);
+        expect(
+          find.descendant(
+            of: find.byType(TerminalHeaderTitle),
+            matching: find.text('~/proj/sbm · cargo'),
+          ),
+          findsOneWidget,
+        );
+
+        // Emit complete OSC 7501 working sequence through the terminal parser:
+        // Line 2 + 2px progress hairline appear without overflowing even at
+        // 1.6x textScale on narrow width.
+        session.terminal.write(
+          '\x1b]7501;state=working:id=build:app=cargo:progress=78:'
+          'title=${b64('Build release')}:msg=${b64('Compiling sbm')}\x07',
+        );
+        await settleFrames(tester, 6);
+        expect(tester.takeException(), isNull);
+        expect(
+          find.byKey(const ValueKey('terminal-status-line')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('terminal-status-progress')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('terminal-status-dismiss')),
+          findsNothing,
+        );
+
+        // Tapping Line 2 opens the terminal status sheet.
+        await tester.tap(find.byKey(const ValueKey('terminal-status-line')));
+        await settleFrames(tester, 8);
+        expect(find.text('Build release'), findsOneWidget);
+        Navigator.of(tester.element(find.byType(SSHTabPage))).pop();
+        await settleFrames(tester, 8);
+
+        // Switching to persistent `done` via OSC 7501 shows inline dismiss and
+        // hides the progress bar.
+        session.terminal.write(
+          '\x1b]7501;state=done:id=build:app=cargo:title=${b64('Build release')}\x07',
+        );
+        await settleFrames(tester, 6);
+        expect(
+          find.byKey(const ValueKey('terminal-status-progress')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('terminal-status-dismiss')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('terminal-status-dismiss')));
+        await settleFrames(tester, 6);
+        expect(find.byKey(const ValueKey('terminal-status-line')), findsNothing);
+
+        // Updating format setting updates the header immediately.
+        Stores.setting.termTitleFormat.put('{server} — {bin}');
+        await settleFrames(tester, 6);
+        expect(
+          find.descendant(
+            of: find.byType(TerminalHeaderTitle),
+            matching: find.text('pve — cargo'),
+          ),
+          findsOneWidget,
+        );
+
+        // Overflow menu opens the title format customizer sheet.
+        await tester.tap(find.byType(ContextMenuButton));
+        await settleFrames(tester, 8);
+        expect(find.text(l10n.termTitleFormat), findsOneWidget);
+        await tester.tap(find.text(l10n.termTitleFormat));
+        await settleFrames(tester, 8);
+        expect(find.text(l10n.termTitleFormatPresets), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Switching to Template, typing a custom template, and previewing
+        // Blocks without editing must preserve the custom template in storage.
+        await tester.tap(find.text(l10n.termTitleModeTemplate));
+        await settleFrames(tester, 6);
+        await tester.enterText(find.byType(TextField), '[{server}] {dir}');
+        await settleFrames(tester, 6);
+        expect(Stores.setting.termTitleFormat.fetch(), '[{server}] {dir}');
+
+        await tester.tap(find.text(l10n.termTitleModeBlocks));
+        await settleFrames(tester, 6);
+        expect(Stores.setting.termTitleFormat.fetch(), '[{server}] {dir}');
+
+        // Selecting a preset updates the setting cleanly.
+        final presetFinder = find.text('{bin} — {dir}');
+        await tester.ensureVisible(presetFinder);
+        await settleFrames(tester, 4);
+        await tester.tap(presetFinder);
+        await settleFrames(tester, 6);
+        expect(Stores.setting.termTitleFormat.fetch(), '{bin} — {dir}');
+        expect(tester.takeException(), isNull);
+
+        await closeAll(tester);
+      },
+    );
+
+    testWidgets(
+      'closing a single tab disposes session safely and narrow title tap opens switcher',
+      (tester) async {
+        Stores.setting.sshTermHelpShown.put(true);
+        final s1 = seedSshServer(
+          id: 'srv-close-1',
+          name: 'alpha',
+          host: '10.6.0.1',
+          user: 'ops',
+        );
+        final s2 = seedSshServer(
+          id: 'srv-close-2',
+          name: 'beta',
+          host: '10.6.0.2',
+          user: 'ops',
+        );
+
+        await pump(tester, size: const Size(400, 800));
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(SSHTabPage)),
+        );
+        container.read(terminalRequestsProvider.notifier).add(s1);
+        await settleFrames(tester);
+        container.read(terminalRequestsProvider.notifier).add(s2);
+        await settleFrames(tester);
+
+        // Tap narrow Line 1 title to open session switcher and switch to alpha.
+        await tester.tap(
+          find.byKey(const ValueKey('terminal-header-title-tap')),
+        );
+        await settleFrames(tester, 8);
+        expect(find.byType(SheetChoiceTile), findsNWidgets(3));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(SheetChoiceTile).first,
+            matching: find.text('alpha'),
+          ),
+        );
+        await settleFrames(tester, 8);
+        expect(
+          find.descendant(
+            of: find.byType(TerminalHeaderTitle),
+            matching: find.text('alpha'),
+          ),
+          findsOneWidget,
+        );
+
+        // Capture both sessions before closing alpha so we can assert disposal.
+        final sshStates = tester
+            .stateList<SSHPageState>(find.byType(SSHPage, skipOffstage: false))
+            .toList();
+        expect(sshStates, hasLength(2));
+        final alphaSession = sshStates
+            .firstWhere((s) => s.widget.args.spi?.id == s1.id)
+            .session;
+        final betaSession = sshStates
+            .firstWhere((s) => s.widget.args.spi?.id == s2.id)
+            .session;
+
+        // Close alpha via overflow menu: must close alpha without throwing
+        // use-after-dispose while keeping beta open and active.
+        await tester.tap(find.byType(ContextMenuButton));
+        await settleFrames(tester, 8);
+        await tester.tap(find.text(libL10n.close));
+        await settleFrames(tester, 8);
+        await tester.tap(find.text(libL10n.ok));
+        await settleFrames(tester, 12);
+        expect(tester.takeException(), isNull);
+        expect(alphaSession.isClosed, isTrue);
+        expect(betaSession.isClosed, isFalse);
+        expect(find.byType(SSHPage), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(TerminalHeaderTitle),
+            matching: find.text('beta'),
+          ),
+          findsOneWidget,
+        );
+
+        await closeAll(tester);
+      },
+    );
+
+    testWidgets(
+      'standalone SSHPage renders unified header without overflow on narrow screens',
+      (tester) async {
+        String b64(String v) => base64.encode(utf8.encode(v));
+        Stores.setting.sshTermHelpShown.put(true);
+        final srv = seedSshServer(
+          id: 'srv-standalone',
+          name: 'standalone-node-01',
+          host: '10.7.0.1',
+          user: 'ops',
+        );
+
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              localizationsDelegates: appLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.4)),
+                child: child!,
+              ),
+              home: SSHPage(
+                args: SshPageArgs(
+                  source: ServerSource(srv),
+                  notFromTab: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await settleFrames(tester);
+
+        final sshState = tester.state<SSHPageState>(find.byType(SSHPage));
+        sshState.session.status.shell
+          ..apply(
+            ProgramStatusReport.parse([
+              'state=done:id=a:app=cargo:title=${b64('Build release')}:msg=${b64('Finished in 42s')}',
+            ])!,
+          )
+          ..apply(
+            ProgramStatusReport.parse([
+              'state=working:id=b:app=rustc:progress=55:title=${b64('Compile')}',
+            ])!,
+          );
+        await settleFrames(tester, 6);
+
+        expect(find.byType(TerminalHeaderTitle), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('terminal-status-line')),
+          findsOneWidget,
+        );
+        // `done` outranks `working`, showing inline dismiss + `+1` without overflow.
+        expect(
+          find.byKey(const ValueKey('terminal-status-dismiss')),
+          findsOneWidget,
+        );
+        expect(find.byType(ContextMenuButton), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Dismissing `done` reveals the `working` 55% progress hairline cleanly.
+        await tester.tap(find.byKey(const ValueKey('terminal-status-dismiss')));
+        await settleFrames(tester, 6);
+        expect(
+          find.byKey(const ValueKey('terminal-status-progress')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
 
         await closeAll(tester);
       },

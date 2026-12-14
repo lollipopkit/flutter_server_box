@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "保留各伺服器位址與憑證",
   "routeBatchAppliedCount": "{count, plural, other{已套用路由到 {count} 台伺服器}}",
   "routeBatchSkippedCount": "{count, plural, other{已略過 {count} 台伺服器}}",
-  "resolved": "已解決"
+  "resolved": "已解決",
+  "termTitleFormat": "終端標題格式",
+  "termTitleFormatVars": "變數",
+  "termTitleFormatPresets": "預設",
+  "termTitleVarDir": "縮寫目錄",
+  "termTitleVarFullDir": "完整目錄",
+  "termTitleVarBin": "程式名稱",
+  "termTitleVarOsc": "OSC 標題",
+  "termTitleVarServer": "伺服器",
+  "termTitleVarProto": "協定",
+  "termTitleModeBlocks": "編排",
+  "termTitleModeTemplate": "範本",
+  "termTitleOrder": "順序",
+  "termTitleSeparator": "分隔符號",
+  "termTitleSepSpace": "空格",
+  "termTitleEmptyTrack": "點選下方欄位加入"
 }

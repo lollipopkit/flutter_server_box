@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "Зберігати адресу та облікові дані кожного сервера",
   "routeBatchAppliedCount": "{count, plural, one{Маршрути застосовано до {count} сервера} other{Маршрути застосовано до {count} серверів}}",
   "routeBatchSkippedCount": "{count, plural, one{Пропущено {count} сервер} other{Пропущено серверів: {count}}}",
-  "resolved": "Вирішено"
+  "resolved": "Вирішено",
+  "termTitleFormat": "Формат заголовка термінала",
+  "termTitleFormatVars": "Змінні",
+  "termTitleFormatPresets": "Шаблони",
+  "termTitleVarDir": "Короткий шлях",
+  "termTitleVarFullDir": "Повний шлях",
+  "termTitleVarBin": "Програма",
+  "termTitleVarOsc": "Заголовок OSC",
+  "termTitleVarServer": "Сервер",
+  "termTitleVarProto": "Протокол",
+  "termTitleModeBlocks": "Блоки",
+  "termTitleModeTemplate": "Шаблон",
+  "termTitleOrder": "Порядок",
+  "termTitleSeparator": "Роздільник",
+  "termTitleSepSpace": "Пробіл",
+  "termTitleEmptyTrack": "Торкніться полів нижче, щоб додати"
 }

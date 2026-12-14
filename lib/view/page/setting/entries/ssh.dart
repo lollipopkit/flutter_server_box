@@ -11,10 +11,12 @@ import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/terminal.dart';
+import 'package:server_box/data/terminal/terminal_title.dart';
 import 'package:server_box/view/page/setting/entries/terminal_palette_studio.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
 import 'package:server_box/view/page/setting/tiles.dart';
+import 'package:server_box/view/page/ssh/widget/terminal_title_format_sheet.dart';
 
 export 'terminal_palette_studio.dart' show exportTerminalPaletteFile;
 
@@ -29,6 +31,7 @@ extension SshSettingEntries on AppSettingsHost {
   List<SettingsGroup> buildSshSettings() {
     return [
       SettingsGroup(libL10n.general, [
+        _buildTermTitleFormat(),
         _buildLetterCache(),
         _buildSSHWakeLock(),
         _buildSSHVirtualKeyAutoOff(),
@@ -60,6 +63,30 @@ extension SshSettingEntries on AppSettingsHost {
         _buildTmuxSessionName(),
       ]),
     ];
+  }
+
+  SettingsRow _buildTermTitleFormat() {
+    final label = l10n.termTitleFormat;
+    return SettingsRow(
+      label,
+      () => ListTile(
+        leading: const Icon(MingCute.align_left_line),
+        title: Text(label),
+        trailing: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 160),
+          child: setting.termTitleFormat.listenable().listenVal(
+            (val) => Text(
+              val.trim().isEmpty ? TerminalTitleFormat.defaultTemplate : val,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: UIs.text13Grey.copyWith(fontFamily: 'monospace'),
+            ),
+          ),
+        ),
+        onTap: () => showTerminalTitleFormatSheet(context),
+      ),
+      keywords: 'title format dir bin working directory osc 7501',
+    );
   }
 
   SettingsRow _buildSSHVirtualKeyAutoOff() {

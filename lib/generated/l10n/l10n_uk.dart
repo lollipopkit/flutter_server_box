@@ -8513,4 +8513,49 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get resolved => 'Вирішено';
+
+  @override
+  String get termTitleFormat => 'Формат заголовка термінала';
+
+  @override
+  String get termTitleFormatVars => 'Змінні';
+
+  @override
+  String get termTitleFormatPresets => 'Шаблони';
+
+  @override
+  String get termTitleVarDir => 'Короткий шлях';
+
+  @override
+  String get termTitleVarFullDir => 'Повний шлях';
+
+  @override
+  String get termTitleVarBin => 'Програма';
+
+  @override
+  String get termTitleVarOsc => 'Заголовок OSC';
+
+  @override
+  String get termTitleVarServer => 'Сервер';
+
+  @override
+  String get termTitleVarProto => 'Протокол';
+
+  @override
+  String get termTitleModeBlocks => 'Блоки';
+
+  @override
+  String get termTitleModeTemplate => 'Шаблон';
+
+  @override
+  String get termTitleOrder => 'Порядок';
+
+  @override
+  String get termTitleSeparator => 'Роздільник';
+
+  @override
+  String get termTitleSepSpace => 'Пробіл';
+
+  @override
+  String get termTitleEmptyTrack => 'Торкніться полів нижче, щоб додати';
 }

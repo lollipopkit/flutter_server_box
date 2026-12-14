@@ -8544,4 +8544,49 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get resolved => 'Risolto';
+
+  @override
+  String get termTitleFormat => 'Formato titolo terminale';
+
+  @override
+  String get termTitleFormatVars => 'Variabili';
+
+  @override
+  String get termTitleFormatPresets => 'Predefiniti';
+
+  @override
+  String get termTitleVarDir => 'Dir. breve';
+
+  @override
+  String get termTitleVarFullDir => 'Percorso completo';
+
+  @override
+  String get termTitleVarBin => 'Binario';
+
+  @override
+  String get termTitleVarOsc => 'Titolo OSC';
+
+  @override
+  String get termTitleVarServer => 'Server';
+
+  @override
+  String get termTitleVarProto => 'Protocollo';
+
+  @override
+  String get termTitleModeBlocks => 'Blocchi';
+
+  @override
+  String get termTitleModeTemplate => 'Modello';
+
+  @override
+  String get termTitleOrder => 'Ordine';
+
+  @override
+  String get termTitleSeparator => 'Separatore';
+
+  @override
+  String get termTitleSepSpace => 'Spazio';
+
+  @override
+  String get termTitleEmptyTrack => 'Tocca i campi sotto per aggiungere';
 }

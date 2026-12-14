@@ -2355,5 +2355,20 @@
   "routeBatchKeepEndpoints": "Сохранять адрес и учётные данные каждого сервера",
   "routeBatchAppliedCount": "{count, plural, one{Маршруты применены к {count} серверу} other{Маршруты применены к {count} серверам}}",
   "routeBatchSkippedCount": "{count, plural, one{Пропущен {count} сервер} other{Пропущено серверов: {count}}}",
-  "resolved": "Решено"
+  "resolved": "Решено",
+  "termTitleFormat": "Формат заголовка терминала",
+  "termTitleFormatVars": "Переменные",
+  "termTitleFormatPresets": "Шаблоны",
+  "termTitleVarDir": "Краткий путь",
+  "termTitleVarFullDir": "Полный путь",
+  "termTitleVarBin": "Программа",
+  "termTitleVarOsc": "Заголовок OSC",
+  "termTitleVarServer": "Сервер",
+  "termTitleVarProto": "Протокол",
+  "termTitleModeBlocks": "Блоки",
+  "termTitleModeTemplate": "Шаблон",
+  "termTitleOrder": "Порядок",
+  "termTitleSeparator": "Разделитель",
+  "termTitleSepSpace": "Пробел",
+  "termTitleEmptyTrack": "Нажмите на поля ниже, чтобы добавить"
 }

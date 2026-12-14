@@ -8562,4 +8562,49 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get resolved => 'Behoben';
+
+  @override
+  String get termTitleFormat => 'Terminaltitel-Format';
+
+  @override
+  String get termTitleFormatVars => 'Variablen';
+
+  @override
+  String get termTitleFormatPresets => 'Vorlagen';
+
+  @override
+  String get termTitleVarDir => 'Kurzer Pfad';
+
+  @override
+  String get termTitleVarFullDir => 'Voller Pfad';
+
+  @override
+  String get termTitleVarBin => 'Programm';
+
+  @override
+  String get termTitleVarOsc => 'OSC-Titel';
+
+  @override
+  String get termTitleVarServer => 'Server';
+
+  @override
+  String get termTitleVarProto => 'Protokoll';
+
+  @override
+  String get termTitleModeBlocks => 'Blöcke';
+
+  @override
+  String get termTitleModeTemplate => 'Vorlage';
+
+  @override
+  String get termTitleOrder => 'Reihenfolge';
+
+  @override
+  String get termTitleSeparator => 'Trennzeichen';
+
+  @override
+  String get termTitleSepSpace => 'Leerzeichen';
+
+  @override
+  String get termTitleEmptyTrack => 'Felder unten zum Hinzufügen antippen';
 }

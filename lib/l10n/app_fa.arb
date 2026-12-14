@@ -2366,5 +2366,20 @@
   "routeBatchKeepEndpoints": "حفظ نشانی و اطلاعات ورود هر سرور",
   "routeBatchAppliedCount": "{count, plural, =1{مسیرها روی ۱ سرور اعمال شد} other{مسیرها روی {count} سرور اعمال شد}}",
   "routeBatchSkippedCount": "{count, plural, =1{۱ سرور رد شد} other{{count} سرور رد شد}}",
-  "resolved": "برطرف شد"
+  "resolved": "برطرف شد",
+  "termTitleFormat": "قالب عنوان ترمینال",
+  "termTitleFormatVars": "متغیرها",
+  "termTitleFormatPresets": "پیش‌تنظیم‌ها",
+  "termTitleVarDir": "مسیر کوتاه",
+  "termTitleVarFullDir": "مسیر کامل",
+  "termTitleVarBin": "برنامه",
+  "termTitleVarOsc": "عنوان OSC",
+  "termTitleVarServer": "سرور",
+  "termTitleVarProto": "پروتکل",
+  "termTitleModeBlocks": "بلوک‌ها",
+  "termTitleModeTemplate": "الگو",
+  "termTitleOrder": "ترتیب",
+  "termTitleSeparator": "جداکننده",
+  "termTitleSepSpace": "فاصله",
+  "termTitleEmptyTrack": "برای افزودن روی فیلدهای پایین بزنید"
 }
