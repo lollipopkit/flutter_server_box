@@ -1010,7 +1010,7 @@ class ContainerNotifier extends _$ContainerNotifier {
     }
   }
 
-  Future<({String command, bool needSudo})?> prepareInteractiveCommand(
+  Future<ffi.ContainerInteractiveCommand?> prepareInteractiveCommand(
     String cmd, {
     ContainerRefreshTarget target = ContainerRefreshTarget.containers,
   }) async {
@@ -1023,23 +1023,12 @@ class ContainerNotifier extends _$ContainerNotifier {
     }
     final needSudo = await sudo.future;
     if (_isStaleRefresh(generation)) return null;
-    if (!needSudo || _isWindows) {
-      return (
-        command: _wrap(cmd, sudo: false, type: type, containerHost: containerHost),
-        needSudo: false,
-      );
-    }
-    // Interactive terminal commands run in a PTY where sudo prints its own
-    // prompt (do not use `sudo -S -p ''`, which hides the prompt and prevents
-    // the terminal sudo key and `_answerSudo` from detecting it) (#2168).
-    final envArgs = [
-      'LANG=en_US.UTF-8',
-      if (containerHost != null && containerHost.isNotEmpty)
-        "${type == ContainerType.podman ? 'CONTAINER_HOST' : 'DOCKER_HOST'}='${containerHost.replaceAll("'", "'\\''")}'",
-    ];
-    return (
-      command: 'sudo env ${envArgs.join(' ')} $cmd',
-      needSudo: true,
+    return ffi.containerInteractiveCommand(
+      command: cmd,
+      runtimeName: type.name,
+      containerHost: containerHost,
+      sudo: needSudo,
+      isWindows: _isWindows,
     );
   }
 

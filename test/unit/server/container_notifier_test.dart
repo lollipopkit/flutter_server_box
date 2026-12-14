@@ -299,15 +299,18 @@ void main() {
 
         // A late disk-usage rejection for a stale saved password must not
         // clear a newer valid typed password remembered meanwhile.
+        const stalePw = 'stale-pw';
         Stores.setting.rememberPwdInMem.put(true);
         SudoPassword.forgetAll();
-        SudoPassword.save(_sid, badPw);
+        SudoPassword.save(_sid, stalePw);
+        exec.scripts.clear();
         final dfGate = Completer<void>();
         exec.hold = (s) => s.contains('system df') && !dfGate.isCompleted
             ? dfGate.future
             : null;
         final lateDf = n.refreshDiskUsage();
         await pumpEventQueue();
+        expect(exec.scripts.any((s) => s.contains('system df')), isTrue);
         SudoPassword.remember(_sid, goodPw);
         dfGate.complete();
         await lateDf;

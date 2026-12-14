@@ -939,6 +939,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ContainerImageItem dco_decode_container_image_item(dynamic raw);
 
   @protected
+  ContainerInteractiveCommand dco_decode_container_interactive_command(
+    dynamic raw,
+  );
+
+  @protected
   ContainerItem dco_decode_container_item(dynamic raw);
 
   @protected
@@ -3528,6 +3533,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ContainerImageItem sse_decode_container_image_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ContainerInteractiveCommand sse_decode_container_interactive_command(
     SseDeserializer deserializer,
   );
 
@@ -6662,6 +6672,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_container_image_item(
     ContainerImageItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_container_interactive_command(
+    ContainerInteractiveCommand self,
     SseSerializer serializer,
   );
 

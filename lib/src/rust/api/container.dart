@@ -60,6 +60,22 @@ String containerRuntimeCommand({
   isWindows: isWindows,
 );
 
+/// Interactive variant of [`container_runtime_command`]: uses plain `sudo env`
+/// on Unix so the PTY prompt remains visible.
+ContainerInteractiveCommand containerInteractiveCommand({
+  required String command,
+  required String runtimeName,
+  String? containerHost,
+  required bool sudo,
+  bool? isWindows,
+}) => RustLib.instance.api.crateApiContainerContainerInteractiveCommand(
+  command: command,
+  runtimeName: runtimeName,
+  containerHost: containerHost,
+  sudo: sudo,
+  isWindows: isWindows,
+);
+
 /// `start`, `stop`, `restart` or `remove` (with `id`), `prune_containers` or
 /// `prune_volumes`.
 String containerActionCommand({
@@ -316,6 +332,29 @@ class ContainerImageItem {
           created == other.created &&
           dangling == other.dangling &&
           unused == other.unused;
+}
+
+/// Prepared interactive terminal command for running a container command in a
+/// PTY, plus whether sudo will be prompted.
+class ContainerInteractiveCommand {
+  final String command;
+  final bool needSudo;
+
+  const ContainerInteractiveCommand({
+    required this.command,
+    required this.needSudo,
+  });
+
+  @override
+  int get hashCode => command.hashCode ^ needSudo.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContainerInteractiveCommand &&
+          runtimeType == other.runtimeType &&
+          command == other.command &&
+          needSudo == other.needSudo;
 }
 
 /// One container, with its stats when the refresh asked for them and the
