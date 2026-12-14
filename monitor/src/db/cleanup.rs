@@ -406,7 +406,11 @@ pub struct DataStatistics {
     pub oldest_alert: Option<String>,
 }
 
-pub async fn start_cleanup_scheduler(pool: SqlitePool, config: DataRetentionConfig) -> Result<()> {
+pub async fn start_cleanup_scheduler(
+    pool: SqlitePool,
+    config: DataRetentionConfig,
+    plugin_stores: Option<std::sync::Arc<crate::apps::store::PluginStoreManager>>,
+) -> Result<()> {
     config.validate().map_err(anyhow::Error::msg)?;
     let cleanup_service = DataCleanupService::new(pool, config.clone());
 
@@ -430,6 +434,9 @@ pub async fn start_cleanup_scheduler(pool: SqlitePool, config: DataRetentionConf
             interval.tick().await;
             if let Err(e) = cleanup_service.cleanup_expired_data().await {
                 error!("Failed to cleanup expired data: {}", e);
+            }
+            if let Some(ref stores) = plugin_stores {
+                stores.cleanup_all(config.metrics_days).await;
             }
         }
     });

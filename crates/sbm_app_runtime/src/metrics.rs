@@ -219,6 +219,7 @@ impl MetricStore {
             )));
         }
         self.publish_inner(target_id, "core", "core.", MAX_CORE_SERIES_PER_TARGET, samples, None)
+            .map(|(rev, _)| rev)
     }
 
     /// Publishes plugin-owned metrics (`plugin.<plugin_id>.*`) for [target_id]
@@ -229,6 +230,19 @@ impl MetricStore {
         plugin_id: &str,
         samples: Vec<MetricSample>,
     ) -> Result<u64, AppError> {
+        self.publish_plugin_with_accepted(target_id, plugin_id, samples)
+            .map(|(rev, _)| rev)
+    }
+
+    /// Same as [`publish_plugin`], also returning the validated, normalized,
+    /// timestamp-stamped samples accepted into the store (for optional durable
+    /// persistence hooks such as Monitor SQLite).
+    pub fn publish_plugin_with_accepted(
+        &self,
+        target_id: &str,
+        plugin_id: &str,
+        samples: Vec<MetricSample>,
+    ) -> Result<(u64, Vec<MetricSample>), AppError> {
         if target_id.is_empty() {
             return Err(AppError::FailedPrecondition("noTarget".into()));
         }
@@ -255,6 +269,26 @@ impl MetricStore {
         expected_plugin_epoch: u64,
         samples: Vec<MetricSample>,
     ) -> Result<u64, AppError> {
+        self.publish_plugin_checked_with_accepted(
+            target_id,
+            plugin_id,
+            expected_target_epoch,
+            expected_plugin_epoch,
+            samples,
+        )
+        .map(|(rev, _)| rev)
+    }
+
+    /// Same as [`publish_plugin_checked`], also returning the validated,
+    /// timestamp-stamped samples accepted into the store.
+    pub fn publish_plugin_checked_with_accepted(
+        &self,
+        target_id: &str,
+        plugin_id: &str,
+        expected_target_epoch: u64,
+        expected_plugin_epoch: u64,
+        samples: Vec<MetricSample>,
+    ) -> Result<(u64, Vec<MetricSample>), AppError> {
         if target_id.is_empty() {
             return Err(AppError::FailedPrecondition("noTarget".into()));
         }
@@ -285,9 +319,9 @@ impl MetricStore {
         series_limit: usize,
         samples: Vec<MetricSample>,
         expected_epochs: Option<(u64, u64)>,
-    ) -> Result<u64, AppError> {
+    ) -> Result<(u64, Vec<MetricSample>), AppError> {
         if samples.is_empty() {
-            return Ok(self.revision(target_id));
+            return Ok((self.revision(target_id), Vec::new()));
         }
         let ts_now = now_ms();
         let validated: Vec<MetricSample> = samples
@@ -358,7 +392,7 @@ impl MetricStore {
             }
         }
 
-        for sample in validated {
+        for sample in &validated {
             let sid = SeriesId {
                 key: sample.key.clone(),
                 labels: sample.labels.clone(),
@@ -366,7 +400,7 @@ impl MetricStore {
             let numeric = sample.value.as_f64();
             let ts = sample.ts_ms;
             if let Some(existing) = bucket.series.get_mut(&sid) {
-                existing.latest = sample;
+                existing.latest = sample.clone();
                 if let Some(val) = numeric {
                     if existing.points.len() >= MAX_SERIES_POINTS {
                         existing.points.pop_front();
@@ -382,7 +416,7 @@ impl MetricStore {
                     sid,
                     StoredSeries {
                         owner: owner.to_string(),
-                        latest: sample,
+                        latest: sample.clone(),
                         points,
                     },
                 );
@@ -392,7 +426,7 @@ impl MetricStore {
 
         bucket.revision = bucket.revision.wrapping_add(1);
         bucket.last_updated_ms = ts_now;
-        Ok(bucket.revision)
+        Ok((bucket.revision, validated))
     }
 
     /// Queries latest samples for a plugin caller with namespace enforcement.

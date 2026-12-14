@@ -916,7 +916,68 @@ async fn metrics_bus_http_api_and_wasm_plugin_lifecycle() {
     assert_eq!(plugin_latest.json["samples"].as_array().unwrap().len(), 1);
     assert_eq!(plugin_latest.json["samples"][0]["key"], "plugin.acme.notes.iops");
 
-    // Removing the app clears its published metrics while keeping `core.*`.
+    // Isolated per-plugin store file exists and accepts arbitrary buckets/keys
+    // alongside auto-persisted metric series.
+    let store_dir = state.apps.stores.store_dir("acme.notes").unwrap();
+    assert!(store_dir.join("store.db").exists());
+    state
+        .apps
+        .stores
+        .set("acme.notes", "user_notes", "draft-1", br#"{"ok":true}"#, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        state
+            .apps
+            .stores
+            .get("acme.notes", "user_notes", "draft-1")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(&br#"{"ok":true}"#[..])
+    );
+
+    // Multi-day SQLite persistence: even after clearing the in-memory ring buffer
+    // (simulating agent restart), 7-day history query still serves the persisted point.
+    state.apps.metrics.remove_target("local");
+    let persisted_7d = call(
+        &srv,
+        true,
+        Method::GET,
+        "/api/v1/apps/metrics/series?key=plugin.acme.notes.iops&labels=dev=sda&window_secs=604800",
+        None,
+    )
+    .await;
+    assert_eq!(persisted_7d.status, 200, "{}", persisted_7d.json);
+    assert_eq!(persisted_7d.json["points"].as_array().unwrap().len(), 1);
+    assert!((persisted_7d.json["points"][0]["value"].as_f64().unwrap() - 1280.0).abs() < 1e-6);
+
+    // Re-publish core metrics to verify deletion only removes the uninstalled plugin's data.
+    state
+        .apps
+        .metrics
+        .publish_core(
+            "local",
+            vec![
+                sbm_app_runtime::metrics::MetricSample {
+                    key: "core.cpu.total".into(),
+                    labels: vec![],
+                    value: sbm_app_runtime::metrics::MetricValue::Gauge(42.5),
+                    ts_ms: 0,
+                    unit: Some("%".into()),
+                },
+                sbm_app_runtime::metrics::MetricSample {
+                    key: "core.disk.usage".into(),
+                    labels: vec![("mount".into(), "/".into())],
+                    value: sbm_app_runtime::metrics::MetricValue::Ratio(0.62),
+                    ts_ms: 0,
+                    unit: None,
+                },
+            ],
+        )
+        .unwrap();
+
+    // Removing the app clears both in-memory and SQLite persisted metrics while keeping `core.*`.
     let del = call(
         &srv,
         true,
@@ -930,6 +991,17 @@ async fn metrics_bus_http_api_and_wasm_plugin_lifecycle() {
     let after_del = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=plugin.acme.notes.", None).await;
     assert_eq!(after_del.status, 200);
     assert!(after_del.json["samples"].as_array().unwrap().is_empty());
+    let after_del_7d = call(
+        &srv,
+        true,
+        Method::GET,
+        "/api/v1/apps/metrics/series?key=plugin.acme.notes.iops&labels=dev=sda&window_secs=604800",
+        None,
+    )
+    .await;
+    assert_eq!(after_del_7d.status, 200);
+    assert!(after_del_7d.json["points"].as_array().unwrap().is_empty());
+    assert!(!store_dir.exists(), "uninstalling app must remove its isolated store dir");
     let core_still = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=core.", None).await;
     assert_eq!(core_still.json["samples"].as_array().unwrap().len(), 2);
 }

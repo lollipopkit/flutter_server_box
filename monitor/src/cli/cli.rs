@@ -203,10 +203,27 @@ async fn handle_serve(matches: &clap::ArgMatches) -> anyhow::Result<()> {
         }
     });
 
-    if let Some(retention_config) = config.get_monitoring().data_retention
-        && let Err(e) = cleanup::start_cleanup_scheduler(app_state.db.clone(), retention_config).await
-    {
-        tracing::error!("Failed to start cleanup scheduler: {}", e);
+    if let Some(retention_config) = config.get_monitoring().data_retention {
+        if let Err(e) = cleanup::start_cleanup_scheduler(
+            app_state.db.clone(),
+            retention_config,
+            Some(app_state.apps.stores.clone()),
+        )
+        .await
+        {
+            tracing::error!("Failed to start cleanup scheduler: {}", e);
+        }
+    } else {
+        // Prune expired KV entries and old series in per-plugin stores daily
+        // even when core `data_retention` is omitted from config.
+        let stores = app_state.apps.stores.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(24 * 3600));
+            loop {
+                interval.tick().await;
+                stores.cleanup_all(30).await;
+            }
+        });
     }
 
     tokio::select! {
@@ -426,6 +443,8 @@ async fn handle_cleanup(matches: &clap::ArgMatches) -> anyhow::Result<()> {
     
     let retention_config = config.get_monitoring().data_retention
         .ok_or_else(|| anyhow::anyhow!("Data retention configuration not found"))?;
+    let plugin_retention_days = retention_config.metrics_days;
+    let db_file = crate::api::server::sqlite_file(&config.get_database_url());
     
     let cleanup_service = db::cleanup::DataCleanupService::new(db, retention_config);
     
@@ -433,6 +452,12 @@ async fn handle_cleanup(matches: &clap::ArgMatches) -> anyhow::Result<()> {
         Some(("run", _)) => {
             info!("Running data cleanup manually...");
             cleanup_service.cleanup_expired_data().await?;
+            if let Some(path) = db_file {
+                let stores = crate::apps::store::PluginStoreManager::new(
+                    crate::apps::Apps::dir_beside(&path).join("stores"),
+                );
+                stores.cleanup_all(plugin_retention_days).await;
+            }
             println!("Data cleanup completed successfully");
         }
         Some(("stats", _)) => {

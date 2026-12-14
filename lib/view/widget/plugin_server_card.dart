@@ -172,6 +172,9 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_node is PluginUiHidden && _error == null) {
+      return const SizedBox.shrink();
+    }
     final scheme = Theme.of(context).colorScheme;
     final isCrisp = widget.style == StatusLayoutStyle.crisp;
     final hairline = scheme.outlineVariant.withValues(

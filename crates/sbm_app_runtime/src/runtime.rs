@@ -33,6 +33,7 @@ pub mod wit {
     });
 }
 
+pub use wit::sbm::app::store::{StoreEntry, StoreUsage};
 pub use wit::sbm::app::types::{Error as AppError, Output as ExecOutput};
 
 pub const MAX_MEMORY: usize = 64 << 20;
@@ -41,6 +42,8 @@ pub const MAX_GUEST_TIME: Duration = Duration::from_secs(10);
 pub const CALL_WALL: Duration = Duration::from_secs(60);
 pub const HOOK_WALL: Duration = Duration::from_secs(10);
 pub const PROBE_WALL: Duration = Duration::from_secs(10);
+pub const STORE_READ_TIMEOUT: Duration = Duration::from_secs(2);
+pub const STORE_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 pub const MAX_LOG: usize = 1024;
 /// Maximum combined linear memory a resident Store may retain between calls
 /// before it is evicted instead of returned to the pool.
@@ -290,6 +293,18 @@ pub trait AppHost: Send + Sync + 'static {
         None
     }
 
+    /// Optional hook called after a plugin batch is validated and accepted into
+    /// [`MetricStore`], allowing hosts such as Monitor to persist multi-day
+    /// numeric series into the plugin's isolated store. `expected_plugin_epoch`
+    /// is the `MetricStore::plugin_epoch` captured at invocation start.
+    async fn on_metrics_published(
+        &self,
+        _plugin_id: &str,
+        _expected_plugin_epoch: Option<u64>,
+        _samples: Vec<MetricSample>,
+    ) {
+    }
+
     /// Additional host-side authorization check layered on top of manifest
     /// permissions (e.g. Monitor's transport/caller reach check).
     fn check_permission(&self, _perm: &str) -> Result<(), AppError> {
@@ -399,6 +414,75 @@ pub trait AppHost: Send + Sync + 'static {
     async fn job_private_file(&self, _contents: Vec<u8>) -> Result<String, AppError> {
         Err(AppError::FailedPrecondition("notAJob".into()))
     }
+
+    // --- `sbm:app/store` (isolated per-plugin persistent store; bounded & timed) ---
+
+    fn store_read_timeout(&self) -> Duration {
+        STORE_READ_TIMEOUT
+    }
+
+    fn store_write_timeout(&self) -> Duration {
+        STORE_WRITE_TIMEOUT
+    }
+
+    async fn store_get(&self, _bucket: String, _key: String) -> Result<Option<Vec<u8>>, AppError> {
+        Err(AppError::Unavailable("store".into()))
+    }
+
+    async fn store_set(
+        &self,
+        _bucket: String,
+        _key: String,
+        _value: Vec<u8>,
+        _ttl_secs: Option<u32>,
+    ) -> Result<(), AppError> {
+        Err(AppError::Unavailable("store".into()))
+    }
+
+    async fn store_delete(&self, _bucket: String, _key: String) -> Result<(), AppError> {
+        Err(AppError::Unavailable("store".into()))
+    }
+
+    async fn store_clear_bucket(&self, _bucket: String) -> Result<u64, AppError> {
+        Err(AppError::Unavailable("store".into()))
+    }
+
+    async fn store_list(
+        &self,
+        _bucket: String,
+        _prefix: Option<String>,
+        _limit: u32,
+    ) -> Result<Vec<StoreEntry>, AppError> {
+        Err(AppError::Unavailable("store".into()))
+    }
+
+    async fn store_append_series(
+        &self,
+        _series: String,
+        _labels: Vec<(String, String)>,
+        _points: Vec<SeriesPoint>,
+    ) -> Result<(), AppError> {
+        Err(AppError::Unavailable("store".into()))
+    }
+
+    async fn store_query_series(
+        &self,
+        _series: String,
+        _labels: Vec<(String, String)>,
+        _from_ms: u64,
+        _to_ms: u64,
+        _max_points: u32,
+    ) -> Result<Vec<SeriesPoint>, AppError> {
+        Err(AppError::Unavailable("store".into()))
+    }
+
+    async fn store_delete_series(&self, _series: String) -> Result<u64, AppError> {
+        Err(AppError::Unavailable("store".into()))
+    }
+
+    async fn store_usage(&self) -> Result<StoreUsage, AppError> {
+        Err(AppError::Unavailable("store".into()))
+    }
 }
 
 /// Inert placeholder host swapped into idle resident Stores so cached
@@ -500,15 +584,20 @@ impl wit::sbm::app::host::Host for StoreState {
     }
 
     async fn kv_get(&mut self, key: String) -> Option<String> {
-        self.host.kv_get(key).await
+        let limit = self.host.store_read_timeout();
+        tokio::time::timeout(limit, self.host.kv_get(key)).await.ok().flatten()
     }
 
     async fn kv_set(&mut self, key: String, value: String) -> Result<(), AppError> {
-        self.host.kv_set(key, value).await
+        let limit = self.host.store_write_timeout();
+        tokio::time::timeout(limit, self.host.kv_set(key, value))
+            .await
+            .map_err(|_| AppError::DeadlineExceeded)?
     }
 
     async fn kv_remove(&mut self, key: String) {
-        self.host.kv_remove(key).await;
+        let limit = self.host.store_write_timeout();
+        let _ = tokio::time::timeout(limit, self.host.kv_remove(key)).await;
     }
 
     async fn home(&mut self) -> Option<String> {
@@ -700,12 +789,33 @@ impl wit::sbm::app::metrics::Host for StoreState {
             .filter(|id| !id.is_empty())
             .ok_or_else(|| AppError::PermissionDenied("unknownPlugin".into()))?;
         let converted: Vec<MetricSample> = samples.into_iter().map(from_wit_sample).collect();
-        match self.metric_epochs {
-            Some((exp_target, exp_plugin)) => store
-                .publish_plugin_checked(&target, plugin_id, exp_target, exp_plugin, converted)
-                .map(|_| ()),
-            None => store.publish_plugin(&target, plugin_id, converted).map(|_| ()),
+        let (expected_plugin_epoch, accepted) = match self.metric_epochs {
+            Some((exp_target, exp_plugin)) => {
+                let (_, acc) = store.publish_plugin_checked_with_accepted(
+                    &target,
+                    plugin_id,
+                    exp_target,
+                    exp_plugin,
+                    converted,
+                )?;
+                (exp_plugin, acc)
+            }
+            None => {
+                let before_epoch = store.plugin_epoch(plugin_id);
+                let (_, acc) = store.publish_plugin_with_accepted(&target, plugin_id, converted)?;
+                (before_epoch, acc)
+            }
+        };
+        if !accepted.is_empty() {
+            let limit = self.host.store_write_timeout();
+            let _ = tokio::time::timeout(
+                limit,
+                self.host
+                    .on_metrics_published(plugin_id, Some(expected_plugin_epoch), accepted),
+            )
+            .await;
         }
+        Ok(())
     }
 
     async fn query_latest(
@@ -765,6 +875,106 @@ impl wit::sbm::app::metrics::Host for StoreState {
             has_status,
         )?;
         Ok(points.into_iter().map(to_wit_series_point).collect())
+    }
+}
+
+impl wit::sbm::app::store::Host for StoreState {
+    async fn get(&mut self, bucket: String, key: String) -> Result<Option<Vec<u8>>, AppError> {
+        let limit = self.host.store_read_timeout();
+        tokio::time::timeout(limit, self.host.store_get(bucket, key))
+            .await
+            .map_err(|_| AppError::DeadlineExceeded)?
+    }
+
+    async fn set(
+        &mut self,
+        bucket: String,
+        key: String,
+        value: Vec<u8>,
+        ttl_secs: Option<u32>,
+    ) -> Result<(), AppError> {
+        let limit = self.host.store_write_timeout();
+        tokio::time::timeout(limit, self.host.store_set(bucket, key, value, ttl_secs))
+            .await
+            .map_err(|_| AppError::DeadlineExceeded)?
+    }
+
+    async fn delete(&mut self, bucket: String, key: String) -> Result<(), AppError> {
+        let limit = self.host.store_write_timeout();
+        tokio::time::timeout(limit, self.host.store_delete(bucket, key))
+            .await
+            .map_err(|_| AppError::DeadlineExceeded)?
+    }
+
+    async fn clear_bucket(&mut self, bucket: String) -> Result<u64, AppError> {
+        let limit = self.host.store_write_timeout();
+        tokio::time::timeout(limit, self.host.store_clear_bucket(bucket))
+            .await
+            .map_err(|_| AppError::DeadlineExceeded)?
+    }
+
+    async fn list_entries(
+        &mut self,
+        bucket: String,
+        prefix: Option<String>,
+        limit_rows: u32,
+    ) -> Result<Vec<StoreEntry>, AppError> {
+        let limit = self.host.store_read_timeout();
+        tokio::time::timeout(limit, self.host.store_list(bucket, prefix, limit_rows))
+            .await
+            .map_err(|_| AppError::DeadlineExceeded)?
+    }
+
+    async fn append_series(
+        &mut self,
+        series: String,
+        labels: Vec<(String, String)>,
+        points: Vec<wit::sbm::app::metrics::SeriesPoint>,
+    ) -> Result<(), AppError> {
+        let limit = self.host.store_write_timeout();
+        let converted: Vec<SeriesPoint> = points
+            .into_iter()
+            .map(|p| SeriesPoint {
+                ts_ms: p.ts_ms,
+                value: p.value,
+            })
+            .collect();
+        tokio::time::timeout(limit, self.host.store_append_series(series, labels, converted))
+            .await
+            .map_err(|_| AppError::DeadlineExceeded)?
+    }
+
+    async fn query_series(
+        &mut self,
+        series: String,
+        labels: Vec<(String, String)>,
+        from_ms: u64,
+        to_ms: u64,
+        max_points: u32,
+    ) -> Result<Vec<wit::sbm::app::metrics::SeriesPoint>, AppError> {
+        let limit = self.host.store_read_timeout();
+        let points = tokio::time::timeout(
+            limit,
+            self.host
+                .store_query_series(series, labels, from_ms, to_ms, max_points),
+        )
+        .await
+        .map_err(|_| AppError::DeadlineExceeded)??;
+        Ok(points.into_iter().map(to_wit_series_point).collect())
+    }
+
+    async fn delete_series(&mut self, series: String) -> Result<u64, AppError> {
+        let limit = self.host.store_write_timeout();
+        tokio::time::timeout(limit, self.host.store_delete_series(series))
+            .await
+            .map_err(|_| AppError::DeadlineExceeded)?
+    }
+
+    async fn usage(&mut self) -> Result<StoreUsage, AppError> {
+        let limit = self.host.store_read_timeout();
+        tokio::time::timeout(limit, self.host.store_usage())
+            .await
+            .map_err(|_| AppError::DeadlineExceeded)?
     }
 }
 

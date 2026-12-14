@@ -1,11 +1,18 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
+import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/server/card/style.dart';
@@ -181,8 +188,23 @@ class PluginSparklineWidget extends ConsumerWidget {
   }
 }
 
+/// Preset time windows offered on Monitor-backed plugin time-series charts.
+/// SSH and local servers only retain in-memory live points and never show
+/// historical range selectors.
+const _kMonitorWindowPresets = <({String label, int secs})>[
+  (label: 'Live', secs: 300),
+  (label: '1h', secs: 3600),
+  (label: '24h', secs: 86400),
+  (label: '7d', secs: 86400 * 7),
+];
+
 /// Zero-copy multi-series chart primitive reusing ServerBox's native [MetricChart].
-class PluginTimeSeriesChartWidget extends ConsumerWidget {
+///
+/// - On SSH/local targets: reads live in-memory points directly from local
+///   `MetricStore` (no persistent history).
+/// - On Monitor targets: reads live and persisted multi-day (`1h` / `24h` /
+///   `7d`) history from Monitor's `GET /api/v1/apps/metrics/series`.
+class PluginTimeSeriesChartWidget extends ConsumerStatefulWidget {
   final PluginUiTimeSeriesChart node;
   final String? serverId;
   final List<List<double>?>? storeSeriesValues;
@@ -197,25 +219,258 @@ class PluginTimeSeriesChartWidget extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final target = serverId;
+  ConsumerState<PluginTimeSeriesChartWidget> createState() =>
+      _PluginTimeSeriesChartWidgetState();
+}
+
+class _PluginTimeSeriesChartWidgetState
+    extends ConsumerState<PluginTimeSeriesChartWidget> {
+  int? _selectedWindowSecs;
+  List<List<({int tsMs, double value})>>? _monitorSeries;
+  bool _loadingMonitor = false;
+  int _bindingSeq = 0;
+  int _reqSeq = 0;
+  Timer? _pollTimer;
+  DialCancel? _activeCancel;
+  String _lastMonitorSig = '';
+  bool _syncScheduled = false;
+  Spi? _pendingMonitorSpi;
+
+  bool get _hasPluginMetricBinding => widget.node.series.any(
+    (s) => s.metricKey != null && s.metricKey!.startsWith('plugin.'),
+  );
+
+  int get _effectiveWindowSecs =>
+      _selectedWindowSecs ?? _safeWindowSecs(widget.node.windowSecs);
+
+  Spi? _watchMonitorSpi() {
+    final target = widget.serverId;
+    if (target == null || target.isEmpty || !_hasPluginMetricBinding) {
+      return null;
+    }
+    try {
+      final spi = ref.watch(serversProvider.select((s) => s.servers[target]));
+      if (spi == null) return null;
+      final transport = ref.watch(
+        serverProvider(target).select((s) => s.effectiveTransport),
+      );
+      if (transport != ServerTransport.monitorHttp) return null;
+      if (SpiRouteQuery.enabledMonitorNodesOf(spi).isEmpty) return null;
+      return spi;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _monitorSignature(Spi? spi) {
+    if (spi == null) return '';
+    final keys = [
+      for (final s in widget.node.series)
+        '${s.metricKey ?? ""}:${s.labels.map((e) => "${e.$1}=${e.$2}").join(",")}',
+    ].join('|');
+    return '${spi.id}|$_effectiveWindowSecs|$keys';
+  }
+
+  void _scheduleMonitorSync(Spi? spi) {
+    _pendingMonitorSpi = spi;
+    final sig = _monitorSignature(spi);
+    if (sig == _lastMonitorSig || _syncScheduled) return;
+    _syncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncScheduled = false;
+      if (!mounted) return;
+      _applyMonitorSync(_pendingMonitorSpi);
+    });
+  }
+
+  void _applyMonitorSync(Spi? spi) {
+    final sig = _monitorSignature(spi);
+    if (sig == _lastMonitorSig) return;
+    _lastMonitorSig = sig;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _activeCancel?.cancel();
+    _activeCancel = null;
+    _bindingSeq++;
+    _reqSeq++;
+
+    if (spi == null) {
+      if (_monitorSeries != null || _loadingMonitor) {
+        setState(() {
+          _monitorSeries = null;
+          _loadingMonitor = false;
+        });
+      }
+      return;
+    }
+
+    setState(() {
+      _monitorSeries = null;
+      _loadingMonitor = true;
+    });
+    unawaited(_pollLoop(spi, _bindingSeq, _reqSeq));
+  }
+
+  Future<void> _pollLoop(Spi spi, int bindingSeq, int reqSeq) async {
+    final seriesSnapshot = [
+      for (final s in widget.node.series)
+        (metricKey: s.metricKey, labels: List<(String, String)>.of(s.labels)),
+    ];
+    final windowSecs = _effectiveWindowSecs;
+    final cancel = DialCancel();
+    _activeCancel = cancel;
+    RouteMonitorLease? lease;
+    try {
+      lease = await RouteDialService.acquireMonitor(spi, cancel: cancel);
+      if (!mounted || bindingSeq != _bindingSeq || reqSeq != _reqSeq) return;
+      final client = lease.client;
+      final results = <List<({int tsMs, double value})>>[];
+      var anyOk = false;
+      for (final s in seriesSnapshot) {
+        if (s.metricKey == null || s.metricKey!.isEmpty) {
+          results.add(const []);
+          continue;
+        }
+        try {
+          final pts = await client.pluginMetricSeries(
+            key: s.metricKey!,
+            labels: s.labels,
+            windowSecs: windowSecs,
+          );
+          results.add(pts);
+          anyOk = true;
+        } catch (e) {
+          if (RouteDialService.isMonitorTransportError(e)) {
+            lease.invalidate();
+            rethrow;
+          }
+          // Keep previous points for this series on partial error.
+          final idx = results.length;
+          final prev = (_monitorSeries != null && idx < _monitorSeries!.length)
+              ? _monitorSeries![idx]
+              : const <({int tsMs, double value})>[];
+          results.add(prev);
+        }
+      }
+      if (!mounted || bindingSeq != _bindingSeq || reqSeq != _reqSeq) return;
+      setState(() {
+        if (anyOk) {
+          _monitorSeries = results;
+        }
+        _loadingMonitor = false;
+      });
+    } catch (e) {
+      if (lease != null && RouteDialService.isMonitorTransportError(e)) {
+        lease.invalidate();
+      }
+      if (!mounted || bindingSeq != _bindingSeq || reqSeq != _reqSeq) return;
+      // Preserve last valid `_monitorSeries` on transient poll failures.
+      setState(() => _loadingMonitor = false);
+    } finally {
+      lease?.release();
+      if (identical(_activeCancel, cancel)) {
+        _activeCancel = null;
+      }
+      if (mounted && bindingSeq == _bindingSeq) {
+        final interval = windowSecs <= 900
+            ? const Duration(seconds: 5)
+            : const Duration(seconds: 30);
+        _pollTimer?.cancel();
+        _pollTimer = Timer(interval, () {
+          if (!mounted || bindingSeq != _bindingSeq) return;
+          final nextReq = ++_reqSeq;
+          unawaited(_pollLoop(spi, bindingSeq, nextReq));
+        });
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant PluginTimeSeriesChartWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.serverId != oldWidget.serverId) {
+      _selectedWindowSecs = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _activeCancel?.cancel();
+    _bindingSeq++;
+    _reqSeq++;
+    super.dispose();
+  }
+
+  Widget _buildWindowSelector(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final active = _effectiveWindowSecs;
+    return Wrap(
+      spacing: 4,
+      children: [
+        for (final preset in _kMonitorWindowPresets)
+          ChoiceChip(
+            label: Text(preset.label),
+            selected: active == preset.secs,
+            visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            labelStyle: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: active == preset.secs
+                  ? cs.onSecondaryContainer
+                  : cs.onSurfaceVariant,
+            ),
+            onSelected: (_) {
+              if (_selectedWindowSecs == preset.secs) return;
+              setState(() => _selectedWindowSecs = preset.secs);
+            },
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final node = widget.node;
+    final target = widget.serverId;
+    final monitorSpi = _watchMonitorSpi();
+    _scheduleMonitorSync(monitorSpi);
+
     final hasMetricBinding =
         target != null &&
         target.isNotEmpty &&
         node.series.any((s) => s.metricKey != null && s.metricKey!.isNotEmpty);
-    if (hasMetricBinding) {
+    final monitorHasData =
+        _monitorSeries != null && _monitorSeries!.any((s) => s.isNotEmpty);
+    final windowSecs = _effectiveWindowSecs;
+    final useLocalFallback =
+        hasMetricBinding &&
+        (monitorSpi == null || (!monitorHasData && windowSecs <= 900));
+    if (useLocalFallback) {
       ref.watch(pluginMetricsRevisionProvider(target));
     }
 
-    final backend = hasMetricBinding
+    final backend = useLocalFallback
         ? ref.read(pluginMetricsBackendProvider)
         : null;
-    final windowSecs = _safeWindowSecs(node.windowSecs);
-    final rawMetricSeries = <List<ffi.PluginSeriesPoint>>[];
+    final rawMetricSeries = <List<({int tsMs, double value})>>[];
     final allTimestamps = <int>{};
 
-    for (final s in node.series) {
-      if (backend != null &&
+    for (var i = 0; i < node.series.length; i++) {
+      final s = node.series[i];
+      if (monitorSpi != null && monitorHasData) {
+        final pts = i < _monitorSeries!.length
+            ? _monitorSeries![i]
+            : const <({int tsMs, double value})>[];
+        final trimmed = pts.length > _kMaxChartPoints
+            ? pts.sublist(pts.length - _kMaxChartPoints)
+            : pts;
+        rawMetricSeries.add(trimmed);
+        for (final p in trimmed) {
+          allTimestamps.add(p.tsMs);
+        }
+      } else if (backend != null &&
           target != null &&
           s.metricKey != null &&
           s.metricKey!.isNotEmpty) {
@@ -228,9 +483,12 @@ class PluginTimeSeriesChartWidget extends ConsumerWidget {
         final trimmed = pts.length > _kMaxChartPoints
             ? pts.sublist(pts.length - _kMaxChartPoints)
             : pts;
-        rawMetricSeries.add(trimmed);
-        for (final p in trimmed) {
-          allTimestamps.add(p.tsMs.toInt());
+        final mapped = [
+          for (final p in trimmed) (tsMs: p.tsMs.toInt(), value: p.value),
+        ];
+        rawMetricSeries.add(mapped);
+        for (final p in mapped) {
+          allTimestamps.add(p.tsMs);
         }
       } else {
         rawMetricSeries.add(const []);
@@ -251,13 +509,14 @@ class PluginTimeSeriesChartWidget extends ConsumerWidget {
       if (useTimestamps && metricPts.isNotEmpty) {
         final byTs = <int, double>{
           for (final p in metricPts)
-            if (_isChartSafe(p.value)) p.tsMs.toInt(): p.value,
+            if (_isChartSafe(p.value)) p.tsMs: p.value,
         };
         values = [for (final t in times) byTs[t]];
       } else {
         final storeVals =
-            (storeSeriesValues != null && i < storeSeriesValues!.length)
-            ? storeSeriesValues![i]
+            (widget.storeSeriesValues != null &&
+                i < widget.storeSeriesValues!.length)
+            ? widget.storeSeriesValues![i]
             : null;
         final src = _tailPoints(
           (storeVals != null && storeVals.isNotEmpty) ? storeVals : s.values,
@@ -287,7 +546,7 @@ class PluginTimeSeriesChartWidget extends ConsumerWidget {
       node.height,
       80.0,
       360.0,
-      compact ? 110.0 : 160.0,
+      widget.compact ? 110.0 : 160.0,
     );
     final yMax = node.yMax != null && node.yMax!.isFinite && node.yMax! > 0
         ? node.yMax
@@ -298,11 +557,13 @@ class PluginTimeSeriesChartWidget extends ConsumerWidget {
       times: times,
       binaryScale: fmt.binaryScale,
       height: height,
-      axis: compact ? 0.5 : 1.0,
+      axis: widget.compact ? 0.5 : 1.0,
       areaFill: node.areaFill,
       showEndDot: true,
       yMax: yMax,
     );
+
+    final showRangeSelector = !widget.compact && monitorSpi != null;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -310,24 +571,42 @@ class PluginTimeSeriesChartWidget extends ConsumerWidget {
             ? MetricChart(spec)
             : SizedBox(
                 height: height,
-                child: Center(child: Text('--', style: UIs.text13Grey)),
+                child: Center(
+                  child: _loadingMonitor
+                      ? SizedLoading.small
+                      : Text('--', style: UIs.text13Grey),
+                ),
               );
-        final content = (node.title == null || node.title!.isEmpty)
-            ? chartBody
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
+        final hasTitle = node.title != null && node.title!.isNotEmpty;
+        final Widget content;
+        if (!hasTitle && !showRangeSelector) {
+          content = chartBody;
+        } else {
+          content = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
                 children: [
-                  Text(
-                    node.title!,
-                    style: compact
-                        ? UIs.text12Grey
-                        : Theme.of(context).textTheme.titleSmall,
-                  ),
-                  chartBody,
+                  if (hasTitle)
+                    Text(
+                      node.title!,
+                      style: widget.compact
+                          ? UIs.text12Grey
+                          : Theme.of(context).textTheme.titleSmall,
+                    ),
+                  if (showRangeSelector) _buildWindowSelector(context),
                 ],
-              );
+              ),
+              chartBody,
+            ],
+          );
+        }
         return constraints.hasBoundedWidth
             ? content
             : SizedBox(width: 320, child: content);

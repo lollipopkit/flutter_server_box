@@ -52,9 +52,10 @@ final class _NoopCancelHandle implements PluginCancelHandle {
 final class _CardFfiAdapter implements PluginFfiAdapter {
   int cardCalls = 0;
   final Set<String> failServerIds;
+  final String? cardResponse;
   final List<(String method, String? serverId)> invocations = [];
 
-  _CardFfiAdapter({this.failServerIds = const {}});
+  _CardFfiAdapter({this.failServerIds = const {}, this.cardResponse});
 
   @override
   Future<void> init(String rootDir) async {}
@@ -121,6 +122,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
     if (sid != null && failServerIds.contains(sid)) {
       throw const ffi.PluginBridgeError.trap(detail: 'server unreachable');
     }
+    if (cardResponse != null) return cardResponse!;
     return jsonEncode({
       'type': 'stat',
       'label': sid == null ? 'Card load' : 'Server $sid',
@@ -1828,6 +1830,68 @@ void main() {
       expect(find.text('nan'), findsOneWidget);
     },
   );
+
+  testWidgets('PluginServerCard hides completely when ui.card returns hidden', (
+    tester,
+  ) async {
+    final adapter = _CardFfiAdapter(
+      cardResponse: '{"type":"hidden"}',
+    );
+    final svc = PluginService(ffiAdapter: adapter, bundledDefs: const []);
+    final plugin = ffi.PluginInfo(
+      id: 'lk.gpu',
+      version: '0.1.0',
+      title: 'GPU',
+      description: null,
+      glyph: 'memory',
+      tone: 'purple',
+      permissions: const ['process', 'metrics'],
+      approvedPermissions: const ['process', 'metrics'],
+      pendingPermissions: const [],
+      signer: null,
+      wasmDigest: 'digest-gpu',
+      generation: BigInt.one,
+      enabled: true,
+      isDev: false,
+      hasNativeUi: true,
+      hasReactiveUi: true,
+      hasServerCard: true,
+      hasProbes: true,
+      hasWebUi: false,
+      methods: const [
+        ffi.PluginMethodInfo(
+          kind: ffi.PluginExportKind.ui,
+          name: 'card',
+          params: [],
+        ),
+      ],
+      sourcePath: '/tmp/lk.gpu.fsba',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pluginServiceProvider.overrideWithValue(svc),
+          serversProvider.overrideWith(() => _EmptyServersNotifier()),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: PluginServerCard(
+              plugin: plugin,
+              serverId: 'srv-headless',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('GPU'), findsNothing);
+    expect(find.byType(CardX), findsNothing);
+    expect(tester.getSize(find.byType(PluginServerCard)), Size.zero);
+  });
 }
 
 final class _FakePluginMetricsBackend implements PluginMetricsBackend {

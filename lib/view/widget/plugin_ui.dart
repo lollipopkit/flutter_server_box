@@ -909,8 +909,10 @@ class _PluginUiViewState extends State<PluginUiView> {
       thickness: Hairline.thickness,
       color: Hairline.color(context),
     ),
-    PluginUiSearchBar() || PluginUiDataTable() || PluginUiCond() =>
-      const SizedBox.shrink(),
+    PluginUiSearchBar() ||
+    PluginUiDataTable() ||
+    PluginUiCond() ||
+    PluginUiHidden() => const SizedBox.shrink(),
     PluginUiEmpty(:final title, :final icon) =>
       widget.compact
           ? Padding(

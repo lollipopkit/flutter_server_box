@@ -516,6 +516,7 @@ sealed class PluginUiNode {
         columns: (map['columns'] as num?)?.toInt(),
       ),
       'divider' => const PluginUiDivider(),
+      'hidden' => const PluginUiHidden(),
       'empty' => PluginUiEmpty(
         title: map['title'] as String? ?? '',
         icon: map['icon'] as String?,
@@ -1060,6 +1061,10 @@ final class PluginUiHeatGrid extends PluginUiNode {
 
 final class PluginUiDivider extends PluginUiNode {
   const PluginUiDivider();
+}
+
+final class PluginUiHidden extends PluginUiNode {
+  const PluginUiHidden();
 }
 
 final class PluginUiEmpty extends PluginUiNode {

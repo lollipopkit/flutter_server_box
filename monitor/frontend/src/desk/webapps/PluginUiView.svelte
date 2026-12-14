@@ -324,6 +324,8 @@
   <PluginChartNode {node} {revision} />
 {:else if node.type === 'divider'}
   <hr class="pui-divider" />
+{:else if node.type === 'hidden'}
+  <!-- intentionally empty -->
 {:else if node.type === 'empty'}
   <div class="pui-empty">
     <Icon name={node.icon ?? 'extension'} size={32} />

@@ -277,6 +277,7 @@ export type UiNode =
       columns?: number | null
     }
   | { type: 'divider' }
+  | { type: 'hidden' }
   | { type: 'empty'; title: string; icon?: string | null }
 
 export type UiDerivedOp =

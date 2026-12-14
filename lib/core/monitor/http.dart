@@ -577,6 +577,45 @@ class MonitorHttpClient {
     });
   }
 
+  /// Queries a plugin metric's time-series points from Monitor's
+  /// `GET /api/v1/apps/metrics/series`, covering both live in-memory points
+  /// and persisted multi-day history from the plugin's isolated SQLite store.
+  Future<List<({int tsMs, double value})>> pluginMetricSeries({
+    required String key,
+    List<(String, String)> labels = const [],
+    int windowSecs = 300,
+  }) {
+    return _authed(() async {
+      final resp = await _session().get<dynamic>(
+        '/api/v1/apps/metrics/series',
+        queryParameters: {
+          'key': key,
+          'window_secs': windowSecs,
+          if (labels.isNotEmpty)
+            'labels': jsonEncode([
+              for (final (k, v) in labels) [k, v],
+            ]),
+        },
+      );
+      final data = resp.data;
+      if (data is! Map<String, dynamic>) {
+        return const <({int tsMs, double value})>[];
+      }
+      final rawPoints = data['points'];
+      if (rawPoints is! List) return const <({int tsMs, double value})>[];
+      final out = <({int tsMs, double value})>[];
+      for (final item in rawPoints) {
+        if (item is! Map) continue;
+        final ts = item['tsMs'] ?? item['ts_ms'];
+        final val = item['value'];
+        if (ts is num && val is num && val.toDouble().isFinite) {
+          out.add((tsMs: ts.toInt(), value: val.toDouble()));
+        }
+      }
+      return out;
+    });
+  }
+
   /// Runs one command on the agent's machine and collects what it printed.
   ///
   /// [cmd] is handed to a POSIX shell, so it may be a pipeline or a script.
