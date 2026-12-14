@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:ui' show FlutterView;
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_tty/fl_tty.dart';
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/inset.dart';
@@ -27,6 +29,7 @@ import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/present_server.dart';
+import 'package:server_box/view/page/ssh/widget/session_dock_scope.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_header.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_dot.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_title_format_sheet.dart';
@@ -126,14 +129,12 @@ class _SshSession {
 
   /// Whether this tab's initial shell is bound, startup input has finished, and
   /// the session can be safely handed off to a workspace.
-  bool get isReadyForHandOff => pageKey.currentState?.isReadyForHandOff ?? false;
+  bool get isReadyForHandOff =>
+      pageKey.currentState?.isReadyForHandOff ?? false;
 
   /// Short transport/mode badge for headers, rail rows, and session cards.
-  String get protocolLabel => resolveTerminalProtocolLabel(
-    session: held,
-    source: source,
-    spi: spi,
-  );
+  String get protocolLabel =>
+      resolveTerminalProtocolLabel(session: held, source: source, spi: spi);
 
   /// Local shell executable path used as a fallback `{bin}` value for local
   /// non-rootfs terminals when no foreground command is reported.
@@ -300,6 +301,10 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
   FlutterView? _view;
 
   double _headerDragDelta = 0;
+
+  /// Horizontal scroll offset shared across active narrow session docks so
+  /// hiding/showing a page or switching tabs preserves the dock viewport.
+  double _dockScrollOffset = 0;
 
   /// Active server tag filter shared between the wide rail and the launchpad.
   final _tag = ValueNotifier<String>(TagSwitcher.kDefaultTag);
@@ -469,6 +474,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
         );
 
         final showSessionBar = split || _sessions.index > 0;
+        final showDock = !split && _sessions.tabs.isNotEmpty;
         // Read viewInsets above the inner Scaffold (which consumes them for
         // `body`), combined with [_platformKeyboardOpen] for ancestor Scaffolds.
         final mediaKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -478,28 +484,38 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
               : wide
               ? _launchpadBar
               : _tabBar,
-          // Keep the same Column tree across split/narrow transitions so
+          // Keep the same wrapper tree across split/narrow transitions so
           // SessionTabsView (and its PageView keep-alive shells) is never
           // unmounted when resizing across the breakpoint.
-          body: Column(
-            children: [
-              Expanded(child: tabsView),
-              if (!split && _sessions.index > 0 && _sessions.tabs.length >= 2)
-                ValueListenableBuilder<bool>(
-                  valueListenable: _platformKeyboardOpen,
-                  builder: (_, platformOpen, _) => _BottomSessionDock(
-                    sessions: _sessions,
-                    keyboardOpen: mediaKeyboardOpen || platformOpen,
-                    onSelect: _sessions.select,
-                    onOpenLaunchpad: () => _sessions.select(0),
-                  ),
-                ),
-            ],
+          body: ValueListenableBuilder<bool>(
+            valueListenable: _platformKeyboardOpen,
+            builder: (_, platformOpen, child) => TerminalSessionDockScope(
+              dockBuilder: showDock && !(mediaKeyboardOpen || platformOpen)
+                  ? _buildSessionDock
+                  : null,
+              child: child!,
+            ),
+            child: tabsView,
           ),
         );
       },
     );
   }
+
+  Widget _buildSessionDock(
+    BuildContext context, {
+    required bool safeBottom,
+    required bool active,
+  }) => _BottomSessionDock(
+    sessions: _sessions,
+    safeBottom: safeBottom,
+    active: active,
+    initialScrollOffset: _dockScrollOffset,
+    onScrollOffsetChanged: (offset) => _dockScrollOffset = offset,
+    onSelect: _sessions.select,
+    onCloseId: _confirmCloseById,
+    onOpenLaunchpad: () => _sessions.select(0),
+  );
 
   PreferredSizeWidget get _tabBar {
     return PreferredSizeListenBuilder(
@@ -631,9 +647,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
             ),
             const SizedBox(width: 7),
           ],
-          bottom: TerminalHeaderProgressHairline(
-            session: current.data.session,
-          ),
+          bottom: TerminalHeaderProgressHairline(session: current.data.session),
         );
         if (wide) return bar;
         // Narrow uses CustomAppBar (46+2px) instead of SwitcherBar (40px) to
@@ -729,122 +743,403 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
   }
 }
 
-/// Thumb-zone horizontal session switcher anchored at the bottom of the narrow
-/// terminal view when two or more sessions are open, collapsing completely for
-/// a single session or while the software keyboard is open.
-final class _BottomSessionDock extends StatelessWidget {
+/// Thumb-zone horizontal session switcher anchored directly above virtual keys
+/// (or at the bottom edge when virtual keys are hidden) in the narrow terminal
+/// view, collapsing while the software keyboard is open.
+final class _BottomSessionDock extends StatefulWidget {
   const _BottomSessionDock({
     required this.sessions,
-    required this.keyboardOpen,
+    required this.safeBottom,
+    required this.active,
+    required this.initialScrollOffset,
+    required this.onScrollOffsetChanged,
     required this.onSelect,
+    required this.onCloseId,
     required this.onOpenLaunchpad,
   });
 
   final SessionTabsController<_SshSession> sessions;
-  final bool keyboardOpen;
+  final bool safeBottom;
+  final bool active;
+  final double initialScrollOffset;
+  final ValueChanged<double> onScrollOffsetChanged;
   final ValueChanged<int> onSelect;
+  final ValueChanged<String> onCloseId;
   final VoidCallback onOpenLaunchpad;
 
   @override
-  Widget build(BuildContext context) {
-    if (keyboardOpen) {
-      return const SizedBox.shrink();
+  State<_BottomSessionDock> createState() => _BottomSessionDockState();
+}
+
+final class _BottomSessionDockState extends State<_BottomSessionDock> {
+  static const _listPadH = 10.0;
+  static const _listPadV = 5.0;
+
+  ScrollController? _scrollCtrl;
+  final _pillKeys = <String, GlobalKey>{};
+  String? _lastRevealedId;
+  bool _revealScheduled = false;
+  bool _revealAnimate = false;
+  double? _lastViewportWidth;
+  double? _lastTextScale;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sessions.addListener(_onSessionsChanged);
+    if (widget.active) {
+      _attachScrollController();
+      _scheduleReveal(animate: false);
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant _BottomSessionDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sessions != widget.sessions) {
+      oldWidget.sessions.removeListener(_onSessionsChanged);
+      widget.sessions.addListener(_onSessionsChanged);
+    }
+    if (!oldWidget.active && widget.active) {
+      _attachScrollController();
+      _scheduleReveal(animate: false);
+    } else if (oldWidget.active && !widget.active) {
+      _detachScrollController();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.sessions.removeListener(_onSessionsChanged);
+    _detachScrollController();
+    super.dispose();
+  }
+
+  void _attachScrollController() {
+    _detachScrollController();
+    final ctrl = ScrollController(
+      initialScrollOffset: widget.initialScrollOffset,
+    );
+    ctrl.addListener(_onScroll);
+    _scrollCtrl = ctrl;
+  }
+
+  void _detachScrollController() {
+    final ctrl = _scrollCtrl;
+    if (ctrl == null) return;
+    if (ctrl.hasClients) {
+      widget.onScrollOffsetChanged(ctrl.offset);
+    }
+    ctrl
+      ..removeListener(_onScroll)
+      ..dispose();
+    _scrollCtrl = null;
+    _lastRevealedId = null;
+    _lastViewportWidth = null;
+    _lastTextScale = null;
+  }
+
+  void _onScroll() {
+    final ctrl = _scrollCtrl;
+    if (ctrl != null && ctrl.hasClients) {
+      widget.onScrollOffsetChanged(ctrl.offset);
+    }
+  }
+
+  void _onSessionsChanged() {
+    final liveIds = {for (final t in widget.sessions.tabs) t.id};
+    _pillKeys.removeWhere((id, _) => !liveIds.contains(id));
+    if (!widget.active) return;
+    final currentId = widget.sessions.current?.id;
+    if (currentId != null && currentId != _lastRevealedId) {
+      _scheduleReveal(animate: true);
+    }
+  }
+
+  void _scheduleReveal({required bool animate}) {
+    if (_revealScheduled) {
+      if (!animate) _revealAnimate = false;
+      return;
+    }
+    _revealScheduled = true;
+    _revealAnimate = animate;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealScheduled = false;
+      final shouldAnimate = _revealAnimate;
+      if (!mounted || !widget.active) return;
+      _revealSelected(animate: shouldAnimate);
+    });
+  }
+
+  void _revealSelected({required bool animate}) {
+    final ctrl = _scrollCtrl;
+    final currentId = widget.sessions.current?.id;
+    if (ctrl == null || !ctrl.hasClients || currentId == null) return;
+    final ctx = _pillKeys[currentId]?.currentContext;
+    if (ctx == null) return;
+    final renderObject = ctx.findRenderObject();
+    if (renderObject == null || !renderObject.attached) return;
+    final viewport = RenderAbstractViewport.maybeOf(renderObject);
+    if (viewport == null) return;
+
+    _lastRevealedId = currentId;
+    final pos = ctrl.position;
+    final leading = viewport.getOffsetToReveal(renderObject, 0.0).offset;
+    final trailing = viewport.getOffsetToReveal(renderObject, 1.0).offset;
+    final double? target;
+    if (pos.pixels < trailing) {
+      target = (trailing + _listPadH).clamp(
+        pos.minScrollExtent,
+        pos.maxScrollExtent,
+      );
+    } else if (trailing <= leading && pos.pixels > leading) {
+      target = (leading - _listPadH).clamp(
+        pos.minScrollExtent,
+        pos.maxScrollExtent,
+      );
+    } else {
+      target = null;
+    }
+    if (target == null || (target - pos.pixels).abs() < 0.5) return;
+    if (animate) {
+      unawaited(
+        ctrl.animateTo(
+          target,
+          duration: Durations.short3,
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    } else {
+      ctrl.jumpTo(target);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final hairline = Hairline.color(context);
-    final textHeight = MediaQuery.textScalerOf(context).scale(16);
-    final barHeight = (textHeight + 20).clamp(36.0, 52.0);
-    return sessions.listenSessions(() {
-      final tabs = sessions.tabs;
-      if (tabs.length < 2) return const SizedBox.shrink();
+    final clampedScaler = MediaQuery.textScalerOf(context)
+        .clamp(maxScaleFactor: 2.0);
+    final textHeight = clampedScaler.scale(16);
+    final barHeight = (textHeight + 20).clamp(36.0, 56.0);
+    final pillHeight = barHeight - _listPadV * 2;
+    final decoration = BoxDecoration(
+      color: scheme.surfaceContainerLow,
+      border: Border(
+        top: BorderSide(color: hairline, width: Hairline.thickness),
+        bottom: widget.safeBottom
+            ? BorderSide.none
+            : BorderSide(color: hairline, width: Hairline.thickness),
+      ),
+    );
+    if (!widget.active) {
+      final placeholder = SizedBox(height: barHeight);
       return DecoratedBox(
-        key: const ValueKey('bottom-session-dock'),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
-          border: Border(
-            top: BorderSide(color: hairline, width: Hairline.thickness),
-          ),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
+        decoration: decoration,
+        child: widget.safeBottom
+            ? SafeArea(
+                top: false,
+                left: false,
+                right: false,
+                child: placeholder,
+              )
+            : placeholder,
+      );
+    }
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 2.0,
+      child: ListenBuilder(
+        listenable: widget.sessions,
+        builder: () {
+          final tabs = widget.sessions.tabs;
+          if (tabs.isEmpty) return const SizedBox.shrink();
+          final dark = scheme.brightness == Brightness.dark;
+          final row = SizedBox(
             height: barHeight,
             child: Row(
               children: [
                 Expanded(
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    itemCount: tabs.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 6),
-                    itemBuilder: (context, i) {
-                      final tab = tabs[i];
-                      final selected = sessions.index == i + 1;
-                      final dark = scheme.brightness == Brightness.dark;
-                      final liveColor = tab.data.isLive
-                          ? (dark
-                                ? const Color(0xFF34D399)
-                                : const Color(0xFF15803D))
-                          : scheme.error;
-                      return Semantics(
-                        button: true,
-                        selected: selected,
-                        child: Material(
-                          key: ValueKey('strip-${tab.id}'),
-                          color: selected
-                              ? scheme.primaryContainer
-                              : Theme.of(context).cardColor,
-                          shape: StadiumBorder(
-                            side: selected
-                                ? BorderSide.none
-                                : BorderSide(
-                                    color: hairline,
-                                    width: Hairline.thickness,
-                                  ),
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () => onSelect(i + 1),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  TerminalStatusDot(
-                                    tab.data.session,
-                                    idle: SideMarkDot(
-                                      color: liveColor,
-                                      ringed: false,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final scale = clampedScaler.scale(1.0);
+                      final viewportChanged =
+                          _lastViewportWidth != null &&
+                          (_lastViewportWidth! - width).abs() >= 0.5;
+                      final scaleChanged =
+                          _lastTextScale != null &&
+                          (_lastTextScale! - scale).abs() >= 0.01;
+                      _lastViewportWidth = width;
+                      _lastTextScale = scale;
+                      if (viewportChanged || scaleChanged) {
+                        _scheduleReveal(animate: false);
+                      }
+                      return SingleChildScrollView(
+                        controller: _scrollCtrl,
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: _listPadH,
+                          vertical: _listPadV,
+                        ),
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < tabs.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 6),
+                              () {
+                                final tab = tabs[i];
+                                final selected = widget.sessions.index == i + 1;
+                                final pillKey = _pillKeys.putIfAbsent(
+                                  tab.id,
+                                  () => GlobalKey(debugLabel: 'dock-${tab.id}'),
+                                );
+                                final labelRow = Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    ValueListenableBuilder<
+                                      TermSessionLifecycle
+                                    >(
+                                      valueListenable: tab.data.lifecycle,
+                                      builder: (_, lifecycle, _) {
+                                        final live =
+                                            lifecycle.status !=
+                                            TermSessionStatus.disconnected;
+                                        final liveColor = live
+                                            ? (dark
+                                                  ? const Color(0xFF34D399)
+                                                  : const Color(0xFF15803D))
+                                            : scheme.error;
+                                        return TerminalStatusDot(
+                                          tab.data.session,
+                                          idle: SideMarkDot(
+                                            color: liveColor,
+                                            ringed: false,
+                                          ),
+                                        );
+                                      },
                                     ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 132,
-                                    ),
-                                    child: Text(
-                                      tab.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: UIs.text12.copyWith(
-                                        color: selected
-                                            ? scheme.onPrimaryContainer
-                                            : scheme.onSurfaceVariant,
-                                        fontWeight: selected
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
+                                    const SizedBox(width: 6),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 132,
+                                      ),
+                                      child: Text(
+                                        tab.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: UIs.text12.copyWith(
+                                          color: selected
+                                              ? scheme.onPrimaryContainer
+                                              : scheme.onSurfaceVariant,
+                                          fontWeight: selected
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                        ),
                                       ),
                                     ),
+                                  ],
+                                );
+                                final pill = SizedBox(
+                                  key: pillKey,
+                                  height: pillHeight,
+                                  child: Material(
+                                    key: ValueKey('strip-${tab.id}'),
+                                    color: selected
+                                        ? scheme.primaryContainer
+                                        : Theme.of(context).cardColor,
+                                    shape: StadiumBorder(
+                                      side: selected
+                                          ? BorderSide.none
+                                          : BorderSide(
+                                              color: hairline,
+                                              width: Hairline.thickness,
+                                            ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: selected
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              Semantics(
+                                                selected: true,
+                                                container: true,
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        left: 10,
+                                                        right: 4,
+                                                      ),
+                                                  child: Center(
+                                                    child: labelRow,
+                                                  ),
+                                                ),
+                                              ),
+                                              Tooltip(
+                                                message:
+                                                    '${libL10n.close} ${tab.name}',
+                                                child: Semantics(
+                                                  button: true,
+                                                  container: true,
+                                                  child: InkWell(
+                                                    key: ValueKey(
+                                                      'strip-close-${tab.id}',
+                                                    ),
+                                                    onTap: () => widget
+                                                        .onCloseId(tab.id),
+                                                    child: ConstrainedBox(
+                                                      constraints:
+                                                          const BoxConstraints(
+                                                            minWidth: 28,
+                                                          ),
+                                                      child: Center(
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets.fromLTRB(
+                                                                4,
+                                                                0,
+                                                                8,
+                                                                0,
+                                                              ),
+                                                          child: Icon(
+                                                            Icons.close,
+                                                            size: 14,
+                                                            color: scheme
+                                                                .onPrimaryContainer
+                                                                .withValues(
+                                                                  alpha: 0.78,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          )
+                                        : InkWell(
+                                            onTap: () => widget.onSelect(i + 1),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                  ),
+                                              child: labelRow,
+                                            ),
+                                          ),
                                   ),
-                                ],
-                              ),
-                            ),
-                          ),
+                                );
+                                return selected
+                                    ? pill
+                                    : Semantics(
+                                        button: true,
+                                        selected: false,
+                                        child: pill,
+                                      );
+                              }(),
+                            ],
+                          ],
                         ),
                       );
                     },
@@ -866,7 +1161,7 @@ final class _BottomSessionDock extends StatelessWidget {
                     message: libL10n.select,
                     child: Semantics(
                       button: true,
-                      label: libL10n.select,
+                      container: true,
                       child: Material(
                         color: Colors.transparent,
                         shape: StadiumBorder(
@@ -877,7 +1172,7 @@ final class _BottomSessionDock extends StatelessWidget {
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: InkWell(
-                          onTap: onOpenLaunchpad,
+                          onTap: widget.onOpenLaunchpad,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             child: Center(
@@ -895,10 +1190,17 @@ final class _BottomSessionDock extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-        ),
-      );
-    });
+          );
+          return DecoratedBox(
+            key: const ValueKey('bottom-session-dock'),
+            decoration: decoration,
+            child: widget.safeBottom
+                ? SafeArea(top: false, left: false, right: false, child: row)
+                : row,
+          );
+        },
+      ),
+    );
   }
 }
 
@@ -1062,19 +1364,12 @@ extension _Actions on _SSHTabPageState {
   }) {
     final onServer = current.data.spi != null;
     return [
-      if (!wide && _sessions.tabs.length <= 1) _openLaunchpadAction,
       if (onServer) _agentAction,
       if (wide) _snippetAction,
       if (textView) _textViewAction,
       _floatAction,
     ];
   }
-
-  BarAction get _openLaunchpadAction => BarAction(
-    icon: Icons.add,
-    label: libL10n.select,
-    onTap: () => _sessions.select(0),
-  );
 
   /// Secondary actions grouped behind `⋮` on the unified session AppBar.
   List<ContextMenuAction> _sessionOverflowMenu(
