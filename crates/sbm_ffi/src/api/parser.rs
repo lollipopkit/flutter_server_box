@@ -10,8 +10,8 @@ use std::collections::HashMap;
 use flutter_rust_bridge::frb;
 use sbm_parser::types;
 pub use sbm_parser::types::{
-    Battery, BatteryStatus, Conn, CpuCore, Disk, DiskIoPiece, GpuItem, GpuMem, GpuMemProcess, Memory, NetIface,
-    Swap, SwapArea, TopProcess, ProcSample, ProcTicks,
+    Conn, CpuCore, Disk, DiskIoPiece, Memory, NetIface, Swap, SwapArea, TopProcess, ProcSample,
+    ProcTicks,
 };
 
 /// Collection command, single source of truth shared with the app's script generation
@@ -59,8 +59,6 @@ pub struct StatusReport {
     pub host: Option<String>,
     pub ips: Vec<String>,
     pub diskio: Vec<DiskIoPiece>,
-    pub batteries: Vec<Battery>,
-    pub gpus: Vec<GpuItem>,
     pub load_avg: Option<Vec<f64>>,
     pub cpu_freq_mhz: Option<f64>,
     pub kernel: Option<String>,
@@ -132,8 +130,6 @@ pub fn parse_status(system: SystemType, raw: HashMap<String, String>, temp_divis
         host: status.host,
         ips: status.ips,
         diskio: status.diskio,
-        batteries: status.batteries,
-        gpus: status.gpus,
         load_avg: status.load_avg.map(|a| a.to_vec()),
         cpu_freq_mhz: status.cpu_freq_mhz,
         kernel: status.kernel,
@@ -243,64 +239,11 @@ pub struct _DiskIoPiece {
     pub sectors_write: i64,
 }
 
-#[frb(mirror(BatteryStatus))]
-pub enum _BatteryStatus {
-    Charging,
-    Discharging,
-    Full,
-    Unknown,
-}
-
-#[frb(mirror(Battery))]
-pub struct _Battery {
-    pub percent: Option<i64>,
-    pub status: BatteryStatus,
-    pub name: Option<String>,
-    pub cycle: Option<i64>,
-    pub tech: Option<String>,
-}
-
-#[frb(mirror(GpuMemProcess))]
-pub struct _GpuMemProcess {
-    pub pid: i64,
-    pub name: String,
-    pub memory: i64,
-}
-
-#[frb(mirror(GpuMem))]
-pub struct _GpuMem {
-    pub total: i64,
-    pub used: i64,
-    pub unit: String,
-    pub processes: Vec<GpuMemProcess>,
-}
-
-#[frb(mirror(GpuItem))]
-pub struct _GpuItem {
-    pub id: String,
-    pub vendor: String,
-    pub name: String,
-    pub utilization: Option<f64>,
-    pub temperature: Option<i64>,
-    pub power: Option<String>,
-    pub memory: Option<GpuMem>,
-    pub fan_speed: Option<i64>,
-    pub clock_speed: Option<i64>,
-}
-
 /// The busiest processes between two polls' [`StatusReport::proc_sample`]
 /// (`sbm_parser::top_procs::top_between`).
 #[flutter_rust_bridge::frb(sync)]
 pub fn top_procs_between(prev: ProcSample, cur: ProcSample, mem: Option<Memory>) -> Vec<TopProcess> {
     sbm_parser::top_procs::top_between(&prev, &cur, mem.as_ref())
-}
-
-/// The live draw in watts out of a GPU's `power` reading (`24.55 W / 350.00
-/// W`, `-- / 350.00 W`, `N/AW / 350W`), never its cap; `None` when the draw
-/// is not reported.
-#[flutter_rust_bridge::frb(sync)]
-pub fn gpu_power_draw_watts(power: String) -> Option<f64> {
-    sbm_parser::gpu::power_draw_watts(&power)
 }
 
 /// The probe that tells a Unix server's system (`sbm_parser::system`).

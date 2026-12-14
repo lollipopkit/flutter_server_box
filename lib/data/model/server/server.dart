@@ -2,11 +2,9 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/dist.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
@@ -32,8 +30,6 @@ class ServerStatus {
   SystemType system;
   Err? err;
   DiskIO diskIO;
-  List<GpuItem> gpus;
-  final List<Battery> batteries = [];
   final Map<StatusCmdType, String> more = {};
 
   /// What a section of the status said instead of a reading, by the section
@@ -138,7 +134,6 @@ class ServerStatus {
     required this.system,
     required this.diskIO,
     this.err,
-    this.gpus = const [],
     StatusHistory? history,
   }) : history = history ?? StatusHistory();
 }

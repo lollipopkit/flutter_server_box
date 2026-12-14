@@ -31,7 +31,6 @@ fn sample_metrics() -> SystemMetrics {
         os_id: None,
         os_id_like: Vec::new(),
         cpu_brand: None,
-        gpus: vec![],
         disk_details: vec![],
         block_devices: vec![],
         swap_areas: vec![],
@@ -43,7 +42,6 @@ fn sample_metrics() -> SystemMetrics {
             sbm_parser_types_diskio("sdb", 1000, 500),
         ],
         diskio_rate: vec![],
-        batteries: vec![sbm_parser_types_battery(Some(77))],
         ips: vec![],
         load_avg: None,
         cpu_freq_mhz: None,
@@ -54,31 +52,19 @@ fn sample_metrics() -> SystemMetrics {
         iface_addrs: vec![],
         iface_speeds: vec![],
         custom_cmds: vec![],
-        amd_cache: vec![],
     }
 }
 
-// Small local constructors so this test doesn't need to import sbm_parser
-// directly just to build two fields' worth of nested structs
+// Small local constructor so this test doesn't need to import sbm_parser
+// directly just to build one field's worth of nested structs
 fn sbm_parser_types_diskio(dev: &str, read: i64, write: i64) -> sbm_parser::types::DiskIoPiece {
     sbm_parser::types::DiskIoPiece { dev: dev.to_string(), sectors_read: read, sectors_write: write }
 }
 
-fn sbm_parser_types_battery(percent: Option<i64>) -> sbm_parser::types::Battery {
-    sbm_parser::types::Battery {
-        percent,
-        status: sbm_parser::types::BatteryStatus::Discharging,
-        name: None,
-        cycle: None,
-        tech: None,
-    }
-}
-
 /// diskio_read_bytes/diskio_write_bytes should be the SUM across all
-/// devices (sectors * 512), and battery_percent should come from the first
-/// battery — the same aggregation `get_metrics_history` assumes downstream
+/// devices (sectors * 512).
 #[tokio::test]
-async fn store_metrics_writes_diskio_and_battery_columns() -> Result<()> {
+async fn store_metrics_writes_diskio_columns() -> Result<()> {
     let pool = setup_test_db().await?;
     let metrics = sample_metrics();
 
@@ -90,13 +76,13 @@ async fn store_metrics_writes_diskio_and_battery_columns() -> Result<()> {
 
     let read_bytes: i64 = row.get("diskio_read_bytes");
     let write_bytes: i64 = row.get("diskio_write_bytes");
-    let battery_percent: f64 = row.get("battery_percent");
+    let battery_percent: Option<f64> = row.get("battery_percent");
 
     // (2000 + 1000) sectors * 512 bytes/sector
     assert_eq!(read_bytes, 3000 * 512);
     // (1000 + 500) sectors * 512 bytes/sector
     assert_eq!(write_bytes, 1500 * 512);
-    assert_eq!(battery_percent, 77.0);
+    assert_eq!(battery_percent, None);
 
     Ok(())
 }
@@ -232,9 +218,9 @@ async fn duplicate_mounts_do_not_fail_and_young_ifaces_blend() -> Result<()> {
 }
 
 #[tokio::test]
-async fn gpus_temps_and_disk_boundaries_store_cleanly() -> Result<()> {
+async fn temps_and_disk_boundaries_store_cleanly() -> Result<()> {
     use chrono::Duration;
-    use server_box_monitor::monitoring::{DiskDetail, GpuMetrics, TempReading};
+    use server_box_monitor::monitoring::{DiskDetail, TempReading};
 
     let pool = setup_test_db().await?;
     let start = Utc::now();
@@ -249,33 +235,16 @@ async fn gpus_temps_and_disk_boundaries_store_cleanly() -> Result<()> {
         total: 1000,
         usage_percent: 10.0,
     }];
-    m0.gpus = vec![GpuMetrics {
-        id: "gpu0".into(),
-        vendor: "nvidia".into(),
-        name: "RTX".into(),
-        usage_percent: Some(10.0),
-        temperature: None,
-        power: None,
-        memory_used: None,
-        memory_total: None,
-        memory_unit: None,
-        fan_speed: None,
-        clock_speed: None,
-        processes: Vec::new(),
-    }];
     m0.temps = vec![TempReading {
         device: "coretemp".into(),
         value: 40.0,
     }];
     server_box_monitor::monitoring::store_metrics(&pool, &m0, None).await?;
 
-    // +10s (within MIN_SEGMENT): GPU memory changes from None -> Some(0), disk jumps 100 -> 500, temp 40 -> 50.
+    // +10s (within MIN_SEGMENT): disk jumps 100 -> 500, temp 40 -> 50.
     let mut m1 = m0.clone();
     m1.timestamp = start + Duration::seconds(10);
     m1.disk_details[0].used = 500;
-    m1.gpus[0].usage_percent = Some(50.0);
-    m1.gpus[0].memory_used = Some(0);
-    m1.gpus[0].memory_total = Some(0);
     m1.temps[0].value = 50.0;
     server_box_monitor::monitoring::store_metrics(&pool, &m1, Some(&m0)).await?;
 
@@ -301,13 +270,6 @@ async fn gpus_temps_and_disk_boundaries_store_cleanly() -> Result<()> {
         .fetch_one(&pool)
         .await?;
     assert_eq!(disk_rows, 2, "blended inside MIN_SEGMENT, then cut at MAX_SEGMENT");
-
-    let (gpu_rows,): (i64,) = sqlx::query_as("SELECT count(*) FROM metrics_gpu")
-        .fetch_one(&pool)
-        .await?;
-    // Memory appearing (None -> Some) opens a stretch even inside MIN_SEGMENT,
-    // then MAX_SEGMENT cuts once more.
-    assert_eq!(gpu_rows, 3);
 
     let temp_rows: Vec<(chrono::DateTime<Utc>, chrono::DateTime<Utc>, f64)> =
         sqlx::query_as("SELECT start, end, celsius FROM metrics_temp ORDER BY start")

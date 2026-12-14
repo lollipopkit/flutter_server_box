@@ -628,7 +628,6 @@ class ServerNotifier extends _$ServerNotifier
       system: system ?? source.system,
       diskIO: DiskIO.copy(source.diskIO),
       err: setErr ? err : source.err,
-      gpus: source.gpus.toList(),
       // Shared, unlike the rolling values above. It is append-only, so a
       // reader never sees it torn, and copying three hundred samples across
       // ten series every refresh would buy nothing.
@@ -652,7 +651,6 @@ class ServerNotifier extends _$ServerNotifier
     status.tcpStates = source.tcpStates;
     status.ifaceAddrs = source.ifaceAddrs;
     status.ifaceSpeeds = source.ifaceSpeeds;
-    status.batteries.addAll(source.batteries);
     status.more.addAll(source.more);
     // Carried like `more`: a section that failed stays failed until the pass
     // that parses it again clears it, and most passes touch only some of them.

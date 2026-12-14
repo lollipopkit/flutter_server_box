@@ -73,12 +73,6 @@ extension ServerStatusHistoryX on ServerStatus {
       netTx: netSpeed.speedOutBytesOf(),
       diskRead: diskRead,
       diskWrite: diskWrite,
-      // The one that is going to be a problem, not the mean of them: a host
-      // with two cards is busy because one of them is.
-      gpu: gpus.map((e) => e.utilization).nonNulls.fold<double?>(
-        null,
-        (top, e) => top == null || e > top ? e : top,
-      ),
       temp: temps.devices
           .map(temps.get)
           .nonNulls
@@ -100,7 +94,6 @@ extension ServerStatusHistoryX on ServerStatus {
       netTxs: {
         for (final d in netSpeed.ifaces) d: ?netSpeed.speedOutBytesOf(device: d),
       },
-      battery: batteries.firstOrNull?.percent?.toDouble(),
     ));
   }
 }

@@ -210,36 +210,6 @@ pub fn parse_net(raw: &str) -> Vec<NetIface> {
         .collect()
 }
 
-/// Win32_Battery JSON (Dart `_parseWindowsBatteries`).
-///
-/// `BatteryStatus` follows Win32_Battery's enumeration: 3 is fully charged,
-/// 6-9 are the charging states, 2 and 10 mean the provider doesn't know.
-/// Everything else is a discharge state. Collapsing 3 into "discharging",
-/// as this did, reported a battery sitting at 100% on mains as draining.
-pub fn parse_batteries(raw: &str) -> Vec<Battery> {
-    let Some(json) = decode(raw) else {
-        return Vec::new();
-    };
-    as_list(json)
-        .into_iter()
-        .map(|b| {
-            let status = b["BatteryStatus"].as_i64().unwrap_or(0);
-            Battery {
-                name: Some("Battery".to_string()),
-                percent: Some(b["EstimatedChargeRemaining"].as_i64().unwrap_or(0)),
-                status: match status {
-                    3 => BatteryStatus::Full,
-                    6..=9 => BatteryStatus::Charging,
-                    2 | 10 => BatteryStatus::Unknown,
-                    _ => BatteryStatus::Discharging,
-                },
-                cycle: None,
-                tech: None,
-            }
-        })
-        .collect()
-}
-
 /// Cumulative WMI logical-disk byte counters, converted to the 512-byte sector
 /// units used by Linux `/proc/diskstats` and the app's rolling delta model.
 pub fn parse_diskio(raw: &str) -> Vec<DiskIoPiece> {

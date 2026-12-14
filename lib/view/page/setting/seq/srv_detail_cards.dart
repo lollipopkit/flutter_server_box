@@ -40,9 +40,7 @@ class ServerDetailCardsPage extends ConsumerWidget {
   /// others cannot be switched off either.
   static const _cards = [
     ServerDetailCards.about,
-    ServerDetailCards.gpu,
     ServerDetailCards.sensor,
-    ServerDetailCards.battery,
     ServerDetailCards.pve,
     ServerDetailCards.bmc,
     ServerDetailCards.webApps,

@@ -8,7 +8,6 @@ import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/temp.dart';
@@ -154,15 +153,6 @@ ServerStatus _sampleStatus() {
     temps: temps,
     system: SystemType.linux,
     diskIO: DiskIO(),
-    gpus: const [
-      GpuItem(
-        id: 'gpu0',
-        vendor: 'nvidia',
-        name: 'RTX',
-        utilization: 72.0,
-        temperature: 65,
-      ),
-    ],
   );
   status.loadAvg = const [1.2, 0.8, 0.5];
   status.cpuFreqMhz = 3600.0;
@@ -217,10 +207,6 @@ void main() {
     expect(
       byKey[('core.temp.cpu', '')]?.value,
       const ffi.PluginMetricValue.gauge(value: 54.5),
-    );
-    expect(
-      byKey[('core.gpu.usage', 'gpu=gpu0')]?.value,
-      const ffi.PluginMetricValue.gauge(value: 72.0),
     );
     expect(
       byKey[('core.load.1m', '')]?.value,

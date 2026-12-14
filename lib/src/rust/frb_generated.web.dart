@@ -479,12 +479,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRequest dco_decode_backup_request(dynamic raw);
 
   @protected
-  Battery dco_decode_battery(dynamic raw);
-
-  @protected
-  BatteryStatus dco_decode_battery_status(dynamic raw);
-
-  @protected
   BmcError dco_decode_bmc_error(dynamic raw);
 
   @protected
@@ -596,9 +590,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Firmware dco_decode_box_autoadd_firmware(dynamic raw);
-
-  @protected
-  GpuMem dco_decode_box_autoadd_gpu_mem(dynamic raw);
 
   @protected
   GuestKind dco_decode_box_autoadd_guest_kind(dynamic raw);
@@ -961,15 +952,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FirmwareDescriptor dco_decode_firmware_descriptor(dynamic raw);
 
   @protected
-  GpuItem dco_decode_gpu_item(dynamic raw);
-
-  @protected
-  GpuMem dco_decode_gpu_mem(dynamic raw);
-
-  @protected
-  GpuMemProcess dco_decode_gpu_mem_process(dynamic raw);
-
-  @protected
   GrantPermissionCommands dco_decode_grant_permission_commands(dynamic raw);
 
   @protected
@@ -1054,9 +1036,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BackupJob> dco_decode_list_backup_job(dynamic raw);
 
   @protected
-  List<Battery> dco_decode_list_battery(dynamic raw);
-
-  @protected
   List<BmcReading> dco_decode_list_bmc_reading(dynamic raw);
 
   @protected
@@ -1100,12 +1079,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FirmwareDescriptor> dco_decode_list_firmware_descriptor(dynamic raw);
-
-  @protected
-  List<GpuItem> dco_decode_list_gpu_item(dynamic raw);
-
-  @protected
-  List<GpuMemProcess> dco_decode_list_gpu_mem_process(dynamic raw);
 
   @protected
   List<Graphics> dco_decode_list_graphics(dynamic raw);
@@ -1443,9 +1416,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Firmware? dco_decode_opt_box_autoadd_firmware(dynamic raw);
-
-  @protected
-  GpuMem? dco_decode_opt_box_autoadd_gpu_mem(dynamic raw);
 
   @protected
   GuestKind? dco_decode_opt_box_autoadd_guest_kind(dynamic raw);
@@ -2411,12 +2381,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRequest sse_decode_backup_request(SseDeserializer deserializer);
 
   @protected
-  Battery sse_decode_battery(SseDeserializer deserializer);
-
-  @protected
-  BatteryStatus sse_decode_battery_status(SseDeserializer deserializer);
-
-  @protected
   BmcError sse_decode_bmc_error(SseDeserializer deserializer);
 
   @protected
@@ -2548,9 +2512,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Firmware sse_decode_box_autoadd_firmware(SseDeserializer deserializer);
-
-  @protected
-  GpuMem sse_decode_box_autoadd_gpu_mem(SseDeserializer deserializer);
 
   @protected
   GuestKind sse_decode_box_autoadd_guest_kind(SseDeserializer deserializer);
@@ -3007,15 +2968,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  GpuItem sse_decode_gpu_item(SseDeserializer deserializer);
-
-  @protected
-  GpuMem sse_decode_gpu_mem(SseDeserializer deserializer);
-
-  @protected
-  GpuMemProcess sse_decode_gpu_mem_process(SseDeserializer deserializer);
-
-  @protected
   GrantPermissionCommands sse_decode_grant_permission_commands(
     SseDeserializer deserializer,
   );
@@ -3102,9 +3054,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BackupJob> sse_decode_list_backup_job(SseDeserializer deserializer);
 
   @protected
-  List<Battery> sse_decode_list_battery(SseDeserializer deserializer);
-
-  @protected
   List<BmcReading> sse_decode_list_bmc_reading(SseDeserializer deserializer);
 
   @protected
@@ -3154,14 +3103,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<FirmwareDescriptor> sse_decode_list_firmware_descriptor(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<GpuItem> sse_decode_list_gpu_item(SseDeserializer deserializer);
-
-  @protected
-  List<GpuMemProcess> sse_decode_list_gpu_mem_process(
     SseDeserializer deserializer,
   );
 
@@ -3587,9 +3528,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Firmware? sse_decode_opt_box_autoadd_firmware(SseDeserializer deserializer);
-
-  @protected
-  GpuMem? sse_decode_opt_box_autoadd_gpu_mem(SseDeserializer deserializer);
 
   @protected
   GuestKind? sse_decode_opt_box_autoadd_guest_kind(
@@ -4753,12 +4691,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_backup_request(BackupRequest self, SseSerializer serializer);
 
   @protected
-  void sse_encode_battery(Battery self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_battery_status(BatteryStatus self, SseSerializer serializer);
-
-  @protected
   void sse_encode_bmc_error(BmcError self, SseSerializer serializer);
 
   @protected
@@ -4929,9 +4861,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_firmware(Firmware self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_gpu_mem(GpuMem self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_guest_kind(
@@ -5504,15 +5433,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_gpu_item(GpuItem self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_gpu_mem(GpuMem self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_gpu_mem_process(GpuMemProcess self, SseSerializer serializer);
-
-  @protected
   void sse_encode_grant_permission_commands(
     GrantPermissionCommands self,
     SseSerializer serializer,
@@ -5612,9 +5532,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_battery(List<Battery> self, SseSerializer serializer);
-
-  @protected
   void sse_encode_list_bmc_reading(
     List<BmcReading> self,
     SseSerializer serializer,
@@ -5689,15 +5606,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_firmware_descriptor(
     List<FirmwareDescriptor> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_gpu_item(List<GpuItem> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_gpu_mem_process(
-    List<GpuMemProcess> self,
     SseSerializer serializer,
   );
 
@@ -6248,12 +6156,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_firmware(
     Firmware? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_gpu_mem(
-    GpuMem? self,
     SseSerializer serializer,
   );
 

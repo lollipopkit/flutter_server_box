@@ -11,7 +11,6 @@ final _log = Logger('PluginMetrics');
 
 const _kMaxLabelBytes = 64;
 const _kMaxPerCategory = 32;
-const _kMaxGpus = 16;
 final _kMaxU64 = (BigInt.one << 64) - BigInt.one;
 
 /// Abstraction over the synchronous Rust `MetricStore` FFI bridge so unit
@@ -323,21 +322,6 @@ List<ffi.PluginMetricSample> buildCoreServerMetricSamples(
     }
     if (write != null) {
       addGauge('core.disk.write_bps', write, labels: labels, unit: 'B/s');
-    }
-  }
-
-  final seenGpus = <String>{};
-  for (final gpu in status.gpus) {
-    if (seenGpus.length >= _kMaxGpus) break;
-    if (gpu.id.isEmpty) continue;
-    final gpuLabel = _truncateLabel(gpu.id);
-    if (!seenGpus.add(gpuLabel)) continue;
-    final labels = [('gpu', gpuLabel)];
-    if (gpu.utilization case final usage?) {
-      addGauge('core.gpu.usage', usage, labels: labels, unit: '%');
-    }
-    if (gpu.temperature case final temp?) {
-      addGauge('core.gpu.temp', temp.toDouble(), labels: labels, unit: 'C');
     }
   }
 

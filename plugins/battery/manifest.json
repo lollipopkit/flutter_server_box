@@ -1,0 +1,20 @@
+{
+  "publisher": "lk",
+  "name": "battery",
+  "version": "0.1.0",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Battery",
+    "zh": "电池"
+  },
+  "description": {
+    "en": "Battery charge level, charging state, cycle count, and charge history across Linux, macOS, and Windows.",
+    "zh": "采集 Linux、macOS 与 Windows 的电池电量、充放电状态、循环次数及电量历史。"
+  },
+  "glyph": "battery_full",
+  "tone": "green",
+  "permissions": ["process", "metrics"],
+  "keywords": ["battery", "power", "charge", "ups", "laptop"],
+  "os": ["linux", "darwin", "windows"]
+}

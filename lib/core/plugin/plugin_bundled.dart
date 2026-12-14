@@ -65,6 +65,16 @@ const kBundledPlugins = <BundledPluginDef>[
     assetPath: 'assets/plugins/lk.sensors.fsba',
   ),
   BundledPluginDef(
+    id: 'lk.gpu',
+    version: '0.1.0',
+    assetPath: 'assets/plugins/lk.gpu.fsba',
+  ),
+  BundledPluginDef(
+    id: 'lk.battery',
+    version: '0.1.0',
+    assetPath: 'assets/plugins/lk.battery.fsba',
+  ),
+  BundledPluginDef(
     id: 'lk.shares',
     version: '0.1.0',
     assetPath: 'assets/plugins/lk.shares.fsba',

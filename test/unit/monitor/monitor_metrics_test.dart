@@ -404,162 +404,6 @@ void main() {
       expect(status.netSpeed.sizeInBytes(0), BigInt.from(110));
       expect(status.temps.isEmpty, isTrue);
     });
-
-    test('and GPUs with no vendor field retain inferred identities', () {
-      final status = applyMonitorMetrics(
-        InitStatus.status,
-        MonitorMetrics.fromJson(
-          legacyBody({
-            'gpus': const [
-              {
-                'name': 'NVIDIA GeForce RTX 4090',
-                'usage_percent': 30.0,
-                'temperature': 50,
-                'power': '100 W / 350 W',
-                'memory_used': 1024,
-                'memory_total': 24576,
-                'memory_unit': 'MiB',
-              },
-              {
-                'name': 'AMD Radeon RX 7900 XTX',
-                'usage_percent': 10.0,
-                'temperature': 40,
-                'power': '50 W / 355 W',
-                'memory_used': 512,
-                'memory_total': 24576,
-                'memory_unit': 'MiB',
-              },
-            ],
-          }),
-        ),
-      );
-
-      expect(status.gpus, hasLength(2));
-      expect(status.gpus[0].vendor, 'nvidia');
-      expect(status.gpus[0].id, 'nvidia:0');
-      expect(status.gpus[1].vendor, 'amd');
-      expect(status.gpus[1].id, 'amd:1');
-    });
-  });
-
-  test('the vendor and stable id the agent reports win over inference', () {
-    final status = applyMonitorMetrics(
-      InitStatus.status,
-      MonitorMetrics.fromJson({
-        'timestamp': '2026-08-22T00:00:00Z',
-        'server_name': 'test-server',
-        'cpu_usage': 0.0,
-        'memory': const {
-          'total': 1,
-          'used': 0,
-          'free': 1,
-          'usage_percent': 0.0,
-        },
-        'swap': const {'total': 0, 'used': 0, 'usage_percent': 0.0},
-        'disk': const {'total': 1, 'used': 0, 'free': 1, 'usage_percent': 0.0},
-        'network': const {'rx_bytes': 0, 'tx_bytes': 0},
-        'gpus': const [
-          {
-            // Named after neither vendor, which is why the field exists.
-            'id': '0000:04:00.0',
-            'name': 'Instinct MI300X',
-            'vendor': 'amd',
-            'usage_percent': 5.0,
-            'temperature': 35,
-            'power': '20 W / 750 W',
-            'memory_used': 1,
-            'memory_total': 2,
-            'memory_unit': 'MiB',
-          },
-        ],
-      }),
-    );
-
-    expect(status.gpus.single.id, '0000:04:00.0');
-    expect(status.gpus.single.vendor, 'amd');
-    expect(status.gpus.single.name, 'Instinct MI300X');
-  });
-
-  test("a GPU's processes reach the card, and an agent without them parses", () {
-    Map<String, dynamic> body(Map<String, dynamic> gpu) => {
-      'timestamp': '2026-10-10T00:00:00Z',
-      'server_name': 'test-server',
-      'cpu_usage': 0.0,
-      'memory': const {'total': 1, 'used': 0, 'free': 1, 'usage_percent': 0.0},
-      'swap': const {'total': 0, 'used': 0, 'usage_percent': 0.0},
-      'disk': const {'total': 1, 'used': 0, 'free': 1, 'usage_percent': 0.0},
-      'network': const {'rx_bytes': 0, 'tx_bytes': 0},
-      'gpus': [gpu],
-    };
-    const gpu = {
-      'id': 'nvidia:0',
-      'vendor': 'nvidia',
-      'name': 'Tesla T10',
-      'usage_percent': 91.0,
-      'temperature': 86,
-      'power': null,
-      'memory_used': 9493,
-      'memory_total': 16384,
-      'memory_unit': 'MiB',
-    };
-
-    final status = applyMonitorMetrics(
-      InitStatus.status,
-      MonitorMetrics.fromJson(
-        body({
-          ...gpu,
-          'processes': [
-            {'pid': 854129, 'name': '/python3.12', 'memory': 0},
-          ],
-        }),
-      ),
-    );
-    final process = status.gpus.single.memory!.processes.single;
-    expect(process.pid, 854129);
-    expect(process.name, '/python3.12');
-    expect(process.memory, 0);
-
-    final older = applyMonitorMetrics(
-      InitStatus.status,
-      MonitorMetrics.fromJson(body(gpu)),
-    );
-    expect(older.gpus.single.memory!.processes, isEmpty);
-  });
-
-  test('an Intel GPU keeps unavailable metrics null', () {
-    final status = applyMonitorMetrics(
-      InitStatus.status,
-      MonitorMetrics.fromJson({
-        'timestamp': '2026-08-22T00:00:00Z',
-        'server_name': 'test-server',
-        'cpu_usage': 0.0,
-        'memory': const {
-          'total': 1,
-          'used': 0,
-          'free': 1,
-          'usage_percent': 0.0,
-        },
-        'swap': const {'total': 0, 'used': 0, 'usage_percent': 0.0},
-        'disk': const {'total': 1, 'used': 0, 'free': 1, 'usage_percent': 0.0},
-        'network': const {'rx_bytes': 0, 'tx_bytes': 0},
-        'gpus': const [
-          {
-            'id': '0000:00:02.0',
-            'vendor': 'intel',
-            'name': 'Intel Integrated Graphics',
-            'usage_percent': 68.25,
-            'clock_speed': 750,
-          },
-        ],
-      }),
-    );
-
-    final gpu = status.gpus.single;
-    expect(gpu.id, '0000:00:02.0');
-    expect(gpu.utilization, 68.25);
-    expect(gpu.clockSpeed, 750);
-    expect(gpu.temperature, isNull);
-    expect(gpu.memory, isNull);
   });
 
   group('MonitorHistoryPoint detail', () {
@@ -586,15 +430,6 @@ void main() {
         'ifaces': const [
           {'name': 'eth0', 'rx_bytes_per_sec': 20000.0, 'tx_bytes_per_sec': 10000.0},
         ],
-        'gpus': const [
-          {
-            'id': 'nvidia:0',
-            'name': 'RTX 4090',
-            'usage_percent': 55.0,
-            'memory_used': 4096,
-            'memory_total': 24576,
-          },
-        ],
         'temps': const [
           {'device': 'coretemp', 'celsius': 48.0},
         ],
@@ -604,8 +439,6 @@ void main() {
       expect(point.mounts.single.used, 1000);
       expect(point.ifaces.single.name, 'eth0');
       expect(point.ifaces.single.rxBytesPerSec, 20000.0);
-      expect(point.gpus.single.name, 'RTX 4090');
-      expect(point.gpus.single.memoryUsed, 4096);
       expect(point.temps.single.device, 'coretemp');
 
       final encoded = jsonEncode(point.toJson());
@@ -614,7 +447,6 @@ void main() {
       );
       expect(decoded.mounts.single.total, 4000);
       expect(decoded.ifaces.single.txBytesPerSec, 10000.0);
-      expect(decoded.gpus.single.usagePercent, 55.0);
       expect(decoded.temps.single.celsius, 48.0);
     });
 
@@ -622,7 +454,6 @@ void main() {
       final point = MonitorHistoryPoint.fromJson(basePoint());
       expect(point.mounts, isEmpty);
       expect(point.ifaces, isEmpty);
-      expect(point.gpus, isEmpty);
       expect(point.temps, isEmpty);
     });
   });

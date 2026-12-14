@@ -15,10 +15,8 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/system.dart';
@@ -87,25 +85,7 @@ void main() {
   /// A machine that reports everything the page can draw a row for.
   ServerStatus richStatus() {
     final status = statusOf();
-    status.gpus = const [
-      GpuItem(
-        id: '0',
-        vendor: 'nvidia',
-        name: 'NVIDIA T4',
-        utilization: 41,
-        temperature: 58,
-        memory: GpuSmiMem(16384, 2150, 'MiB', []),
-      ),
-    ];
     status.temps.setAll(const {'coretemp': 62.1, 'nvme': 38.0});
-    status.batteries.add(
-      const Battery(
-        status: BatteryStatus.discharging,
-        percent: 87,
-        name: 'BAT0',
-        cycle: 41,
-      ),
-    );
     return status;
   }
 
@@ -274,16 +254,15 @@ void main() {
     expect(given.left, lessThanOrEqualTo(13 + 17 + 4));
   });
 
-  /// Nine rows and the cards under them, at the width where every line of the
-  /// focus card is competing for the same 390 points.
+  /// Rows and cards under them at the width where every line of the focus
+  /// card is competing for the same 390 points.
   testWidgets('phone: every row a rich machine reports still fits', (
     tester,
   ) async {
     await pump(tester, size: const Size(390, 844), status: richStatus);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('GPU'), findsWidgets);
-    expect(find.text(libL10n.battery), findsWidgets);
+    expect(find.text(libL10n.temperature), findsWidgets);
   });
 
   testWidgets('a row promotes its metric to the chart', (tester) async {
@@ -479,18 +458,14 @@ void main() {
     );
   });
 
-  /// What a machine reports beyond the five: GPU load, hottest sensor and
-  /// battery are directly selectable metrics alongside their subsystem cards.
-  testWidgets('GPU load, the hottest sensor and the battery are selectable', (
+  /// Hottest sensor is a directly selectable metric alongside its temperature card.
+  testWidgets('the hottest sensor is selectable', (
     tester,
   ) async {
     await pump(tester, size: const Size(1200, 900), status: richStatus);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('GPU'), findsWidgets);
-    expect(find.text('NVIDIA T4'), findsWidgets);
     expect(find.text(libL10n.temperature), findsWidgets);
-    expect(find.text(libL10n.battery), findsWidgets);
     expect(find.textContaining('62.1°C'), findsWidgets);
     expect(find.text('coretemp'), findsWidgets);
   });
@@ -536,24 +511,6 @@ void main() {
       lessThan(atScrolled),
       reason: 'the chart the tap changed was left off screen',
     );
-  });
-
-  /// Every card opens, not only the ones with a process in them: the row is
-  /// one line of a card that reports a dozen readings.
-  testWidgets('a GPU opens its own readings', (tester) async {
-    await pump(tester, size: const Size(1200, 900), status: richStatus);
-
-    await tester.tap(find.textContaining('NVIDIA T4 · 0'));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-
-    expect(tester.takeException(), isNull);
-    expect(find.text('NVIDIA T4 · 0'), findsWidgets);
-    // The readings the row had no room for.
-    expect(find.text(app_locale.l10n.vendor), findsOneWidget);
-    expect(find.text('nvidia'), findsOneWidget);
-    expect(find.text('2150 / 16384 MiB'), findsWidgets);
   });
 
   /// A machine with several disks is busy because one of them is, so the chart

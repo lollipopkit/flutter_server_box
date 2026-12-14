@@ -613,54 +613,6 @@ pub fn parse_diskio(raw: &str) -> Vec<DiskIoPiece> {
         .collect()
 }
 
-/// Multi-block power_supply uevent output (Dart `Batteries.parse`): blocks separated
-/// by blank lines, each block a KEY=VALUE list
-pub fn parse_batteries(raw: &str, only_li_poly: bool) -> Vec<Battery> {
-    let mut batteries = Vec::new();
-    let mut block: Vec<&str> = Vec::new();
-    for line in raw.lines() {
-        if !line.is_empty() {
-            block.push(line);
-            continue;
-        }
-        if let Some(battery) = parse_battery_block(&block)
-            && (!only_li_poly || battery.is_li_poly())
-        {
-            batteries.push(battery);
-        }
-        block.clear();
-    }
-    if let Some(battery) = parse_battery_block(&block)
-        && (!only_li_poly || battery.is_li_poly())
-    {
-        batteries.push(battery);
-    }
-    batteries
-}
-
-fn parse_battery_block(lines: &[&str]) -> Option<Battery> {
-    if lines.is_empty() {
-        return None;
-    }
-    let mut map = std::collections::HashMap::new();
-    for line in lines {
-        let parts: Vec<&str> = line.split('=').collect();
-        if parts.len() == 2 {
-            map.insert(parts[0], parts[1]);
-        }
-    }
-    Some(Battery {
-        percent: map.get("POWER_SUPPLY_CAPACITY").and_then(|v| v.parse().ok()),
-        status: BatteryStatus::parse(map.get("POWER_SUPPLY_STATUS").copied()),
-        name: map
-            .get("POWER_SUPPLY_MODEL_NAME")
-            .or_else(|| map.get("POWER_SUPPLY_NAME"))
-            .map(|s| s.to_string()),
-        cycle: map.get("POWER_SUPPLY_CYCLE_COUNT").and_then(|v| v.parse().ok()),
-        tech: map.get("POWER_SUPPLY_TECHNOLOGY").map(|s| s.to_string()),
-    })
-}
-
 /// /proc/cpuinfo, whole or the lines [commands::CPU_BRAND] keeps: core name →
 /// how many cores have it, in first-seen order.
 ///

@@ -69,23 +69,6 @@ impl IfaceRate {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct GpuUsage {
-    pub(super) usage: Option<f64>,
-    pub(super) mem_used: Option<i64>,
-    pub(super) mem_total: Option<i64>,
-}
-
-impl GpuUsage {
-    fn values(self) -> [f64; 3] {
-        [
-            self.usage.unwrap_or(f64::NAN),
-            self.mem_used.map(|v| v as f64).unwrap_or(f64::NAN),
-            self.mem_total.map(|v| v as f64).unwrap_or(f64::NAN),
-        ]
-    }
-}
-
-#[derive(Clone, Copy)]
 pub(super) struct Temp {
     pub(super) celsius: f64,
 }
@@ -93,19 +76,6 @@ pub(super) struct Temp {
 impl Temp {
     fn values(self) -> [f64; 1] {
         [self.celsius]
-    }
-}
-
-/// Normalizes a GPU memory value to MiB using the tool's unit label.
-fn to_mib(val: i64, unit: Option<&str>) -> Option<i64> {
-    if val < 0 {
-        return None;
-    }
-    match unit.map(str::trim) {
-        Some(u) if u.eq_ignore_ascii_case("B") => Some(val / (1024 * 1024)),
-        Some(u) if u.eq_ignore_ascii_case("KB") || u.eq_ignore_ascii_case("KiB") => Some(val / 1024),
-        Some(u) if u.eq_ignore_ascii_case("GB") || u.eq_ignore_ascii_case("GiB") => val.checked_mul(1024),
-        _ => Some(val),
     }
 }
 
@@ -126,7 +96,6 @@ pub(super) struct DetailSample {
     pub(super) prev_at: Option<DateTime<Utc>>,
     pub(super) disk: Vec<(String, DiskUsage)>,
     pub(super) ifaces: Vec<(String, IfaceRate)>,
-    pub(super) gpus: Vec<(String, GpuUsage, String)>,
     pub(super) temps: Vec<(String, Temp)>,
 }
 
@@ -194,27 +163,6 @@ pub(super) fn detail_of(
         })
         .collect();
 
-    let mut seen_gpus = HashSet::new();
-    let gpus = metrics
-        .gpus
-        .iter()
-        .filter_map(|g| {
-            if !seen_gpus.insert(g.id.as_str()) {
-                return None;
-            }
-            let unit = g.memory_unit.as_deref();
-            Some((
-                g.id.clone(),
-                GpuUsage {
-                    usage: g.usage_percent.map(f64::from).filter(|v| v.is_finite()),
-                    mem_used: g.memory_used.and_then(|v| to_mib(v, unit)),
-                    mem_total: g.memory_total.and_then(|v| to_mib(v, unit)),
-                },
-                g.name.clone(),
-            ))
-        })
-        .collect();
-
     let mut seen_temps = HashSet::new();
     let temps = metrics
         .temps
@@ -231,7 +179,6 @@ pub(super) fn detail_of(
         prev_at: prev.map(|p| p.timestamp),
         disk,
         ifaces,
-        gpus,
         temps,
     }
 }
@@ -256,32 +203,6 @@ fn blend_f64(open_start: DateTime<Utc>, open_end: DateTime<Utc>, at: DateTime<Ut
         (old + new) * 0.5
     } else {
         (old * prev_ms + new * step_ms) / (prev_ms + step_ms)
-    }
-}
-
-fn blend_opt_f64(
-    open_start: DateTime<Utc>,
-    open_end: DateTime<Utc>,
-    at: DateTime<Utc>,
-    old: Option<f64>,
-    new: Option<f64>,
-) -> Option<f64> {
-    match (old, new) {
-        (Some(a), Some(b)) => Some(blend_f64(open_start, open_end, at, a, b)),
-        (_, b) => b,
-    }
-}
-
-fn blend_opt_i64(
-    open_start: DateTime<Utc>,
-    open_end: DateTime<Utc>,
-    at: DateTime<Utc>,
-    old: Option<i64>,
-    new: Option<i64>,
-) -> Option<i64> {
-    match (old, new) {
-        (Some(a), Some(b)) => Some(blend_f64(open_start, open_end, at, a as f64, b as f64).round() as i64),
-        (_, b) => b,
     }
 }
 
@@ -344,7 +265,6 @@ pub(super) async fn store(db: &SqlitePool, metrics: &SystemMetrics, detail: &Det
 
     store_disk(&mut tx, at, detail.prev_at, &detail.disk).await?;
     store_ifaces(&mut tx, at, detail.prev_at, &detail.ifaces).await?;
-    store_gpus(&mut tx, at, detail.prev_at, &detail.gpus).await?;
     store_temps(&mut tx, at, detail.prev_at, &detail.temps).await?;
 
     tx.commit().await?;
@@ -539,119 +459,6 @@ async fn store_ifaces(
     Ok(())
 }
 
-async fn store_gpus(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    at: DateTime<Utc>,
-    prev_at: Option<DateTime<Utc>>,
-    rows: &[(String, GpuUsage, String)],
-) -> Result<()> {
-    for (id, reading, name) in rows {
-        let open = sqlx::query_as::<_, (
-            DateTime<Utc>,
-            DateTime<Utc>,
-            Option<f64>,
-            Option<i64>,
-            Option<i64>,
-        )>(
-            "SELECT start, end, usage_percent, memory_used, memory_total FROM metrics_gpu
-             WHERE id = ? ORDER BY start DESC LIMIT 1",
-        )
-        .bind(id)
-        .fetch_optional(&mut **tx)
-        .await?;
-        match open {
-            Some((start, end, _, _, _)) if at <= start || at <= end => continue,
-            Some((start, end, usage, mem_used, mem_total)) => {
-                let mem_threshold = mem_total.or(reading.mem_total).unwrap_or(0).max(0) as f64 * 0.05;
-                match decide(
-                    &Stretch {
-                        start,
-                        end,
-                        values: vec![
-                            usage.unwrap_or(f64::NAN),
-                            mem_used.map(|v| v as f64).unwrap_or(f64::NAN),
-                            mem_total.map(|v| v as f64).unwrap_or(f64::NAN),
-                        ],
-                    },
-                    &reading.values(),
-                    &[5.0, mem_threshold, mem_threshold],
-                    at,
-                    prev_at,
-                ) {
-                    Decision::ExtendKeep => {
-                        // The name is not a reading: it follows the driver's label
-                        // and is refreshed rather than held.
-                        sqlx::query("UPDATE metrics_gpu SET end = ?, name = ? WHERE id = ? AND start = ?")
-                            .bind(at)
-                            .bind(name)
-                            .bind(id)
-                            .bind(start)
-                            .execute(&mut **tx)
-                            .await?;
-                    }
-                    Decision::ExtendBlend => {
-                        let blended_usage = blend_opt_f64(start, end, at, usage, reading.usage);
-                        let blended_mem_used = blend_opt_i64(start, end, at, mem_used, reading.mem_used);
-                        let blended_mem_total = reading.mem_total.or(mem_total);
-                        sqlx::query(
-                            "UPDATE metrics_gpu SET end = ?, name = ?, usage_percent = ?, memory_used = ?, memory_total = ?
-                             WHERE id = ? AND start = ?",
-                        )
-                        .bind(at)
-                        .bind(name)
-                        .bind(blended_usage)
-                        .bind(blended_mem_used)
-                        .bind(blended_mem_total)
-                        .bind(id)
-                        .bind(start)
-                        .execute(&mut **tx)
-                        .await?;
-                    }
-                    Decision::Close => {
-                        if prev_at == Some(end) {
-                            sqlx::query("UPDATE metrics_gpu SET end = ? WHERE id = ? AND start = ?")
-                                .bind(at)
-                                .bind(id)
-                                .bind(start)
-                                .execute(&mut **tx)
-                                .await?;
-                        }
-                        sqlx::query(
-                            "INSERT INTO metrics_gpu (id, start, end, name, usage_percent, memory_used, memory_total)
-                             VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        )
-                        .bind(id)
-                        .bind(at)
-                        .bind(at)
-                        .bind(name)
-                        .bind(reading.usage)
-                        .bind(reading.mem_used)
-                        .bind(reading.mem_total)
-                        .execute(&mut **tx)
-                        .await?;
-                    }
-                }
-            }
-            None => {
-                sqlx::query(
-                    "INSERT INTO metrics_gpu (id, start, end, name, usage_percent, memory_used, memory_total)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)",
-                )
-                .bind(id)
-                .bind(at)
-                .bind(at)
-                .bind(name)
-                .bind(reading.usage)
-                .bind(reading.mem_used)
-                .bind(reading.mem_total)
-                .execute(&mut **tx)
-                .await?;
-            }
-        }
-    }
-    Ok(())
-}
-
 async fn store_temps(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     at: DateTime<Utc>,
@@ -816,7 +623,7 @@ mod tests {
     }
 
     #[test]
-    fn detail_of_deduplicates_keys_filters_overflow_and_normalizes_gpu_units() {
+    fn detail_of_deduplicates_keys_and_filters_overflow() {
         use super::super::metrics::*;
 
         let base = SystemMetrics {
@@ -840,50 +647,6 @@ mod tests {
             os_id: None,
             os_id_like: Vec::new(),
             cpu_brand: None,
-            gpus: vec![
-                GpuMetrics {
-                    id: "gpu0".into(),
-                    vendor: "amd".into(),
-                    name: "GPU A".into(),
-                    usage_percent: Some(20.0),
-                    temperature: None,
-                    power: None,
-                    memory_used: Some(2 * 1024 * 1024),
-                    memory_total: Some(1024 * 1024 * 1024),
-                    memory_unit: Some("B".into()),
-                    fan_speed: None,
-                    clock_speed: None,
-                    processes: Vec::new(),
-                },
-                GpuMetrics {
-                    id: "gpu0".into(),
-                    vendor: "amd".into(),
-                    name: "GPU A dup".into(),
-                    usage_percent: Some(90.0),
-                    temperature: None,
-                    power: None,
-                    memory_used: None,
-                    memory_total: None,
-                    memory_unit: None,
-                    fan_speed: None,
-                    clock_speed: None,
-                    processes: Vec::new(),
-                },
-                GpuMetrics {
-                    id: "gpu1".into(),
-                    vendor: "nvidia".into(),
-                    name: "GPU B".into(),
-                    usage_percent: Some(50.0),
-                    temperature: None,
-                    power: None,
-                    memory_used: Some(2),
-                    memory_total: Some(16),
-                    memory_unit: Some("GiB".into()),
-                    fan_speed: None,
-                    clock_speed: None,
-                    processes: Vec::new(),
-                },
-            ],
             disk_details: vec![
                 DiskDetail {
                     path: "/dev/sda1".into(),
@@ -919,7 +682,6 @@ mod tests {
             conn: None,
             diskio: Vec::new(),
             diskio_rate: Vec::new(),
-            batteries: Vec::new(),
             ips: Vec::new(),
             load_avg: None,
             cpu_freq_mhz: None,
@@ -930,7 +692,6 @@ mod tests {
             iface_addrs: Vec::new(),
             iface_speeds: Vec::new(),
             custom_cmds: Vec::new(),
-            amd_cache: Vec::new(),
         };
         let mut prev = base.clone();
         prev.timestamp = at(0);
@@ -944,10 +705,5 @@ mod tests {
         assert_eq!(sample.ifaces[0].0, "eth0");
         assert_eq!(sample.temps.len(), 1);
         assert_eq!(sample.temps[0].0, "core");
-        assert_eq!(sample.gpus.len(), 2);
-        assert_eq!(sample.gpus[0].1.mem_used, Some(2));
-        assert_eq!(sample.gpus[0].1.mem_total, Some(1024));
-        assert_eq!(sample.gpus[1].1.mem_used, Some(2048));
-        assert_eq!(sample.gpus[1].1.mem_total, Some(16384));
     }
 }

@@ -2,11 +2,9 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/swap_area.dart';
@@ -65,8 +63,6 @@ Future<ServerStatus> getStatus(ServerStatusUpdateReq req) async {
   _apply(ss, 'conn', () => _applyConn(ss, status));
   _apply(ss, 'more', () => _applyMore(ss, status));
   _apply(ss, 'diskio', () => _applyDiskIO(ss, status, req.system, time));
-  _apply(ss, 'battery', () => _applyBatteries(ss, status));
-  _apply(ss, 'gpus', () => _applyGpus(ss, status));
   // Taken from what the script printed, not from a list the app holds: the
   // commands live on the server now, so their names and their order are only
   // knowable from the output.
@@ -171,28 +167,6 @@ void _noteFailedSections(
     const ['temps'],
     status.temps.isNotEmpty,
   );
-  check(const ['battery'], const ['battery'], status.batteries.isNotEmpty);
-  check(const ['gpu'], const ['gpus'], status.gpus.isNotEmpty);
-  final nvidiaRaw = raw['nvidia']?.trim() ?? '';
-  if (!_isMissingNvidia(nvidiaRaw)) {
-    check(
-      const ['nvidia'],
-      const ['nvidia'],
-      status.gpus.any((g) => g.vendor.toLowerCase() == 'nvidia'),
-    );
-  }
-}
-
-/// Whether `nvidia` probe output indicates no NVIDIA GPU, driver, or
-/// `nvidia-smi` binary is present rather than a real probe failure.
-bool _isMissingNvidia(String output) {
-  if (output.isEmpty) return true;
-  final lower = output.toLowerCase();
-  return lower.contains('nvidia driver not found') ||
-      lower.contains('command not found') ||
-      lower.contains('nvidia-smi: not found') ||
-      lower.contains('not recognized') ||
-      lower.contains('no devices were found');
 }
 
 void _apply(ServerStatus ss, String section, void Function() fn) {
@@ -510,41 +484,4 @@ void _applyDiskIO(
   if (pieces.isNotEmpty) {
     ss.diskIO.updateForSystem(pieces, system);
   }
-}
-
-void _applyBatteries(ServerStatus ss, ffi.StatusReport status) {
-  ss.batteries
-    ..clear()
-    ..addAll([
-      for (final b in status.batteries)
-        Battery(
-          percent: b.percent,
-          status: BatteryStatus.values.byName(b.status.name),
-          name: b.name,
-          cycle: b.cycle,
-          tech: b.tech,
-        ),
-    ]);
-}
-
-void _applyGpus(ServerStatus ss, ffi.StatusReport status) {
-  ss.gpus = [
-    for (final g in status.gpus)
-      GpuItem(
-        id: g.id,
-        vendor: g.vendor,
-        name: g.name,
-        utilization: g.utilization,
-        temperature: g.temperature,
-        power: g.power,
-        fanSpeed: g.fanSpeed,
-        clockSpeed: g.clockSpeed,
-        memory: switch (g.memory) {
-          null => null,
-          final m => GpuSmiMem(m.total, m.used, m.unit, [
-            for (final p in m.processes) GpuSmiMemProcess(p.pid, p.name, p.memory),
-          ]),
-        },
-      ),
-  ];
 }

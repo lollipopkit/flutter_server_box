@@ -60,10 +60,6 @@ enum StatusCmdType implements ShellCmdType {
   tempVal,
   host,
   diskio,
-  battery,
-  nvidia,
-  gpu,
-  amd,
   cpuBrand,
   ip;
 
@@ -103,9 +99,6 @@ enum WindowsStatusCmdType implements ShellCmdType {
   temp,
   host,
   diskio,
-  battery,
-  nvidia,
-  amd,
   cpuBrand,
   ip;
 
@@ -119,7 +112,6 @@ extension StatusCmdTypeX on StatusCmdType {
     StatusCmdType.sys => libL10n.system,
     StatusCmdType.host => libL10n.host,
     StatusCmdType.uptime => libL10n.uptime,
-    StatusCmdType.battery => libL10n.battery,
     StatusCmdType.disk => libL10n.disk,
     final val => val.name,
   };

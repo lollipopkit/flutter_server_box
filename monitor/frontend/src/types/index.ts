@@ -1,8 +1,7 @@
 export interface SystemMetrics {
   timestamp: string;
-  // Last refresh of CLI-backed extended fields such as battery, sensors, and
-  // disk SMART data. `timestamp` updates every poll, including cycles that
-  // carry these readings forward.
+  // Last refresh of extended script fields (`ips`, `custom_cmds`). `timestamp`
+  // updates every poll, including cycles that carry these readings forward.
   extended_updated_at?: string;
   server_name: string;
   cpu_usage: number;
@@ -24,7 +23,6 @@ export interface SystemMetrics {
   os_id_like?: string[];
   cpu_brand?: string;
   // Detail lists are optional for compatibility with older agents.
-  gpus?: GpuMetrics[];
   disk_details?: DiskDetail[];
   // Every block device, mounted or not (Linux `lsblk`); absent on older agents
   block_devices?: StatusBlockDevice[];
@@ -38,7 +36,6 @@ export interface SystemMetrics {
   // Bytes/sec since the previous poll; empty on the agent's first cycle or
   // for a device with no prior sample yet
   diskio_rate?: DiskIoRate[];
-  batteries?: BatteryMetrics[];
   /// Output of the user's custom commands, in the order they run in.
   /// Refreshed on the extended cycle, like the fields above it.
   custom_cmds?: CustomCmdOutput[];
@@ -265,31 +262,6 @@ export interface DiskIoRate {
   write_bytes_per_sec: number;
 }
 
-export interface BatteryMetrics {
-  percent: number | null;
-  status: 'charging' | 'discharging' | 'full' | 'unknown';
-  name: string | null;
-  cycle: number | null;
-  tech: string | null;
-}
-
-export interface GpuMetrics {
-  id?: string;
-  vendor?: string;
-  name: string;
-  usage_percent: number | null;
-  temperature: number | null;
-  power: string | null;
-  memory_used: number | null;
-  memory_total: number | null;
-  memory_unit: string | null;
-  fan_speed?: number | null;
-  clock_speed?: number | null;
-  /// What holds the card's memory (MiB, 0 where the driver does not say).
-  /// Absent on older agents.
-  processes?: { pid: number; name: string; memory: number }[];
-}
-
 // A block device as the status reads it (`sbm_parser::types::BlockDevice`);
 // the storage app's richer one is `BlockDevice`. Sizes in bytes. `mount` is
 // `[SWAP]` for an active swap area.
@@ -382,14 +354,6 @@ export interface HistoryIface {
   tx_bytes_per_sec: number;
 }
 
-export interface HistoryGpu {
-  id: string;
-  name: string;
-  usage_percent?: number | null;
-  memory_used?: number | null;
-  memory_total?: number | null;
-}
-
 export interface HistoryTemp {
   device: string;
   celsius: number;
@@ -406,10 +370,8 @@ export interface HistoryPoint {
   temperature?: number;
   diskio_read_speed: number;
   diskio_write_speed: number;
-  battery_percent?: number;
   mounts?: HistoryMount[];
   ifaces?: HistoryIface[];
-  gpus?: HistoryGpu[];
   temps?: HistoryTemp[];
 }
 
