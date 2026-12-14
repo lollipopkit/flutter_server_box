@@ -18,7 +18,7 @@ test.skip(
   'SBM_E2E_PANEL_URL and SBM_E2E_PANEL_PASSWORD are not set',
 )
 
-const PROTO_HEADERS = { 'X-SBM-Protocol': '2', Connection: 'close' }
+const PROTO_HEADERS = { 'X-SBM-Protocol': '4', Connection: 'close' }
 
 const rowIn = (page: Page, scope: Locator, label: string) =>
   scope.locator('.lk-setrow').filter({ has: page.locator('.lk-setrow__label').getByText(label, { exact: true }) })

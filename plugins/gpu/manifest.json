@@ -13,7 +13,7 @@
     "zh": "采集 NVIDIA、AMD 与 Intel GPU 的利用率、显存、温度、功耗及 GPU 进程信息。"
   },
   "glyph": "memory",
-  "tone": "purple",
+  "tone": "violet",
   "permissions": ["process", "metrics"],
   "keywords": ["gpu", "nvidia", "amd", "intel", "vram", "cuda", "rocm", "graphics"],
   "os": ["linux", "windows"]

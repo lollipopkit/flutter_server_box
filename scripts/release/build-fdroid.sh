@@ -85,7 +85,7 @@ if [ "${FDROID_OFFLINE:-false}" = true ]; then
     exit 1
   }
   installed_targets="$(rustup target list --installed --toolchain "$rust_toolchain")"
-  for target in "${rust_targets[@]}"; do
+  for target in "${rust_targets[@]}" wasm32-wasip2; do
     grep -qxF -- "$target" <<< "$installed_targets" || {
       echo "Rust target $target is not installed; run prepare-fdroid.sh" >&2
       exit 1
@@ -136,6 +136,17 @@ dart --packages="$REPO_ROOT/scripts/release/empty-package-config.json" \
   "$REPO_ROOT/scripts/release/prune_android_dev_plugins.dart"
 dart --packages="$REPO_ROOT/scripts/release/empty-package-config.json" \
   "$REPO_ROOT/scripts/release/map_plugin_registrant_package.dart"
+
+# Build all first-party Wasm plugins deterministically into `assets/plugins/`
+# before Flutter bundles assets into the APK.
+plugin_build_args=(--toolchain "$rust_toolchain")
+if [ "${FDROID_OFFLINE:-false}" = true ]; then
+  plugin_build_args+=(--offline)
+else
+  rustup toolchain install "$rust_toolchain" --profile minimal --no-self-update
+  rustup target add --toolchain "$rust_toolchain" wasm32-wasip2
+fi
+python3 "$REPO_ROOT/scripts/plugin-dev.py" build-bundled "${plugin_build_args[@]}"
 
 rm -rf build/app/outputs/apk/release build/app/outputs/flutter-apk
 flutter build apk \

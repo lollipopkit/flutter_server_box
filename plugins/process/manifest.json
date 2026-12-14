@@ -13,7 +13,7 @@
     "zh": "查看运行中的进程、CPU/内存/I/O 占用与系统负载，并发送防 PID 复用误杀的安全信号。"
   },
   "glyph": "memory",
-  "tone": "purple",
+  "tone": "violet",
   "permissions": ["process", "root", "status", "metrics"],
   "keywords": ["process", "processes", "ps", "top", "kill", "signal", "pid", "cpu", "memory"]
 }

@@ -95,4 +95,22 @@ CREATE TABLE benchmark_run (
       hasLength(1),
     );
   });
+
+  test('adds missing node.alias column for pre-merge v54 dev installs', () async {
+    await openTestDb();
+    addTearDown(closeTestDb);
+
+    final db = SqliteDb.instance;
+    db.execute('DROP TABLE node;');
+    db.execute('CREATE TABLE node (id TEXT NOT NULL PRIMARY KEY, name TEXT);');
+
+    await const DropBenchmarkRunMigration().apply();
+    await const DropBenchmarkRunMigration().apply();
+
+    final cols = db
+        .select('PRAGMA table_info(node);')
+        .map((r) => r['name'] as String)
+        .toSet();
+    expect(cols, contains('alias'));
+  });
 }

@@ -13,7 +13,7 @@
     "zh": "管理 Linux 上的 Samba (SMB) 共享、NFS 导出、Samba 账号密码与活跃客户端连接。"
   },
   "glyph": "folder",
-  "tone": "green",
+  "tone": "leaf",
   "permissions": ["process", "root"],
   "keywords": ["shares", "sharing", "smb", "samba", "nfs", "exports", "nas", "timemachine"],
   "os": ["linux"]

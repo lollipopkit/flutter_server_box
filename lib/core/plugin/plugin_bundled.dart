@@ -30,9 +30,8 @@ final class BundledPluginDef {
 /// overwriting a locally mounted dev directory, respecting explicit user
 /// removal via [BundledPluginTracker], and never re-granting permissions after
 /// the user explicitly revokes them.
-// TODO: invoke `python3 scripts/plugin-dev.py build-bundled` in release CI workflows
-// and switch bundled pilot plugins (`lk.cron`) to Ed25519-signed `serverbox.*`
-// packages once first-party release signing covers bundled App `.fsba` assets.
+// TODO: switch bundled first-party plugins (`lk.*`) to Ed25519-signed
+// `serverbox.*` packages once release signing covers bundled App `.fsba` assets.
 const kBundledPlugins = <BundledPluginDef>[
   BundledPluginDef(
     id: 'lk.cron',

@@ -13,7 +13,7 @@
     "zh": "运行流式 iPerf3 客户端与服务端带宽测试，支持 TCP/UDP、多并发流与反向测速。"
   },
   "glyph": "network",
-  "tone": "cyan",
+  "tone": "teal",
   "permissions": ["process"],
   "keywords": ["iperf", "iperf3", "bandwidth", "network", "speed", "throughput", "udp", "tcp"]
 }

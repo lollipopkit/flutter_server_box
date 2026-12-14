@@ -11,7 +11,6 @@
 //! command rules (`api_tokens`). `tools/list` shows only what that
 //! intersection allows, and `tools/call` runs nothing outside it.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -44,7 +43,6 @@ struct TokenHost {
     state: Arc<AppState>,
     caller: Caller,
     token_name: String,
-    peer: Option<SocketAddr>,
     secure: bool,
     remote_ip: Option<String>,
     scopes: Vec<Scope>,
@@ -436,7 +434,6 @@ async fn post_authed(
         state: state.clone(),
         caller: caller.caller.clone(),
         token_name: token.name.clone(),
-        peer: req.peer_addr(),
         secure,
         remote_ip: caller.remote_ip.clone(),
         scopes: effective_scopes,

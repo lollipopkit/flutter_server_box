@@ -3,6 +3,7 @@
 # 构建上下文为 monorepo 根,且需要 workflow 预先准备:
 #   dist/docker/{amd64,arm64}/server_box_monitor  (musl 静态编译)
 #   monitor/frontend/dist/                        (前端产物)
+#   dist/plugins/*.fsba                           (内置 Wasm 插件)
 FROM alpine:3.24
 
 # ca-certificates for reqwest rustls; collection commands and the healthcheck's
@@ -19,6 +20,7 @@ COPY monitor/frontend/dist/ ./frontend/dist/
 
 COPY monitor/.env.example .env
 COPY monitor/migrations/ ./migrations/
+COPY dist/plugins/ ./plugins/
 
 # upload-artifact 不保留可执行位
 RUN chmod +x server_box_monitor && chown -R app:app /app

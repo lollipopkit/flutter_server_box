@@ -103,9 +103,11 @@ WORKDIR /app
 COPY --from=backend-builder /app/target/release/server_box_monitor .
 COPY --from=frontend-builder /app/monitor/frontend/dist ./frontend/dist/
 
-# Copy configuration files
+# Copy configuration files and prebuilt bundled Wasm plugins (run
+# `python3 scripts/plugin-dev.py build-bundled` before local `docker build`).
 COPY monitor/.env.example .env
 COPY monitor/migrations/ ./migrations/
+COPY assets/plugins/*.fsba ./plugins/
 
 RUN chown -R app:app /app
 

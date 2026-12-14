@@ -352,7 +352,8 @@ install_files() {
     cp "$pkg/server_box_monitor" "$APP_DIR/.server_box_monitor.new"
     chmod 755 "$APP_DIR/.server_box_monitor.new"
     mv -f "$APP_DIR/.server_box_monitor.new" "$APP_DIR/server_box_monitor"
-    for dir in frontend migrations; do
+    for dir in frontend migrations plugins; do
+        [ -d "$pkg/$dir" ] || continue
         rm -rf "$APP_DIR/.$dir.new" "$APP_DIR/.$dir.old"
         cp -r "$pkg/$dir" "$APP_DIR/.$dir.new"
         [ -e "$APP_DIR/$dir" ] && mv "$APP_DIR/$dir" "$APP_DIR/.$dir.old"

@@ -13,8 +13,8 @@
     "zh": "采集 Linux、macOS 与 Windows 的电池电量、充放电状态、循环次数及电量历史。"
   },
   "glyph": "battery_full",
-  "tone": "green",
+  "tone": "leaf",
   "permissions": ["process", "metrics"],
   "keywords": ["battery", "power", "charge", "ups", "laptop"],
-  "os": ["linux", "darwin", "windows"]
+  "os": ["linux", "macos", "windows"]
 }

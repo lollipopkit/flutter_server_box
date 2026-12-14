@@ -6,7 +6,8 @@
 //! ignores what it does not know. The agent's release version is for showing,
 //! never for deciding.
 //!
-//! An agent answers a client still at `PROTOCOL - 1` in that client's shape.
+//! When a breaking change can be shimmed, an agent may answer older clients
+//! down to [`MIN_CLIENT_PROTOCOL`]; clients below that receive `426`.
 //! The app reads no agent below [`MIN_AGENT_PROTOCOL`]: it asks for the agent
 //! to be updated instead. Raising [`MIN_CLIENT_PROTOCOL`] or
 //! [`MIN_AGENT_PROTOCOL`] is what drops a shape, together with its shims.
@@ -17,18 +18,21 @@
 /// `remote_access`, `grants` and `me`; `/bmc` no longer says `editable`;
 /// accounts, roles and the SSH terminal are gone.
 /// 3: non-core management routes (`/process`, `/cron`, `/users`, `/services`,
-/// `/firewall`, `/storage`, `/shares`, `/iperf`, `/benchmark`) and extended
-/// hardware metrics (`sensors`, `disk_smart`, `gpus`, `batteries`) are served
-/// by standalone Wasm apps instead of dedicated HTTP endpoints or `/metrics`
-/// fields.
-pub const PROTOCOL: u32 = 3;
+/// `/firewall`, `/storage`, `/shares`, `/iperf`, `/benchmark`) are served by
+/// standalone Wasm apps instead of dedicated HTTP endpoints.
+/// 4: extended hardware metrics (`sensors`, `disk_smart`, `gpus`, `batteries`)
+/// are served by standalone Wasm plugins (`lk.sensors`, `lk.storage`,
+/// `lk.gpu`, `lk.battery`) with isolated per-plugin SQLite stores instead of
+/// `/metrics` fields or `metrics_gpu`.
+pub const PROTOCOL: u32 = 4;
 
 /// The oldest client the agent still answers; older ones get `426`.
-pub const MIN_CLIENT_PROTOCOL: u32 = 3;
+pub const MIN_CLIENT_PROTOCOL: u32 = 4;
 
 /// The oldest agent the app still reads. An agent at 1 granted files,
 /// relays and listeners apart from the shell, which this client no longer
-/// asks about. Protocol 2 agents remain readable while migrating to plugins.
+/// asks about. Protocol 2/3 agents remain readable while upgrading to Monitor
+/// 0.6.0+.
 pub const MIN_AGENT_PROTOCOL: u32 = 2;
 
 /// The request header a client names its protocol in.

@@ -119,7 +119,12 @@ impl Manifest {
     /// Whether it is for a machine that is [systems]
     /// (`api::machine::systems`).
     pub fn for_os(&self, systems: &[String]) -> bool {
-        self.os.is_empty() || self.os.iter().any(|o| systems.contains(o))
+        self.os.is_empty()
+            || self.os.iter().any(|o| {
+                systems.contains(o)
+                    || (o == "darwin" && systems.iter().any(|s| s == "macos"))
+                    || (o == "macos" && systems.iter().any(|s| s == "darwin"))
+            })
     }
 }
 
@@ -745,9 +750,41 @@ fn later(a: &str, b: &str) -> bool {
     matches!((semver::Version::parse(a), semver::Version::parse(b)), (Ok(a), Ok(b)) if a > b)
 }
 
+/// Whether an offered package is a first-party app that Monitor installs and
+/// updates automatically (respecting explicit admin uninstall in
+/// `desk_app_declined`):
+/// - Any package signed with a trusted first-party key (`serverbox-2026`),
+///   whether shipped embedded or fetched from a store repository.
+/// - First-party `lk.*` Wasm plugins bundled locally alongside the Monitor
+///   binary (`Source::Bundled`, never from remote untrusted stores).
+fn is_first_party_auto_install(offered: &crate::apps::catalog::Offered) -> bool {
+    offered.package.signed_by.is_some()
+        || (offered.source == crate::apps::catalog::Source::Bundled
+            && offered.package.manifest.publisher == "lk")
+}
+
+/// Whether an already-installed app should be auto-upgraded to [package].
+///
+/// - Packages awaiting admin approval (`approved_permissions.is_none()`) are
+///   left for the admin to approve or remove.
+/// - Same trust class or one-way trust upgrade (`unsigned -> signed`) is
+///   permitted; downgrading from signed to unsigned or switching keys is
+///   rejected.
+fn should_auto_upgrade(installed: &Installed, package: &Package) -> bool {
+    if installed.approved_permissions.is_none() {
+        return false;
+    }
+    let trust_ok = match (installed.signed_by.as_deref(), package.signed_by) {
+        (Some(cur), Some(next)) => cur == next,
+        (None, Some(_)) | (None, None) => true,
+        (Some(_), None) => false,
+    };
+    trust_ok && installed.sha256 != package.sha256 && later(&package.manifest.version, &installed.version)
+}
+
 /// The desk apps the agent ships signed with a first-party key (and the
-/// store's later first-party versions of them) are part of the desk, as the
-/// panel's own apps were: installed and approved on their own, on the
+/// store's later first-party versions of them), plus locally bundled
+/// first-party `lk.*` plugins, are installed and approved on their own on the
 /// systems they are for, and kept at the latest version. One the admin
 /// removed (`desk_app_declined`) stays removed until installed again; an
 /// installed app of another signature, or a later version, is left alone.
@@ -756,8 +793,10 @@ pub async fn keep_first_party(state: &AppState) {
     let _one = state.apps.first_party.lock().await;
     let systems = super::machine::systems();
     for offered in state.stacks.catalog.desk.all() {
+        if !is_first_party_auto_install(&offered) {
+            continue;
+        }
         let package = &offered.package;
-        let Some(key) = package.signed_by else { continue };
         if !package.manifest.for_os(systems) {
             continue;
         }
@@ -769,12 +808,9 @@ pub async fn keep_first_party(state: &AppState) {
                 continue;
             }
         };
-        // Not installed, or an earlier version of the same signature. A
-        // package waiting for approval (the admin's install, not yet
-        // approved with the password) is the admin's to approve.
         let wanted = match &installed {
             None => true,
-            Some(i) => i.signed_by.as_deref() == Some(key) && i.sha256 != package.sha256 && later(&package.manifest.version, &i.version),
+            Some(i) => should_auto_upgrade(i, package),
         };
         if !wanted {
             continue;
@@ -945,7 +981,11 @@ pub async fn remove(
                 return Ok(not_found());
             }
             // A first-party app the agent installs on its own stays removed.
-            if state.stacks.catalog.desk.get(&id).is_some_and(|o| o.package.signed_by.is_some()) {
+            // Check both the resolved catalog entry and the local bundled entry
+            // so a store entry cannot bypass decline tracking.
+            let is_auto = state.stacks.catalog.desk.get(&id).is_some_and(|o| is_first_party_auto_install(&o))
+                || state.stacks.catalog.desk.bundled(&id).is_some_and(|o| is_first_party_auto_install(&o));
+            if is_auto {
                 let declined = sqlx::query("INSERT INTO desk_app_declined (app_id, declined_at) VALUES (?, ?) ON CONFLICT(app_id) DO NOTHING")
                     .bind(id.as_str())
                     .bind(chrono::Utc::now().to_rfc3339())
@@ -1142,5 +1182,91 @@ mod tests {
         for bad in ["/etc/passwd", "ui/../x", "ui/./x", "ui//x", "ui\\x", "ui/.hidden", "", "ui/a b"] {
             assert!(!valid_entry_path(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn bundled_first_party_plugin_manifests_are_accepted() {
+        let plugins_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+        let mut checked = 0usize;
+        for entry in std::fs::read_dir(&plugins_dir).unwrap().flatten() {
+            let manifest_path = entry.path().join("manifest.json");
+            if !manifest_path.is_file() {
+                continue;
+            }
+            let text = std::fs::read_to_string(&manifest_path).unwrap();
+            let m: Manifest = serde_json::from_str(&text)
+                .unwrap_or_else(|e| panic!("{}: {e}", manifest_path.display()));
+            assert_eq!(check_manifest(&m, false), Ok(()), "{}", manifest_path.display());
+            assert!(
+                !m.os.iter().any(|o| o == "darwin"),
+                "{}: use \"macos\" rather than \"darwin\" in os list",
+                manifest_path.display()
+            );
+            checked += 1;
+        }
+        assert!(checked >= 12, "expected bundled plugins under plugins/, found {checked}");
+    }
+
+    #[test]
+    fn first_party_auto_install_policy_rejects_unsigned_remote_store() {
+        use crate::apps::catalog::{Offered, Source};
+        let make = |publisher: &str, signed_by: Option<&'static str>, source: Source| {
+            let mut m = manifest();
+            m.publisher = publisher.into();
+            Offered {
+                bytes: Vec::new(),
+                package: Package {
+                    manifest: m,
+                    files: BTreeMap::new(),
+                    sha256: "0".repeat(64),
+                    signed_by,
+                },
+                source,
+                repo: None,
+            }
+        };
+        assert!(is_first_party_auto_install(&make("serverbox", Some("serverbox-2026"), Source::Store)));
+        assert!(is_first_party_auto_install(&make("lk", None, Source::Bundled)));
+        assert!(!is_first_party_auto_install(&make("lk", None, Source::Store)));
+        assert!(!is_first_party_auto_install(&make("acme", None, Source::Bundled)));
+    }
+
+    #[test]
+    fn auto_upgrade_policy_respects_approval_and_trust_direction() {
+        let make_installed = |version: &str, signed_by: Option<&str>, approved: bool| Installed {
+            id: "lk.gpu".into(),
+            manifest: manifest(),
+            version: version.into(),
+            sha256: "a".repeat(64),
+            signed_by: signed_by.map(str::to_string),
+            approved_permissions: approved.then(Vec::new),
+            installed_at: String::new(),
+            approved_at: None,
+            native_ui: true,
+        };
+        let make_pkg = |version: &str, signed_by: Option<&'static str>| {
+            let mut m = manifest();
+            m.publisher = "lk".into();
+            m.name = "gpu".into();
+            m.version = version.into();
+            Package {
+                manifest: m,
+                files: BTreeMap::new(),
+                sha256: "b".repeat(64),
+                signed_by,
+            }
+        };
+        // Unapproved manual upload is never overwritten automatically.
+        assert!(!should_auto_upgrade(&make_installed("0.1.0", None, false), &make_pkg("0.2.0", None)));
+        assert!(!should_auto_upgrade(&make_installed("0.1.0", None, false), &make_pkg("0.2.0", Some("serverbox-2026"))));
+        // Approved unsigned upgrades to newer unsigned or one-way to signed.
+        assert!(should_auto_upgrade(&make_installed("0.1.0", None, true), &make_pkg("0.2.0", None)));
+        assert!(should_auto_upgrade(&make_installed("0.1.0", None, true), &make_pkg("0.2.0", Some("serverbox-2026"))));
+        // Signed never downgrades to unsigned or switches keys.
+        assert!(!should_auto_upgrade(&make_installed("0.1.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", None)));
+        assert!(!should_auto_upgrade(&make_installed("0.1.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", Some("other-key"))));
+        // Signed upgrades to newer same-key signed only.
+        assert!(should_auto_upgrade(&make_installed("0.1.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", Some("serverbox-2026"))));
+        assert!(!should_auto_upgrade(&make_installed("0.2.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", Some("serverbox-2026"))));
     }
 }

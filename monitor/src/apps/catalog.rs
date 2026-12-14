@@ -167,6 +167,10 @@ impl DeskCatalog {
         newer(self.store.read_locked().get(id), self.bundled.get(id))
     }
 
+    pub fn bundled(&self, id: &str) -> Option<Arc<Offered>> {
+        self.bundled.get(id).cloned()
+    }
+
     /// Every package on offer, by id.
     pub fn all(&self) -> Vec<Arc<Offered>> {
         let store = self.store.read_locked();
@@ -204,10 +208,22 @@ impl DeskCatalog {
     }
 }
 
-/// The store's package, unless the shipped one is a newer version.
+/// Whether [o] is a trusted local bundled first-party package (either signed
+/// with a first-party key or a locally bundled `lk.*` plugin).
+fn is_first_party_bundled(o: &Offered) -> bool {
+    o.source == Source::Bundled
+        && (o.package.signed_by.is_some() || o.package.manifest.publisher == "lk")
+}
+
+/// The store's package, unless the shipped one is a newer version or an
+/// unsigned remote store package would shadow a trusted bundled first-party
+/// package.
 fn newer(store: Option<&Arc<Offered>>, shipped: Option<&Arc<Offered>>) -> Option<Arc<Offered>> {
     match (store, shipped) {
         (Some(s), Some(b)) => {
+            if is_first_party_bundled(b) && s.package.signed_by.is_none() {
+                return Some(b.clone());
+            }
             let version = |o: &Offered| semver::Version::parse(&o.package.manifest.version).ok();
             match (version(s), version(b)) {
                 (Some(sv), Some(bv)) if bv > sv => Some(b.clone()),
@@ -294,6 +310,24 @@ mod tests {
         assert_eq!(pick("1.1.0", "1.1.0"), Source::Store);
         assert_eq!(pick("x", "1.1.0"), Source::Store);
         assert_eq!(newer(None, Some(&offered("1.0.0", Source::Bundled))).unwrap().source, Source::Bundled);
+    }
+
+    #[test]
+    fn unsigned_store_package_cannot_shadow_first_party_bundled() {
+        let make = |version: &str, source: Source, signed_by: Option<&'static str>| {
+            let (_, bytes) = BUNDLED.iter().find(|(id, _)| *id == "serverbox.cleanup").unwrap();
+            let mut package = read_package(bytes).unwrap();
+            package.manifest.publisher = "lk".into();
+            package.manifest.version = version.into();
+            package.signed_by = signed_by;
+            Arc::new(Offered { bytes: bytes.to_vec(), package, source, repo: None })
+        };
+        let bundled = make("0.1.0", Source::Bundled, None);
+        let unsigned_store = make("9.9.9", Source::Store, None);
+        let signed_store = make("0.2.0", Source::Store, Some("serverbox-2026"));
+
+        assert_eq!(newer(Some(&unsigned_store), Some(&bundled)).unwrap().source, Source::Bundled);
+        assert_eq!(newer(Some(&signed_store), Some(&bundled)).unwrap().source, Source::Store);
     }
 
     #[test]

@@ -13,8 +13,8 @@
     "zh": "查看和管理 Linux 磁盘、分区、LUKS 加密卷、挂载、SMART 健康、软件 RAID 与 ZFS 存储池。"
   },
   "glyph": "storage",
-  "tone": "blue",
+  "tone": "sky",
   "permissions": ["process", "root", "status", "metrics"],
   "keywords": ["storage", "disk", "disks", "partition", "mount", "fstab", "smart", "raid", "mdadm", "zfs", "zpool", "luks"],
-  "os": ["linux", "darwin"]
+  "os": ["linux", "macos"]
 }

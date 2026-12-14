@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import secrets
 import socket
@@ -41,12 +43,43 @@ MAX_HANDSHAKE_BYTES = 16 * 1024
 MAX_WS_MESSAGE_BYTES = 1024 * 1024
 
 
-def build_wasm(plugin_dir: Path) -> Path:
+def _rustc_sysroot(toolchain: str | None, env: dict[str, str]) -> Path | None:
+    cmd = (["rustup", "run", toolchain, "rustc"] if toolchain else ["rustc"]) + [
+        "--print",
+        "sysroot",
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+    if res.returncode != 0:
+        return None
+    out = res.stdout.strip()
+    return Path(out).resolve() if out else None
+
+
+def _inherited_encoded_rustflags(env: dict[str, str]) -> list[str]:
+    encoded = env.get("CARGO_ENCODED_RUSTFLAGS", "")
+    if encoded:
+        return encoded.split("\x1f")
+    for name in ("RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS"):
+        raw = env.get(name, "").strip()
+        if raw:
+            return raw.split()
+    return []
+
+
+def build_wasm(
+    plugin_dir: Path,
+    *,
+    locked: bool = False,
+    offline: bool = False,
+    toolchain: str | None = None,
+    reproducible: bool = False,
+) -> Path:
     cargo_toml = plugin_dir / "Cargo.toml"
     if not cargo_toml.is_file():
         raise RuntimeError(f"Cargo.toml not found in {plugin_dir}")
-    cmd = [
-        "cargo",
+    cmd = (
+        ["rustup", "run", toolchain, "cargo"] if toolchain else ["cargo"]
+    ) + [
         "build",
         "--release",
         "--target",
@@ -55,8 +88,36 @@ def build_wasm(plugin_dir: Path) -> Path:
         str(cargo_toml),
         "--message-format=json-render-diagnostics",
     ]
+    if locked:
+        cmd.append("--locked")
+    if offline:
+        cmd.append("--offline")
+    env = os.environ.copy()
+    if reproducible:
+        repo_root = Path(__file__).resolve().parent.parent
+        cargo_home = Path(env.get("CARGO_HOME", str(Path.home() / ".cargo"))).resolve()
+        rustup_home = Path(env.get("RUSTUP_HOME", str(Path.home() / ".rustup"))).resolve()
+        sysroot = _rustc_sysroot(toolchain, env)
+        flags = _inherited_encoded_rustflags(env)
+        # More specific prefixes first so sysroot remaps to /rustc before
+        # rustup_home catches any remaining toolchain paths.
+        remap_pairs: list[tuple[Path, str]] = [
+            (repo_root, "/src"),
+            (cargo_home, "/cargo"),
+        ]
+        if sysroot is not None:
+            remap_pairs.append((sysroot, "/rustc"))
+        remap_pairs.append((rustup_home, "/rustup"))
+        seen: set[str] = set()
+        for src, dst in remap_pairs:
+            prefix = str(src).rstrip("/\\")
+            if prefix and prefix not in seen:
+                seen.add(prefix)
+                flags.append(f"--remap-path-prefix={prefix}={dst}")
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+        env["CARGO_INCREMENTAL"] = "0"
     print(f"[build] {' '.join(cmd)}", flush=True)
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, env=env)
     if res.returncode != 0:
         raise RuntimeError(f"cargo build failed with exit code {res.returncode}")
 
@@ -96,6 +157,17 @@ def _safe_regular_file(path: Path, root: Path) -> None:
         raise RuntimeError(f"file escapes plugin root: {path}")
 
 
+def _normalize_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
+    ti.mtime = 0
+    ti.uid = 0
+    ti.gid = 0
+    ti.uname = ""
+    ti.gname = ""
+    ti.mode = 0o644
+    ti.pax_headers = {}
+    return ti
+
+
 def pack_fsba(plugin_dir: Path) -> bytes:
     root = plugin_dir.resolve()
     manifest = root / "manifest.json"
@@ -103,24 +175,25 @@ def pack_fsba(plugin_dir: Path) -> bytes:
         raise RuntimeError(f"missing manifest.json in {root}")
 
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        for rel in ("manifest.json", "backend.wasm", "SIGNATURE"):
-            p = root / rel
-            if p.exists() or p.is_symlink():
-                _safe_regular_file(p, root)
-                if p.is_file():
-                    tf.add(p, arcname=rel)
-        ui_dir = root / "ui"
-        if ui_dir.is_symlink():
-            raise RuntimeError(f"refused symlinked ui/ directory: {ui_dir}")
-        if ui_dir.is_dir():
-            for file in sorted(ui_dir.rglob("*")):
-                if file.is_symlink():
-                    raise RuntimeError(f"refused symlink in ui/: {file}")
-                if file.is_file():
-                    _safe_regular_file(file, root)
-                    arc = file.relative_to(root).as_posix()
-                    tf.add(file, arcname=arc)
+    with gzip.GzipFile(filename="", mode="wb", fileobj=buf, compresslevel=9, mtime=0) as gz:
+        with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tf:
+            for rel in ("manifest.json", "backend.wasm", "SIGNATURE"):
+                p = root / rel
+                if p.exists() or p.is_symlink():
+                    _safe_regular_file(p, root)
+                    if p.is_file():
+                        tf.add(p, arcname=rel, filter=_normalize_tarinfo)
+            ui_dir = root / "ui"
+            if ui_dir.is_symlink():
+                raise RuntimeError(f"refused symlinked ui/ directory: {ui_dir}")
+            if ui_dir.is_dir():
+                for file in sorted(ui_dir.rglob("*")):
+                    if file.is_symlink():
+                        raise RuntimeError(f"refused symlink in ui/: {file}")
+                    if file.is_file():
+                        _safe_regular_file(file, root)
+                        arc = file.relative_to(root).as_posix()
+                        tf.add(file, arcname=arc, filter=_normalize_tarinfo)
     return buf.getvalue()
 
 
@@ -359,6 +432,16 @@ def main() -> int:
         type=Path,
         default=Path(__file__).resolve().parent.parent / "assets" / "plugins",
     )
+    p_bundled.add_argument(
+        "--offline",
+        action="store_true",
+        help="Pass --offline to cargo build (for air-gapped / F-Droid builds)",
+    )
+    p_bundled.add_argument(
+        "--toolchain",
+        default=None,
+        help="Optional rustup toolchain to run cargo with",
+    )
 
     for name in ("push", "watch"):
         sp = sub.add_parser(name, help=f"{name.title()} plugin hot reload")
@@ -384,6 +467,7 @@ def main() -> int:
         )
         bundled_src = bundled_dart.read_text(encoding="utf-8") if bundled_dart.is_file() else ""
         built = 0
+        expected_outputs: set[Path] = set()
         for child in sorted(plugins_dir.iterdir()):
             manifest_path = child / "manifest.json"
             if not child.is_dir() or not manifest_path.is_file():
@@ -403,18 +487,29 @@ def main() -> int:
                     f"version mismatch for {plugin_id}: manifest.json has {version} "
                     f"but {bundled_dart.name} has {m.group(1)}"
                 )
-            wasm_tmp = build_wasm(child)
+            wasm_tmp = build_wasm(
+                child,
+                locked=True,
+                offline=args.offline or os.environ.get("CARGO_NET_OFFLINE", "").lower() == "true",
+                toolchain=args.toolchain,
+                reproducible=True,
+            )
             try:
                 data = pack_fsba(child)
             finally:
                 wasm_tmp.unlink(missing_ok=True)
             out_path = out_dir / f"{plugin_id}.fsba"
             out_path.write_bytes(data)
+            expected_outputs.add(out_path.resolve())
             print(f"wrote {out_path} ({len(data)} bytes)")
             built += 1
         if built == 0:
             print(f"no plugins found in {plugins_dir}", file=sys.stderr)
             return 1
+        for stale in sorted(out_dir.glob("*.fsba")):
+            if stale.resolve() not in expected_outputs:
+                stale.unlink()
+                print(f"removed stale {stale}")
         return 0
 
     plugin_dir: Path = args.dir.resolve()

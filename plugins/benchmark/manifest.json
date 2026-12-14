@@ -13,7 +13,7 @@
     "zh": "运行离线 YABS 基准测试（磁盘 fio、iperf3 网络与 Geekbench CPU），支持历史记录与结果对比。"
   },
   "glyph": "speed",
-  "tone": "orange",
+  "tone": "amber",
   "permissions": ["process"],
   "keywords": ["benchmark", "yabs", "fio", "geekbench", "iperf", "disk", "cpu", "performance"]
 }

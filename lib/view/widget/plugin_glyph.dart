@@ -29,6 +29,8 @@ class PluginGlyphBadge extends StatelessWidget {
     'settings_applications' || 'services' =>
       Icons.settings_applications_outlined,
     'notifications' => Icons.notifications_outlined,
+    'battery_full' || 'battery' => Icons.battery_std_rounded,
+    'thermostat' || 'sensors' => Icons.thermostat_rounded,
     'sticky_note_2' || 'note' => Icons.sticky_note_2_outlined,
     _ => Icons.extension_outlined,
   };
@@ -41,7 +43,7 @@ class PluginGlyphBadge extends StatelessWidget {
       'blue' || 'sky' || 'info' => dark ? const Color(0xFF38BDF8) : const Color(0xFF0369A1),
       'amber' || 'orange' || 'warn' =>
         dark ? const Color(0xFFF59E0B) : const Color(0xFFB45309),
-      'green' || 'ok' => dark ? const Color(0xFF22C55E) : const Color(0xFF15803D),
+      'green' || 'leaf' || 'ok' => dark ? const Color(0xFF22C55E) : const Color(0xFF15803D),
       'purple' || 'violet' => dark ? const Color(0xFFC084FC) : const Color(0xFF7E22CE),
       'red' || 'danger' => scheme.error,
       _ => scheme.primary,
