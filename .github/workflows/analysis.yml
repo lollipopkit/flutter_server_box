@@ -428,7 +428,7 @@ jobs:
       # process per test costs more there than running side by side saves
       # (225 s against cargo test's 209 s for the same tests).
       - if: matrix.os == 'ubuntu-latest' && matrix.part != 'clippy' && steps.plan.outputs.skip != 'true'
-        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-nextest
 
@@ -556,7 +556,7 @@ jobs:
           lfs: true
           persist-credentials: false
           submodules: recursive
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -605,7 +605,7 @@ jobs:
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -741,7 +741,7 @@ jobs:
           lfs: true
           persist-credentials: false
           submodules: recursive
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
