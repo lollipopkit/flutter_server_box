@@ -39,9 +39,6 @@ export interface SystemMetrics {
   // for a device with no prior sample yet
   diskio_rate?: DiskIoRate[];
   batteries?: BatteryMetrics[];
-  sensors?: SensorMetrics[];
-  disk_smart?: DiskSmartMetrics[];
-  disk_smart_no_perm?: boolean;
   /// Output of the user's custom commands, in the order they run in.
   /// Refreshed on the extended cycle, like the fields above it.
   custom_cmds?: CustomCmdOutput[];
@@ -274,22 +271,6 @@ export interface BatteryMetrics {
   name: string | null;
   cycle: number | null;
   tech: string | null;
-}
-
-export interface SensorMetrics {
-  device: string;
-  adapter: string;
-  details: [string, string][];
-}
-
-export interface DiskSmartMetrics {
-  device: string;
-  healthy: boolean | null;
-  temperature: number | null;
-  model: string | null;
-  serial: string | null;
-  power_on_hours: number | null;
-  power_cycle_count: number | null;
 }
 
 export interface GpuMetrics {

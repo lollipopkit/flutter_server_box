@@ -40,15 +40,15 @@ pub(super) fn build_status_script(system: SystemType) -> String {
 /// run their directory even when every ordinary command in that function is
 /// disabled.
 pub(super) fn monitor_script_command_needed(system: SystemType, key: &str) -> bool {
-    use sbm_parser::commands::{AMD, BATTERY, CONN, DISK_SMART, IP, SENSORS};
+    use sbm_parser::commands::{AMD, BATTERY, CONN, IP};
 
     if !native_status_available(system) {
         return true;
     }
     match system {
-        SystemType::Linux => matches!(key, AMD | BATTERY | DISK_SMART | IP | SENSORS),
-        SystemType::Bsd => matches!(key, DISK_SMART | IP),
-        SystemType::Windows => matches!(key, AMD | BATTERY | CONN | DISK_SMART | IP | SENSORS),
+        SystemType::Linux => matches!(key, AMD | BATTERY | IP),
+        SystemType::Bsd => matches!(key, IP),
+        SystemType::Windows => matches!(key, AMD | BATTERY | CONN | IP),
     }
 }
 

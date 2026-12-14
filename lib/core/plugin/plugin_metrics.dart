@@ -326,28 +326,6 @@ List<ffi.PluginMetricSample> buildCoreServerMetricSamples(
     }
   }
 
-  final seenSmart = <String>{};
-  for (final smart in status.diskSmart) {
-    if (seenSmart.length >= _kMaxPerCategory) break;
-    if (smart.device.isEmpty) continue;
-    final devLabel = _truncateLabel(smart.device);
-    if (!seenSmart.add(devLabel)) continue;
-    final labels = [('dev', devLabel)];
-    if (smart.healthy case final healthy?) {
-      samples.add(
-        ffi.PluginMetricSample(
-          key: 'core.smart.health',
-          labels: labels,
-          value: ffi.PluginMetricValue.state(value: healthy ? 'ok' : 'fail'),
-          tsMs: timestamp,
-        ),
-      );
-    }
-    if (smart.temperature case final temp?) {
-      addGauge('core.smart.temp', temp, labels: labels, unit: 'C');
-    }
-  }
-
   final seenGpus = <String>{};
   for (final gpu in status.gpus) {
     if (seenGpus.length >= _kMaxGpus) break;

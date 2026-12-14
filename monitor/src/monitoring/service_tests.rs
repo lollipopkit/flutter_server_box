@@ -503,21 +503,6 @@ fn adapt_status_uses_fresh_extended_fields_when_present() {
         cycle: None,
         tech: None,
     }];
-    status.sensors = vec![sbm_parser::types::SensorItem {
-        device: "coretemp".to_string(),
-        adapter: "ISA".to_string(),
-        details: vec![],
-    }];
-    status.disk_smart = vec![sbm_parser::types::DiskSmart {
-        device: "sda".to_string(),
-        healthy: Some(true),
-        temperature: Some(35.0),
-        model: None,
-        serial: None,
-        power_on_hours: None,
-        power_cycle_count: None,
-        smart_attributes: Default::default(),
-    }];
 
     let metrics = adapt_status(
         SystemType::Linux,
@@ -533,8 +518,6 @@ fn adapt_status_uses_fresh_extended_fields_when_present() {
     assert_eq!(metrics.conn.unwrap().max_conn, 10);
     assert_eq!(metrics.diskio.len(), 1);
     assert_eq!(metrics.batteries.len(), 1);
-    assert_eq!(metrics.sensors.len(), 1);
-    assert_eq!(metrics.disk_smart.len(), 1);
 }
 
 #[test]
@@ -803,10 +786,10 @@ fn diskio_counter_reset_has_no_rate_sample() {
 
 #[test]
 fn monitor_script_keeps_only_non_native_manifest_commands() {
-    use sbm_parser::commands::{AMD, BATTERY, CONN, DISK_SMART, IP, SENSORS};
+    use sbm_parser::commands::{AMD, BATTERY, CONN, IP};
     use sbm_parser::script::{ShellFunc, cmd_marker};
 
-    let bsd_native = [DISK_SMART, IP];
+    let bsd_native = [IP];
     let bsd_all = sbm_parser::commands::commands(SystemType::Bsd)
         .iter()
         .map(|spec| spec.key)
@@ -817,11 +800,11 @@ fn monitor_script_keeps_only_non_native_manifest_commands() {
         &bsd_all[..]
     };
     let cases: [(SystemType, &[&str]); 3] = [
-        (SystemType::Linux, &[BATTERY, AMD, SENSORS, DISK_SMART, IP]),
+        (SystemType::Linux, &[BATTERY, AMD, IP]),
         (SystemType::Bsd, bsd_expected),
         (
             SystemType::Windows,
-            &[CONN, BATTERY, AMD, SENSORS, DISK_SMART, IP],
+            &[CONN, BATTERY, AMD, IP],
         ),
     ];
     for (system, expected) in cases {
@@ -891,8 +874,8 @@ async fn execute_commands_via_script_smoke() {
     assert!(execution.status_succeeded);
     assert!(execution.extended_succeeded);
     let keys: Vec<&str> = execution.segments.iter().map(|(k, _)| k.as_str()).collect();
-    assert!(keys.contains(&"diskSmart"), "extended half missing");
-    for redundant in ["echo", "time", "net", "cpu", "mem", "disk", "nvidia"] {
+    assert!(keys.contains(&"ip"), "extended half missing");
+    for redundant in ["echo", "time", "net", "cpu", "mem", "disk", "nvidia", "sensors", "diskSmart"] {
         assert!(
             !keys.contains(&redundant),
             "redundant {redundant} in {keys:?}"

@@ -1,0 +1,20 @@
+{
+  "publisher": "lk",
+  "name": "sensors",
+  "version": "0.1.0",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Sensors",
+    "zh": "传感器"
+  },
+  "description": {
+    "en": "Hardware temperatures, fan speeds, voltages, and power readings from lm-sensors and Windows WMI.",
+    "zh": "通过 lm-sensors 与 Windows WMI 采集硬件温度、风扇转速、电压与功耗传感器数据。"
+  },
+  "glyph": "thermostat",
+  "tone": "amber",
+  "permissions": ["process", "metrics"],
+  "keywords": ["sensors", "lm-sensors", "temperature", "fan", "voltage", "power", "hwmon"],
+  "os": ["linux", "windows"]
+}

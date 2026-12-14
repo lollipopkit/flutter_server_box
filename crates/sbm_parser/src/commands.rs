@@ -30,8 +30,6 @@ pub const TEMP_VAL: &str = "tempVal";
 pub const TEMP: &str = "temp";
 pub const DISKIO: &str = "diskio";
 pub const BATTERY: &str = "battery";
-pub const SENSORS: &str = "sensors";
-pub const DISK_SMART: &str = "diskSmart";
 pub const NVIDIA: &str = "nvidia";
 pub const GPU: &str = "gpu";
 pub const AMD: &str = "amd";
@@ -62,7 +60,7 @@ pub struct CommandSpec {
 ///
 /// Both callers refresh these on a slow cadence instead: the app on a timer
 /// (minutes), the monitor on its extended cycle.
-pub const EXTENDED: &[&str] = &[DISK_SMART, AMD, IP];
+pub const EXTENDED: &[&str] = &[AMD, IP];
 
 impl CommandSpec {
     /// Whether this command belongs to the extended function rather than the
@@ -194,35 +192,6 @@ pub const LINUX: &[CommandSpec] = &[
         // retain the same command ordering.
         cmd: ":",
     },
-    // Absent lm-sensors and a machine with no chips are routine, not a
-    // reading that failed: the thermal zones answer for those hosts.
-    CommandSpec { key: SENSORS, cmd: "sensors 2>/dev/null" },
-    CommandSpec {
-        key: DISK_SMART,
-        // Most distros restrict raw ATA/NVMe ioctls to root, and this runs
-        // as an unprivileged service user — check `smartctl` presence and
-        // device readability (`root` or `disk` group) first. Do NOT call
-        // `sudo -n` unless `SBM_SMARTCTL_SUDO=1` is opted in: on Debian/OMV
-        // and similar hosts (`mail_badpass`), a failing `sudo -n` logs an
-        // auth failure and emails `root` on every poll (#2121). Instead,
-        // emit `__SBM_SMARTCTL_NO_PERM__` so the UI can ask the operator to
-        // grant `disk` group access or configure `NOPASSWD: /usr/sbin/smartctl`
-        // and opt in.
-        //
-        // Deliberately not just `smartctl ... || sudo -n smartctl ...`:
-        // smartctl often exits non-zero even on a *successful* read (e.g.
-        // a benign warning), which would double-invoke and duplicate output.
-        //
-        // `TYPE == disk` drops loop/rom/lvm/raid devices, which have no SMART
-        // data and would each still cost a process spawn (a snap-heavy Ubuntu
-        // easily has 20+ loop devices); zram reports `disk` but is RAM.
-        //
-        // `-n standby` returns early (exit 2, no data) instead of waking a
-        // disk that has spun down. Not a full guarantee: device type
-        // autodetection can still spin one up, which `-d` would avoid but
-        // only if the type were known per device.
-        cmd: r#"SMARTCTL=$(PATH="$PATH:/usr/sbin:/sbin" command -v smartctl 2>/dev/null); if [ -n "$SMARTCTL" ]; then need_perm=0; for d in $(lsblk -dn -o KNAME,TYPE 2>/dev/null | awk '$2 == "disk" && $1 !~ /^zram/ { print $1 }'); do if [ -r "/dev/$d" ]; then out=$("$SMARTCTL" -n standby -a -j "/dev/$d" 2>/dev/null); if printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then if [ "${SBM_SMARTCTL_SUDO:-0}" = 1 ]; then out=$(sudo -n "$SMARTCTL" -n standby -a -j "/dev/$d" 2>/dev/null); if [ -z "$out" ] || printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then need_perm=1; else printf '%s\n' "$out"; fi; else need_perm=1; fi; else printf '%s\n' "$out"; fi; elif [ "${SBM_SMARTCTL_SUDO:-0}" = 1 ]; then out=$(sudo -n "$SMARTCTL" -n standby -a -j "/dev/$d" 2>/dev/null); if [ -z "$out" ] || printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then need_perm=1; else printf '%s\n' "$out"; fi; else need_perm=1; fi; echo; done; if [ "$need_perm" = 1 ]; then echo __SBM_SMARTCTL_NO_PERM__; fi; fi"#,
-    },
     CommandSpec {
         key: CPU_BRAND,
         // `CPU implementer` and `CPU part` name an ARM core where `model name`
@@ -281,19 +250,6 @@ pub const BSD: &[CommandSpec] = &[
         cmd: r#"if [ "$(uname)" = "Darwin" ]; then top -l 1 | grep PhysMem; vm_stat; else top -b -d 1 | grep "^Mem:"; fi"#,
     },
     CommandSpec { key: HOST, cmd: "hostname" },
-    CommandSpec {
-        key: DISK_SMART,
-        // `diskutil list` labels each device's role; only "internal,
-        // physical"/"external, physical" are real hardware — APFS
-        // synthesized containers and mounted disk images (both very common:
-        // every APFS volume group has one) are not, and querying smartctl
-        // against them is both pointless (no real SMART data) and wasted
-        // work every extended cycle. `smartctl -a /dev/diskN` needs no sudo
-        // on macOS (unlike Linux), confirmed against real hardware.
-        // `-n standby` keeps a spun-down disk (external HDDs, FreeBSD ATA)
-        // from being woken by the read; accepted and ignored for NVMe.
-        cmd: r#"for d in $(diskutil list 2>/dev/null | awk '/\(internal, physical\)|\(external, physical\)/{print $1}'); do smartctl -n standby -a -j "$d" 2>/dev/null; echo; done"#,
-    },
     // Real logical core count appended (see the CPU command's comment) so
     // parse_cpu_brand can report it alongside the single global brand string
     // sysctl returns (BSD has no per-model breakdown the way Linux's
@@ -366,14 +322,6 @@ pub const WINDOWS: &[CommandSpec] = &[
     CommandSpec {
         key: AMD,
         cmd: r#"if (Get-Command amd-smi -ErrorAction SilentlyContinue) { amd-smi list --json } else { echo "AMD driver not found" }"#,
-    },
-    CommandSpec {
-        key: SENSORS,
-        cmd: "Get-CimInstance -ClassName Win32_TemperatureProbe -ErrorAction SilentlyContinue | Select-Object Name, CurrentReading | ConvertTo-Json",
-    },
-    CommandSpec {
-        key: DISK_SMART,
-        cmd: "Get-PhysicalDisk | Get-StorageReliabilityCounter | Select-Object DeviceId, Temperature, TemperatureMax, Wear, PowerOnHours | ConvertTo-Json",
     },
     CommandSpec { key: CPU_BRAND, cmd: "(Get-WmiObject -Class Win32_Processor).Name" },
     // `-ExpandProperty`, so what comes back is one address per line rather

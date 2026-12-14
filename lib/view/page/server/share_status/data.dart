@@ -6,7 +6,6 @@ import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
@@ -28,7 +27,6 @@ enum PosterSection {
   swap(ServerDetailCards.swap),
   gpu(ServerDetailCards.gpu),
   disk(ServerDetailCards.disk),
-  smart(ServerDetailCards.smart),
   temp(ServerDetailCards.temp),
   net(ServerDetailCards.net),
   sensor(ServerDetailCards.sensor),
@@ -44,7 +42,7 @@ enum PosterSection {
   /// Drawn half the poster's width, two side by side; one with no half-width
   /// neighbour takes the whole row.
   bool get half => switch (this) {
-    mem || swap || smart || temp || battery => true,
+    mem || swap || temp || battery => true,
     _ => false,
   };
 
@@ -54,7 +52,6 @@ enum PosterSection {
     swap => 'Swap',
     gpu => 'GPU',
     disk => libL10n.disk,
-    smart => l10n.diskHealth,
     temp => libL10n.temperature,
     net => libL10n.net,
     sensor => libL10n.sensors,
@@ -138,7 +135,6 @@ class StatusPoster {
       if (_swap(srv, w, live, pal) case final b?) sections[PosterSection.swap] = b;
       if (_gpu(srv, w, live, pal) case final b?) sections[PosterSection.gpu] = b;
       if (_disk(srv, w, live, pal) case final b?) sections[PosterSection.disk] = b;
-      if (_smart(ss.diskSmart) case final b?) sections[PosterSection.smart] = b;
       if (_temp(srv, w, live, pal) case final b?) sections[PosterSection.temp] = b;
       if (_net(srv, w, live, pal) case final b?) sections[PosterSection.net] = b;
       if (_sensors(srv, w, live) case final b?) {
@@ -587,41 +583,6 @@ PosterBlock? _disk(
   );
 }
 
-PosterBlock? _smart(List<DiskSmart> smarts) {
-  // A disk that cannot answer SMART has said nothing, not passed.
-  final applicable = smarts.where((e) => !e.notApplicable).toList();
-  if (applicable.isEmpty) return null;
-  final failing = applicable.where((e) => e.healthy == false).length;
-  final warning = applicable
-      .where((e) => e.healthy == null || e.faults.isNotEmpty)
-      .length;
-  final verdict = failing > 0
-      ? l10n.diskFailingFmt(failing)
-      : warning > 0
-      ? l10n.diskWarningFmt(warning)
-      : l10n.diskAllPassed;
-  final tone = failing > 0
-      ? ReadoutVerdict.bad
-      : warning > 0
-      ? ReadoutVerdict.warn
-      : ReadoutVerdict.ok;
-  final first = applicable.first;
-  final note = [
-    if (applicable.length > 1)
-      l10n.devicesFmt(applicable.length)
-    else
-      first.device,
-    if (applicable.length == 1)
-      if (first.powerOnHours case final h?) '${l10n.powerOnHours} $h h',
-  ].join(' · ');
-  return PosterBlock(
-    value: '',
-    note: note,
-    verdict: (text: verdict, tone: tone),
-    summary: verdict,
-  );
-}
-
 PosterBlock? _temp(
   ServerState srv,
   MetricWindow w,
@@ -754,9 +715,8 @@ PosterBlock? _sensors(ServerState srv, MetricWindow w, bool live) {
     );
   }
   final rows = [
-    for (final s in srv.status.sensors)
-      if (s.summary case final v? when v.isNotEmpty)
-        (name: s.device, value: v, percent: null),
+    for (final entry in srv.status.temps.entries)
+      (name: entry.key, value: ReadingFmt.temp(entry.value), percent: null),
   ];
   if (rows.isEmpty) return null;
   final shown = rows.take(6).toList();

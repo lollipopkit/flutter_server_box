@@ -9,7 +9,6 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -59,15 +58,7 @@ void main() {
     status.more[StatusCmdType.uptime] = uptime;
     // A card that opens and closes, which is what this is about. The metrics
     // are no longer cards, so the subject has to be one of the tables.
-    status.sensors
-      ..clear()
-      ..add(
-      const SensorItem(
-        device: 'coretemp',
-        adapter: SensorAdaptor(SensorAdaptor.isaRaw),
-        details: {'temp1': '+48.2°C'},
-      ),
-    );
+    status.temps.setAll({'coretemp': 48.2});
     return status;
   }
 
@@ -106,18 +97,22 @@ void main() {
     // than through the first glyph on the page: what this holds is that *this*
     // card stays as the user left it, and the next card with rows would
     // otherwise silently become the subject.
-    expect(find.text('coretemp'), findsOneWidget);
     final card = find.ancestor(
-      of: find.text('Thermal & Fan Sensors'),
+      of: find.text(libL10n.temperature),
       matching: find.byType(CardX),
     );
+    final coretempInCard = find.descendant(
+      of: card,
+      matching: find.text('coretemp'),
+    );
+    expect(coretempInCard, findsOneWidget);
 
     await tester.tap(
       find.descendant(of: card, matching: find.byIcon(Icons.expand_more)),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('coretemp'), findsNothing);
+    expect(coretempInCard, findsNothing);
 
     // A poll arrives, and with it a different uptime — a different status.
     notifier.updateStatus(statusWith('1 day, 0:01'));
@@ -125,7 +120,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(
-      find.text('coretemp'),
+      coretempInCard,
       findsNothing,
       reason: 'the refresh re-expanded the card the user collapsed',
     );

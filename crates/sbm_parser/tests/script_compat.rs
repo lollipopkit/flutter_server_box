@@ -742,17 +742,16 @@ fn extended_commands_split_out_of_status() {
 
     assert!(!status.contains("smartctl"));
     assert!(!status.contains("amd-smi"));
-    assert!(ext.contains("smartctl"));
+    assert!(!ext.contains("smartctl"));
     assert!(!ext.contains("amd-smi"));
+    assert!(ext.contains(&format!("echo {}", script::cmd_marker("ip"))));
 
     // Everything else stays in the fast poll: cheap to run, and wanted at the
     // status interval rather than minutes apart
-    assert!(status.contains(&format!("echo {}", script::cmd_marker("sensors"))));
     assert!(status.contains(&format!("echo {}", script::cmd_marker("battery"))));
     assert!(status.contains("nvidia-smi -q -x"));
     assert!(status.contains("gpu_busy_percent"));
     assert!(status.contains("intel_gpu_top"));
-    assert!(!ext.contains(&format!("echo {}", script::cmd_marker("sensors"))));
     assert!(!ext.contains("nvidia-smi"));
 }
 
@@ -764,7 +763,7 @@ fn extended_commands_split_out_of_status_windows() {
 
     assert!(!status.contains("Get-StorageReliabilityCounter"));
     assert!(!status.contains("amd-smi"));
-    assert!(ext.contains("Get-StorageReliabilityCounter"));
+    assert!(!ext.contains("Get-StorageReliabilityCounter"));
     assert!(ext.contains("amd-smi"));
     // Disk I/O is a single cumulative sample, so the app computes exactly one
     // delta between status polls and the keys match Win32_LogicalDisk.

@@ -63,21 +63,17 @@ class MonitorMetrics {
   final MonitorConn? conn;
   final List<MonitorDiskIoPiece> diskio;
   final List<MonitorBattery> batteries;
-  final List<MonitorSensorItem> sensors;
-  final List<MonitorSmartSummary> diskSmart;
-  final bool diskSmartNoPerm;
 
   /// Output of the user's custom commands, in the order they run in. Empty on
   /// agents predating the field, and on any cycle before the first extended
-  /// one — the same cadence as [sensors] and [diskSmart].
+  /// one.
   final List<MonitorCustomCmd> customCmds;
 
   /// The machine's own interface addresses, as the agent read them.
   ///
   /// Empty on agents predating the field, and that is indistinguishable from a
   /// machine with no addresses to report — which is why the app leaves what it
-  /// already knew alone rather than clearing it. Extended cadence, like
-  /// [sensors] and [diskSmart].
+  /// already knew alone rather than clearing it.
   final List<String> ips;
 
   /// 1m / 5m / 15m load averages. Absent on agents predating this field.
@@ -141,9 +137,6 @@ class MonitorMetrics {
     this.conn,
     this.diskio = const [],
     this.batteries = const [],
-    this.sensors = const [],
-    this.diskSmart = const [],
-    this.diskSmartNoPerm = false,
     this.customCmds = const [],
   });
 
@@ -456,53 +449,6 @@ class MonitorBattery {
       _$MonitorBatteryFromJson(json);
 
   Map<String, dynamic> toJson() => _$MonitorBatteryToJson(this);
-}
-
-@JsonSerializable(fieldRename: FieldRename.snake)
-class MonitorSensorItem {
-  final String device;
-  final String adapter;
-  final List<List<String>> details;
-
-  const MonitorSensorItem({
-    required this.device,
-    required this.adapter,
-    required this.details,
-  });
-
-  factory MonitorSensorItem.fromJson(Map<String, dynamic> json) =>
-      _$MonitorSensorItemFromJson(json);
-
-  Map<String, dynamic> toJson() => _$MonitorSensorItemToJson(this);
-}
-
-/// Mirrors monitor's `SmartSummary` — a trimmed `sbm_parser::types::DiskSmart`
-/// without `raw_data`/`smart_attributes` (monitor deliberately drops those to
-/// avoid re-serializing a large SMART blob on every poll).
-@JsonSerializable(fieldRename: FieldRename.snake)
-class MonitorSmartSummary {
-  final String device;
-  final bool? healthy;
-  final double? temperature;
-  final String? model;
-  final String? serial;
-  final int? powerOnHours;
-  final int? powerCycleCount;
-
-  const MonitorSmartSummary({
-    required this.device,
-    this.healthy,
-    this.temperature,
-    this.model,
-    this.serial,
-    this.powerOnHours,
-    this.powerCycleCount,
-  });
-
-  factory MonitorSmartSummary.fromJson(Map<String, dynamic> json) =>
-      _$MonitorSmartSummaryFromJson(json);
-
-  Map<String, dynamic> toJson() => _$MonitorSmartSummaryToJson(this);
 }
 
 /// One bucket from `GET /api/v1/metrics/history?minutes=N`

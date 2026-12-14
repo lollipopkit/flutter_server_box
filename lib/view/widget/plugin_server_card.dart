@@ -5,6 +5,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
@@ -40,11 +41,55 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
   PluginUiNode? _node;
   String? _error;
   bool _loading = false;
+  int _lastLoadedRevision = 0;
+  bool _metricsRefreshPending = false;
+  Timer? _metricsRefreshTimer;
+  DateTime? _lastMetricsRefreshAt;
+
+  static const _metricsRefreshCooldown = Duration(seconds: 3);
 
   @override
   void initState() {
     super.initState();
     _loading = true;
+    unawaited(_loadCard(notifyStart: false));
+  }
+
+  @override
+  void dispose() {
+    _metricsRefreshTimer?.cancel();
+    super.dispose();
+  }
+
+  bool get _listensToMetrics =>
+      widget.plugin.hasProbes ||
+      widget.plugin.approvedPermissions.contains('metrics:read');
+
+  void _scheduleMetricsRefresh() {
+    if (!mounted || !_listensToMetrics) return;
+    if (_loading) {
+      _metricsRefreshPending = true;
+      return;
+    }
+    final now = DateTime.now();
+    final last = _lastMetricsRefreshAt;
+    if (last != null && now.difference(last) < _metricsRefreshCooldown) {
+      _metricsRefreshTimer ??= Timer(
+        _metricsRefreshCooldown - now.difference(last),
+        () {
+          _metricsRefreshTimer = null;
+          if (!mounted) return;
+          if (_loading) {
+            _metricsRefreshPending = true;
+            return;
+          }
+          _lastMetricsRefreshAt = DateTime.now();
+          unawaited(_loadCard(notifyStart: false));
+        },
+      );
+      return;
+    }
+    _lastMetricsRefreshAt = now;
     unawaited(_loadCard(notifyStart: false));
   }
 
@@ -61,6 +106,11 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
           oldWidget.plugin.approvedPermissions,
         );
     if (identityChanged) {
+      _metricsRefreshTimer?.cancel();
+      _metricsRefreshTimer = null;
+      _lastMetricsRefreshAt = null;
+      _lastLoadedRevision = 0;
+      _metricsRefreshPending = false;
       _node = null;
       _error = null;
       _loading = true;
@@ -109,6 +159,9 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
         serverId: widget.serverId,
       );
       if (!mounted || reqSeq != _seq) return;
+      _lastLoadedRevision = ref.read(
+        pluginMetricsRevisionProvider(widget.serverId),
+      );
       setState(() {
         _node = node;
         _error = null;
@@ -122,6 +175,10 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
     } finally {
       if (mounted && reqSeq == _seq) {
         setState(() => _loading = false);
+        if (_metricsRefreshPending) {
+          _metricsRefreshPending = false;
+          _scheduleMetricsRefresh();
+        }
       }
     }
   }
@@ -172,6 +229,16 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_listensToMetrics) {
+      ref.listen<int>(pluginMetricsRevisionProvider(widget.serverId), (
+        prev,
+        next,
+      ) {
+        if (prev != null && next != prev && next > _lastLoadedRevision) {
+          _scheduleMetricsRefresh();
+        }
+      });
+    }
     if (_node is PluginUiHidden && _error == null) {
       return const SizedBox.shrink();
     }

@@ -41,7 +41,6 @@ class ServerDetailCardsPage extends ConsumerWidget {
   static const _cards = [
     ServerDetailCards.about,
     ServerDetailCards.gpu,
-    ServerDetailCards.smart,
     ServerDetailCards.sensor,
     ServerDetailCards.battery,
     ServerDetailCards.pve,

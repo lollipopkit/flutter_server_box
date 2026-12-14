@@ -8,7 +8,6 @@ import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
@@ -155,14 +154,6 @@ ServerStatus _sampleStatus() {
     temps: temps,
     system: SystemType.linux,
     diskIO: DiskIO(),
-    diskSmart: const [
-      DiskSmart(
-        device: '/dev/nvme0n1',
-        healthy: true,
-        temperature: 38.0,
-        smartAttributes: {},
-      ),
-    ],
     gpus: const [
       GpuItem(
         id: 'gpu0',
@@ -226,14 +217,6 @@ void main() {
     expect(
       byKey[('core.temp.cpu', '')]?.value,
       const ffi.PluginMetricValue.gauge(value: 54.5),
-    );
-    expect(
-      byKey[('core.smart.health', 'dev=/dev/nvme0n1')]?.value,
-      const ffi.PluginMetricValue.state(value: 'ok'),
-    );
-    expect(
-      byKey[('core.smart.temp', 'dev=/dev/nvme0n1')]?.value,
-      const ffi.PluginMetricValue.gauge(value: 38.0),
     );
     expect(
       byKey[('core.gpu.usage', 'gpu=gpu0')]?.value,

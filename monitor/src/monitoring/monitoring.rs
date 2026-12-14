@@ -332,30 +332,6 @@ pub(crate) fn publish_core_metrics(
         push_gauge(&mut samples, ts_ms, "core.disk.write_bps", labels, io.write_bytes_per_sec, Some("B/s"));
     }
 
-    let mut seen_smart = std::collections::HashSet::new();
-    for smart in metrics.disk_smart.iter().filter(|s| !s.device.is_empty()) {
-        if seen_smart.len() >= 32 {
-            break;
-        }
-        let dev = truncate_label(&smart.device);
-        if !seen_smart.insert(dev.clone()) {
-            continue;
-        }
-        let labels = vec![("dev".into(), dev)];
-        if let Some(healthy) = smart.healthy {
-            samples.push(MetricSample {
-                key: "core.smart.health".into(),
-                labels: labels.clone(),
-                value: MetricValue::State(if healthy { "ok" } else { "fail" }.into()),
-                ts_ms,
-                unit: None,
-            });
-        }
-        if let Some(temp) = smart.temperature {
-            push_gauge(&mut samples, ts_ms, "core.smart.temp", labels, temp, Some("C"));
-        }
-    }
-
     let mut seen_gpus = std::collections::HashSet::new();
     for gpu in metrics.gpus.iter().filter(|g| !g.id.is_empty()) {
         if seen_gpus.len() >= 16 {
@@ -522,7 +498,6 @@ pub(super) async fn collect_metrics(
     let script_due = extended_due || !native_status_available(system);
     let mut custom_cmds = Vec::new();
     let mut extended_refreshed = false;
-    let mut smart_no_perm = false;
     if script_due {
         let execution = match execute_commands(system, extended_due).await {
             Ok(execution) => execution,
@@ -547,15 +522,10 @@ pub(super) async fn collect_metrics(
         for (key, value) in segments {
             raw.entry(key).or_insert(value);
         }
-        smart_no_perm = raw
-            .get(sbm_parser::commands::DISK_SMART)
-            .is_some_and(|s| sbm_parser::smart::is_no_perm(s));
         let scripted = sbm_parser::parse_status(system, &raw);
         if native_status_available(system) {
             status.amd = scripted.amd;
-            status.sensors = scripted.sensors;
             status.batteries = scripted.batteries;
-            status.disk_smart = scripted.disk_smart;
             status.ips = scripted.ips;
             if status.iface_addrs.is_empty() {
                 status.iface_addrs = scripted.iface_addrs;
@@ -586,11 +556,6 @@ pub(super) async fn collect_metrics(
         disk_counts_network,
     );
     metrics.custom_cmds = refreshed_custom_cmds(custom_cmds, prev_metrics, extended_refreshed);
-    metrics.disk_smart_no_perm = if extended_refreshed {
-        smart_no_perm
-    } else {
-        prev_metrics.is_some_and(|p| p.disk_smart_no_perm)
-    };
     Ok(metrics)
 }
 

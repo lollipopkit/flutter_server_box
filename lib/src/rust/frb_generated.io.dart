@@ -1220,16 +1220,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ScriptSegment> dco_decode_list_script_segment(dynamic raw);
 
   @protected
-  List<SensorItem> dco_decode_list_sensor_item(dynamic raw);
-
-  @protected
   List<ShellFileRecord> dco_decode_list_shell_file_record(dynamic raw);
-
-  @protected
-  List<SmartReading> dco_decode_list_smart_reading(dynamic raw);
-
-  @protected
-  List<SmartReport> dco_decode_list_smart_report(dynamic raw);
 
   @protected
   List<Snapshot> dco_decode_list_snapshot(dynamic raw);
@@ -1801,9 +1792,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ScriptSegment dco_decode_script_segment(dynamic raw);
 
   @protected
-  SensorItem dco_decode_sensor_item(dynamic raw);
-
-  @protected
   SessionMarker dco_decode_session_marker(dynamic raw);
 
   @protected
@@ -1811,15 +1799,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShellFuncKind dco_decode_shell_func_kind(dynamic raw);
-
-  @protected
-  SmartAttributeFlags dco_decode_smart_attribute_flags(dynamic raw);
-
-  @protected
-  SmartReading dco_decode_smart_reading(dynamic raw);
-
-  @protected
-  SmartReport dco_decode_smart_report(dynamic raw);
 
   @protected
   Snapshot dco_decode_snapshot(dynamic raw);
@@ -3327,20 +3306,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<SensorItem> sse_decode_list_sensor_item(SseDeserializer deserializer);
-
-  @protected
   List<ShellFileRecord> sse_decode_list_shell_file_record(
     SseDeserializer deserializer,
   );
-
-  @protected
-  List<SmartReading> sse_decode_list_smart_reading(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<SmartReport> sse_decode_list_smart_report(SseDeserializer deserializer);
 
   @protected
   List<Snapshot> sse_decode_list_snapshot(SseDeserializer deserializer);
@@ -4060,9 +4028,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ScriptSegment sse_decode_script_segment(SseDeserializer deserializer);
 
   @protected
-  SensorItem sse_decode_sensor_item(SseDeserializer deserializer);
-
-  @protected
   SessionMarker sse_decode_session_marker(SseDeserializer deserializer);
 
   @protected
@@ -4070,17 +4035,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ShellFuncKind sse_decode_shell_func_kind(SseDeserializer deserializer);
-
-  @protected
-  SmartAttributeFlags sse_decode_smart_attribute_flags(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  SmartReading sse_decode_smart_reading(SseDeserializer deserializer);
-
-  @protected
-  SmartReport sse_decode_smart_report(SseDeserializer deserializer);
 
   @protected
   Snapshot sse_decode_snapshot(SseDeserializer deserializer);
@@ -5938,26 +5892,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_sensor_item(
-    List<SensorItem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_shell_file_record(
     List<ShellFileRecord> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_smart_reading(
-    List<SmartReading> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_smart_report(
-    List<SmartReport> self,
     SseSerializer serializer,
   );
 
@@ -6890,9 +6826,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_script_segment(ScriptSegment self, SseSerializer serializer);
 
   @protected
-  void sse_encode_sensor_item(SensorItem self, SseSerializer serializer);
-
-  @protected
   void sse_encode_session_marker(SessionMarker self, SseSerializer serializer);
 
   @protected
@@ -6903,18 +6836,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_shell_func_kind(ShellFuncKind self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_smart_attribute_flags(
-    SmartAttributeFlags self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_smart_reading(SmartReading self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_smart_report(SmartReport self, SseSerializer serializer);
 
   @protected
   void sse_encode_snapshot(Snapshot self, SseSerializer serializer);

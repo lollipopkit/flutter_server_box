@@ -26,6 +26,5 @@ abstract final class InitStatus {
     system: SystemType.linux,
     temps: Temperatures(),
     diskIO: DiskIO(),
-    diskSmart: const [],
   );
 }

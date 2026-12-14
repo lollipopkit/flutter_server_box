@@ -5,7 +5,6 @@ import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/status/server_status_update_req.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/system.dart';
@@ -94,7 +93,6 @@ void main() {
               StatusCmdType.time.name: '1710000000',
               StatusCmdType.disk.name: 'not a valid disk payload',
               StatusCmdType.host.name: '',
-              StatusCmdType.sensors.name: '',
             },
           ),
         );
@@ -397,7 +395,7 @@ __SBM_GPU_END__
       }
     });
 
-    test('Windows full batteries and hardware sections are retained', () async {
+    test('Windows full batteries are retained', () async {
       final result = await getStatus(
         ServerStatusUpdateReq(
           system: SystemType.windows,
@@ -405,18 +403,11 @@ __SBM_GPU_END__
           parsedOutput: {
             WindowsStatusCmdType.battery.name:
                 '{"EstimatedChargeRemaining":100,"BatteryStatus":3}',
-            WindowsStatusCmdType.sensors.name:
-                '{"Name":"Probe","CurrentReading":42}',
-            WindowsStatusCmdType.diskSmart.name:
-                '{"DeviceId":"0","Temperature":35,"PowerOnHours":10}',
           },
         ),
       );
 
       expect(result.batteries.single.status, BatteryStatus.full);
-      expect(result.sensors.single.device, 'Probe');
-      expect(result.diskSmart.single.device, '0');
-      expect(result.diskSmart.single.temperature, 35);
     });
   });
 
@@ -526,20 +517,18 @@ __SBM_GPU_END__
 
     test('a command that is not installed is the section reason', () async {
       final result = await parse({
-        StatusCmdType.sensors.name: 'sh: 1: sensors: not found',
+        StatusCmdType.tempType.name: 'sh: 1: thermal: not found',
       });
 
-      expect(result.sectionErrs['sensors'], 'sh: 1: sensors: not found');
+      expect(result.sectionErrs['temps'], 'sh: 1: thermal: not found');
     });
 
     test('a section that said nothing is absent, not broken', () async {
       final result = await parse({
-        StatusCmdType.sensors.name: '',
         StatusCmdType.tempType.name: '',
         StatusCmdType.battery.name: '',
       });
 
-      expect(result.sectionErrs.keys, isNot(contains('sensors')));
       expect(result.sectionErrs.keys, isNot(contains('temps')));
       expect(result.sectionErrs.keys, isNot(contains('battery')));
     });
@@ -674,13 +663,6 @@ ServerStatus _createPreviousStatus() {
   ];
   previous.diskUsage = DiskUsage(used: BigInt.from(500), size: BigInt.from(1000));
   previous.more[StatusCmdType.host] = 'old-host';
-  previous.sensors.add(
-    const SensorItem(
-      device: 'old-sensor',
-      adapter: SensorAdaptor(SensorAdaptor.isaRaw),
-      details: {'temp1': '+40.0C'},
-    ),
-  );
   return previous;
 }
 
@@ -688,13 +670,11 @@ void _expectClearedResult(ServerStatus result) {
   expect(result.disk, isEmpty);
   expect(result.diskUsage, isNull);
   expect(result.more.containsKey(StatusCmdType.host), isFalse);
-  expect(result.sensors, isEmpty);
 }
 
 void _expectBsdClearedResult(ServerStatus result) {
   expect(result.disk, isEmpty);
   expect(result.diskUsage, isNull);
-  expect(result.sensors, isEmpty);
 }
 
 void _expectPreviousStatusImmutableFields(ServerStatus previous) {
@@ -702,5 +682,4 @@ void _expectPreviousStatusImmutableFields(ServerStatus previous) {
   expect(previous.disk.single.path, '/dev/old');
   expect(previous.diskUsage, isNotNull);
   expect(previous.more[StatusCmdType.host], 'old-host');
-  expect(previous.sensors, hasLength(1));
 }

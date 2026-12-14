@@ -98,17 +98,6 @@ MonitorMetrics _$MonitorMetricsFromJson(
           ?.map((e) => MonitorBattery.fromJson(e as Map<String, dynamic>))
           .toList() ??
       const [],
-  sensors:
-      (json['sensors'] as List<dynamic>?)
-          ?.map((e) => MonitorSensorItem.fromJson(e as Map<String, dynamic>))
-          .toList() ??
-      const [],
-  diskSmart:
-      (json['disk_smart'] as List<dynamic>?)
-          ?.map((e) => MonitorSmartSummary.fromJson(e as Map<String, dynamic>))
-          .toList() ??
-      const [],
-  diskSmartNoPerm: json['disk_smart_no_perm'] as bool? ?? false,
   customCmds:
       (json['custom_cmds'] as List<dynamic>?)
           ?.map((e) => MonitorCustomCmd.fromJson(e as Map<String, dynamic>))
@@ -142,9 +131,6 @@ Map<String, dynamic> _$MonitorMetricsToJson(MonitorMetrics instance) =>
       'conn': instance.conn,
       'diskio': instance.diskio,
       'batteries': instance.batteries,
-      'sensors': instance.sensors,
-      'disk_smart': instance.diskSmart,
-      'disk_smart_no_perm': instance.diskSmartNoPerm,
       'custom_cmds': instance.customCmds,
       'ips': instance.ips,
       'load_avg': instance.loadAvg,
@@ -377,45 +363,6 @@ Map<String, dynamic> _$MonitorBatteryToJson(MonitorBattery instance) =>
       'cycle': instance.cycle,
       'tech': instance.tech,
     };
-
-MonitorSensorItem _$MonitorSensorItemFromJson(Map<String, dynamic> json) =>
-    MonitorSensorItem(
-      device: json['device'] as String,
-      adapter: json['adapter'] as String,
-      details: (json['details'] as List<dynamic>)
-          .map((e) => (e as List<dynamic>).map((e) => e as String).toList())
-          .toList(),
-    );
-
-Map<String, dynamic> _$MonitorSensorItemToJson(MonitorSensorItem instance) =>
-    <String, dynamic>{
-      'device': instance.device,
-      'adapter': instance.adapter,
-      'details': instance.details,
-    };
-
-MonitorSmartSummary _$MonitorSmartSummaryFromJson(Map<String, dynamic> json) =>
-    MonitorSmartSummary(
-      device: json['device'] as String,
-      healthy: json['healthy'] as bool?,
-      temperature: (json['temperature'] as num?)?.toDouble(),
-      model: json['model'] as String?,
-      serial: json['serial'] as String?,
-      powerOnHours: (json['power_on_hours'] as num?)?.toInt(),
-      powerCycleCount: (json['power_cycle_count'] as num?)?.toInt(),
-    );
-
-Map<String, dynamic> _$MonitorSmartSummaryToJson(
-  MonitorSmartSummary instance,
-) => <String, dynamic>{
-  'device': instance.device,
-  'healthy': instance.healthy,
-  'temperature': instance.temperature,
-  'model': instance.model,
-  'serial': instance.serial,
-  'power_on_hours': instance.powerOnHours,
-  'power_cycle_count': instance.powerCycleCount,
-};
 
 MonitorHistoryPoint _$MonitorHistoryPointFromJson(
   Map<String, dynamic> json,

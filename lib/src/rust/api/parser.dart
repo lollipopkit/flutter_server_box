@@ -7,8 +7,7 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `whole`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`
 
 /// Parses all output of one collection round; see `ParseOptions` for
 /// `temp_divisor`. Async: runs on the Rust
@@ -74,11 +73,6 @@ bool diskIsStorage({
 BigInt? uptimeSeconds({required String formatted}) =>
     RustLib.instance.api.crateApiParserUptimeSeconds(formatted: formatted);
 
-/// Whether `DISK_SMART` raw output reported missing block-device read
-/// permission (`sbm_parser::smart::is_no_perm`).
-bool diskSmartNoPerm({required String raw}) =>
-    RustLib.instance.api.crateApiParserDiskSmartNoPerm(raw: raw);
-
 /// Builds the display command and privileged script to add `user` to `group`.
 GrantPermissionCommands grantGroupCommands({
   String? user,
@@ -87,11 +81,6 @@ GrantPermissionCommands grantGroupCommands({
   user: user,
   group: group,
 );
-
-/// Builds the display command and privileged script to configure a `visudo`-
-/// validated `NOPASSWD` sudoers drop-in for `smartctl`.
-GrantPermissionCommands grantSmartctlSudoersCommands({String? user}) =>
-    RustLib.instance.api.crateApiParserGrantSmartctlSudoersCommands(user: user);
 
 /// Per-platform collection command manifest (the app's script generation derives from it, versioned with the parsers)
 List<CommandSpec> commandSpecs({required SystemType system}) =>
@@ -521,179 +510,6 @@ class ProcTicks {
           rssBytes == other.rssBytes;
 }
 
-class SensorItem {
-  final String device;
-  final String adapter;
-  final List<(String, String)> details;
-
-  const SensorItem({
-    required this.device,
-    required this.adapter,
-    required this.details,
-  });
-
-  @override
-  int get hashCode => device.hashCode ^ adapter.hashCode ^ details.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SensorItem &&
-          runtimeType == other.runtimeType &&
-          device == other.device &&
-          adapter == other.adapter &&
-          details == other.details;
-}
-
-class SmartAttributeFlags {
-  final PlatformInt64? value;
-  final String? string;
-  final bool prefailure;
-  final bool updatedOnline;
-  final bool performance;
-  final bool errorRate;
-  final bool eventCount;
-  final bool autoKeep;
-
-  const SmartAttributeFlags({
-    this.value,
-    this.string,
-    required this.prefailure,
-    required this.updatedOnline,
-    required this.performance,
-    required this.errorRate,
-    required this.eventCount,
-    required this.autoKeep,
-  });
-
-  @override
-  int get hashCode =>
-      value.hashCode ^
-      string.hashCode ^
-      prefailure.hashCode ^
-      updatedOnline.hashCode ^
-      performance.hashCode ^
-      errorRate.hashCode ^
-      eventCount.hashCode ^
-      autoKeep.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SmartAttributeFlags &&
-          runtimeType == other.runtimeType &&
-          value == other.value &&
-          string == other.string &&
-          prefailure == other.prefailure &&
-          updatedOnline == other.updatedOnline &&
-          performance == other.performance &&
-          errorRate == other.errorRate &&
-          eventCount == other.eventCount &&
-          autoKeep == other.autoKeep;
-}
-
-/// `sbm_parser::types::SmartAttribute`. `raw_value` is smartctl's raw value
-/// where it is a whole number, which is what every count is read from.
-class SmartReading {
-  final PlatformInt64? id;
-  final String name;
-  final PlatformInt64? value;
-  final PlatformInt64? worst;
-  final PlatformInt64? thresh;
-  final String? whenFailed;
-  final PlatformInt64? rawValue;
-  final String? rawString;
-  final SmartAttributeFlags flags;
-
-  const SmartReading({
-    this.id,
-    required this.name,
-    this.value,
-    this.worst,
-    this.thresh,
-    this.whenFailed,
-    this.rawValue,
-    this.rawString,
-    required this.flags,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      name.hashCode ^
-      value.hashCode ^
-      worst.hashCode ^
-      thresh.hashCode ^
-      whenFailed.hashCode ^
-      rawValue.hashCode ^
-      rawString.hashCode ^
-      flags.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SmartReading &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          name == other.name &&
-          value == other.value &&
-          worst == other.worst &&
-          thresh == other.thresh &&
-          whenFailed == other.whenFailed &&
-          rawValue == other.rawValue &&
-          rawString == other.rawString &&
-          flags == other.flags;
-}
-
-/// `sbm_parser::types::DiskSmart`, without smartctl's whole answer, which
-/// nothing here reads; its attributes in name order.
-class SmartReport {
-  final String device;
-  final bool? healthy;
-  final double? temperature;
-  final String? model;
-  final String? serial;
-  final PlatformInt64? powerOnHours;
-  final PlatformInt64? powerCycleCount;
-  final List<SmartReading> attributes;
-
-  const SmartReport({
-    required this.device,
-    this.healthy,
-    this.temperature,
-    this.model,
-    this.serial,
-    this.powerOnHours,
-    this.powerCycleCount,
-    required this.attributes,
-  });
-
-  @override
-  int get hashCode =>
-      device.hashCode ^
-      healthy.hashCode ^
-      temperature.hashCode ^
-      model.hashCode ^
-      serial.hashCode ^
-      powerOnHours.hashCode ^
-      powerCycleCount.hashCode ^
-      attributes.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is SmartReport &&
-          runtimeType == other.runtimeType &&
-          device == other.device &&
-          healthy == other.healthy &&
-          temperature == other.temperature &&
-          model == other.model &&
-          serial == other.serial &&
-          powerOnHours == other.powerOnHours &&
-          powerCycleCount == other.powerCycleCount &&
-          attributes == other.attributes;
-}
-
 /// `sbm_parser::types::BlockDevice`.
 class StatusBlockDevice {
   final String name;
@@ -782,9 +598,7 @@ class StatusReport {
   final List<String> ips;
   final List<DiskIoPiece> diskio;
   final List<Battery> batteries;
-  final List<SensorItem> sensors;
   final List<GpuItem> gpus;
-  final List<SmartReport> diskSmart;
   final Float64List? loadAvg;
   final double? cpuFreqMhz;
   final String? kernel;
@@ -821,9 +635,7 @@ class StatusReport {
     required this.ips,
     required this.diskio,
     required this.batteries,
-    required this.sensors,
     required this.gpus,
-    required this.diskSmart,
     this.loadAvg,
     this.cpuFreqMhz,
     this.kernel,
@@ -857,9 +669,7 @@ class StatusReport {
       ips.hashCode ^
       diskio.hashCode ^
       batteries.hashCode ^
-      sensors.hashCode ^
       gpus.hashCode ^
-      diskSmart.hashCode ^
       loadAvg.hashCode ^
       cpuFreqMhz.hashCode ^
       kernel.hashCode ^
@@ -895,9 +705,7 @@ class StatusReport {
           ips == other.ips &&
           diskio == other.diskio &&
           batteries == other.batteries &&
-          sensors == other.sensors &&
           gpus == other.gpus &&
-          diskSmart == other.diskSmart &&
           loadAvg == other.loadAvg &&
           cpuFreqMhz == other.cpuFreqMhz &&
           kernel == other.kernel &&

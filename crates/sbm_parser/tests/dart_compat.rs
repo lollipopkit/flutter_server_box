@@ -1078,67 +1078,6 @@ fn battery_parse_windows() {
     assert_eq!(batteries[0].status, BatteryStatus::Charging);
 }
 
-// ---------- Sensors:sensors_test.dart ----------
-
-/// Dart 'parse sensors1'
-#[test]
-fn sensors_parse_1() {
-    let sensors = linux::parse_sensors(include_str!("fixtures/sensors1.txt"));
-    let devices: Vec<&str> = sensors.iter().map(|s| s.device.as_str()).collect();
-    assert_eq!(devices, ["coretemp-isa-0000", "acpitz-acpi-0", "iwlwifi_1-virtual-0", "nvme-pci-0400"]);
-    let adapters: Vec<&str> = sensors.iter().map(|s| s.adapter.as_str()).collect();
-    assert_eq!(adapters, ["ISA adapter", "ACPI interface", "Virtual device", "PCI adapter"]);
-    let summaries: Vec<Option<&str>> = sensors.iter().map(|s| s.summary()).collect();
-    assert_eq!(summaries, [
-        Some("+56.0°C  (high = +105.0°C, crit = +105.0°C)"),
-        Some("+27.8°C  (crit = +119.0°C)"),
-        Some("+56.0°C"),
-        Some("+45.9°C  (low  = -273.1°C, high = +83.8°C)"),
-    ]);
-}
-
-/// Dart 'parse sensors2'
-#[test]
-fn sensors_parse_2() {
-    let sensors = linux::parse_sensors(include_str!("fixtures/sensors2.txt"));
-    let devices: Vec<&str> = sensors.iter().map(|s| s.device.as_str()).collect();
-    assert_eq!(devices, ["asusec-isa-0000", "nct6798-isa-0290", "nvme-pci-0400", "k10temp-pci-00c3"]);
-    let summaries: Vec<Option<&str>> = sensors.iter().map(|s| s.summary()).collect();
-    assert_eq!(summaries, [
-        Some("1.26 V"),
-        Some("1.19 V  (min =  +0.00 V, max =  +1.74 V)"),
-        Some("+45.9°C  (low  = -273.1°C, high = +69.8°C)"),
-        Some("+44.9°C"),
-    ]);
-}
-
-/// Win32_TemperatureProbe(no Dart reference; new Windows-only parser)
-#[test]
-fn sensors_parse_windows() {
-    let raw = r#"[{"Name": "CPU Probe", "CurrentReading": 3033}, {"Name": null, "CurrentReading": 3001}]"#;
-    let sensors = windows::parse_sensors(raw);
-    assert_eq!(sensors.len(), 2);
-    assert_eq!(sensors[0].device, "CPU Probe");
-    assert_eq!(sensors[0].summary(), Some("30.2\u{b0}C"));
-    // Null Name falls back to a generic label instead of an empty string
-    assert_eq!(sensors[1].device, "Temperature Probe");
-    assert_eq!(sensors[1].summary(), Some("27.0\u{b0}C"));
-}
-
-/// Parses `Get-StorageReliabilityCounter` output. This Windows-only parser has
-/// no Dart equivalent.
-#[test]
-fn disk_smart_parse_windows() {
-    let raw = r#"[{"DeviceId": "0", "Temperature": 38, "TemperatureMax": 55, "Wear": 2, "PowerOnHours": 1200}]"#;
-    let disks = windows::parse_disk_smart(raw);
-    assert_eq!(disks.len(), 1);
-    assert_eq!(disks[0].device, "0");
-    assert_eq!(disks[0].temperature, Some(38.0));
-    assert_eq!(disks[0].power_on_hours, Some(1200));
-    // No pass/fail flag in this cmdlet's output — must not be fabricated
-    assert_eq!(disks[0].healthy, None);
-}
-
 // ---------- NVIDIA:nvidia_test.dart ----------
 
 /// Dart 'nvdia-smi' (inline fixture)
@@ -1410,94 +1349,6 @@ __SBM_GPU_END__
     assert_eq!(gpu.memory, None);
 }
 
-// ---------- SMART:disk_smart_test.dart ----------
-
-#[test]
-fn smart_parse_fixture() {
-    let disks = sbm_parser::smart::parse(include_str!("fixtures/smartctl.json"));
-    assert_eq!(disks.len(), 1);
-    let d = &disks[0];
-    assert_eq!(d.device, "/dev/sda");
-    assert_eq!(d.temperature, Some(35.0));
-    assert_eq!(d.power_on_hours, Some(17472));
-    assert_eq!(d.power_cycle_count, Some(1948));
-    assert!(!d.smart_attributes.is_empty());
-
-    let temp_attr = d.smart_attributes.get("Temperature_Celsius").unwrap();
-    assert_eq!(temp_attr.value, Some(65));
-    assert_eq!(temp_attr.worst, Some(39));
-    assert_eq!(temp_attr.raw_string.as_deref(), Some("35 (Min/Max 14/61)"));
-    assert!(temp_attr.flags.prefailure);
-    assert!(temp_attr.flags.updated_online);
-    assert!(!temp_attr.flags.performance);
-
-    let power_on = d.smart_attributes.get("Power_On_Hours").unwrap();
-    assert_eq!(power_on.raw_value.as_i64(), Some(17472));
-
-    assert!(!d.smart_attributes.contains_key("NonExistent"));
-    assert_eq!(
-        d.smart_attributes.get("SSD_Life_Left").and_then(|a| a.raw_value.as_i64()),
-        Some(93)
-    );
-    assert_eq!(
-        d.smart_attributes.get("Lifetime_Writes_GiB").and_then(|a| a.raw_value.as_i64()),
-        Some(11520)
-    );
-    assert_eq!(
-        d.smart_attributes.get("Lifetime_Reads_GiB").and_then(|a| a.raw_value.as_i64()),
-        Some(12361)
-    );
-}
-
-/// macOS's `/dev/diskN` whole-disk naming (no Dart reference — Bsd never
-/// had a smartctl command before; this is a real captured `smartctl -a -j`
-/// against an Apple Silicon internal NVMe SSD, serial redacted). Locks in
-/// that `is_physical_disk` accepts this device-name shape and that NVMe's
-/// top-level fields (no `ata_smart_attributes` table at all) still populate
-/// health/temperature/power-on/cycle-count via the same fallback paths the
-/// Linux NVMe case already exercises.
-#[test]
-fn smart_parse_macos_nvme() {
-    let disks = sbm_parser::smart::parse(include_str!("fixtures/smartctl_macos.json"));
-    assert_eq!(disks.len(), 1);
-    let d = &disks[0];
-    assert_eq!(d.device, "/dev/disk0");
-    assert_eq!(d.healthy, Some(true));
-    assert_eq!(d.temperature, Some(46.0));
-    assert_eq!(d.model.as_deref(), Some("APPLE SSD AP1024Z"));
-    assert_eq!(d.serial.as_deref(), Some("REDACTED0000"));
-    assert_eq!(d.power_on_hours, Some(531));
-    assert_eq!(d.power_cycle_count, Some(145));
-    // NVMe output has no ATA attribute table at all
-    assert!(d.smart_attributes.is_empty());
-}
-
-/// `-n standby` (see the `diskSmart` command) makes smartctl exit before it
-/// reads anything, and a device it cannot open behaves the same way: both
-/// print a JSON block naming the device with no reading in it. Neither may
-/// surface as a disk with every field blank. No Dart reference — the Dart
-/// implementation predates `-n standby`.
-#[test]
-fn smart_skips_blocks_without_a_reading() {
-    let standby = r#"{
-      "smartctl": {
-        "messages": [{ "string": "Device is in STANDBY mode, exit(2)", "severity": "information" }],
-        "exit_status": 2
-      },
-      "device": { "name": "/dev/sda", "type": "sat", "protocol": "ATA" }
-    }"#;
-    assert!(sbm_parser::smart::parse(standby).is_empty());
-
-    // Bit 2 alone ("some SMART command failed") is a partial read, not a
-    // skipped one — the macOS fixture exits with 4 and must still parse
-    let partial = r#"{
-      "smartctl": { "exit_status": 4 },
-      "device": { "name": "/dev/sda" },
-      "model_name": "Some Disk"
-    }"#;
-    assert_eq!(sbm_parser::smart::parse(partial).len(), 1);
-}
-
 // ---------- Btrfs RAID:btrfs_test.dart ----------
 
 #[test]
@@ -1726,12 +1577,4 @@ fn windows_battery_status_follows_the_win32_enumeration() {
     assert_eq!(status_of(10), BatteryStatus::Unknown);
     assert_eq!(status_of(1), BatteryStatus::Discharging);
     assert_eq!(status_of(5), BatteryStatus::Discharging);
-}
-
-/// A host without sensor chips: `sensors` prints its three-line notice on
-/// stderr, which the status script carries along. Not a device.
-#[test]
-fn sensors_none_found() {
-    let raw = "No sensors found!\nMake sure you loaded all the kernel drivers you need.\nTry sensors-detect to find out which these are.\n";
-    assert!(sbm_parser::linux::parse_sensors(raw).is_empty());
 }

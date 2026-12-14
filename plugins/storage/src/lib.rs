@@ -2982,8 +2982,166 @@ mod wasm_entry {
         }
     }
 
+    const MAX_SMART_METRIC_DISKS: usize = 32;
+    const MAX_METRIC_LABEL_BYTES: usize = 64;
+
+    fn truncate_label_utf8(s: &str, max_bytes: usize) -> String {
+        if s.len() <= max_bytes {
+            return s.to_string();
+        }
+        let mut end = max_bytes.min(s.len());
+        while end > 0 && !s.is_char_boundary(end) {
+            end -= 1;
+        }
+        s[..end].to_string()
+    }
+
+    fn build_smart_metric_samples(probe: &HealthProbe) -> Vec<metrics::MetricSample> {
+        if probe.disks.is_empty() {
+            return Vec::new();
+        }
+        let mut samples = Vec::new();
+        let mut healthy = 0u64;
+        let mut warning = 0u64;
+        let mut failed = 0u64;
+        let mut max_temp: Option<f64> = None;
+        let mut per_disk_temps: Vec<(String, f64)> = Vec::new();
+        for disk in &probe.disks {
+            match disk.verdict {
+                HealthVerdict::Healthy => healthy += 1,
+                HealthVerdict::Wearing => warning += 1,
+                HealthVerdict::Failing => failed += 1,
+                HealthVerdict::Asleep | HealthVerdict::Unsupported => {}
+            }
+            if let Some(t) = disk.temperature.filter(|t| t.is_finite()) {
+                max_temp = Some(max_temp.map_or(t, |m| m.max(t)));
+                let raw_dev = disk.device.rsplit('/').next().unwrap_or(&disk.device);
+                let dev = truncate_label_utf8(raw_dev, MAX_METRIC_LABEL_BYTES);
+                if !dev.is_empty() {
+                    per_disk_temps.push((dev, t));
+                }
+            }
+        }
+        // Keep hottest drives first within the metric batch budget.
+        per_disk_temps.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (dev, t) in per_disk_temps.into_iter().take(MAX_SMART_METRIC_DISKS) {
+            samples.push(metrics::MetricSample {
+                key: "plugin.lk.storage.disk_temp".into(),
+                labels: vec![("dev".into(), dev)],
+                value: metrics::MetricValue::Gauge(t),
+                ts_ms: 0,
+                unit: Some("°C".into()),
+            });
+        }
+        samples.push(metrics::MetricSample {
+            key: "plugin.lk.storage.smart_healthy".into(),
+            labels: Vec::new(),
+            value: metrics::MetricValue::Gauge(healthy as f64),
+            ts_ms: 0,
+            unit: None,
+        });
+        samples.push(metrics::MetricSample {
+            key: "plugin.lk.storage.smart_warning".into(),
+            labels: Vec::new(),
+            value: metrics::MetricValue::Gauge(warning as f64),
+            ts_ms: 0,
+            unit: None,
+        });
+        samples.push(metrics::MetricSample {
+            key: "plugin.lk.storage.smart_failed".into(),
+            labels: Vec::new(),
+            value: metrics::MetricValue::Gauge(failed as f64),
+            ts_ms: 0,
+            unit: None,
+        });
+        if let Some(mt) = max_temp {
+            samples.push(metrics::MetricSample {
+                key: "plugin.lk.storage.smart_max_temp".into(),
+                labels: Vec::new(),
+                value: metrics::MetricValue::Gauge(mt),
+                ts_ms: 0,
+                unit: Some("°C".into()),
+            });
+        }
+        samples
+    }
+
+    fn load_darwin_smart_ui() -> UiActionResult {
+        let probe = match exec_shell(model::SMART_PROBE_DARWIN_COMMAND) {
+            Ok(out) => model::parse_health_probe(&out.stdout),
+            Err(_) => HealthProbe {
+                disks: Vec::new(),
+                locked: false,
+            },
+        };
+        let smart_samples = build_smart_metric_samples(&probe);
+        if !smart_samples.is_empty() {
+            let _ = metrics::publish(&smart_samples);
+        }
+        if probe.disks.is_empty() {
+            return patch_from(json!({
+                "unsupportedText": "No SMART-capable disks found on macOS (install smartmontools for SMART health).",
+                "smartLocked": false,
+                "activityNotice": "",
+                "disks": [],
+                "volumes": [],
+                "raidArrays": [],
+                "zfsPools": [],
+            }));
+        }
+        let disks: Vec<BlockDevice> = probe
+            .disks
+            .iter()
+            .map(|h| {
+                let name = h.device.rsplit('/').next().unwrap_or(&h.device).to_string();
+                BlockDevice {
+                    name,
+                    path: h.device.clone(),
+                    kind: "disk".into(),
+                    size: 0,
+                    model: None,
+                    serial: None,
+                    rotational: false,
+                    transport: None,
+                    removable: false,
+                    read_only: true,
+                    part_type: None,
+                    fstype: None,
+                    label: None,
+                    uuid: None,
+                    mountpoints: Vec::new(),
+                    mounted: false,
+                    mountable: false,
+                    expandable: false,
+                    fs_size: None,
+                    available: None,
+                    used: None,
+                    children: Vec::new(),
+                }
+            })
+            .collect();
+        let view = StorageView {
+            disks,
+            busy: HashMap::new(),
+            system: Vec::new(),
+            free: Vec::new(),
+            overlaps: HashMap::new(),
+            growable_partitions: Vec::new(),
+            next_md: String::new(),
+            raid_levels: Vec::new(),
+            pool_layouts: Vec::new(),
+            arrays: Vec::new(),
+            pools: Vec::new(),
+            tools: vec!["smartctl".into()],
+        };
+        build_view_patch(&view, &probe, None)
+    }
+
     fn load_full_ui() -> Result<UiActionResult, Error> {
         match probe_live()? {
+            ProbeOutcome::UnsupportedOs(os) if os.eq_ignore_ascii_case("darwin") => {
+                Ok(load_darwin_smart_ui())
+            }
             ProbeOutcome::UnsupportedOs(os) => Ok(patch_from(json!({
                 "unsupportedText": format!("Storage management is only supported on Linux (detected: {os})."),
                 "smartLocked": false,
@@ -3120,12 +3278,38 @@ mod wasm_entry {
         }
 
         fn get_health() -> Result<String, Error> {
+            let os_out = exec_shell("uname -s 2>/dev/null").ok();
+            let is_darwin = os_out
+                .as_ref()
+                .is_some_and(|o| o.stdout.trim().eq_ignore_ascii_case("darwin"));
+            if is_darwin {
+                let out = exec_shell(model::SMART_PROBE_DARWIN_COMMAND)?;
+                let probe = model::parse_health_probe(&out.stdout);
+                let smart_samples = build_smart_metric_samples(&probe);
+                if !smart_samples.is_empty() {
+                    let _ = metrics::publish(&smart_samples);
+                }
+                return serde_json::to_string(&probe.disks)
+                    .map_err(|e| Error::Internal(e.to_string()));
+            }
             let out = exec_shell(model::HEALTH_COMMAND)?;
             let probe = model::parse_health_probe(&out.stdout);
             if probe.locked {
                 let root_out = exec_root_shell(model::HEALTH_ROOT_COMMAND)?;
-                let disks = model::parse_health(&root_out.stdout);
-                return serde_json::to_string(&disks).map_err(|e| Error::Internal(e.to_string()));
+                let root_probe = HealthProbe {
+                    disks: model::parse_health(&root_out.stdout),
+                    locked: false,
+                };
+                let smart_samples = build_smart_metric_samples(&root_probe);
+                if !smart_samples.is_empty() {
+                    let _ = metrics::publish(&smart_samples);
+                }
+                return serde_json::to_string(&root_probe.disks)
+                    .map_err(|e| Error::Internal(e.to_string()));
+            }
+            let smart_samples = build_smart_metric_samples(&probe);
+            if !smart_samples.is_empty() {
+                let _ = metrics::publish(&smart_samples);
             }
             serde_json::to_string(&probe.disks).map_err(|e| Error::Internal(e.to_string()))
         }
@@ -3161,6 +3345,10 @@ mod wasm_entry {
                         disks: model::parse_health(&root_out.stdout),
                         locked: false,
                     };
+                    let smart_samples = build_smart_metric_samples(&health);
+                    if !smart_samples.is_empty() {
+                        let _ = metrics::publish(&smart_samples);
+                    }
                     match probe_live()? {
                         ProbeOutcome::Ready { view, user } => {
                             build_view_patch(&view, &health, user.as_deref())
@@ -3348,28 +3536,30 @@ mod wasm_entry {
                             .iter()
                             .filter(|p| !p.health.eq_ignore_ascii_case("ONLINE"))
                             .count();
-                    let mut children = vec![UiNode::row(
-                        8.0,
-                        vec![
-                            UiNode::Badge {
-                                text: format!("{} disks · {}", phys.len(), format_bytes(total)),
-                                text_key: None,
-                                icon: Some("storage".into()),
-                                tone: Some(if degraded > 0 {
-                                    UiTone::Danger
-                                } else {
-                                    UiTone::Success
-                                }),
-                            },
-                            UiNode::Text {
-                                text: format!("{mounted} mounted · {} free", view.free.len()),
-                                text_key: None,
-                                style: Some("caption".into()),
-                                monospace: false,
-                                tone: None,
-                            },
-                        ],
-                    )];
+                    let smart_badge = cached_smart_summary_badge();
+                    let mut badge_row = vec![
+                        UiNode::Badge {
+                            text: format!("{} disks · {}", phys.len(), format_bytes(total)),
+                            text_key: None,
+                            icon: Some("storage".into()),
+                            tone: Some(if degraded > 0 {
+                                UiTone::Danger
+                            } else {
+                                UiTone::Success
+                            }),
+                        },
+                        UiNode::Text {
+                            text: format!("{mounted} mounted · {} free", view.free.len()),
+                            text_key: None,
+                            style: Some("caption".into()),
+                            monospace: false,
+                            tone: None,
+                        },
+                    ];
+                    if let Some(sb) = smart_badge {
+                        badge_row.push(sb);
+                    }
+                    let mut children = vec![UiNode::row(8.0, badge_row)];
                     if degraded > 0 {
                         children.push(UiNode::Banner {
                             icon: Some("warning".into()),
@@ -3385,23 +3575,80 @@ mod wasm_entry {
                     }
                     UiNode::column(8.0, children)
                 }
-                ProbeOutcome::UnsupportedOs(os) => UiNode::Text {
-                    text: format!("Linux only ({os})"),
-                    text_key: None,
-                    style: Some("caption".into()),
-                    monospace: false,
-                    tone: None,
+                ProbeOutcome::UnsupportedOs(_) => match cached_smart_summary_badge() {
+                    Some(sb) => UiNode::row(8.0, vec![sb]),
+                    None => UiNode::Hidden,
                 },
-                ProbeOutcome::MissingLsblk => UiNode::Text {
-                    text: "lsblk unavailable".into(),
-                    text_key: None,
-                    style: Some("caption".into()),
-                    monospace: false,
-                    tone: None,
+                ProbeOutcome::MissingLsblk => match cached_smart_summary_badge() {
+                    Some(sb) => UiNode::row(8.0, vec![sb]),
+                    None => UiNode::Text {
+                        text: "lsblk unavailable".into(),
+                        text_key: None,
+                        style: Some("caption".into()),
+                        monospace: false,
+                        tone: None,
+                    },
                 },
             };
             serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()))
         }
+    }
+
+    fn cached_smart_summary_badge() -> Option<UiNode> {
+        let samples = metrics::query_latest("plugin.lk.storage.smart_").ok()?;
+        let mut healthy = 0u64;
+        let mut warning = 0u64;
+        let mut failed = 0u64;
+        let mut count_ts_ms: Option<u64> = None;
+        let mut max_temp: Option<(f64, u64)> = None;
+        for s in samples {
+            let val = match s.value {
+                metrics::MetricValue::Gauge(v) => v,
+                metrics::MetricValue::Counter(v) => v as f64,
+                _ => continue,
+            };
+            match s.key.as_str() {
+                "plugin.lk.storage.smart_healthy" => {
+                    healthy = val.max(0.0).round() as u64;
+                    count_ts_ms = Some(count_ts_ms.map_or(s.ts_ms, |m| m.max(s.ts_ms)));
+                }
+                "plugin.lk.storage.smart_warning" => {
+                    warning = val.max(0.0).round() as u64;
+                    count_ts_ms = Some(count_ts_ms.map_or(s.ts_ms, |m| m.max(s.ts_ms)));
+                }
+                "plugin.lk.storage.smart_failed" => {
+                    failed = val.max(0.0).round() as u64;
+                    count_ts_ms = Some(count_ts_ms.map_or(s.ts_ms, |m| m.max(s.ts_ms)));
+                }
+                "plugin.lk.storage.smart_max_temp" if val.is_finite() => {
+                    max_temp = Some((val, s.ts_ms));
+                }
+                _ => {}
+            }
+        }
+        let batch_ts = count_ts_ms?;
+        if healthy + warning + failed == 0 {
+            return None;
+        }
+        let fresh_temp = max_temp
+            .filter(|(_, ts)| *ts >= batch_ts)
+            .map(|(t, _)| t);
+        let temp_suffix = fresh_temp
+            .map(|t| format!(" · {:.0}°C", t))
+            .unwrap_or_default();
+        let (label, tone) = if failed > 0 {
+            (format!("SMART fail ({failed}){temp_suffix}"), UiTone::Danger)
+        } else if warning > 0 {
+            (format!("SMART wear ({warning}){temp_suffix}"), UiTone::Warning)
+        } else {
+            (format!("SMART pass ({healthy}){temp_suffix}"), UiTone::Success)
+        };
+        Some(UiNode::Badge {
+            text: label,
+            text_key: None,
+            icon: Some("health_and_safety".into()),
+            tone: Some(tone),
+        })
     }
 
     impl probes::Guest for StoragePlugin {
@@ -3427,17 +3674,34 @@ mod wasm_entry {
                     requires_root: false,
                     timeout_ms: 2000,
                 },
+                probes::ProbeDef {
+                    id: "smart-linux".into(),
+                    os: vec!["linux".into()],
+                    source: probes::ProbeSource::ExecCmd(model::SMART_PROBE_LINUX_COMMAND.into()),
+                    tier: probes::ProbeTier::Slow,
+                    priority: 80,
+                    dedup_key: Some("linux:smartctl-standby".into()),
+                    requires_root: false,
+                    timeout_ms: 8000,
+                },
+                probes::ProbeDef {
+                    id: "smart-darwin".into(),
+                    os: vec!["darwin".into()],
+                    source: probes::ProbeSource::ExecCmd(model::SMART_PROBE_DARWIN_COMMAND.into()),
+                    tier: probes::ProbeTier::Slow,
+                    priority: 80,
+                    dedup_key: Some("darwin:smartctl-standby".into()),
+                    requires_root: false,
+                    timeout_ms: 8000,
+                },
             ])
         }
 
         fn parse(results: Vec<probes::ProbeResult>) -> Result<(), Error> {
             let mut samples = Vec::new();
             for item in results {
-                let probes::ProbePayload::Files(blobs) = item.payload else {
-                    continue;
-                };
-                match item.probe_id.as_str() {
-                    "diskstats" => {
+                match (item.probe_id.as_str(), item.payload) {
+                    ("diskstats", probes::ProbePayload::Files(blobs)) => {
                         for blob in blobs {
                             if blob.path == "/proc/diskstats"
                                 && let Some(bytes) = blob.content
@@ -3461,7 +3725,7 @@ mod wasm_entry {
                             }
                         }
                     }
-                    "mdstat" => {
+                    ("mdstat", probes::ProbePayload::Files(blobs)) => {
                         for blob in blobs {
                             if blob.path == "/proc/mdstat"
                                 && let Some(bytes) = blob.content
@@ -3494,6 +3758,11 @@ mod wasm_entry {
                                 });
                             }
                         }
+                    }
+                    ("smart-linux" | "smart-darwin", probes::ProbePayload::CmdOutput(out)) => {
+                        let stdout = String::from_utf8_lossy(&out.stdout);
+                        let probe = model::parse_health_probe(&stdout);
+                        samples.extend(build_smart_metric_samples(&probe));
                     }
                     _ => {}
                 }

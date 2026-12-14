@@ -68,7 +68,7 @@
 
   // Home-grid card order, synced server-side (not localStorage) so every
   // client viewing this agent sees the same arrangement — see card-order.ts
-  const ALL_CARD_IDS = ['cpu', 'memory', 'disk', 'network', 'gpu', 'battery', 'sensors', 'smart'] as const
+  const ALL_CARD_IDS = ['cpu', 'memory', 'disk', 'network', 'gpu', 'battery'] as const
   type CardId = (typeof ALL_CARD_IDS)[number]
   let cardOrder = $state<CardId[]>([...ALL_CARD_IDS])
 
@@ -255,10 +255,6 @@
       !!m?.gpus?.length,
   )
   const showBattery = $derived(capabilities?.batteries !== 'not_implemented' && !!m?.batteries?.length)
-  const showSensors = $derived(capabilities?.sensors !== 'not_implemented' && !!m?.sensors?.length)
-  const showSmart = $derived(
-    capabilities?.disk_smart !== 'not_implemented' && (!!m?.disk_smart?.length || !!m?.disk_smart_no_perm),
-  )
 
   // Always the server's own live-reported name (config.toml's `name`, or its
   // hostname fallback) — never a locally cached/editable one. Before the
@@ -284,10 +280,6 @@
         return showGpu && !!m?.gpus?.length
       case 'battery':
         return showBattery && !!m?.batteries?.length
-      case 'sensors':
-        return showSensors && !!m?.sensors?.length
-      case 'smart':
-        return showSmart && (!!m?.disk_smart?.length || !!m?.disk_smart_no_perm)
     }
   }
   const visibleCardOrder = $derived(cardOrder.filter(isCardVisible))
@@ -301,8 +293,6 @@
     network: $LL.network(),
     gpu: $LL.gpu(),
     battery: $LL.battery(),
-    sensors: $LL.sensors(),
-    smart: $LL.smart(),
   })
 
   /// The interface that carried the most, loopback aside: the one the
@@ -388,34 +378,6 @@
               onclick: () => (detail = 'battery'),
             }
           : null
-      case 'sensors':
-        return m?.sensors?.length
-          ? { icon: 'thermostat', color: 'var(--hue-blue)', label: $LL.sensors(), value: String(m.sensors.length), sub: m.sensors[0].device, onclick: () => (detail = 'sensors') }
-          : null
-      case 'smart':
-        return m?.disk_smart?.length
-          ? {
-              icon: 'shield_lock',
-              color: m.disk_smart.every((d) => d.healthy !== false)
-                ? m.disk_smart_no_perm
-                  ? 'var(--color-warning)'
-                  : 'var(--color-success)'
-                : 'var(--color-danger)',
-              label: $LL.smart(),
-              value: `${m.disk_smart.filter((d) => d.healthy !== false).length} / ${m.disk_smart.length}`,
-              sub: m.disk_smart_no_perm ? $LL.smartNoPerm() : $LL.healthy(),
-              onclick: () => (detail = 'smart'),
-            }
-          : m?.disk_smart_no_perm
-            ? {
-                icon: 'shield_lock',
-                color: 'var(--color-warning)',
-                label: $LL.smart(),
-                value: $LL.smartNoPerm(),
-                sub: 'smartctl',
-                onclick: () => (detail = 'smart'),
-              }
-            : null
     }
   }
 
@@ -496,7 +458,6 @@
         kind={detail}
         metrics={m}
         {history}
-        onOpenTerminal={access.terminal ? () => win.open('serverbox.terminal') : undefined}
       />
     {:else}
       <!-- The machine: its name and state, then what it runs on. -->
