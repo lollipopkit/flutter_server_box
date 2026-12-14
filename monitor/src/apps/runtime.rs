@@ -244,6 +244,15 @@ impl AppHost for ProbeParseHost {
         Some(self.state.apps.metrics.clone())
     }
 
+    async fn on_metrics_published(
+        &self,
+        plugin_id: &str,
+        expected_plugin_epoch: Option<u64>,
+        samples: Vec<sbm_app_runtime::metrics::MetricSample>,
+    ) {
+        persist_checked(&self.state, plugin_id, expected_plugin_epoch, &samples).await;
+    }
+
     async fn log(&self, level: wit_host::Level, message: String) {
         use wit_host::Level;
         let message: String = message.chars().filter(|c| !c.is_control()).take(MAX_LOG).collect();
@@ -268,6 +277,125 @@ impl AppHost for ProbeParseHost {
         let metrics = self.state.current_metrics.read().await;
         let m = metrics.as_ref().ok_or_else(|| AppError::Unavailable("noSample".into()))?;
         serde_json::to_string(m).map_err(|e| AppError::Internal(e.to_string()))
+    }
+
+    fn store_read_timeout(&self) -> Duration {
+        self.state.apps.stores.config().read_timeout
+    }
+
+    fn store_write_timeout(&self) -> Duration {
+        self.state.apps.stores.config().write_timeout
+    }
+
+    async fn store_get(&self, bucket: String, key: String) -> Result<Option<Vec<u8>>, AppError> {
+        self.state.apps.stores.get(&self.app_id, &bucket, &key).await
+    }
+
+    async fn store_set(
+        &self,
+        bucket: String,
+        key: String,
+        value: Vec<u8>,
+        ttl_secs: Option<u32>,
+    ) -> Result<(), AppError> {
+        self.state
+            .apps
+            .stores
+            .set(&self.app_id, &bucket, &key, &value, ttl_secs)
+            .await
+    }
+
+    async fn store_delete(&self, bucket: String, key: String) -> Result<(), AppError> {
+        self.state.apps.stores.delete(&self.app_id, &bucket, &key).await
+    }
+
+    async fn store_clear_bucket(&self, bucket: String) -> Result<u64, AppError> {
+        self.state.apps.stores.clear_bucket(&self.app_id, &bucket).await
+    }
+
+    async fn store_list(
+        &self,
+        bucket: String,
+        prefix: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<sbm_app_runtime::runtime::StoreEntry>, AppError> {
+        self.state
+            .apps
+            .stores
+            .list(&self.app_id, &bucket, prefix.as_deref(), limit)
+            .await
+    }
+
+    async fn store_append_series(
+        &self,
+        series: String,
+        labels: Vec<(String, String)>,
+        points: Vec<sbm_app_runtime::metrics::SeriesPoint>,
+    ) -> Result<(), AppError> {
+        self.state
+            .apps
+            .stores
+            .append_series(&self.app_id, &series, &labels, &points)
+            .await
+    }
+
+    async fn store_query_series(
+        &self,
+        series: String,
+        labels: Vec<(String, String)>,
+        from_ms: u64,
+        to_ms: u64,
+        max_points: u32,
+    ) -> Result<Vec<sbm_app_runtime::metrics::SeriesPoint>, AppError> {
+        self.state
+            .apps
+            .stores
+            .query_series(
+                &self.app_id,
+                &series,
+                &labels,
+                from_ms,
+                to_ms,
+                max_points as usize,
+            )
+            .await
+    }
+
+    async fn store_delete_series(&self, series: String) -> Result<u64, AppError> {
+        self.state.apps.stores.delete_series(&self.app_id, &series).await
+    }
+
+    async fn store_usage(&self) -> Result<sbm_app_runtime::runtime::StoreUsage, AppError> {
+        self.state.apps.stores.usage(&self.app_id).await
+    }
+}
+
+/// Persists accepted numeric plugin samples into the plugin's own isolated
+/// SQLite store while guarding against uninstall/permission-revocation races
+/// via the invocation's captured `expected_plugin_epoch`.
+async fn persist_checked(
+    state: &Arc<AppState>,
+    plugin_id: &str,
+    expected_plugin_epoch: Option<u64>,
+    samples: &[sbm_app_runtime::metrics::MetricSample],
+) {
+    let epoch_before = expected_plugin_epoch.unwrap_or_else(|| state.apps.metrics.plugin_epoch(plugin_id));
+    if state.apps.metrics.plugin_epoch(plugin_id) != epoch_before {
+        return;
+    }
+    if let Err(e) = state.apps.stores.append_metric_samples(plugin_id, samples).await {
+        tracing::warn!(app = %plugin_id, "persist plugin series failed: {e:?}");
+        return;
+    }
+    // If the plugin was removed or lost `metrics` permission while the SQLite
+    // transaction ran, purge any orphaned store dir or metric rows.
+    if state.apps.metrics.plugin_epoch(plugin_id) != epoch_before {
+        let (installed, has_metrics) = crate::api::apps::app_metrics_state(&state.db, plugin_id).await;
+        if !installed {
+            state.apps.remove_plugin_store(plugin_id).await;
+        } else if !has_metrics {
+            let _ = state.apps.stores.delete_metric_series(plugin_id).await;
+        }
     }
 }
 
@@ -531,6 +659,15 @@ impl AppHost for Ctx {
         Some(self.grant.state.apps.metrics.clone())
     }
 
+    async fn on_metrics_published(
+        &self,
+        plugin_id: &str,
+        expected_plugin_epoch: Option<u64>,
+        samples: Vec<sbm_app_runtime::metrics::MetricSample>,
+    ) {
+        persist_checked(&self.grant.state, plugin_id, expected_plugin_epoch, &samples).await;
+    }
+
     fn check_permission(&self, _perm: &str) -> Result<(), AppError> {
         self.grant.reach.clone().map_err(AppError::PermissionDenied)
     }
@@ -617,6 +754,120 @@ impl AppHost for Ctx {
         if crate::api::desk_storage::key_ok(&key) {
             let _ = crate::api::desk_storage::remove_key(&self.grant.state.db, self.grant.user, &self.grant.app, &key).await;
         }
+    }
+
+    fn store_read_timeout(&self) -> Duration {
+        self.grant.state.apps.stores.config().read_timeout
+    }
+
+    fn store_write_timeout(&self) -> Duration {
+        self.grant.state.apps.stores.config().write_timeout
+    }
+
+    async fn store_get(&self, bucket: String, key: String) -> Result<Option<Vec<u8>>, AppError> {
+        self.grant
+            .state
+            .apps
+            .stores
+            .get(&self.grant.app, &bucket, &key)
+            .await
+    }
+
+    async fn store_set(
+        &self,
+        bucket: String,
+        key: String,
+        value: Vec<u8>,
+        ttl_secs: Option<u32>,
+    ) -> Result<(), AppError> {
+        self.grant
+            .state
+            .apps
+            .stores
+            .set(&self.grant.app, &bucket, &key, &value, ttl_secs)
+            .await
+    }
+
+    async fn store_delete(&self, bucket: String, key: String) -> Result<(), AppError> {
+        self.grant
+            .state
+            .apps
+            .stores
+            .delete(&self.grant.app, &bucket, &key)
+            .await
+    }
+
+    async fn store_clear_bucket(&self, bucket: String) -> Result<u64, AppError> {
+        self.grant
+            .state
+            .apps
+            .stores
+            .clear_bucket(&self.grant.app, &bucket)
+            .await
+    }
+
+    async fn store_list(
+        &self,
+        bucket: String,
+        prefix: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<sbm_app_runtime::runtime::StoreEntry>, AppError> {
+        self.grant
+            .state
+            .apps
+            .stores
+            .list(&self.grant.app, &bucket, prefix.as_deref(), limit)
+            .await
+    }
+
+    async fn store_append_series(
+        &self,
+        series: String,
+        labels: Vec<(String, String)>,
+        points: Vec<sbm_app_runtime::metrics::SeriesPoint>,
+    ) -> Result<(), AppError> {
+        self.grant
+            .state
+            .apps
+            .stores
+            .append_series(&self.grant.app, &series, &labels, &points)
+            .await
+    }
+
+    async fn store_query_series(
+        &self,
+        series: String,
+        labels: Vec<(String, String)>,
+        from_ms: u64,
+        to_ms: u64,
+        max_points: u32,
+    ) -> Result<Vec<sbm_app_runtime::metrics::SeriesPoint>, AppError> {
+        self.grant
+            .state
+            .apps
+            .stores
+            .query_series(
+                &self.grant.app,
+                &series,
+                &labels,
+                from_ms,
+                to_ms,
+                max_points as usize,
+            )
+            .await
+    }
+
+    async fn store_delete_series(&self, series: String) -> Result<u64, AppError> {
+        self.grant
+            .state
+            .apps
+            .stores
+            .delete_series(&self.grant.app, &series)
+            .await
+    }
+
+    async fn store_usage(&self) -> Result<sbm_app_runtime::runtime::StoreUsage, AppError> {
+        self.grant.state.apps.stores.usage(&self.grant.app).await
     }
 
     async fn home(&self) -> Option<String> {

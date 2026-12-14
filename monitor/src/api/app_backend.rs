@@ -431,10 +431,10 @@ pub async fn metrics_series(
         Ok(l) => l,
         Err(msg) => return Ok(refusal(400, "invalidArgument", msg)),
     };
-    let (revision, points) = match state.apps.metrics.host_query_series_with_revision(
+    let (revision, mem_points) = match state.apps.metrics.host_query_series_with_revision(
         "local",
         &query.key,
-        labels,
+        labels.clone(),
         query.window_secs,
     ) {
         Ok(res) => res,
@@ -442,6 +442,65 @@ pub async fn metrics_series(
             let (code, message) = error_code(&err);
             return Ok(refusal(400, code, message));
         }
+    };
+    let points = if query.key.starts_with("plugin.") {
+        match crate::apps::store::extract_plugin_id(&query.key) {
+            Some(plugin_id) => {
+                let (installed, has_metrics) =
+                    crate::api::apps::app_metrics_state(&state.db, plugin_id).await;
+                if !installed || !has_metrics {
+                    Vec::new()
+                } else {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis() as u64);
+                    let needs_db = query.window_secs == 0
+                        || query.window_secs > 900
+                        || mem_points.is_empty()
+                        || mem_points.first().is_some_and(|p| {
+                            p.ts_ms
+                                > now_ms
+                                    .saturating_sub(u64::from(query.window_secs) * 1000)
+                                    .saturating_add(60_000)
+                        });
+                    if needs_db {
+                        match state
+                            .apps
+                            .stores
+                            .query_metric_series_window(
+                                plugin_id,
+                                &query.key,
+                                &labels,
+                                query.window_secs,
+                                crate::apps::store::DEFAULT_MAX_POINTS,
+                            )
+                            .await
+                        {
+                            Ok(persisted) if !persisted.is_empty() => {
+                                crate::apps::store::merge_series(
+                                    persisted,
+                                    mem_points,
+                                    crate::apps::store::DEFAULT_MAX_POINTS,
+                                )
+                            }
+                            Ok(_) => mem_points,
+                            Err(e) => {
+                                tracing::warn!(
+                                    key = %query.key,
+                                    "query plugin store series failed: {e:?}"
+                                );
+                                mem_points
+                            }
+                        }
+                    } else {
+                        mem_points
+                    }
+                }
+            }
+            None => mem_points,
+        }
+    } else {
+        mem_points
     };
     Ok(HttpResponse::Ok().json(&json!({
         "revision": revision,

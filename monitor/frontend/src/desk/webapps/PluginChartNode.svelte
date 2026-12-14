@@ -5,9 +5,11 @@
   /// native `LineChart.svelte` and `/api/v1/apps/metrics*`.
   import { untrack } from 'svelte'
   import LineChart, { type ChartSeries } from '../../components/LineChart.svelte'
+  import { LL } from '../../i18n/i18n-svelte'
   import { fmtBytes, fmtBytesPerSec, fmtPercent } from '../../lib/format'
   import { deskApi, type PluginMetricSample, type PluginSeriesPoint } from '../deskApi'
   import { useDesk } from '../deskState.svelte'
+  import SegmentedControl from '../lk/SegmentedControl.svelte'
   import { toneColor, type UiHeatCell, type UiNode, type UiTone } from './uiNode'
 
   type ChartNode = Extract<UiNode, { type: 'sparkline' | 'timeSeriesChart' | 'heatGrid' }>
@@ -84,10 +86,36 @@
     }
   }
 
+  const WINDOW_PRESETS = $derived([
+    { label: $LL.deskLiveShort(), secs: 300 },
+    { label: '1h', secs: 3600 },
+    { label: '24h', secs: 86400 },
+    { label: '7d', secs: 86400 * 7 },
+  ])
+
   let fetchedSpark = $state<PluginSeriesPoint[]>([])
   let fetchedSeries = $state<PluginSeriesPoint[][]>([])
   let fetchedSamples = $state<PluginMetricSample[]>([])
+  let selectedWindowSecs = $state<number | null>(null)
   let lastBindingKey = ''
+  let lastServerId = ''
+
+  function effectiveWindowSecs(): number {
+    if (node.type === 'timeSeriesChart' && selectedWindowSecs !== null) {
+      return selectedWindowSecs
+    }
+    if (node.type === 'sparkline' || node.type === 'timeSeriesChart') {
+      return safeWindowSecs(node.windowSecs)
+    }
+    return 300
+  }
+
+  function hasPluginSeriesBinding(): boolean {
+    return (
+      node.type === 'timeSeriesChart' &&
+      node.series.some((s) => Boolean(s.metricKey?.startsWith('plugin.')))
+    )
+  }
 
   function bindingSignature(): string {
     const serverId = desk.entry?.id ?? ''
@@ -98,13 +126,18 @@
       const sKey = node.series
         .map((s) => `${s.metricKey ?? ''}:${JSON.stringify(s.labels ?? [])}`)
         .join(';')
-      return `${serverId}|ts|${safeWindowSecs(node.windowSecs)}|${sKey}`
+      return `${serverId}|ts|${effectiveWindowSecs()}|${sKey}`
     }
     return `${serverId}|heat|${node.metricPrefix ?? ''}`
   }
 
   $effect(() => {
     const server = desk.entry
+    const serverId = server?.id ?? ''
+    if (serverId !== lastServerId) {
+      lastServerId = serverId
+      selectedWindowSecs = null
+    }
     const sig = bindingSignature()
     void revision
     const needsFetch =
@@ -122,13 +155,14 @@
 
     let active = true
     let controller: AbortController | null = null
+    let timer: ReturnType<typeof setTimeout> | null = null
 
     async function load() {
-      if (typeof document !== 'undefined' && document.hidden) return
-      controller?.abort()
       const ac = new AbortController()
       controller = ac
+      const win = effectiveWindowSecs()
       try {
+        if (typeof document !== 'undefined' && document.hidden) return
         if (node.type === 'sparkline' && node.metricKey) {
           const res = await deskApi.appMetricsSeries(
             server!,
@@ -141,7 +175,6 @@
             fetchedSpark = res.points.slice(-MAX_POINTS)
           }
         } else if (node.type === 'timeSeriesChart') {
-          const win = safeWindowSecs(node.windowSecs)
           const prev = untrack(() => fetchedSeries)
           const settled = await Promise.allSettled(
             node.series.map((s) =>
@@ -168,16 +201,22 @@
         }
       } catch {
         // Keep last good samples or inline fallback when offline/aborted.
+      } finally {
+        if (active) {
+          const delayMs = node.type === 'timeSeriesChart' && win > 900 ? 30_000 : 5_000
+          timer = setTimeout(() => {
+            if (active) void load()
+          }, delayMs)
+        }
       }
     }
 
     untrack(() => {
       void load()
     })
-    const timer = setInterval(() => void load(), 5000)
     return () => {
       active = false
-      clearInterval(timer)
+      if (timer !== null) clearTimeout(timer)
       controller?.abort()
     }
   })
@@ -228,7 +267,8 @@
       const next = sorted[j + 1]
       if (!next) return null
       const dt = next.tsMs - cur.tsMs
-      if (dt <= 0 || dt > STAGGER_INTERP_MS) return null
+      const maxGap = Math.max(STAGGER_INTERP_MS, (effectiveWindowSecs() * 1000 / MAX_POINTS) * 2.5)
+      if (dt <= 0 || dt > maxGap) return null
       const frac = (ts - cur.tsMs) / dt
       return cur.value + (next.value - cur.value) * frac
     })
@@ -377,6 +417,19 @@
     typeof node.yMax === 'number' && Number.isFinite(node.yMax) && node.yMax > 0
       ? node.yMax
       : undefined}
+  {@const showRange = hasPluginSeriesBinding()}
+  {@const activeWin = effectiveWindowSecs()}
+  {#if showRange}
+    <div class="pc-range-bar">
+      <SegmentedControl
+        size="sm"
+        label={$LL.history()}
+        options={WINDOW_PRESETS.map((p) => ({ value: String(p.secs), label: p.label }))}
+        value={String(activeWin)}
+        onchange={(value) => (selectedWindowSecs = Number(value))}
+      />
+    </div>
+  {/if}
   {#if data.labels.length > 0}
     <LineChart
       title={node.title ?? undefined}
@@ -415,6 +468,12 @@
 {/if}
 
 <style>
+  .pc-range-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 4px;
+  }
+
   .pc-spark-row {
     display: flex;
     align-items: center;

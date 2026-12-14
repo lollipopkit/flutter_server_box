@@ -838,6 +838,7 @@ final class _ReactiveNode extends StatelessWidget {
       thickness: Hairline.thickness,
       color: Hairline.color(context),
     ),
+    PluginUiHidden() => const SizedBox.shrink(),
     PluginUiEmpty(:final title, :final icon) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
       child: EmptyMark(

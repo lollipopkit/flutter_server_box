@@ -27,13 +27,21 @@ final class PluginStorageFullException implements Exception {
 final class PluginKvStore {
   static const maxKeyBytes = 128;
   static const maxStoreBytes = 256 * 1024;
+  static const defaultReadTimeout = Duration(seconds: 2);
+  static const defaultWriteTimeout = Duration(seconds: 2);
 
   final Directory _dir;
+  final Duration readTimeout;
+  final Duration writeTimeout;
   final Map<String, Map<String, String>> _cache = {};
   final Map<String, Future<void>> _queues = {};
   int _tmpSeq = 0;
 
-  PluginKvStore(Directory root) : _dir = Directory('${root.path}/kv');
+  PluginKvStore(
+    Directory root, {
+    this.readTimeout = defaultReadTimeout,
+    this.writeTimeout = defaultWriteTimeout,
+  }) : _dir = Directory('${root.path}/kv');
 
   static bool _validPluginId(String id) =>
       id.isNotEmpty &&
@@ -59,14 +67,33 @@ final class PluginKvStore {
   }
 
   /// Runs [action] exclusively for [bucketKey] after all prior operations finish.
-  Future<T> _serialized<T>(String bucketKey, Future<T> Function() action) {
+  ///
+  /// When [timeout] is provided, if the deadline has already elapsed before this
+  /// entry leaves the queue, [action] is skipped so timed-out writes cannot
+  /// commit afterward. An action already in progress when the caller times out
+  /// may still run to completion to preserve atomic file replacement.
+  Future<T> _serialized<T>(
+    String bucketKey,
+    Future<T> Function() action, {
+    Duration? timeout,
+  }) {
+    final deadline = timeout == null ? null : DateTime.now().add(timeout);
     final prev = _queues[bucketKey] ?? Future<void>.value();
     final completer = Completer<T>();
     final next = prev.catchError((_) {}).then((_) async {
+      if (deadline != null && DateTime.now().isAfter(deadline)) {
+        if (!completer.isCompleted) {
+          completer.completeError(
+            TimeoutException('Plugin KV operation timed out in queue', timeout),
+          );
+        }
+        return;
+      }
       try {
-        completer.complete(await action());
+        final result = await action();
+        if (!completer.isCompleted) completer.complete(result);
       } catch (e, s) {
-        completer.completeError(e, s);
+        if (!completer.isCompleted) completer.completeError(e, s);
       }
     });
     _queues[bucketKey] = next;
@@ -75,7 +102,7 @@ final class PluginKvStore {
         _queues.remove(bucketKey);
       }
     });
-    return completer.future;
+    return timeout == null ? completer.future : completer.future.timeout(timeout);
   }
 
   Future<Map<String, String>> _load(String pluginId, String? scopeHash) async {
@@ -137,10 +164,14 @@ final class PluginKvStore {
     }
     final scopeHash = _normalizeScope(scope);
     final bucket = _bucketKey(pluginId, scopeHash);
-    return _serialized(bucket, () async {
-      final map = await _load(pluginId, scopeHash);
-      return map[key];
-    });
+    return _serialized(
+      bucket,
+      () async {
+        final map = await _load(pluginId, scopeHash);
+        return map[key];
+      },
+      timeout: readTimeout,
+    );
   }
 
   Future<void> set(
@@ -165,22 +196,26 @@ final class PluginKvStore {
     }
     final scopeHash = _normalizeScope(scope);
     final bucket = _bucketKey(pluginId, scopeHash);
-    return _serialized(bucket, () async {
-      final map = await _load(pluginId, scopeHash);
-      final prev = map[key];
-      final hadPrev = map.containsKey(key);
-      map[key] = value;
-      try {
-        await _save(pluginId, scopeHash, map);
-      } catch (_) {
-        if (hadPrev) {
-          map[key] = prev!;
-        } else {
-          map.remove(key);
+    return _serialized(
+      bucket,
+      () async {
+        final map = await _load(pluginId, scopeHash);
+        final prev = map[key];
+        final hadPrev = map.containsKey(key);
+        map[key] = value;
+        try {
+          await _save(pluginId, scopeHash, map);
+        } catch (_) {
+          if (hadPrev) {
+            map[key] = prev!;
+          } else {
+            map.remove(key);
+          }
+          rethrow;
         }
-        rethrow;
-      }
-    });
+      },
+      timeout: writeTimeout,
+    );
   }
 
   Future<void> remove(String pluginId, String key, {String? scope}) {
@@ -191,17 +226,21 @@ final class PluginKvStore {
     }
     final scopeHash = _normalizeScope(scope);
     final bucket = _bucketKey(pluginId, scopeHash);
-    return _serialized(bucket, () async {
-      final map = await _load(pluginId, scopeHash);
-      if (!map.containsKey(key)) return;
-      final prev = map.remove(key)!;
-      try {
-        await _save(pluginId, scopeHash, map);
-      } catch (_) {
-        map[key] = prev;
-        rethrow;
-      }
-    });
+    return _serialized(
+      bucket,
+      () async {
+        final map = await _load(pluginId, scopeHash);
+        if (!map.containsKey(key)) return;
+        final prev = map.remove(key)!;
+        try {
+          await _save(pluginId, scopeHash, map);
+        } catch (_) {
+          map[key] = prev;
+          rethrow;
+        }
+      },
+      timeout: writeTimeout,
+    );
   }
 
   Future<void> deletePlugin(String pluginId) {

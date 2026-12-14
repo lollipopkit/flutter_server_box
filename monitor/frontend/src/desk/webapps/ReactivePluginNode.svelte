@@ -538,6 +538,8 @@
   <PluginChartNode {node} storeCells={readHeatCells(node.cellsKey)} />
 {:else if node.type === 'divider'}
   <hr class="r-div" />
+{:else if node.type === 'hidden'}
+  <!-- intentionally empty -->
 {:else if node.type === 'empty'}
   <div class="r-empty-box">
     {#if node.icon}<Icon name={node.icon} size={28} />{/if}

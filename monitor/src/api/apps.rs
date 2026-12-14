@@ -462,6 +462,27 @@ async fn load(db: &sqlx::SqlitePool, id: &str) -> Result<Option<Installed>, sqlx
     Ok(row.and_then(installed))
 }
 
+/// Returns `(installed, has_metrics_permission)` for `[app_id]`.
+pub(crate) async fn app_metrics_state(db: &sqlx::SqlitePool, app_id: &str) -> (bool, bool) {
+    let row: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT approved_permissions FROM desk_app_package WHERE app_id = ?",
+    )
+    .bind(app_id)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten();
+    match row {
+        None => (false, false),
+        Some((approved,)) => {
+            let has_metrics = approved
+                .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+                .is_some_and(|perms| perms.iter().any(|p| p == "metrics"));
+            (true, has_metrics)
+        }
+    }
+}
+
 /// Who stores a package, and so what it is granted.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Install {
@@ -653,11 +674,19 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
     }
     match store(&state.db, &state.blobs, package, how).await {
         Ok(Some(app)) => {
+            if before.is_none() {
+                // Clear any leftover store dir from a prior crashed uninstall so a
+                // fresh install under the same id always starts clean.
+                state.apps.remove_plugin_store(&app.id).await;
+            }
             if let Some(sha) = before.filter(|sha| backend_sha_of(package).as_deref() != Some(sha)) {
                 state.apps.forget(&sha);
             }
             if !app.approved_permissions.as_deref().is_some_and(|p| p.iter().any(|x| x == "metrics")) {
                 state.apps.remove_plugin_metrics(&app.id);
+                if let Err(e) = state.apps.stores.delete_metric_series(&app.id).await {
+                    tracing::warn!(app = %app.id, "purge revoked metric series failed: {e:?}");
+                }
             }
             state.apps.remove_plugin_probes(&app.id);
             Ok(Some(app))
@@ -943,8 +972,9 @@ pub async fn remove(
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 }
             }
-            state.apps.remove_plugin_metrics(&id);
             state.apps.remove_plugin_probes(&id);
+            state.apps.remove_plugin_metrics(&id);
+            state.apps.remove_plugin_store(&id).await;
             let (apps, app) = (state.apps.clone(), id.to_string());
             let _ = tokio::task::spawn_blocking(move || apps.forget_data(&app)).await;
             audit(&req, &state, Action::Write, format!("app remove {}", id.as_str())).await;

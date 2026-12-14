@@ -887,7 +887,7 @@ fn validate_node<'a>(node: &'a UiNode, depth: usize, state: &mut ValidationState
                 ));
             }
         }
-        UiNode::Divider => {}
+        UiNode::Divider | UiNode::Hidden => {}
         UiNode::Empty { title, icon } => {
             state.account_text(title)?;
             state.account_opt(icon)?;

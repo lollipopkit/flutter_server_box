@@ -4,6 +4,7 @@
 pub mod catalog;
 pub mod probes;
 pub mod runtime;
+pub mod store;
 pub use sbm_app_runtime::{sign, value};
 
 use std::collections::HashMap;
@@ -98,6 +99,8 @@ pub struct Apps {
     pub job_slots: Arc<tokio::sync::Semaphore>,
     /// Shared per-host metric data plane (`sbm:app/metrics`).
     pub metrics: Arc<sbm_app_runtime::metrics::MetricStore>,
+    /// Isolated per-plugin SQLite stores (`apps/stores/<app_id>/store.db`).
+    pub stores: Arc<store::PluginStoreManager>,
     /// Unified probe scheduler for approved wasm apps.
     pub probe_scheduler: Mutex<sbm_app_runtime::probes::ProbeScheduler>,
     /// Validated `probes.spec()` cache keyed by component `sha256`.
@@ -131,6 +134,7 @@ impl Apps {
             calls: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)),
             job_slots: Arc::new(tokio::sync::Semaphore::new(MAX_JOBS)),
             metrics: Arc::new(sbm_app_runtime::metrics::MetricStore::new()),
+            stores: Arc::new(store::PluginStoreManager::new(dir.join("stores"))),
             probe_scheduler: Mutex::new(sbm_app_runtime::probes::ProbeScheduler::new()),
             probe_specs: Mutex::default(),
             probe_app_epochs: Mutex::default(),
@@ -177,6 +181,11 @@ impl Apps {
     /// Removes all metric series published by [app_id].
     pub fn remove_plugin_metrics(&self, app_id: &str) {
         self.metrics.remove_plugin(app_id);
+    }
+
+    /// Closes and removes [app_id]'s isolated persistent store (`apps/stores/<app_id>`).
+    pub async fn remove_plugin_store(&self, app_id: &str) {
+        self.stores.remove_plugin(app_id).await;
     }
 
     /// Drops cached probe scheduling timestamps for [app_id] and bumps its

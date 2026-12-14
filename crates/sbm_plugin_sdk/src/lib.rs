@@ -742,6 +742,9 @@ pub enum UiNode {
         columns: Option<u8>,
     },
     Divider,
+    /// Renders nothing; when returned from `ui.card`, hides the entire card
+    /// frame cleanly (e.g. optional hardware plugins on servers without that hardware).
+    Hidden,
     Empty {
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
