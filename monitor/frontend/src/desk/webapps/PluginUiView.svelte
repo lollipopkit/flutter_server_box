@@ -13,6 +13,7 @@
   import Select from '../lk/Select.svelte'
   import StatTile from '../lk/StatTile.svelte'
   import Switch from '../lk/Switch.svelte'
+  import PluginChartNode from './PluginChartNode.svelte'
   import PluginUiView from './PluginUiView.svelte'
   import { badgeToneOf, toneColor, type UiNode, type UiOption } from './uiNode'
 
@@ -319,6 +320,8 @@
       </div>
     </details>
   </Card>
+{:else if node.type === 'sparkline' || node.type === 'timeSeriesChart' || node.type === 'heatGrid'}
+  <PluginChartNode {node} {revision} />
 {:else if node.type === 'divider'}
   <hr class="pui-divider" />
 {:else if node.type === 'empty'}

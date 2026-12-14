@@ -12,6 +12,7 @@
   import Select from '../lk/Select.svelte'
   import StatTile from '../lk/StatTile.svelte'
   import Switch from '../lk/Switch.svelte'
+  import PluginChartNode from './PluginChartNode.svelte'
   import ReactivePluginNode from './ReactivePluginNode.svelte'
   import {
     badgeToneOf,
@@ -20,6 +21,7 @@
     toneColor,
     type UiActionSpec,
     type UiDataColumn,
+    type UiHeatCell,
     type UiNode,
     type UiOption,
   } from './uiNode'
@@ -68,6 +70,30 @@
     return options[0].value
   }
 
+  function readNumericList(key: string | null | undefined): number[] | undefined {
+    const raw = readVal(key)
+    if (!Array.isArray(raw)) return undefined
+    const finite = raw.filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    return finite.length > 300 ? finite.slice(finite.length - 300) : finite
+  }
+
+  function readHeatCells(key: string | null | undefined): UiHeatCell[] | undefined {
+    const raw = readVal(key)
+    if (!Array.isArray(raw)) return undefined
+    return raw
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .slice(0, 256)
+      .map((item) => {
+        const num = typeof item.value === 'number' ? item.value : Number(item.value)
+        return {
+          label: String(item.label ?? ''),
+          value: Number.isFinite(num) ? Math.min(Math.max(num, 0), 1) : 0,
+          display: item.display == null ? null : String(item.display),
+          tone: (item.tone as UiHeatCell['tone']) ?? null,
+        }
+      })
+  }
+
   function toggleSort(tbl: Extract<UiNode, { type: 'dataTable' }>, col: UiDataColumn) {
     if (!col.sortable || !tbl.sortKeyBind) return
     const curKey = String(readVal(tbl.sortKeyBind) ?? '')
@@ -93,7 +119,7 @@
     style:justify-content={node.justify === 'between' ? 'space-between' : node.justify === 'end' ? 'flex-end' : 'flex-start'}
   >
     {#each node.children ?? [] as child}
-      <div class:r-grow={child.type === 'stat' || child.type === 'input' || child.type === 'searchBar' || child.type === 'select' || child.type === 'progress'}>
+      <div class:r-grow={child.type === 'stat' || child.type === 'input' || child.type === 'searchBar' || child.type === 'select' || child.type === 'progress' || child.type === 'sparkline'}>
         <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
       </div>
     {/each}
@@ -501,6 +527,15 @@
       {/each}
     </div>
   {/if}
+{:else if node.type === 'sparkline'}
+  <PluginChartNode {node} storeValues={readNumericList(node.valuesKey)} />
+{:else if node.type === 'timeSeriesChart'}
+  <PluginChartNode
+    {node}
+    storeSeriesValues={node.series.map((s) => readNumericList(s.valuesKey))}
+  />
+{:else if node.type === 'heatGrid'}
+  <PluginChartNode {node} storeCells={readHeatCells(node.cellsKey)} />
 {:else if node.type === 'divider'}
   <hr class="r-div" />
 {:else if node.type === 'empty'}

@@ -9,6 +9,24 @@ import type { JobView as AppJobView } from '../../../sdk/serverbox-desk/src/prot
 import type { ServerEntry } from '../lib/servers.svelte'
 import type { StoredWindow } from './windows.svelte'
 
+export interface PluginMetricValue {
+  kind: 'gauge' | 'counter' | 'ratio' | 'text' | 'state'
+  value: number | string
+}
+
+export interface PluginMetricSample {
+  key: string
+  labels?: [string, string][]
+  value: PluginMetricValue
+  tsMs: number
+  unit?: string | null
+}
+
+export interface PluginSeriesPoint {
+  tsMs: number
+  value: number
+}
+
 /// sudo's password for one call or job, from the desk's dialog: empty uses
 /// the one the agent remembers.
 export interface AppSudo {
@@ -372,6 +390,29 @@ export const deskApi = {
       headers: { 'content-type': 'application/json' },
     })
     return themeAnswer(res)
+  },
+
+  appMetricsLatest(
+    entry: ServerEntry,
+    prefix = '',
+    signal?: AbortSignal,
+  ): Promise<{ revision: number; samples: PluginMetricSample[] }> {
+    const q = prefix ? `?prefix=${encodeURIComponent(prefix)}` : ''
+    return requestFor(entry, `/apps/metrics${q}`, {}, signal)
+  },
+
+  appMetricsSeries(
+    entry: ServerEntry,
+    key: string,
+    labels: [string, string][] = [],
+    windowSecs = 300,
+    signal?: AbortSignal,
+  ): Promise<{ revision: number; points: PluginSeriesPoint[] }> {
+    const params = new URLSearchParams({ key, window_secs: String(windowSecs) })
+    if (labels.length > 0) {
+      params.set('labels', JSON.stringify(labels))
+    }
+    return requestFor(entry, `/apps/metrics/series?${params.toString()}`, {}, signal)
   },
 }
 

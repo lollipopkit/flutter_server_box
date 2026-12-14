@@ -64,6 +64,22 @@ export interface UiFabSpec {
   action: UiActionSpec
 }
 
+export interface UiChartSeries {
+  label: string
+  metricKey?: string | null
+  labels?: [string, string][]
+  values?: number[]
+  valuesKey?: string | null
+  tone?: UiTone | null
+}
+
+export interface UiHeatCell {
+  label: string
+  value: number
+  display?: string | null
+  tone?: UiTone | null
+}
+
 export interface UiDataColumn {
   key: string
   label: string
@@ -229,6 +245,36 @@ export type UiNode =
       menuActions?: UiItemMenuAction[]
       emptyText?: string | null
       emptyIcon?: string | null
+    }
+  | {
+      type: 'sparkline'
+      metricKey?: string | null
+      labels?: [string, string][]
+      windowSecs?: number | null
+      values?: number[]
+      valuesKey?: string | null
+      tone?: UiTone | null
+      height?: number | null
+      label?: string | null
+    }
+  | {
+      type: 'timeSeriesChart'
+      title?: string | null
+      series: UiChartSeries[]
+      windowSecs?: number | null
+      unit?: string | null
+      yMax?: number | null
+      height?: number | null
+      areaFill?: boolean
+    }
+  | {
+      type: 'heatGrid'
+      title?: string | null
+      cells?: UiHeatCell[]
+      cellsKey?: string | null
+      metricPrefix?: string | null
+      maxValue?: number | null
+      columns?: number | null
     }
   | { type: 'divider' }
   | { type: 'empty'; title: string; icon?: string | null }

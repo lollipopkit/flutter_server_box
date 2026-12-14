@@ -482,6 +482,39 @@ sealed class PluginUiNode {
         emptyText: map['emptyText'] as String?,
         emptyIcon: map['emptyIcon'] as String?,
       ),
+      'sparkline' => PluginUiSparkline(
+        metricKey: map['metricKey'] as String?,
+        labels: _labelPairs(map['labels']),
+        windowSecs: (map['windowSecs'] as num?)?.toInt(),
+        values: _doubleList(map['values']),
+        valuesKey: map['valuesKey'] as String?,
+        tone: PluginUiTone.tryParse(map['tone']),
+        height: (map['height'] as num?)?.toDouble(),
+        label: map['label'] as String?,
+      ),
+      'timeSeriesChart' => PluginUiTimeSeriesChart(
+        title: map['title'] as String?,
+        series: [
+          for (final s in map['series'] as List<Object?>? ?? const [])
+            if (s is Map<String, Object?>) PluginUiChartSeries.fromMap(s),
+        ],
+        windowSecs: (map['windowSecs'] as num?)?.toInt(),
+        unit: map['unit'] as String?,
+        yMax: (map['yMax'] as num?)?.toDouble(),
+        height: (map['height'] as num?)?.toDouble(),
+        areaFill: map['areaFill'] as bool? ?? true,
+      ),
+      'heatGrid' => PluginUiHeatGrid(
+        title: map['title'] as String?,
+        cells: [
+          for (final c in map['cells'] as List<Object?>? ?? const [])
+            if (c is Map<String, Object?>) PluginUiHeatCell.fromMap(c),
+        ],
+        cellsKey: map['cellsKey'] as String?,
+        metricPrefix: map['metricPrefix'] as String?,
+        maxValue: (map['maxValue'] as num?)?.toDouble(),
+        columns: (map['columns'] as num?)?.toInt(),
+      ),
       'divider' => const PluginUiDivider(),
       'empty' => PluginUiEmpty(
         title: map['title'] as String? ?? '',
@@ -504,6 +537,27 @@ sealed class PluginUiNode {
     return [
       for (final item in raw)
         if (item is Map<String, Object?>) fromMap(item),
+    ];
+  }
+
+  static List<(String, String)> _labelPairs(Object? raw) {
+    if (raw is! List<Object?>) return const [];
+    final out = <(String, String)>[];
+    for (final item in raw) {
+      if (item is List<Object?> && item.length == 2) {
+        final k = item[0]?.toString() ?? '';
+        final v = item[1]?.toString() ?? '';
+        if (k.isNotEmpty) out.add((k, v));
+      }
+    }
+    return out;
+  }
+
+  static List<double> _doubleList(Object? raw) {
+    if (raw is! List<Object?>) return const [];
+    return [
+      for (final item in raw)
+        if (item is num && item.toDouble().isFinite) item.toDouble(),
     ];
   }
 }
@@ -881,6 +935,126 @@ final class PluginUiItemList extends PluginUiNode {
     this.menuActions = const [],
     this.emptyText,
     this.emptyIcon,
+  });
+}
+
+/// Single series inside [PluginUiTimeSeriesChart].
+final class PluginUiChartSeries {
+  final String label;
+  final String? metricKey;
+  final List<(String, String)> labels;
+  final List<double> values;
+  final String? valuesKey;
+  final PluginUiTone? tone;
+
+  const PluginUiChartSeries({
+    required this.label,
+    this.metricKey,
+    this.labels = const [],
+    this.values = const [],
+    this.valuesKey,
+    this.tone,
+  });
+
+  static PluginUiChartSeries fromMap(Map<String, Object?> map) =>
+      PluginUiChartSeries(
+        label: map['label'] as String? ?? '',
+        metricKey: map['metricKey'] as String?,
+        labels: PluginUiNode._labelPairs(map['labels']),
+        values: PluginUiNode._doubleList(map['values']),
+        valuesKey: map['valuesKey'] as String?,
+        tone: PluginUiTone.tryParse(map['tone']),
+      );
+}
+
+/// One cell in [PluginUiHeatGrid].
+final class PluginUiHeatCell {
+  final String label;
+  final double value;
+  final String? display;
+  final PluginUiTone? tone;
+
+  const PluginUiHeatCell({
+    required this.label,
+    required this.value,
+    this.display,
+    this.tone,
+  });
+
+  static PluginUiHeatCell fromMap(Map<String, Object?> map) {
+    final rawVal = map['value'];
+    final parsed = switch (rawVal) {
+      final num n => n.toDouble(),
+      final String s => double.tryParse(s) ?? 0.0,
+      _ => 0.0,
+    };
+    final safeVal = parsed.isFinite ? parsed.clamp(0.0, 1.0) : 0.0;
+    return PluginUiHeatCell(
+      label: map['label']?.toString() ?? '',
+      value: safeVal,
+      display: map['display']?.toString(),
+      tone: PluginUiTone.tryParse(map['tone']),
+    );
+  }
+}
+
+final class PluginUiSparkline extends PluginUiNode {
+  final String? metricKey;
+  final List<(String, String)> labels;
+  final int? windowSecs;
+  final List<double> values;
+  final String? valuesKey;
+  final PluginUiTone? tone;
+  final double? height;
+  final String? label;
+
+  const PluginUiSparkline({
+    this.metricKey,
+    this.labels = const [],
+    this.windowSecs,
+    this.values = const [],
+    this.valuesKey,
+    this.tone,
+    this.height,
+    this.label,
+  });
+}
+
+final class PluginUiTimeSeriesChart extends PluginUiNode {
+  final String? title;
+  final List<PluginUiChartSeries> series;
+  final int? windowSecs;
+  final String? unit;
+  final double? yMax;
+  final double? height;
+  final bool areaFill;
+
+  const PluginUiTimeSeriesChart({
+    this.title,
+    required this.series,
+    this.windowSecs,
+    this.unit,
+    this.yMax,
+    this.height,
+    this.areaFill = true,
+  });
+}
+
+final class PluginUiHeatGrid extends PluginUiNode {
+  final String? title;
+  final List<PluginUiHeatCell> cells;
+  final String? cellsKey;
+  final String? metricPrefix;
+  final double? maxValue;
+  final int? columns;
+
+  const PluginUiHeatGrid({
+    this.title,
+    this.cells = const [],
+    this.cellsKey,
+    this.metricPrefix,
+    this.maxValue,
+    this.columns,
   });
 }
 

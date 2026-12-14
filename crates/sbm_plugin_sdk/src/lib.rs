@@ -188,6 +188,100 @@ impl UiActionSpec {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
+/// Single series bound to a `MetricStore` key (zero-copy) or inline/store values
+/// inside [`UiNode::TimeSeriesChart`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiChartSeries {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<UiTone>,
+}
+
+impl UiChartSeries {
+    pub fn metric(label: impl Into<String>, metric_key: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            metric_key: Some(metric_key.into()),
+            labels: Vec::new(),
+            values: Vec::new(),
+            values_key: None,
+            tone: None,
+        }
+    }
+
+    pub fn inline(label: impl Into<String>, values: Vec<f64>) -> Self {
+        Self {
+            label: label.into(),
+            metric_key: None,
+            labels: Vec::new(),
+            values,
+            values_key: None,
+            tone: None,
+        }
+    }
+
+    pub fn with_label(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.labels.push((key.into(), value.into()));
+        self
+    }
+
+    pub fn with_tone(mut self, tone: UiTone) -> Self {
+        self.tone = Some(tone);
+        self
+    }
+
+    pub fn with_fallback(mut self, values: Vec<f64>) -> Self {
+        self.values = values;
+        self
+    }
+}
+
+/// One cell in [`UiNode::HeatGrid`] with normalized intensity (`0.0..=1.0`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiHeatCell {
+    pub label: String,
+    pub value: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tone: Option<UiTone>,
+}
+
+impl UiHeatCell {
+    pub fn new(label: impl Into<String>, value: f64) -> Self {
+        Self {
+            label: label.into(),
+            value,
+            display: None,
+            tone: None,
+        }
+    }
+
+    pub fn with_display(mut self, display: impl Into<String>) -> Self {
+        self.display = Some(display.into());
+        self
+    }
+
+    pub fn with_tone(mut self, tone: UiTone) -> Self {
+        self.tone = Some(tone);
+        self
+    }
+}
+
 /// Column definition for a virtualized, sortable, responsive `DataTable`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -597,6 +691,56 @@ pub enum UiNode {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         empty_icon: Option<String>,
     },
+    /// Compact inline sparkline bound to a `MetricStore` key or inline/store values.
+    Sparkline {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metric_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        labels: Vec<(String, String)>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_secs: Option<u32>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        values: Vec<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        values_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tone: Option<UiTone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+    },
+    /// Multi-series time-series chart reusing native `MetricChart` / `LineChart`.
+    TimeSeriesChart {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        series: Vec<UiChartSeries>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window_secs: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        y_max: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<f32>,
+        #[serde(default = "default_true")]
+        area_fill: bool,
+    },
+    /// Compact color-ramped grid for per-core CPU, disk mounts, or SMART health.
+    HeatGrid {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        cells: Vec<UiHeatCell>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cells_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metric_prefix: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_value: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<u8>,
+    },
     Divider,
     Empty {
         title: String,
@@ -925,6 +1069,46 @@ impl UiNode {
             disabled: false,
             disabled_key: None,
             action: Some(action),
+        }
+    }
+
+    pub fn sparkline(metric_key: impl Into<String>) -> Self {
+        Self::Sparkline {
+            metric_key: Some(metric_key.into()),
+            labels: Vec::new(),
+            window_secs: Some(300),
+            values: Vec::new(),
+            values_key: None,
+            tone: None,
+            height: None,
+            label: None,
+        }
+    }
+
+    pub fn time_series_chart(
+        title: Option<impl Into<String>>,
+        series: Vec<UiChartSeries>,
+        unit: Option<impl Into<String>>,
+    ) -> Self {
+        Self::TimeSeriesChart {
+            title: title.map(Into::into),
+            series,
+            window_secs: Some(300),
+            unit: unit.map(Into::into),
+            y_max: None,
+            height: None,
+            area_fill: true,
+        }
+    }
+
+    pub fn heat_grid(title: Option<impl Into<String>>, cells: Vec<UiHeatCell>) -> Self {
+        Self::HeatGrid {
+            title: title.map(Into::into),
+            cells,
+            cells_key: None,
+            metric_prefix: None,
+            max_value: None,
+            columns: None,
         }
     }
 }

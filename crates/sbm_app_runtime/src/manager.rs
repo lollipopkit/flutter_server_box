@@ -991,6 +991,15 @@ impl PluginManager {
         st.plugins.contains_key(id) || st.unresolved.contains_key(id)
     }
 
+    /// Returns whether [id] currently holds [permission] as an approved,
+    /// manifest-declared permission.
+    pub fn has_approved_permission(&self, id: &str, permission: &str) -> bool {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.plugins
+            .get(id)
+            .is_some_and(|p| p.effective_permissions().iter().any(|x| x == permission))
+    }
+
     /// Evicts idle resident Wasmtime Stores older than [max_age] across all
     /// loaded plugins (or all idle Stores when `max_age` is zero).
     pub fn trim_idle_instances(&self, max_age: std::time::Duration) -> usize {

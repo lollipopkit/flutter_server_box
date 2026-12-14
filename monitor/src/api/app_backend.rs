@@ -221,6 +221,7 @@ pub async fn ui(
     if sudo {
         record(&req, &state, format!("app {} ui.{} as root", id.as_str(), body.function)).await;
     }
+    let has_status = ctx.has_status_access();
     match backend.invoke(Kind::Ui, &body.function, &body.args, ctx).await {
         Ok(value) => match body.function.as_str() {
             "spec" => {
@@ -229,7 +230,16 @@ pub async fn ui(
                     other => sbm_app_runtime::ui::parse_ui_spec(other),
                 };
                 match parsed {
-                    Ok(spec) => Ok(HttpResponse::Ok().json(&json!({ "spec": spec }))),
+                    Ok(spec) => {
+                        if let Err(msg) = sbm_app_runtime::ui::validate_spec_metric_permissions(
+                            &spec,
+                            &id,
+                            has_status,
+                        ) {
+                            return Ok(refusal(403, "permissionDenied", msg));
+                        }
+                        Ok(HttpResponse::Ok().json(&json!({ "spec": spec })))
+                    }
                     Err(e) => Ok(refusal(422, "invalidUiTree", e)),
                 }
             }
@@ -249,7 +259,16 @@ pub async fn ui(
                     other => sbm_app_runtime::ui::parse_ui_tree(other),
                 };
                 match parsed {
-                    Ok(node) => Ok(HttpResponse::Ok().json(&json!({ "node": node }))),
+                    Ok(node) => {
+                        if let Err(msg) = sbm_app_runtime::ui::validate_tree_metric_permissions(
+                            &node,
+                            &id,
+                            has_status,
+                        ) {
+                            return Ok(refusal(403, "permissionDenied", msg));
+                        }
+                        Ok(HttpResponse::Ok().json(&json!({ "node": node })))
+                    }
                     Err(e) => Ok(refusal(422, "invalidUiTree", e)),
                 }
             }

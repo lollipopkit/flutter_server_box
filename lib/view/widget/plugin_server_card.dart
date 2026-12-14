@@ -252,6 +252,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
             root: node,
             busy: _loading,
             compact: true,
+            serverId: widget.serverId,
             onAction: _onAction,
           ),
       ],
