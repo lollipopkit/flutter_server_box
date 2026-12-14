@@ -19,8 +19,8 @@ use exports::example::native_demo::ui::Guest as UiGuest;
 use sbm::app::host;
 use sbm::app::types::Error;
 use sbm_plugin_sdk::{
-    UiActionResult, UiActionSpec, UiConfirmSpec, UiDataColumn, UiDerived, UiDerivedOp, UiNode,
-    UiOption, UiSheetSpec, UiSpec, UiTone,
+    UiActionResult, UiActionSpec, UiChartSeries, UiConfirmSpec, UiDataColumn, UiDerived,
+    UiDerivedOp, UiHeatCell, UiNode, UiOption, UiSheetSpec, UiSpec, UiTone,
 };
 use serde_json::{Value, json};
 
@@ -116,6 +116,16 @@ fn build_reactive_spec() -> Result<String, Error> {
                     vec![
                         UiNode::kv_bound("Host", "hostName", true),
                         UiNode::kv_bound("Uptime", "uptime", true),
+                        UiNode::Sparkline {
+                            metric_key: Some("core.cpu.total".into()),
+                            labels: vec![],
+                            window_secs: Some(300),
+                            values: vec![14.0, 22.0, 19.5, 31.0, cpu_num.clamp(0.0, 100.0)],
+                            values_key: None,
+                            tone: Some(UiTone::Primary),
+                            height: Some(28.0),
+                            label: Some("CPU Trend".into()),
+                        },
                         UiNode::Divider,
                         UiNode::Input {
                             id: "note".into(),
@@ -157,6 +167,28 @@ fn build_reactive_spec() -> Result<String, Error> {
                 otherwise: vec![UiNode::column(
                     10.0,
                     vec![
+                        UiNode::TimeSeriesChart {
+                            title: Some("CPU Usage (%)".into()),
+                            series: vec![UiChartSeries::metric("CPU", "core.cpu.total")
+                                .with_tone(UiTone::Primary)
+                                .with_fallback(vec![12.0, 18.5, 25.0, cpu_num.clamp(0.0, 100.0)])],
+                            window_secs: Some(300),
+                            unit: Some("%".into()),
+                            y_max: Some(100.0),
+                            height: Some(150.0),
+                            area_fill: true,
+                        },
+                        UiNode::HeatGrid {
+                            title: Some("Storage Utilization".into()),
+                            cells: vec![
+                                UiHeatCell::new("/", 0.42).with_display("42%"),
+                                UiHeatCell::new("/var", 0.68).with_display("68%"),
+                            ],
+                            cells_key: None,
+                            metric_prefix: Some("core.disk.usage".into()),
+                            max_value: Some(1.0),
+                            columns: Some(3),
+                        },
                         UiNode::search_bar("search", "query", "Filter metrics (0ms local)"),
                         UiNode::DataTable {
                             id: "metrics_table".into(),

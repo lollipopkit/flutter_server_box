@@ -247,6 +247,12 @@ impl Ctx {
         self
     }
 
+    /// Whether this invocation has both approved `status` permission and an
+    /// allowed transport link to read host-wide `core.*` / cross-plugin metrics.
+    pub fn has_status_access(&self) -> bool {
+        self.grant.permissions.iter().any(|p| p == "status") && self.grant.reach.is_ok()
+    }
+
     fn script_timeout(&self) -> Duration {
         if let Some(cap) = self.script_cap {
             return cap;

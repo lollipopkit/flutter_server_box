@@ -63,13 +63,23 @@
     return PAD.top + plotH - (Math.min(Math.max(v, 0), effectiveMax) / effectiveMax) * plotH
   }
 
-  /// Each unbroken run of values: its line, and the area under it down to
-  /// the axis (the design system shades it at 8%).
-  function segments(values: (number | null)[]): { line: string; area: string }[] {
-    const result: { line: string; area: string }[] = []
+  /// Each unbroken run of values: its line, its area under it down to the
+  /// axis (the design system shades it at 8%), and isolated single-point runs
+  /// so staggered multi-series charts never vanish.
+  function segments(values: (number | null)[]): {
+    line: string
+    area: string
+    solo?: { x: number; y: number }
+  }[] {
+    const result: { line: string; area: string; solo?: { x: number; y: number } }[] = []
     let current: { x: number; y: number }[] = []
     const flush = () => {
       if (current.length === 0) return
+      if (current.length === 1) {
+        result.push({ line: '', area: '', solo: current[0] })
+        current = []
+        return
+      }
       const line = current.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
       const base = (PAD.top + plotH).toFixed(1)
       const area = `${current[0].x.toFixed(1)},${base} ${line} ${current[current.length - 1].x.toFixed(1)},${base}`
@@ -158,7 +168,7 @@
 <Card variant="raised" padding="15px 17px">
   <div class="mb-[13px] flex flex-wrap items-center gap-x-[13px] gap-y-[5px]">
     {#if title}<h3 class="text-[15px] font-semibold">{title}</h3>{/if}
-    {#each series as s (s.label)}
+    {#each series as s, si (`${si}:${s.label}`)}
       <span class="inline-flex items-center gap-[5px] text-[12px] text-(--text-secondary)">
         <i class="h-[7px] w-[7px] rounded-full" style:background={s.color}></i>
         {s.label}
@@ -210,17 +220,21 @@
           </text>
         {/each}
 
-        {#each series as s (s.label)}
-          {#each segments(s.values) as segment, i (`${s.label}-${i}`)}
-            <polygon points={segment.area} fill={s.color} opacity="0.08" />
-            <polyline
-              points={segment.line}
-              fill="none"
-              stroke={s.color}
-              stroke-width="2"
-              stroke-linejoin="round"
-              vector-effect="non-scaling-stroke"
-            />
+        {#each series as s, si (`${si}:${s.label}`)}
+          {#each segments(s.values) as segment, i (`${si}-${s.label}-${i}`)}
+            {#if segment.solo}
+              <circle cx={segment.solo.x} cy={segment.solo.y} r="2.5" fill={s.color} />
+            {:else}
+              <polygon points={segment.area} fill={s.color} opacity="0.08" />
+              <polyline
+                points={segment.line}
+                fill="none"
+                stroke={s.color}
+                stroke-width="2"
+                stroke-linejoin="round"
+                vector-effect="non-scaling-stroke"
+              />
+            {/if}
           {/each}
         {/each}
 
@@ -252,7 +266,7 @@
               <thead class="sticky top-0 bg-(--surface-raised)">
                 <tr>
                   <th scope="col" class="py-[3px] pr-[13px] text-left font-semibold text-(--text-secondary)">{$LL.chartTime()}</th>
-                  {#each series as s (s.label)}
+                  {#each series as s, si (`${si}:${s.label}`)}
                     <th scope="col" class="py-[3px] pl-[13px] text-right font-semibold text-(--text-secondary)">{s.label}</th>
                   {/each}
                 </tr>
@@ -261,7 +275,7 @@
                 {#each labels as ts, i (i)}
                   <tr class="border-t border-(--border-hairline)">
                     <th scope="row" class="py-[3px] pr-[13px] text-left font-normal">{fmtAxisTime(ts)}</th>
-                    {#each series as s (s.label)}
+                    {#each series as s, si (`${si}:${s.label}`)}
                       <td class="py-[3px] pl-[13px] text-right">{valueAt(s, i)}</td>
                     {/each}
                   </tr>

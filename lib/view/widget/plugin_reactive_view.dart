@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugin_store.dart';
 import 'package:server_box/view/widget/group_title.dart';
+import 'package:server_box/view/widget/plugin_charts.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 import 'package:server_box/view/widget/search_pill.dart';
@@ -96,6 +97,7 @@ typedef PluginRunJobExecutor =
 class PluginReactiveView extends ConsumerStatefulWidget {
   final String sessionId;
   final PluginUiSpec spec;
+  final String? serverId;
   final PluginRemoteActionExecutor onRemoteAction;
   final PluginRunJobExecutor? onRunJob;
   final PluginReactiveController? controller;
@@ -105,6 +107,7 @@ class PluginReactiveView extends ConsumerStatefulWidget {
     super.key,
     required this.sessionId,
     required this.spec,
+    this.serverId,
     required this.onRemoteAction,
     this.onRunJob,
     this.controller,
@@ -455,11 +458,14 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
             _sheetStack.add((token: token, ctx: sheetCtx));
           }
           return SingleChildScrollView(
-            child: _ReactiveNode(
-              sessionId: sid,
-              node: sheet.body,
-              userBusy: _userBusy,
-              dispatch: _dispatch,
+            child: _PluginTargetScope(
+              serverId: widget.serverId,
+              child: _ReactiveNode(
+                sessionId: sid,
+                node: sheet.body,
+                userBusy: _userBusy,
+                dispatch: _dispatch,
+              ),
             ),
           );
         },
@@ -494,16 +500,19 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
         MaterialPageRoute<void>(
           builder: (_) => Scaffold(
             appBar: CustomAppBar(title: Text(title)),
-            body: ListView(
-              padding: const EdgeInsets.all(13),
-              children: [
-                _ReactiveNode(
-                  sessionId: sid,
-                  node: page.body,
-                  userBusy: _userBusy,
-                  dispatch: _dispatch,
-                ),
-              ],
+            body: _PluginTargetScope(
+              serverId: widget.serverId,
+              child: ListView(
+                padding: const EdgeInsets.all(13),
+                children: [
+                  _ReactiveNode(
+                    sessionId: sid,
+                    node: page.body,
+                    userBusy: _userBusy,
+                    dispatch: _dispatch,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -515,13 +524,30 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
 
   @override
   Widget build(BuildContext context) {
-    return _ReactiveNode(
-      sessionId: widget.sessionId,
-      node: widget.spec.root,
-      userBusy: _userBusy,
-      dispatch: _dispatch,
+    return _PluginTargetScope(
+      serverId: widget.serverId,
+      child: _ReactiveNode(
+        sessionId: widget.sessionId,
+        node: widget.spec.root,
+        userBusy: _userBusy,
+        dispatch: _dispatch,
+      ),
     );
   }
+}
+
+final class _PluginTargetScope extends InheritedWidget {
+  final String? serverId;
+
+  const _PluginTargetScope({required this.serverId, required super.child});
+
+  static String? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_PluginTargetScope>()
+      ?.serverId;
+
+  @override
+  bool updateShouldNotify(_PluginTargetScope oldWidget) =>
+      serverId != oldWidget.serverId;
 }
 
 /// Stateless template dispatcher. Only leaf widgets that bind to a store/derived
@@ -795,6 +821,18 @@ final class _ReactiveNode extends StatelessWidget {
       userBusy: userBusy,
       dispatch: dispatch,
     ),
+    final PluginUiSparkline n => _BoundSparkline(
+      sessionId: sessionId,
+      node: n,
+    ),
+    final PluginUiTimeSeriesChart n => _BoundTimeSeriesChart(
+      sessionId: sessionId,
+      node: n,
+    ),
+    final PluginUiHeatGrid n => _BoundHeatGrid(
+      sessionId: sessionId,
+      node: n,
+    ),
     PluginUiDivider() => Divider(
       height: Hairline.thickness,
       thickness: Hairline.thickness,
@@ -815,7 +853,102 @@ bool _rowShouldExpand(PluginUiNode node) =>
     node is PluginUiInput ||
     node is PluginUiSearchBar ||
     node is PluginUiSelect ||
-    node is PluginUiProgress;
+    node is PluginUiProgress ||
+    node is PluginUiSparkline;
+
+List<double>? _parseNumericList(Object? raw) {
+  if (raw is! List<Object?>) return null;
+  final out = <double>[];
+  for (final item in raw) {
+    if (item is num && item.toDouble().isFinite) {
+      out.add(item.toDouble());
+    }
+  }
+  if (out.length > 300) {
+    return out.sublist(out.length - 300);
+  }
+  return out;
+}
+
+final class _BoundSparkline extends ConsumerWidget {
+  final String sessionId;
+  final PluginUiSparkline node;
+
+  const _BoundSparkline({required this.sessionId, required this.node});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final storeVals = node.valuesKey != null
+        ? _parseNumericList(
+            ref.watch(pluginValueProvider((sessionId, node.valuesKey!))).value,
+          )
+        : null;
+    return PluginSparklineWidget(
+      node: node,
+      serverId: _PluginTargetScope.maybeOf(context),
+      storeValues: storeVals,
+    );
+  }
+}
+
+final class _BoundTimeSeriesChart extends ConsumerWidget {
+  final String sessionId;
+  final PluginUiTimeSeriesChart node;
+
+  const _BoundTimeSeriesChart({required this.sessionId, required this.node});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final storeSeries = <List<double>?>[
+      for (final s in node.series)
+        s.valuesKey != null
+            ? _parseNumericList(
+                ref.watch(pluginValueProvider((sessionId, s.valuesKey!))).value,
+              )
+            : null,
+    ];
+    return PluginTimeSeriesChartWidget(
+      node: node,
+      serverId: _PluginTargetScope.maybeOf(context),
+      storeSeriesValues: storeSeries,
+    );
+  }
+}
+
+final class _BoundHeatGrid extends ConsumerWidget {
+  final String sessionId;
+  final PluginUiHeatGrid node;
+
+  const _BoundHeatGrid({required this.sessionId, required this.node});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    List<PluginUiHeatCell>? storeCells;
+    if (node.cellsKey != null) {
+      final raw = ref
+          .watch(pluginValueProvider((sessionId, node.cellsKey!)))
+          .value;
+      if (raw is List<Object?>) {
+        final parsed = <PluginUiHeatCell>[];
+        for (final item in raw) {
+          if (parsed.length >= 256) break;
+          if (item is Map) {
+            final normalized = <String, Object?>{
+              for (final e in item.entries) e.key.toString(): e.value,
+            };
+            parsed.add(PluginUiHeatCell.fromMap(normalized));
+          }
+        }
+        storeCells = parsed;
+      }
+    }
+    return PluginHeatGridWidget(
+      node: node,
+      serverId: _PluginTargetScope.maybeOf(context),
+      storeCells: storeCells,
+    );
+  }
+}
 
 bool _isTruthyValue(Object? v) => switch (v) {
   null => false,

@@ -113,6 +113,10 @@ class MetricChartSpec {
   /// Whether the newest sample point draws a crisp terminal dot.
   final bool showEndDot;
 
+  /// Optional explicit upper bound for the Y axis; falls back to `100` for
+  /// percentage charts and auto-scales otherwise.
+  final double? yMax;
+
   const MetricChartSpec({
     required this.series,
     required this.format,
@@ -125,19 +129,12 @@ class MetricChartSpec {
     this.axis = 1,
     this.areaFill = true,
     this.showEndDot = false,
+    this.yMax,
   });
 
   bool get hasData => series.any((s) => s.hasSpots);
 
-  /// The most a value can be, which the axis does not go past: 100 for a
-  /// share, which is what every reading written by [ReadingFmt.pct] is (CPU,
-  /// memory, swap, disk, GPU, battery, a guest's CPU and memory). A GPU held
-  /// at 100% drew an axis to 105%, a value no reading can have.
-  ///
-  /// Null for a rate or a temperature, which have no top. A reading that can
-  /// pass 100% — a container's CPU across cores — needs a formatter of its
-  /// own rather than this one.
-  double? get ceiling => format == ReadingFmt.pct ? 100 : null;
+  double? get ceiling => yMax ?? (format == ReadingFmt.pct ? 100 : null);
 }
 
 /// One chart plus the legend line carrying each series' latest value —
@@ -429,35 +426,49 @@ class HistorySeries {
   }
 
   final raw = (hi - lo) / targetTicks;
+  final fallbackTop = ceiling ?? 100.0;
+  if (!lo.isFinite || !hi.isFinite || !raw.isFinite || raw <= 0) {
+    return (bottom: 0, top: fallbackTop, interval: fallbackTop / 4);
+  }
 
   double interval;
   if (binary) {
     var unit = 1.0;
-    while (unit * 1024 <= raw) {
+    while ((unit * 1024).isFinite && unit * 1024 <= raw) {
       unit *= 1024;
     }
     const steps = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
     final norm = raw / unit;
     interval = steps.firstWhere((s) => s >= norm, orElse: () => 1024) * unit;
   } else {
-    final mag = math.pow(10, (math.log(raw) / math.ln10).floor()).toDouble();
+    final exp = (math.log(raw) / math.ln10).floorToDouble();
+    final mag = math.pow(10, exp).toDouble();
+    if (!mag.isFinite || mag <= 0) {
+      return (bottom: 0, top: fallbackTop, interval: fallbackTop / 4);
+    }
     const steps = [1.0, 2.0, 2.5, 5.0, 10.0];
     final norm = raw / mag;
     interval = steps.firstWhere((s) => s >= norm, orElse: () => 10.0) * mag;
   }
   if (interval < minInterval) interval = minInterval;
+  if (!interval.isFinite || interval <= 0) {
+    return (bottom: 0, top: fallbackTop, interval: fallbackTop / 4);
+  }
 
   // Snap outwards to whole intervals, which is also where the margin around
   // the data comes from. Data that never went negative doesn't get a negative
   // axis: an idle interface reading "-2 B/s" is not a smaller number, it's an
   // impossible one.
-  var bottom = (lo / interval).floor() * interval;
+  var bottom = (lo / interval).floorToDouble() * interval;
   if (minData >= 0 && bottom < 0) bottom = 0;
-  var top = (hi / interval).ceil() * interval;
+  var top = (hi / interval).ceilToDouble() * interval;
   // The same for the top, when the readings have one: a share held at 100%
   // is drawn against an axis ending there, not at 105%.
   if (ceiling != null && maxData <= ceiling && top > ceiling) top = ceiling;
   if (top <= bottom) top = bottom + interval;
+  if (!bottom.isFinite || !top.isFinite || !interval.isFinite || interval <= 0) {
+    return (bottom: 0, top: fallbackTop, interval: fallbackTop / 4);
+  }
   return (bottom: bottom, top: top, interval: interval);
 }
 
@@ -468,8 +479,17 @@ double axisWidth(
   double interval,
   String Function(double) format,
 ) {
+  if (!bottom.isFinite || !top.isFinite || !interval.isFinite || interval <= 0) {
+    return 44.0;
+  }
   var longest = 0;
-  for (var v = bottom; v <= top + interval / 2; v += interval) {
+  var ticks = 0;
+  for (
+    var v = bottom;
+    v <= top + interval / 2 && ticks < 32;
+    v += interval, ticks++
+  ) {
+    if (!v.isFinite) break;
     final len = format(v).length;
     if (len > longest) longest = len;
   }

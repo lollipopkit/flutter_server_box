@@ -18,7 +18,8 @@ use sbm_app_runtime::runtime::{
 };
 use sbm_app_runtime::ui::{
     parse_ui_action_result, parse_ui_action_result_str, parse_ui_spec, parse_ui_spec_str,
-    parse_ui_tree, parse_ui_tree_str,
+    parse_ui_tree, parse_ui_tree_str, validate_spec_metric_permissions,
+    validate_tree_metric_permissions,
 };
 use tokio::sync::{broadcast, watch, Mutex};
 
@@ -712,6 +713,7 @@ async fn invoke_inner(
             other => other.into(),
         })?;
     if req.kind == PluginExportKind::Ui {
+        let has_status = mgr.has_approved_permission(&req.plugin_id, "status");
         let canonical = match req.method.as_str() {
             "spec" => {
                 let spec = match &val {
@@ -719,6 +721,8 @@ async fn invoke_inner(
                     other => parse_ui_spec(other),
                 }
                 .map_err(|detail| PluginBridgeError::InvalidUiTree { detail })?;
+                validate_spec_metric_permissions(&spec, &req.plugin_id, has_status)
+                    .map_err(|_| PluginBridgeError::PermissionDenied { permission: "status".into() })?;
                 serde_json::to_string(&spec)
                     .map_err(|e| PluginBridgeError::InvalidUiTree { detail: e.to_string() })?
             }
@@ -737,6 +741,8 @@ async fn invoke_inner(
                     other => parse_ui_tree(other),
                 }
                 .map_err(|detail| PluginBridgeError::InvalidUiTree { detail })?;
+                validate_tree_metric_permissions(&tree, &req.plugin_id, has_status)
+                    .map_err(|_| PluginBridgeError::PermissionDenied { permission: "status".into() })?;
                 serde_json::to_string(&tree)
                     .map_err(|e| PluginBridgeError::InvalidUiTree { detail: e.to_string() })?
             }

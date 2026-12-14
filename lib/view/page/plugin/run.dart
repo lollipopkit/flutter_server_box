@@ -1037,6 +1037,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
             PluginReactiveView(
               sessionId: '${_reactiveSessionBase}_${_serverId ?? ''}',
               spec: currentSpec,
+              serverId: _serverId,
               controller: _reactiveController,
               onRunJob: (method, args, title) => showPluginJobSheet(
                 context,
@@ -1059,6 +1060,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
             PluginUiView(
               root: currentTree,
               busy: _loadingUi,
+              serverId: _serverId,
               onAction: (id, payload) => _onUiAction(plugin, id, payload),
             ),
         ] else if (plugin.hasWebUi)

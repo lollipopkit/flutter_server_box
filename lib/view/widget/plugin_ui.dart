@@ -3,6 +3,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/view/widget/group_title.dart';
+import 'package:server_box/view/widget/plugin_charts.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 
 /// Deduplicates plugin-provided option lists by value (first wins) so widgets
@@ -152,12 +153,17 @@ class PluginUiView extends StatefulWidget {
   /// cards, and keeps text non-selectable so parent card taps pass through.
   final bool compact;
 
+  /// Optional target server ID used by zero-copy chart primitives
+  /// (`Sparkline`, `TimeSeriesChart`, `HeatGrid`) to read `MetricStore`.
+  final String? serverId;
+
   const PluginUiView({
     super.key,
     required this.root,
     this.onAction,
     this.busy = false,
     this.compact = false,
+    this.serverId,
   });
 
   @override
@@ -883,6 +889,21 @@ class _PluginUiViewState extends State<PluginUiView> {
         return CardX(child: tile);
       }(),
     PluginUiItemList() => const SizedBox.shrink(),
+    final PluginUiSparkline n => PluginSparklineWidget(
+      node: n,
+      serverId: widget.serverId,
+      compact: widget.compact,
+    ),
+    final PluginUiTimeSeriesChart n => PluginTimeSeriesChartWidget(
+      node: n,
+      serverId: widget.serverId,
+      compact: widget.compact,
+    ),
+    final PluginUiHeatGrid n => PluginHeatGridWidget(
+      node: n,
+      serverId: widget.serverId,
+      compact: widget.compact,
+    ),
     PluginUiDivider() => Divider(
       height: Hairline.thickness,
       thickness: Hairline.thickness,

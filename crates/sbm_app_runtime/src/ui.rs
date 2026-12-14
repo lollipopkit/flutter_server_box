@@ -24,6 +24,11 @@ pub const MAX_TABLE_ROWS: usize = 200;
 pub const MAX_DATA_ROWS: usize = 2000;
 pub const MAX_OPTIONS: usize = 64;
 pub const MAX_GRID_COLS: u8 = 6;
+pub const MAX_HEAT_GRID_COLS: u8 = 8;
+pub const MAX_CHART_SERIES: usize = 6;
+pub const MAX_INLINE_CHART_POINTS: usize = 300;
+pub const MAX_HEAT_CELLS: usize = 256;
+pub const MAX_CHART_LABELS: usize = 8;
 pub const MAX_SPACING: f32 = 64.0;
 pub const MAX_STORE_KEYS: usize = 64;
 pub const MAX_DERIVED_NODES: usize = 32;
@@ -193,6 +198,86 @@ pub fn validate_tree(root: &UiNode) -> Result<usize, String> {
     };
     validate_node(root, 0, &mut state)?;
     Ok(state.nodes)
+}
+
+/// Enforces `sbm:app/metrics` namespace isolation on declarative UI metric
+/// bindings (`Sparkline`, `TimeSeriesChart`, `HeatGrid`) so unprivileged
+/// plugins cannot use host UI widgets to read `core.*` or other plugins' metrics.
+pub fn validate_tree_metric_permissions(
+    root: &UiNode,
+    plugin_id: &str,
+    has_status_permission: bool,
+) -> Result<(), String> {
+    if has_status_permission {
+        return Ok(());
+    }
+    let own_prefix = format!("plugin.{plugin_id}.");
+    check_node_metric_permissions(root, &own_prefix)
+}
+
+/// Enforces `sbm:app/metrics` namespace isolation across a reactive [`UiSpec`]
+/// (`root`, `sheets`, and `pages`).
+pub fn validate_spec_metric_permissions(
+    spec: &UiSpec,
+    plugin_id: &str,
+    has_status_permission: bool,
+) -> Result<(), String> {
+    if has_status_permission {
+        return Ok(());
+    }
+    let own_prefix = format!("plugin.{plugin_id}.");
+    check_node_metric_permissions(&spec.root, &own_prefix)?;
+    for sheet in spec.sheets.values() {
+        check_node_metric_permissions(&sheet.body, &own_prefix)?;
+    }
+    for page in spec.pages.values() {
+        check_node_metric_permissions(&page.body, &own_prefix)?;
+    }
+    Ok(())
+}
+
+fn check_node_metric_permissions(node: &UiNode, own_prefix: &str) -> Result<(), String> {
+    match node {
+        UiNode::Column { children, .. }
+        | UiNode::Row { children, .. }
+        | UiNode::Grid { children, .. }
+        | UiNode::Card { children, .. }
+        | UiNode::SettingsGroup { children, .. }
+        | UiNode::Expand { children, .. } => {
+            for child in children {
+                check_node_metric_permissions(child, own_prefix)?;
+            }
+        }
+        UiNode::Cond { then, otherwise, .. } => {
+            for child in then {
+                check_node_metric_permissions(child, own_prefix)?;
+            }
+            for child in otherwise {
+                check_node_metric_permissions(child, own_prefix)?;
+            }
+        }
+        UiNode::Sparkline { metric_key: Some(k), .. } => {
+            if !k.starts_with(own_prefix) {
+                return Err(format!("sparkline metricKey `{k}` requires `status` permission"));
+            }
+        }
+        UiNode::TimeSeriesChart { series, .. } => {
+            for s in series {
+                if let Some(ref k) = s.metric_key
+                    && !k.starts_with(own_prefix)
+                {
+                    return Err(format!("timeSeriesChart metricKey `{k}` requires `status` permission"));
+                }
+            }
+        }
+        UiNode::HeatGrid { metric_prefix: Some(p), .. } => {
+            if !p.starts_with(own_prefix) {
+                return Err(format!("heatGrid metricPrefix `{p}` requires `status` permission"));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn validate_action<'a>(action: &'a UiActionSpec, state: &mut ValidationState<'a>) -> Result<(), String> {
@@ -665,11 +750,192 @@ fn validate_node<'a>(node: &'a UiNode, depth: usize, state: &mut ValidationState
                 validate_action(&item.action, state)?;
             }
         }
+        UiNode::Sparkline {
+            metric_key,
+            labels,
+            values,
+            values_key,
+            height,
+            label,
+            ..
+        } => {
+            if let Some(k) = metric_key {
+                validate_metric_key(k, "sparkline.metricKey")?;
+                state.account_text(k)?;
+            }
+            validate_metric_labels(labels, state)?;
+            if values.len() > MAX_INLINE_CHART_POINTS {
+                return Err(format!(
+                    "sparkline values exceed max {MAX_INLINE_CHART_POINTS}"
+                ));
+            }
+            for &v in values {
+                if !v.is_finite() {
+                    return Err("sparkline values must be finite".into());
+                }
+            }
+            state.account_opt_ident("sparkline.valuesKey", values_key)?;
+            if let Some(h) = height
+                && (!h.is_finite() || !(12.0..=120.0).contains(h))
+            {
+                return Err("sparkline height must be finite and within 12..=120".into());
+            }
+            state.account_opt(label)?;
+        }
+        UiNode::TimeSeriesChart {
+            title,
+            series,
+            unit,
+            y_max,
+            height,
+            ..
+        } => {
+            if series.is_empty() || series.len() > MAX_CHART_SERIES {
+                return Err(format!(
+                    "timeSeriesChart series count must be 1..={MAX_CHART_SERIES}"
+                ));
+            }
+            state.account_opt(title)?;
+            if let Some(u) = unit {
+                if u.len() > 32 {
+                    return Err("timeSeriesChart unit too long".into());
+                }
+                state.account_text(u)?;
+            }
+            if let Some(max) = y_max
+                && (!max.is_finite() || *max <= 0.0)
+            {
+                return Err("timeSeriesChart yMax must be finite and > 0".into());
+            }
+            if let Some(h) = height
+                && (!h.is_finite() || !(80.0..=360.0).contains(h))
+            {
+                return Err("timeSeriesChart height must be finite and within 80..=360".into());
+            }
+            let mut seen_labels = HashSet::with_capacity(series.len());
+            for s in series {
+                if s.label.trim().is_empty() {
+                    return Err("timeSeriesChart series label must not be empty".into());
+                }
+                if !seen_labels.insert(s.label.as_str()) {
+                    return Err(format!("duplicate timeSeriesChart series label: {}", s.label));
+                }
+                state.account_text(&s.label)?;
+                if let Some(ref k) = s.metric_key {
+                    validate_metric_key(k, "timeSeriesChart.series.metricKey")?;
+                    state.account_text(k)?;
+                }
+                validate_metric_labels(&s.labels, state)?;
+                if s.values.len() > MAX_INLINE_CHART_POINTS {
+                    return Err(format!(
+                        "timeSeriesChart series values exceed max {MAX_INLINE_CHART_POINTS}"
+                    ));
+                }
+                for &v in &s.values {
+                    if !v.is_finite() {
+                        return Err("timeSeriesChart series values must be finite".into());
+                    }
+                }
+                state.account_opt_ident("timeSeriesChart.series.valuesKey", &s.values_key)?;
+            }
+        }
+        UiNode::HeatGrid {
+            title,
+            cells,
+            cells_key,
+            metric_prefix,
+            max_value,
+            columns,
+        } => {
+            state.account_opt(title)?;
+            if cells.len() > MAX_HEAT_CELLS {
+                return Err(format!("heatGrid cells exceed max {MAX_HEAT_CELLS}"));
+            }
+            for cell in cells {
+                if !cell.value.is_finite() || !(0.0..=1.0).contains(&cell.value) {
+                    return Err("heatGrid cell value must be finite and within 0.0..=1.0".into());
+                }
+                state.account_text(&cell.label)?;
+                state.account_opt(&cell.display)?;
+            }
+            state.account_opt_ident("heatGrid.cellsKey", cells_key)?;
+            if let Some(p) = metric_prefix {
+                if p.is_empty()
+                    || p.len() > 128
+                    || p.starts_with('.')
+                    || p.contains("..")
+                    || !p.bytes().all(|b| {
+                        b.is_ascii_lowercase()
+                            || b.is_ascii_digit()
+                            || matches!(b, b'.' | b'_' | b'-')
+                    })
+                {
+                    return Err(format!("invalid heatGrid.metricPrefix: {p}"));
+                }
+                state.account_text(p)?;
+            }
+            if let Some(max) = max_value
+                && (!max.is_finite() || *max <= 0.0)
+            {
+                return Err("heatGrid maxValue must be finite and > 0".into());
+            }
+            if let Some(cols) = columns
+                && (*cols == 0 || *cols > MAX_HEAT_GRID_COLS)
+            {
+                return Err(format!(
+                    "heatGrid columns must be 1..={MAX_HEAT_GRID_COLS}"
+                ));
+            }
+        }
         UiNode::Divider => {}
         UiNode::Empty { title, icon } => {
             state.account_text(title)?;
             state.account_opt(icon)?;
         }
+    }
+    Ok(())
+}
+
+fn validate_metric_key(key: &str, field: &str) -> Result<(), String> {
+    if key.is_empty()
+        || key.len() > 128
+        || key.starts_with('.')
+        || key.ends_with('.')
+        || key.contains("..")
+        || !key.bytes().all(|b| {
+            b.is_ascii_lowercase()
+                || b.is_ascii_digit()
+                || matches!(b, b'.' | b'_' | b'-')
+        })
+    {
+        return Err(format!("invalid {field}: {key}"));
+    }
+    Ok(())
+}
+
+fn validate_metric_labels<'a>(
+    labels: &'a [(String, String)],
+    state: &mut ValidationState<'a>,
+) -> Result<(), String> {
+    if labels.len() > MAX_CHART_LABELS {
+        return Err(format!("metric labels exceed max {MAX_CHART_LABELS}"));
+    }
+    let mut seen = HashSet::with_capacity(labels.len());
+    for (k, v) in labels {
+        if k.is_empty()
+            || k.len() > 64
+            || v.len() > 64
+            || !k.bytes().all(|b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-')
+            })
+        {
+            return Err(format!("invalid metric label: {k}={v}"));
+        }
+        if !seen.insert(k.as_str()) {
+            return Err(format!("duplicate metric label key: {k}"));
+        }
+        state.account_text(k)?;
+        state.account_text(v)?;
     }
     Ok(())
 }
@@ -1252,5 +1518,82 @@ mod tests {
 
         // Invalid ident in valueKey rejected.
         assert!(parse_ui_tree(&json!({ "type": "text", "textKey": "bad key!" })).is_err());
+    }
+
+    #[test]
+    fn validates_chart_and_heatgrid_primitives() {
+        let tree = UiNode::column(
+            12.0,
+            vec![
+                UiNode::Sparkline {
+                    metric_key: Some("core.cpu.total".into()),
+                    labels: vec![],
+                    window_secs: Some(300),
+                    values: vec![12.0, 24.5, 31.0],
+                    values_key: None,
+                    tone: Some(UiTone::Primary),
+                    height: Some(28.0),
+                    label: Some("CPU".into()),
+                },
+                UiNode::time_series_chart(
+                    Some("Throughput"),
+                    vec![
+                        UiChartSeries::metric("RX", "core.net.rx_bps").with_tone(UiTone::Primary),
+                        UiChartSeries::metric("TX", "core.net.tx_bps").with_tone(UiTone::Info),
+                    ],
+                    Some("B/s"),
+                ),
+                UiNode::HeatGrid {
+                    title: Some("Disks".into()),
+                    cells: vec![UiHeatCell::new("/", 0.45).with_display("45%")],
+                    cells_key: None,
+                    metric_prefix: Some("core.disk.usage".into()),
+                    max_value: Some(1.0),
+                    columns: Some(4),
+                },
+            ],
+        );
+        let raw = serde_json::to_string(&tree).unwrap();
+        let parsed = parse_ui_tree_str(&raw).unwrap();
+        assert_eq!(parsed, tree);
+
+        // Reject invalid bounds: empty series, >6 series, bad height, out-of-range heat cell.
+        assert!(parse_ui_tree(&json!({ "type": "timeSeriesChart", "series": [] })).is_err());
+        assert!(parse_ui_tree(&json!({ "type": "sparkline", "height": 500 })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "heatGrid",
+            "cells": [{ "label": "c0", "value": 1.5 }]
+        })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "sparkline",
+            "metricKey": "BAD KEY!"
+        })).is_err());
+        // Reject duplicate or empty series labels.
+        assert!(parse_ui_tree(&json!({
+            "type": "timeSeriesChart",
+            "series": [
+                { "label": "CPU", "values": [1.0] },
+                { "label": "CPU", "values": [2.0] }
+            ]
+        })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "timeSeriesChart",
+            "series": [{ "label": "  ", "values": [1.0] }]
+        })).is_err());
+
+        // Permission check rejects core.* and broad plugin. prefix without `status`.
+        assert!(validate_tree_metric_permissions(&parsed, "acme.demo", false).is_err());
+        assert!(validate_tree_metric_permissions(&parsed, "acme.demo", true).is_ok());
+        let broad_heat = UiNode::HeatGrid {
+            title: None,
+            cells: vec![],
+            cells_key: None,
+            metric_prefix: Some("plugin.".into()),
+            max_value: None,
+            columns: None,
+        };
+        assert!(validate_tree_metric_permissions(&broad_heat, "acme.demo", false).is_err());
+        let own_spark = UiNode::sparkline("plugin.acme.demo.latency");
+        assert!(validate_tree_metric_permissions(&own_spark, "acme.demo", false).is_ok());
     }
 }

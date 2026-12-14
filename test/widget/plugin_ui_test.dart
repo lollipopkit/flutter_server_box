@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
@@ -18,6 +19,7 @@ import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/list.dart';
 import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/server/card/style.dart';
+import 'package:server_box/view/page/server/chart.dart' show MetricChart;
 import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/plugin_reactive_view.dart';
 import 'package:server_box/view/widget/plugin_server_card.dart';
@@ -1551,4 +1553,253 @@ void main() {
       expect(remoteCalls.first.$2, {'id': 'line-0-abc', 'enabled': false});
     },
   );
+
+  testWidgets(
+    'PluginUiView and PluginReactiveView render Sparkline, TimeSeriesChart, and HeatGrid backed by MetricStore',
+    (tester) async {
+      final fakeMetrics = _FakePluginMetricsBackend();
+      fakeMetrics.series[('srv-1', 'core.cpu.total')] = [
+        ffi.PluginSeriesPoint(tsMs: BigInt.from(1700000000000), value: 22.0),
+        ffi.PluginSeriesPoint(tsMs: BigInt.from(1700000005000), value: 48.5),
+      ];
+      fakeMetrics.latest['srv-1'] = [
+        ffi.PluginMetricSample(
+          key: 'core.disk.usage',
+          labels: const [('mount', '/')],
+          value: const ffi.PluginMetricValue.ratio(value: 0.42),
+          tsMs: BigInt.from(1700000005000),
+        ),
+        ffi.PluginMetricSample(
+          key: 'core.disk.usage',
+          labels: const [('mount', '/data')],
+          value: const ffi.PluginMetricValue.ratio(value: 0.88),
+          tsMs: BigInt.from(1700000005000),
+        ),
+      ];
+
+      final container = ProviderContainer(
+        overrides: [
+          pluginMetricsBackendProvider.overrideWithValue(fakeMetrics),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const tree = PluginUiColumn(
+        spacing: 10,
+        children: [
+          PluginUiSparkline(
+            metricKey: 'core.cpu.total',
+            label: 'CPU Live',
+            tone: PluginUiTone.primary,
+          ),
+          PluginUiTimeSeriesChart(
+            title: 'CPU History',
+            unit: '%',
+            yMax: 100,
+            series: [
+              PluginUiChartSeries(
+                label: 'CPU',
+                metricKey: 'core.cpu.total',
+                tone: PluginUiTone.primary,
+              ),
+            ],
+          ),
+          PluginUiHeatGrid(
+            title: 'Mounts',
+            metricPrefix: 'core.disk.usage',
+            columns: 2,
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(
+              body: SingleChildScrollView(
+                padding: EdgeInsets.all(12),
+                child: PluginUiView(root: tree, serverId: 'srv-1'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MiniSparkline), findsOneWidget);
+      expect(find.byType(MetricChart), findsOneWidget);
+      expect(find.text('CPU Live'), findsOneWidget);
+      expect(find.text('48.5'), findsOneWidget);
+      expect(find.text('CPU History'), findsOneWidget);
+      expect(find.text('Mounts'), findsOneWidget);
+      expect(find.text('/'), findsOneWidget);
+      expect(find.text('42.0%'), findsOneWidget);
+      expect(find.text('/data'), findsOneWidget);
+      expect(find.text('88.0%'), findsOneWidget);
+
+      // Push a new metric point and bump revision -> chart updates zero-copy.
+      fakeMetrics.series[('srv-1', 'core.cpu.total')]!.add(
+        ffi.PluginSeriesPoint(tsMs: BigInt.from(1700000010000), value: 73.0),
+      );
+      container
+          .read(pluginMetricsRevisionsProvider.notifier)
+          .setRevision('srv-1', 2);
+      await tester.pumpAndSettle();
+      expect(find.text('73'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'PluginReactiveView renders Sparkline, TimeSeriesChart, and HeatGrid from reactive store keys',
+    (tester) async {
+      final spec = PluginUiSpec(
+        initialState: {
+          'spark': [10.0, 25.0, 40.0],
+          'seriesA': [12.0, 30.0, 55.0],
+          'cells': [
+            {'label': 'core0', 'value': 0.35, 'display': '35%'},
+            {'label': 'core1', 'value': 0.90, 'display': '90%'},
+          ],
+        },
+        root: const PluginUiColumn(
+          spacing: 10,
+          children: [
+            PluginUiSparkline(valuesKey: 'spark', label: 'Reactive Spark'),
+            PluginUiTimeSeriesChart(
+              title: 'Reactive Series',
+              unit: '%',
+              series: [
+                PluginUiChartSeries(label: 'Load', valuesKey: 'seriesA'),
+              ],
+            ),
+            PluginUiHeatGrid(title: 'Cores', cellsKey: 'cells', columns: 2),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(12),
+                child: PluginReactiveView(
+                  sessionId: 'reactive-charts-test',
+                  spec: spec,
+                  onRemoteAction: (_, _, {required isPoll}) async =>
+                      const PluginUiActionResult(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MiniSparkline), findsOneWidget);
+      expect(find.byType(MetricChart), findsOneWidget);
+      expect(find.text('Reactive Spark'), findsOneWidget);
+      expect(find.text('40'), findsOneWidget);
+      expect(find.text('Reactive Series'), findsOneWidget);
+      expect(find.text('core0'), findsOneWidget);
+      expect(find.text('35%'), findsOneWidget);
+      expect(find.text('core1'), findsOneWidget);
+      expect(find.text('90%'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Chart primitives handle unbounded Row width, extreme values, and malformed store heat cells safely',
+    (tester) async {
+      final spec = PluginUiSpec(
+        initialState: {
+          'badCells': [
+            {'label': 123, 'value': '0.5', 'display': 99},
+            {'label': 'nan', 'value': double.nan},
+          ],
+        },
+        root: const PluginUiColumn(
+          spacing: 10,
+          children: [
+            PluginUiRow(
+              children: [
+                PluginUiSparkline(
+                  label: 'Very long sparkline label that must ellipsize cleanly',
+                  values: [0.1, 0.4, 0.8],
+                ),
+                PluginUiTimeSeriesChart(
+                  title: 'Extreme Bounds',
+                  series: [
+                    PluginUiChartSeries(label: 'Huge', values: [0, 1.7e308]),
+                  ],
+                ),
+              ],
+            ),
+            PluginUiHeatGrid(title: 'Tolerant', cellsKey: 'badCells'),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(12),
+                child: PluginReactiveView(
+                  sessionId: 'charts-edge-cases-test',
+                  spec: spec,
+                  onRemoteAction: (_, _, {required isPoll}) async =>
+                      const PluginUiActionResult(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MiniSparkline), findsOneWidget);
+      expect(find.byType(MetricChart), findsOneWidget);
+      expect(find.text('123'), findsOneWidget);
+      expect(find.text('99'), findsOneWidget);
+      expect(find.text('nan'), findsOneWidget);
+    },
+  );
+}
+
+final class _FakePluginMetricsBackend implements PluginMetricsBackend {
+  final Map<(String, String), List<ffi.PluginSeriesPoint>> series = {};
+  final Map<String, List<ffi.PluginMetricSample>> latest = {};
+  final Map<String, int> revs = {};
+
+  @override
+  int publishCore(String targetId, List<ffi.PluginMetricSample> samples) => 0;
+
+  @override
+  List<ffi.PluginMetricSample> queryLatest(String targetId, String prefix) =>
+      (latest[targetId] ?? const [])
+          .where((s) => s.key.startsWith(prefix))
+          .toList();
+
+  @override
+  List<ffi.PluginSeriesPoint> querySeries(
+    String targetId,
+    String key, {
+    List<(String, String)> labels = const [],
+    int windowSecs = 0,
+  }) => List.of(series[(targetId, key)] ?? const []);
+
+  @override
+  int revision(String targetId) => revs[targetId] ?? 0;
+
+  @override
+  void removeTarget(String targetId) {}
 }

@@ -1,0 +1,536 @@
+import 'dart:math' as math;
+
+import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
+import 'package:server_box/data/model/plugin/ui_node.dart';
+import 'package:server_box/data/provider/server/reading_fmt.dart';
+import 'package:server_box/data/res/chart_palette.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
+import 'package:server_box/view/page/server/card/style.dart';
+import 'package:server_box/view/page/server/chart.dart';
+import 'package:server_box/view/widget/plugin_ui.dart' show resolvePluginUiTone;
+
+const _kMaxChartPoints = 300;
+const _kMaxHeatCells = 256;
+const _kMaxWindowSecs = 86400 * 30;
+const _kMaxChartMagnitude = 1e15;
+
+double _safeClamp(double? v, double lo, double hi, double fallback) {
+  if (v == null || !v.isFinite) return fallback;
+  return v.clamp(lo, hi);
+}
+
+int _safeWindowSecs(int? raw) => (raw ?? 300).clamp(0, _kMaxWindowSecs);
+
+String _formatNumber(double v) {
+  if (!v.isFinite) return '--';
+  if (v.abs() < 1e15 && v == v.roundToDouble()) {
+    return v.toInt().toString();
+  }
+  return v.toStringAsFixed(1);
+}
+
+bool _isChartSafe(double v) => v.isFinite && v.abs() <= _kMaxChartMagnitude;
+
+List<double> _tailPoints(List<double> src) {
+  final finite = [
+    for (final v in src)
+      if (_isChartSafe(v)) v,
+  ];
+  if (finite.length <= _kMaxChartPoints) return finite;
+  return finite.sublist(finite.length - _kMaxChartPoints);
+}
+
+Color _seriesColor(BuildContext context, PluginUiTone? tone, int index) {
+  if (tone != null) return resolvePluginUiTone(context, tone);
+  final cs = Theme.of(context).colorScheme;
+  final palette = <Color>[
+    ChartPalette.accent,
+    cs.tertiary,
+    Colors.teal,
+    Colors.orange,
+    Colors.purple,
+    Colors.pink,
+  ];
+  return palette[index % palette.length];
+}
+
+({String Function(double) format, bool binaryScale}) _chartFormatter(
+  String? unit,
+) {
+  return switch (unit) {
+    '%' => (format: ReadingFmt.pct, binaryScale: false),
+    'B/s' => (format: ReadingFmt.rateAxis, binaryScale: true),
+    'B' => (format: ReadingFmt.sizeAxis, binaryScale: true),
+    'C' || '°C' => (format: ReadingFmt.temp, binaryScale: false),
+    null || '' => (format: _formatNumber, binaryScale: false),
+    final u => (format: (v) => '${_formatNumber(v)} $u', binaryScale: false),
+  };
+}
+
+/// Zero-copy sparkline primitive reusing ServerBox's native [MiniSparkline].
+class PluginSparklineWidget extends ConsumerWidget {
+  final PluginUiSparkline node;
+  final String? serverId;
+  final List<double>? storeValues;
+  final bool compact;
+
+  const PluginSparklineWidget({
+    super.key,
+    required this.node,
+    this.serverId,
+    this.storeValues,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final target = serverId;
+    final metricKey = node.metricKey;
+    List<double> points = const [];
+    if (target != null &&
+        target.isNotEmpty &&
+        metricKey != null &&
+        metricKey.isNotEmpty) {
+      ref.watch(pluginMetricsRevisionProvider(target));
+      final series = ref
+          .read(pluginMetricsBackendProvider)
+          .querySeries(
+            target,
+            metricKey,
+            labels: node.labels,
+            windowSecs: _safeWindowSecs(node.windowSecs),
+          );
+      if (series.isNotEmpty) {
+        points = _tailPoints([for (final p in series) p.value]);
+      }
+    }
+    if (points.isEmpty && storeValues != null && storeValues!.isNotEmpty) {
+      points = _tailPoints(storeValues!);
+    }
+    if (points.isEmpty) {
+      points = _tailPoints(node.values);
+    }
+
+    final height = _safeClamp(
+      node.height,
+      12.0,
+      120.0,
+      compact ? 22.0 : 28.0,
+    );
+    final color = _seriesColor(context, node.tone, 0);
+    final samples = <double?>[for (final v in points) v];
+    final maxPoints = math.max(16, points.length);
+    final hasData = MiniSparkline.hasDrawableSamples(samples, maxPoints);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bounded = constraints.hasBoundedWidth;
+        final hasLabel = node.label != null && node.label!.isNotEmpty;
+        final spark = SizedBox(
+          width: bounded ? null : 140.0,
+          height: height,
+          child: hasData
+              ? MiniSparkline(
+                  samples: samples,
+                  color: color,
+                  strokeWidth: compact ? 1.5 : 1.8,
+                  fill: !compact,
+                  showEndDot: !compact,
+                  maxSamples: maxPoints,
+                  ceiling: null,
+                )
+              : Center(child: Text('--', style: UIs.text12Grey)),
+        );
+
+        if (!hasLabel) return spark;
+
+        final latest = points.isNotEmpty ? points.last : null;
+        final row = Row(
+          mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          spacing: 10,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 120),
+              child: Text(
+                node.label!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: compact ? UIs.text12Grey : UIs.text13Grey,
+              ),
+            ),
+            if (bounded) Expanded(child: spark) else spark,
+            if (latest != null)
+              Text(
+                _formatNumber(latest),
+                style: TextStyle(
+                  fontSize: compact ? 12 : 13,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                  fontFeatures: kTabularFigures,
+                ),
+              ),
+          ],
+        );
+        return bounded ? row : SizedBox(width: 240, child: row);
+      },
+    );
+  }
+}
+
+/// Zero-copy multi-series chart primitive reusing ServerBox's native [MetricChart].
+class PluginTimeSeriesChartWidget extends ConsumerWidget {
+  final PluginUiTimeSeriesChart node;
+  final String? serverId;
+  final List<List<double>?>? storeSeriesValues;
+  final bool compact;
+
+  const PluginTimeSeriesChartWidget({
+    super.key,
+    required this.node,
+    this.serverId,
+    this.storeSeriesValues,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final target = serverId;
+    final hasMetricBinding =
+        target != null &&
+        target.isNotEmpty &&
+        node.series.any((s) => s.metricKey != null && s.metricKey!.isNotEmpty);
+    if (hasMetricBinding) {
+      ref.watch(pluginMetricsRevisionProvider(target));
+    }
+
+    final backend = hasMetricBinding
+        ? ref.read(pluginMetricsBackendProvider)
+        : null;
+    final windowSecs = _safeWindowSecs(node.windowSecs);
+    final rawMetricSeries = <List<ffi.PluginSeriesPoint>>[];
+    final allTimestamps = <int>{};
+
+    for (final s in node.series) {
+      if (backend != null &&
+          target != null &&
+          s.metricKey != null &&
+          s.metricKey!.isNotEmpty) {
+        final pts = backend.querySeries(
+          target,
+          s.metricKey!,
+          labels: s.labels,
+          windowSecs: windowSecs,
+        );
+        final trimmed = pts.length > _kMaxChartPoints
+            ? pts.sublist(pts.length - _kMaxChartPoints)
+            : pts;
+        rawMetricSeries.add(trimmed);
+        for (final p in trimmed) {
+          allTimestamps.add(p.tsMs.toInt());
+        }
+      } else {
+        rawMetricSeries.add(const []);
+      }
+    }
+
+    final useTimestamps = allTimestamps.isNotEmpty;
+    final times = useTimestamps
+        ? (allTimestamps.toList()..sort())
+        : const <int>[];
+    final historySeries = <HistorySeries>[];
+
+    for (var i = 0; i < node.series.length; i++) {
+      final s = node.series[i];
+      final color = _seriesColor(context, s.tone, i);
+      final metricPts = rawMetricSeries[i];
+      List<double?> values;
+      if (useTimestamps && metricPts.isNotEmpty) {
+        final byTs = <int, double>{
+          for (final p in metricPts)
+            if (_isChartSafe(p.value)) p.tsMs.toInt(): p.value,
+        };
+        values = [for (final t in times) byTs[t]];
+      } else {
+        final storeVals =
+            (storeSeriesValues != null && i < storeSeriesValues!.length)
+            ? storeSeriesValues![i]
+            : null;
+        final src = _tailPoints(
+          (storeVals != null && storeVals.isNotEmpty) ? storeVals : s.values,
+        );
+        if (useTimestamps && src.isNotEmpty) {
+          // Right-align fallback/inline series onto the shared timestamp axis so
+          // mixed MetricStore + inline charts never silently drop series.
+          final pad = times.length - src.length;
+          if (pad >= 0) {
+            values = [
+              for (var k = 0; k < pad; k++) null,
+              for (final v in src) v,
+            ];
+          } else {
+            final tail = src.sublist(src.length - times.length);
+            values = [for (final v in tail) v];
+          }
+        } else {
+          values = [for (final v in src) v];
+        }
+      }
+      historySeries.add(HistorySeries(s.label, color, values));
+    }
+
+    final fmt = _chartFormatter(node.unit);
+    final height = _safeClamp(
+      node.height,
+      80.0,
+      360.0,
+      compact ? 110.0 : 160.0,
+    );
+    final yMax = node.yMax != null && node.yMax!.isFinite && node.yMax! > 0
+        ? node.yMax
+        : null;
+    final spec = MetricChartSpec(
+      series: historySeries,
+      format: fmt.format,
+      times: times,
+      binaryScale: fmt.binaryScale,
+      height: height,
+      axis: compact ? 0.5 : 1.0,
+      areaFill: node.areaFill,
+      showEndDot: true,
+      yMax: yMax,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final chartBody = spec.hasData
+            ? MetricChart(spec)
+            : SizedBox(
+                height: height,
+                child: Center(child: Text('--', style: UIs.text13Grey)),
+              );
+        final content = (node.title == null || node.title!.isEmpty)
+            ? chartBody
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  Text(
+                    node.title!,
+                    style: compact
+                        ? UIs.text12Grey
+                        : Theme.of(context).textTheme.titleSmall,
+                  ),
+                  chartBody,
+                ],
+              );
+        return constraints.hasBoundedWidth
+            ? content
+            : SizedBox(width: 320, child: content);
+      },
+    );
+  }
+}
+
+/// Compact color-ramped tile grid bound to `MetricStore` prefix or inline/store cells.
+class PluginHeatGridWidget extends ConsumerWidget {
+  final PluginUiHeatGrid node;
+  final String? serverId;
+  final List<PluginUiHeatCell>? storeCells;
+  final bool compact;
+
+  const PluginHeatGridWidget({
+    super.key,
+    required this.node,
+    this.serverId,
+    this.storeCells,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final target = serverId;
+    final prefix = node.metricPrefix;
+    List<PluginUiHeatCell> cells = const [];
+
+    if (target != null &&
+        target.isNotEmpty &&
+        prefix != null &&
+        prefix.isNotEmpty) {
+      ref.watch(pluginMetricsRevisionProvider(target));
+      final samples = ref
+          .read(pluginMetricsBackendProvider)
+          .queryLatest(target, prefix);
+      if (samples.isNotEmpty) {
+        final rawMax = node.maxValue;
+        final maxVal = (rawMax != null && rawMax.isFinite && rawMax > 0)
+            ? rawMax
+            : 100.0;
+        cells = [
+          for (final s in samples.take(_kMaxHeatCells))
+            _cellFromMetricSample(s, maxVal),
+        ];
+      }
+    }
+    if (cells.isEmpty && storeCells != null && storeCells!.isNotEmpty) {
+      cells = storeCells!.length > _kMaxHeatCells
+          ? storeCells!.sublist(0, _kMaxHeatCells)
+          : storeCells!;
+    }
+    if (cells.isEmpty) {
+      cells = node.cells.length > _kMaxHeatCells
+          ? node.cells.sublist(0, _kMaxHeatCells)
+          : node.cells;
+    }
+
+    final scheme = Theme.of(context).colorScheme;
+    final body = cells.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Center(child: Text('--', style: UIs.text12Grey)),
+          )
+        : LayoutBuilder(
+            builder: (_, constraints) {
+              final maxW = constraints.hasBoundedWidth
+                  ? constraints.maxWidth
+                  : 360.0;
+              final cols = (node.columns ?? (maxW >= 480 ? 4 : 3)).clamp(1, 8);
+              const gap = 6.0;
+              final tileW = math.max(
+                0.0,
+                (maxW - gap * (cols - 1)) / cols - 0.5,
+              );
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final cell in cells)
+                    SizedBox(
+                      width: tileW,
+                      child: _HeatTile(cell: cell, scheme: scheme),
+                    ),
+                ],
+              );
+            },
+          );
+
+    if (node.title == null || node.title!.isEmpty) {
+      return body;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Text(
+          node.title!,
+          style: compact
+              ? UIs.text12Grey
+              : Theme.of(context).textTheme.titleSmall,
+        ),
+        body,
+      ],
+    );
+  }
+
+  static PluginUiHeatCell _cellFromMetricSample(
+    ffi.PluginMetricSample s,
+    double maxVal,
+  ) {
+    final label = s.labels.isNotEmpty
+        ? s.labels.first.$2
+        : s.key.split('.').last;
+    return switch (s.value) {
+      ffi.PluginMetricValue_Ratio(:final value) => PluginUiHeatCell(
+        label: label,
+        value: _safeClamp(value, 0.0, 1.0, 0.0),
+        display: ReadingFmt.pct(_safeClamp(value, 0.0, 1.0, 0.0) * 100.0),
+      ),
+      ffi.PluginMetricValue_Gauge(:final value) => PluginUiHeatCell(
+        label: label,
+        value: _safeClamp(value / maxVal, 0.0, 1.0, 0.0),
+        display: s.unit == '%'
+            ? ReadingFmt.pct(value)
+            : (s.unit == 'C' || s.unit == '°C')
+            ? ReadingFmt.temp(value)
+            : '${_formatNumber(value)}${s.unit != null ? ' ${s.unit}' : ''}',
+      ),
+      ffi.PluginMetricValue_Counter(:final value) => PluginUiHeatCell(
+        label: label,
+        value: _safeClamp(value.toDouble() / maxVal, 0.0, 1.0, 0.0),
+        display: value.toString(),
+      ),
+      ffi.PluginMetricValue_State(:final value) => PluginUiHeatCell(
+        label: label,
+        value: value == 'ok' ? 0.25 : 0.95,
+        display: value,
+        tone: value == 'ok' ? PluginUiTone.success : PluginUiTone.danger,
+      ),
+      ffi.PluginMetricValue_Text(:final value) => PluginUiHeatCell(
+        label: label,
+        value: 0.2,
+        display: value,
+      ),
+    };
+  }
+}
+
+final class _HeatTile extends StatelessWidget {
+  final PluginUiHeatCell cell;
+  final ColorScheme scheme;
+
+  const _HeatTile({required this.cell, required this.scheme});
+
+  @override
+  Widget build(BuildContext context) {
+    final v = _safeClamp(cell.value, 0.0, 1.0, 0.0);
+    final accent = cell.tone != null
+        ? resolvePluginUiTone(context, cell.tone)
+        : v >= 0.85
+        ? StatePalette.failed
+        : v >= 0.65
+        ? StatePalette.warn
+        : ChartPalette.accent;
+    final bgAlpha = (0.10 + v * 0.22).clamp(0.10, 0.34);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: bgAlpha),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: accent.withValues(alpha: 0.35),
+          width: 0.8,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 2,
+        children: [
+          Text(
+            cell.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+          ),
+          Text(
+            cell.display ?? ReadingFmt.pct(v * 100.0),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: accent,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
