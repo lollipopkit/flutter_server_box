@@ -13,6 +13,7 @@ import 'package:server_box/core/plugin/plugin_catalog.dart';
 import 'package:server_box/core/plugin/plugin_dev_server.dart';
 import 'package:server_box/core/plugin/plugin_hooks.dart';
 import 'package:server_box/core/plugin/plugin_kv.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/plugin/plugin_web_preview.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
@@ -158,6 +159,51 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
 
   @override
   Future<int> trimIdleInstances(Duration maxAge) async => 0;
+
+  @override
+  Future<bool> hasProbePlugins() async => false;
+
+  @override
+  Future<ffi.PluginProbeBatch?> planSshProbes({
+    required String targetId,
+    required String targetOs,
+    required bool focused,
+  }) async => null;
+
+  @override
+  Future<ffi.PluginProbeRunSummary> completeSshProbes({
+    required ffi.PluginProbeBatch batch,
+    required Uint8List stdout,
+    required String targetId,
+    required FutureOr<ffi.PluginHostReply> Function(
+      String pluginId,
+      ffi.PluginHostCall,
+    )
+    hostCall,
+  }) async => ffi.PluginProbeRunSummary(
+    parsedPlugins: const [],
+    failedPlugins: const [],
+    metricsRevision: BigInt.zero,
+  );
+
+  @override
+  Future<ffi.PluginProbeRunSummary> runLocalProbes({
+    required String targetId,
+    required String targetOs,
+    required bool focused,
+    required FutureOr<ffi.PluginHostReply> Function(
+      String pluginId,
+      ffi.PluginHostCall,
+    )
+    hostCall,
+  }) async => ffi.PluginProbeRunSummary(
+    parsedPlugins: const [],
+    failedPlugins: const [],
+    metricsRevision: BigInt.zero,
+  );
+
+  @override
+  Future<void> removeProbeTarget(String targetId) async {}
 
   @override
   String validateUiJson(String jsonStr) => jsonStr;
@@ -675,6 +721,7 @@ void main() {
         hasNativeUi: false,
         hasReactiveUi: false,
         hasServerCard: false,
+        hasProbes: false,
         hasWebUi: false,
         methods: const [
           ffi.PluginMethodInfo(
@@ -755,6 +802,7 @@ void main() {
             hasNativeUi: true,
             hasReactiveUi: false,
             hasServerCard: false,
+        hasProbes: false,
             hasWebUi: false,
             methods: const [],
             sourcePath: '/tmp/demo.fsba',
@@ -1035,6 +1083,7 @@ void main() {
                     hasNativeUi: false,
                     hasReactiveUi: false,
                     hasServerCard: false,
+        hasProbes: false,
                     hasWebUi: false,
                     methods: const [
                       ffi.PluginMethodInfo(
@@ -1317,6 +1366,74 @@ void main() {
         42,
       );
     });
+    test(
+      'PluginService probe focus ref-counting, non-reentrancy, and revision sync',
+      () async {
+        final gate = Completer<void>();
+        final adapter = _ProbeTestFfiAdapter(blockLocal: gate);
+        final svc = PluginService(ffiAdapter: adapter, bundledDefs: const []);
+        final tmp = await Directory.systemTemp.createTemp('sbm_probe_svc_');
+        addTearDown(() => tmp.delete(recursive: true));
+        await svc.init(rootDir: tmp);
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        expect(svc.isProbeFocused('srv-1'), isFalse);
+        svc.acquireProbeFocus('srv-1');
+        svc.acquireProbeFocus('srv-1');
+        expect(svc.isProbeFocused('srv-1'), isTrue);
+        svc.releaseProbeFocus('srv-1');
+        expect(svc.isProbeFocused('srv-1'), isTrue);
+
+        // Concurrent call for same serverId is dropped while one is in flight.
+        final first = svc.runScheduledLocalProbes(
+          container: container,
+          serverId: 'srv-1',
+          targetOs: 'linux',
+        );
+        final second = svc.runScheduledLocalProbes(
+          container: container,
+          serverId: 'srv-1',
+          targetOs: 'linux',
+        );
+        gate.complete();
+        await Future.wait([first, second]);
+
+        expect(adapter.localCalls, 1);
+        expect(adapter.lastFocused, isTrue);
+        expect(adapter.lastTargetOs, 'linux');
+        expect(container.read(pluginMetricsRevisionProvider('srv-1')), 1);
+
+        // Same-ID reconfiguration drops timing state without clearing open detail-page focus.
+        await svc.removeProbeTarget('srv-1');
+        expect(adapter.removedTarget, 'srv-1');
+        expect(svc.isProbeFocused('srv-1'), isTrue);
+
+        // Actual deletion (`clearFocus: true`) clears focus.
+        await svc.removeProbeTarget('srv-1', clearFocus: true);
+        expect(svc.isProbeFocused('srv-1'), isFalse);
+
+        // In-flight probe interrupted by `removeProbeTarget` must not resurrect revision.
+        final gate2 = Completer<void>();
+        final adapter2 = _ProbeTestFfiAdapter(blockLocal: gate2);
+        final svc2 = PluginService(ffiAdapter: adapter2, bundledDefs: const []);
+        await svc2.init(rootDir: tmp);
+        final inFlight = svc2.runScheduledLocalProbes(
+          container: container,
+          serverId: 'srv-2',
+          targetOs: 'linux',
+        );
+        await Future<void>.delayed(Duration.zero);
+        await svc2.removeProbeTarget('srv-2', clearFocus: true);
+        gate2.complete();
+        await inFlight;
+        expect(container.read(pluginMetricsRevisionProvider('srv-2')), 0);
+
+        svc.dispose();
+        svc2.dispose();
+      },
+    );
   });
 }
 
@@ -1350,6 +1467,7 @@ ffi.PluginInfo _stubPluginInfo({
   hasNativeUi: true,
   hasReactiveUi: true,
   hasServerCard: true,
+  hasProbes: false,
   hasWebUi: false,
   methods: const [],
   sourcePath: '/tmp/$id.fsba',
@@ -1388,4 +1506,46 @@ final class _SeedFfiAdapter extends _FakeFfiAdapter {
     String locale, {
     List<String>? expectedPermissions,
   }) => onApprovePermissions(id);
+}
+
+final class _ProbeTestFfiAdapter extends _FakeFfiAdapter {
+  int localCalls = 0;
+  bool? lastFocused;
+  String? lastTargetOs;
+  String? removedTarget;
+  final Completer<void>? blockLocal;
+
+  _ProbeTestFfiAdapter({this.blockLocal});
+
+  @override
+  Future<bool> hasProbePlugins() async => true;
+
+  @override
+  Future<ffi.PluginProbeRunSummary> runLocalProbes({
+    required String targetId,
+    required String targetOs,
+    required bool focused,
+    required FutureOr<ffi.PluginHostReply> Function(
+      String pluginId,
+      ffi.PluginHostCall,
+    )
+    hostCall,
+  }) async {
+    localCalls++;
+    lastFocused = focused;
+    lastTargetOs = targetOs;
+    if (blockLocal != null) {
+      await blockLocal!.future;
+    }
+    return ffi.PluginProbeRunSummary(
+      parsedPlugins: const ['lk.process'],
+      failedPlugins: const [],
+      metricsRevision: BigInt.from(localCalls),
+    );
+  }
+
+  @override
+  Future<void> removeProbeTarget(String targetId) async {
+    removedTarget = targetId;
+  }
 }

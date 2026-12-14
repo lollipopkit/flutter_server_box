@@ -659,6 +659,7 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
             if !app.approved_permissions.as_deref().is_some_and(|p| p.iter().any(|x| x == "metrics")) {
                 state.apps.remove_plugin_metrics(&app.id);
             }
+            state.apps.remove_plugin_probes(&app.id);
             Ok(Some(app))
         }
         Ok(None) => {
@@ -872,6 +873,7 @@ pub async fn approve(
     }
     match grant(&state.db, &app).await {
         Ok(true) => {
+            state.apps.remove_plugin_probes(&app.id);
             audit(&req, &state, Action::Write, format!("app approve {} {} {}", app.id, app.version, app.sha256)).await;
             state.desk.send(DeskEvent::Apps);
             match load(&state.db, &app.id).await {
@@ -942,6 +944,7 @@ pub async fn remove(
                 }
             }
             state.apps.remove_plugin_metrics(&id);
+            state.apps.remove_plugin_probes(&id);
             let (apps, app) = (state.apps.clone(), id.to_string());
             let _ = tokio::task::spawn_blocking(move || apps.forget_data(&app)).await;
             audit(&req, &state, Action::Write, format!("app remove {}", id.as_str())).await;

@@ -17,7 +17,12 @@ use wasmtime::Engine;
 use crate::engine::{atomic_write_unique, remove_cached_component, shared_engine};
 use crate::metrics::MetricStore;
 use crate::package::{LoadedPackage, Manifest, PackageError, load_dev_dir, load_fsba};
-use crate::runtime::{AppHost, ComponentBackend, ExportKind, ExportedMethod, InvokeError};
+use crate::probes::{
+    ProbeDef, ProbePlan, ProbeResult, ProbeScheduler, RegisteredPluginProbes, validate_probe_defs,
+};
+use crate::runtime::{
+    AppHost, ComponentBackend, ExportKind, ExportedMethod, InvokeError, PureSpecHost,
+};
 
 static ARCHIVE_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -85,6 +90,7 @@ pub struct PluginSnapshot {
     pub has_native_ui: bool,
     pub has_reactive_ui: bool,
     pub has_server_card: bool,
+    pub has_probes: bool,
     pub has_web_ui: bool,
     pub methods: Vec<ExportedMethod>,
     pub source_path: String,
@@ -135,6 +141,8 @@ struct LivePlugin {
     approved_permissions: Vec<String>,
     generation: u64,
     backend: Arc<ComponentBackend>,
+    /// Validated `probes.spec()` result cached once per plugin generation.
+    probe_defs: Option<Vec<ProbeDef>>,
     /// Setting this watch channel to `true` cancels in-flight calls belonging
     /// to this generation when hot-reloaded, disabled, or unloaded.
     scope_cancel: watch::Sender<bool>,
@@ -192,6 +200,7 @@ impl LivePlugin {
             has_native_ui: self.backend.has_native_ui(),
             has_reactive_ui: self.backend.has_reactive_ui(),
             has_server_card: self.backend.has_server_card(),
+            has_probes: self.backend.has_probes(),
             has_web_ui: self.has_web_ui,
             methods: self.backend.exported_methods(),
             source_path,
@@ -250,6 +259,7 @@ pub struct PluginManager {
     commit_lock: Mutex<()>,
     events: broadcast::Sender<PluginEvent>,
     metrics: Arc<MetricStore>,
+    probe_scheduler: Mutex<ProbeScheduler>,
 }
 
 impl PluginManager {
@@ -276,6 +286,7 @@ impl PluginManager {
             commit_lock: Mutex::new(()),
             events,
             metrics,
+            probe_scheduler: Mutex::new(ProbeScheduler::new()),
         };
         mgr.restore_from_disk();
         Ok(mgr)
@@ -368,6 +379,7 @@ impl PluginManager {
                     approved_permissions: rec.approved_permissions,
                     generation: 1,
                     backend: Arc::new(backend),
+                    probe_defs: None,
                     scope_cancel: tx,
                 },
             );
@@ -629,6 +641,10 @@ impl PluginManager {
             entry.approved_permissions = next_approved;
             entry.snapshot(locale)
         };
+        self.probe_scheduler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove_plugin(id);
         let _ = self.events.send(PluginEvent::PermissionsChanged {
             id: id.to_string(),
             pending: vec![],
@@ -751,6 +767,7 @@ impl PluginManager {
                 approved_permissions,
                 generation,
                 backend,
+                probe_defs: None,
                 scope_cancel: tx,
             };
             snapshot = entry.snapshot(locale);
@@ -772,6 +789,10 @@ impl PluginManager {
         if !snapshot.enabled || !snapshot.approved_permissions.iter().any(|p| p == "metrics") {
             self.metrics.remove_plugin(&snapshot.id);
         }
+        self.probe_scheduler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove_plugin(&snapshot.id);
         if let Some(old) = evict_digest {
             remove_cached_component(&old, &self.cache_dir());
         }
@@ -858,6 +879,7 @@ impl PluginManager {
                 approved_permissions,
                 generation: prev.generation + 1,
                 backend,
+                probe_defs: None,
                 scope_cancel: tx,
             };
             snapshot = entry.snapshot(locale);
@@ -873,6 +895,10 @@ impl PluginManager {
         if !snapshot.enabled || !snapshot.approved_permissions.iter().any(|p| p == "metrics") {
             self.metrics.remove_plugin(&snapshot.id);
         }
+        self.probe_scheduler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove_plugin(&snapshot.id);
         if let Some(old) = evict_digest {
             remove_cached_component(&old, &self.cache_dir());
         }
@@ -916,6 +942,10 @@ impl PluginManager {
             let _ = tx.send(true);
             backend.trim_idle(std::time::Duration::ZERO);
             self.metrics.remove_plugin(id);
+            self.probe_scheduler
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove_plugin(id);
         }
         let _ = self.events.send(PluginEvent::Toggled {
             id: id.to_string(),
@@ -964,6 +994,10 @@ impl PluginManager {
         let _ = removed.scope_cancel.send(true);
         removed.backend.trim_idle(std::time::Duration::ZERO);
         self.metrics.remove_plugin(id);
+        self.probe_scheduler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove_plugin(id);
         if let Some(digest) = evict_digest {
             remove_cached_component(&digest, &self.cache_dir());
         }
@@ -1129,6 +1163,173 @@ impl PluginManager {
         }
         indexed.sort_by_key(|(idx, _, _)| *idx);
         indexed.into_iter().map(|(_, id, res)| (id, res)).collect()
+    }
+
+    /// Returns whether at least one enabled plugin exports `sbm:app/probes`.
+    pub fn has_any_probe_plugins(&self) -> bool {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.plugins
+            .values()
+            .any(|p| p.enabled && p.backend.has_probes())
+    }
+
+    /// Plans due background probes for [target_id] running [target_os] at
+    /// [now_ms], lazily caching validated `probes.spec()` per plugin generation.
+    pub async fn plan_probes(
+        &self,
+        target_id: &str,
+        target_os: &str,
+        focused: bool,
+        now_ms: u64,
+    ) -> ProbePlan {
+        // 1. Discover any enabled probe plugins whose `spec()` is not yet cached.
+        let uncached: Vec<(String, u64, u64, Arc<ComponentBackend>, watch::Receiver<bool>)> = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.plugins
+                .values()
+                .filter(|p| p.enabled && p.backend.has_probes() && p.probe_defs.is_none())
+                .map(|p| {
+                    (
+                        p.manifest.id(),
+                        p.reg_id,
+                        p.generation,
+                        p.backend.clone(),
+                        p.scope_cancel.subscribe(),
+                    )
+                })
+                .collect()
+        };
+
+        for (id, reg_id, generation, backend, cancel_rx) in uncached {
+            let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
+            // Leave `probe_defs` unset on runtime/transient failures (e.g.
+            // cancelled while disabling, or deadline exceeded) so re-enabling
+            // or a later tick retries discovery. Cache `Vec::new()` only for
+            // deterministic spec validation failures.
+            let discovered = match backend.probe_spec(Vec::new(), host, Some(cancel_rx)).await {
+                Ok(raw) => Some(validate_probe_defs(&raw).unwrap_or_default()),
+                Err(_) => None,
+            };
+            if let Some(validated) = discovered {
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(entry) = st.plugins.get_mut(&id)
+                    && entry.reg_id == reg_id
+                    && entry.generation == generation
+                {
+                    entry.probe_defs = Some(validated);
+                }
+            }
+        }
+
+        // 2. Snapshot registered probes for all enabled plugins.
+        let registered: Vec<RegisteredPluginProbes> = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.plugins
+                .values()
+                .filter(|p| p.enabled && p.backend.has_probes())
+                .filter_map(|p| {
+                    let probes = p.probe_defs.as_ref()?;
+                    if probes.is_empty() {
+                        return None;
+                    }
+                    Some(RegisteredPluginProbes {
+                        plugin_id: p.manifest.id(),
+                        reg_id: p.reg_id,
+                        generation: p.generation,
+                        approved_permissions: p.effective_permissions(),
+                        probes: probes.clone(),
+                    })
+                })
+                .collect()
+        };
+
+        if registered.is_empty() {
+            return ProbePlan {
+                target_id: target_id.to_string(),
+                items: Vec::new(),
+            };
+        }
+
+        self.probe_scheduler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .plan_due(target_id, target_os, focused, now_ms, &registered)
+    }
+
+    /// Drops scheduled probe timing state for a removed or reconfigured target.
+    pub fn remove_probe_target(&self, target_id: &str) {
+        self.probe_scheduler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove_target(target_id);
+    }
+
+    /// Delivers collected probe payloads to [id]'s `probes.parse()` export.
+    /// When [expected_identity] (`(reg_id, generation)`) is provided and no
+    /// longer matches the live plugin registration/generation (e.g. after a
+    /// reload or remove+reinstall), returns [`ManagerError::Superseded`].
+    pub async fn invoke_probe_parse(
+        &self,
+        id: &str,
+        expected_identity: Option<(u64, u64)>,
+        results: &[ProbeResult],
+        host: Arc<dyn AppHost>,
+        caller_cancel: Option<watch::Receiver<bool>>,
+    ) -> Result<(), InvokeFailure> {
+        let (backend, permissions, scope_rx) = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let entry = st
+                .plugins
+                .get(id)
+                .ok_or_else(|| InvokeFailure::Manager(ManagerError::NotFound(id.to_string())))?;
+            if !entry.enabled {
+                return Err(InvokeFailure::Manager(ManagerError::Disabled(id.to_string())));
+            }
+            if expected_identity
+                .is_some_and(|(reg_id, generation)| entry.reg_id != reg_id || entry.generation != generation)
+            {
+                return Err(InvokeFailure::Manager(ManagerError::Superseded(id.to_string())));
+            }
+            (
+                entry.backend.clone(),
+                entry.effective_permissions(),
+                entry.scope_cancel.subscribe(),
+            )
+        };
+
+        struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
+        impl Drop for AbortOnDrop {
+            fn drop(&mut self) {
+                if let Some(h) = self.0.take() {
+                    h.abort();
+                }
+            }
+        }
+
+        let mut _merge_guard = AbortOnDrop(None);
+        let cancel_rx = match caller_cancel {
+            None => scope_rx,
+            Some(mut ext_rx) => {
+                let mut scope_rx = scope_rx;
+                let initially_cancelled = *scope_rx.borrow() || *ext_rx.borrow();
+                let (tx, rx) = watch::channel(initially_cancelled);
+                if !initially_cancelled {
+                    let handle = tokio::spawn(async move {
+                        tokio::select! {
+                            () = crate::runtime::wait_cancelled(&mut scope_rx) => { let _ = tx.send(true); }
+                            () = crate::runtime::wait_cancelled(&mut ext_rx) => { let _ = tx.send(true); }
+                        }
+                    });
+                    _merge_guard = AbortOnDrop(Some(handle));
+                }
+                rx
+            }
+        };
+
+        backend
+            .probe_parse(results, permissions, host, Some(cancel_rx))
+            .await
+            .map_err(InvokeFailure::Invoke)
     }
 
     /// Scans all mounted dev directories and triggers atomic hot reload for

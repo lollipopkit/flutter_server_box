@@ -21,6 +21,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::clock::{Clock, Timed};
 use crate::engine::{load_component_cached, shared_engine};
 use crate::metrics::{MetricSample, MetricStore, MetricValue, SeriesPoint};
+use crate::probes::{ProbeDef, ProbeResult, decode_probe_defs_val, encode_probe_results_val};
 use crate::value;
 
 pub mod wit {
@@ -39,6 +40,7 @@ pub const MAX_TABLE_ELEMENTS: usize = 10_000;
 pub const MAX_GUEST_TIME: Duration = Duration::from_secs(10);
 pub const CALL_WALL: Duration = Duration::from_secs(60);
 pub const HOOK_WALL: Duration = Duration::from_secs(10);
+pub const PROBE_WALL: Duration = Duration::from_secs(10);
 pub const MAX_LOG: usize = 1024;
 /// Maximum combined linear memory a resident Store may retain between calls
 /// before it is evicted instead of returned to the pool.
@@ -220,6 +222,7 @@ pub enum ExportKind {
     Job,
     Ui,
     Hook,
+    Probe,
 }
 
 /// Exported method metadata surfaced to hosts and developer tools.
@@ -400,6 +403,13 @@ pub trait AppHost: Send + Sync + 'static {
 
 /// Inert placeholder host swapped into idle resident Stores so cached
 /// instances never retain caller callbacks, credentials, or server handles.
+/// Zero-capability host used for pure declarative exports such as
+/// `probes.spec()`, which must never execute commands or touch host state.
+pub struct PureSpecHost;
+
+#[async_trait]
+impl AppHost for PureSpecHost {}
+
 struct DetachedHost;
 
 #[async_trait]
@@ -1010,6 +1020,7 @@ impl ComponentBackend {
                 Some((_, "jobs")) => ExportKind::Job,
                 Some((_, "ui")) => ExportKind::Ui,
                 Some((_, "hooks")) => ExportKind::Hook,
+                Some(("sbm:app", "probes")) => ExportKind::Probe,
                 _ => continue,
             };
             let ComponentItem::ComponentInstance(instance) = item.ty else {
@@ -1084,16 +1095,77 @@ impl ComponentBackend {
         self.methods.contains_key(&(ExportKind::Ui, "card".into()))
     }
 
+    /// Whether the component exports declarative probes (`sbm:app/probes`
+    /// with 0-arg `spec` and 1-arg `parse`).
+    pub fn has_probes(&self) -> bool {
+        self.methods
+            .get(&(ExportKind::Probe, "spec".into()))
+            .is_some_and(|m| m.params.is_empty())
+            && self
+                .methods
+                .get(&(ExportKind::Probe, "parse".into()))
+                .is_some_and(|m| m.params.len() == 1)
+    }
+
     pub fn has_method(&self, kind: ExportKind, name: &str) -> bool {
         self.methods.contains_key(&(kind, name.to_string()))
+    }
+
+    /// Queries the component's declared probe list (`probes.spec()`) directly
+    /// via WIT `Val`s without JSON roundtripping.
+    pub async fn probe_spec(
+        &self,
+        permissions: Vec<String>,
+        host: Arc<dyn AppHost>,
+        cancel: Option<watch::Receiver<bool>>,
+    ) -> Result<Vec<ProbeDef>, InvokeError> {
+        let answer = self
+            .invoke_raw_vals(
+                ExportKind::Probe,
+                "spec",
+                &[],
+                permissions,
+                host,
+                cancel,
+                Some(PROBE_WALL),
+            )
+            .await?;
+        match answer {
+            Some(val) => decode_probe_defs_val(&val).map_err(InvokeError::Trap),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Delivers host-collected probe payloads to `probes.parse(results)` using
+    /// direct WIT `Val` encoding (zero JSON byte-array overhead) and the
+    /// resident instance pool.
+    pub async fn probe_parse(
+        &self,
+        results: &[ProbeResult],
+        permissions: Vec<String>,
+        host: Arc<dyn AppHost>,
+        cancel: Option<watch::Receiver<bool>>,
+    ) -> Result<(), InvokeError> {
+        let param = encode_probe_results_val(results);
+        self.invoke_raw_vals(
+            ExportKind::Probe,
+            "parse",
+            &[param],
+            permissions,
+            host,
+            cancel,
+            Some(PROBE_WALL),
+        )
+        .await?;
+        Ok(())
     }
 
     /// Invokes an exported method in a fresh sandboxed instance with memory,
     /// guest-CPU, wall-clock, and optional scope-cancellation bounds.
     ///
     /// `ExportKind::Job` runs without a fixed wall-clock cap (bounded by guest
-    /// CPU time and [cancel]); `ExportKind::Hook` uses [`HOOK_WALL`]; all other
-    /// kinds use [`CALL_WALL`].
+    /// CPU time and [cancel]); `ExportKind::Hook` uses [`HOOK_WALL`];
+    /// `ExportKind::Probe` uses [`PROBE_WALL`]; all other kinds use [`CALL_WALL`].
     pub async fn invoke(
         &self,
         kind: ExportKind,
@@ -1106,6 +1178,7 @@ impl ComponentBackend {
         let wall = match kind {
             ExportKind::Job => None,
             ExportKind::Hook => Some(HOOK_WALL),
+            ExportKind::Probe => Some(PROBE_WALL),
             ExportKind::Api | ExportKind::Ui => Some(CALL_WALL),
         };
         self.invoke_with_timeout(kind, name, args, permissions, host, cancel, wall).await
@@ -1131,7 +1204,7 @@ impl ComponentBackend {
         args: &Value,
         permissions: Vec<String>,
         host: Arc<dyn AppHost>,
-        mut cancel: Option<watch::Receiver<bool>>,
+        cancel: Option<watch::Receiver<bool>>,
         wall: Option<Duration>,
     ) -> Result<Value, InvokeError> {
         let method = self
@@ -1161,6 +1234,34 @@ impl ComponentBackend {
             })
             .collect::<Result<_, _>>()
             .map_err(InvokeError::InvalidArguments)?;
+
+        let ok_val = self
+            .invoke_raw_vals(kind, name, &params, permissions, host, cancel, wall)
+            .await?;
+        Ok(ok_val.as_ref().map_or(Value::Null, value::to_json))
+    }
+
+    async fn invoke_raw_vals(
+        &self,
+        kind: ExportKind,
+        name: &str,
+        params: &[Val],
+        permissions: Vec<String>,
+        host: Arc<dyn AppHost>,
+        mut cancel: Option<watch::Receiver<bool>>,
+        wall: Option<Duration>,
+    ) -> Result<Option<Val>, InvokeError> {
+        let method = self
+            .methods
+            .get(&(kind, name.to_string()))
+            .ok_or(InvokeError::UnknownMethod)?;
+        if params.len() != method.params.len() {
+            return Err(InvokeError::InvalidArguments(format!(
+                "expected {} parameters, got {}",
+                method.params.len(),
+                params.len()
+            )));
+        }
 
         if cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
             return Err(InvokeError::Cancelled);
@@ -1263,7 +1364,7 @@ impl ComponentBackend {
                     .get_func(&mut slot.store, method_index)
                     .ok_or(InvokeError::UnknownMethod)?;
                 let mut results = [Val::Bool(false)];
-                func.call_async(&mut slot.store, &params, &mut results)
+                func.call_async(&mut slot.store, params, &mut results)
                     .await
                     .map_err(&map_trap)?;
                 let [answer] = results;
@@ -1274,7 +1375,7 @@ impl ComponentBackend {
                     .get_func(&mut store, method_index)
                     .ok_or(InvokeError::UnknownMethod)?;
                 let mut results = [Val::Bool(false)];
-                func.call_async(&mut store, &params, &mut results)
+                func.call_async(&mut store, params, &mut results)
                     .await
                     .map_err(&map_trap)?;
                 let [answer] = results;
@@ -1309,7 +1410,7 @@ impl ComponentBackend {
         };
 
         let outcome = match answer {
-            Val::Result(Ok(v)) => Ok(v.as_deref().map_or(Value::Null, value::to_json)),
+            Val::Result(Ok(v)) => Ok(v.map(|b| *b)),
             Val::Result(Err(Some(e))) => Err(InvokeError::App(decode_app_error(&e))),
             _ => Err(InvokeError::Trap("not a result".into())),
         };

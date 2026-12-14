@@ -260,6 +260,28 @@ mixin _ServerCore on _$ServerNotifier {
         transport: transport.name,
       ),
     );
+    if (transport == ServerTransport.ssh &&
+        state.status.system != SystemType.windows) {
+      final client = state.client;
+      if (client != null && !client.isClosed) {
+        unawaited(
+          ref.read(pluginServiceProvider).runScheduledSshProbes(
+            container: ref.container,
+            serverId: state.spi.id,
+            targetOs: state.status.system.name,
+            exec: SshExec(client),
+          ),
+        );
+      }
+    } else if (transport == ServerTransport.local) {
+      unawaited(
+        ref.read(pluginServiceProvider).runScheduledLocalProbes(
+          container: ref.container,
+          serverId: state.spi.id,
+          targetOs: state.status.system.name,
+        ),
+      );
+    }
   }
 
   SSHClient _adoptConnectedClient(SSHClient client, {bool viaHop = false}) {

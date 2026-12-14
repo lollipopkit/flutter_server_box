@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'plugin.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `get_manager`, `invoke_inner`, `reply_err`, `shared_metrics`, `slot_lock`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DartHostBridge`, `RuntimeSlot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_remove`, `kv_set`, `log`, `metric_store`, `metric_target`, `plugin_id`, `resident_key`, `status`
+// These functions are ignored because they are not marked as `pub`: `fan_out_and_parse`, `get_manager`, `invoke_inner`, `now_unix_ms`, `reply_err`, `shared_metrics`, `slot_lock`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DartHostBridge`, `ProbeParseHost`, `RuntimeSlot`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_get`, `kv_remove`, `kv_remove`, `kv_set`, `kv_set`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `status`, `status`
 
 /// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
 PluginCancelToken pluginCancelToken() =>
@@ -191,6 +191,57 @@ void pluginMetricsRemoveTarget({required String targetId}) => RustLib
     .api
     .crateApiPluginPluginMetricsRemoveTarget(targetId: targetId);
 
+/// Fast check returning whether at least one enabled plugin declares probes.
+Future<bool> pluginHasProbePlugins() =>
+    RustLib.instance.api.crateApiPluginPluginHasProbePlugins();
+
+/// Plans due probes for an SSH server and compiles them into one single-RTT
+/// POSIX shell script. Returns `None` when no probes are due.
+Future<PluginProbeBatch?> pluginPlanSshProbes({
+  required String targetId,
+  required String targetOs,
+  required bool focused,
+}) => RustLib.instance.api.crateApiPluginPluginPlanSshProbes(
+  targetId: targetId,
+  targetOs: targetOs,
+  focused: focused,
+);
+
+/// Parses raw stdout from a [`PluginProbeBatch`] SSH execution and dispatches
+/// each plugin's `probes.parse()` concurrently via the resident instance pool.
+Future<PluginProbeRunSummary> pluginCompleteSshProbes({
+  required PluginProbeBatch batch,
+  required List<int> stdout,
+  required String targetId,
+  required FutureOr<PluginHostReply> Function(String, PluginHostCall) hostCall,
+}) => RustLib.instance.api.crateApiPluginPluginCompleteSshProbes(
+  batch: batch,
+  stdout: stdout,
+  targetId: targetId,
+  hostCall: hostCall,
+);
+
+/// Plans and runs due probes for the local host (`ServerTransport.local`):
+/// `read-files` executes via 0-fork `std::fs::read` while `exec-cmd` delegates
+/// to the host callback.
+Future<PluginProbeRunSummary> pluginRunLocalProbes({
+  required String targetId,
+  required String targetOs,
+  required bool focused,
+  required FutureOr<PluginHostReply> Function(String, PluginHostCall) hostCall,
+}) => RustLib.instance.api.crateApiPluginPluginRunLocalProbes(
+  targetId: targetId,
+  targetOs: targetOs,
+  focused: focused,
+  hostCall: hostCall,
+);
+
+/// Drops probe scheduler timing state for a removed or reconfigured target.
+Future<void> pluginProbesRemoveTarget({required String targetId}) => RustLib
+    .instance
+    .api
+    .crateApiPluginPluginProbesRemoveTarget(targetId: targetId);
+
 /// Validates a declarative native UI JSON tree against `sbm_app_runtime::ui`
 /// depth, node-count, and payload-size bounds, returning canonical JSON.
 String pluginValidateUiJson({required String jsonStr}) =>
@@ -212,6 +263,15 @@ abstract class PluginEventCursor implements RustOpaqueInterface {
 
   /// Awaits the next plugin lifecycle or hot-reload event; returns `None` when closed.
   Future<PluginWatchEvent?> nextEvent();
+}
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PluginProbeBatch>>
+abstract class PluginProbeBatch implements RustOpaqueInterface {
+  List<String> pluginIds();
+
+  int probeCount();
+
+  String script();
 }
 
 @freezed
@@ -280,7 +340,7 @@ sealed class PluginBridgeError
       PluginBridgeError_Io;
 }
 
-enum PluginExportKind { api, job, ui, hook }
+enum PluginExportKind { api, job, ui, hook, probe }
 
 @freezed
 sealed class PluginHostCall with _$PluginHostCall {
@@ -368,6 +428,7 @@ class PluginInfo {
   final bool hasNativeUi;
   final bool hasReactiveUi;
   final bool hasServerCard;
+  final bool hasProbes;
   final bool hasWebUi;
   final List<PluginMethodInfo> methods;
   final String sourcePath;
@@ -390,6 +451,7 @@ class PluginInfo {
     required this.hasNativeUi,
     required this.hasReactiveUi,
     required this.hasServerCard,
+    required this.hasProbes,
     required this.hasWebUi,
     required this.methods,
     required this.sourcePath,
@@ -414,6 +476,7 @@ class PluginInfo {
       hasNativeUi.hashCode ^
       hasReactiveUi.hashCode ^
       hasServerCard.hashCode ^
+      hasProbes.hashCode ^
       hasWebUi.hashCode ^
       methods.hashCode ^
       sourcePath.hashCode;
@@ -440,6 +503,7 @@ class PluginInfo {
           hasNativeUi == other.hasNativeUi &&
           hasReactiveUi == other.hasReactiveUi &&
           hasServerCard == other.hasServerCard &&
+          hasProbes == other.hasProbes &&
           hasWebUi == other.hasWebUi &&
           methods == other.methods &&
           sourcePath == other.sourcePath;
@@ -616,6 +680,34 @@ class PluginPreview {
           permissions == other.permissions &&
           signer == other.signer &&
           hasWebUi == other.hasWebUi;
+}
+
+/// Summary returned after delivering probe payloads to subscribing plugins.
+class PluginProbeRunSummary {
+  final List<String> parsedPlugins;
+  final List<String> failedPlugins;
+  final BigInt metricsRevision;
+
+  const PluginProbeRunSummary({
+    required this.parsedPlugins,
+    required this.failedPlugins,
+    required this.metricsRevision,
+  });
+
+  @override
+  int get hashCode =>
+      parsedPlugins.hashCode ^
+      failedPlugins.hashCode ^
+      metricsRevision.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginProbeRunSummary &&
+          runtimeType == other.runtimeType &&
+          parsedPlugins == other.parsedPlugins &&
+          failedPlugins == other.failedPlugins &&
+          metricsRevision == other.metricsRevision;
 }
 
 /// Single point in a numeric metric's time-series ring buffer.

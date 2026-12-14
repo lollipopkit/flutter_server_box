@@ -10,6 +10,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/feature.dart';
@@ -357,6 +358,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   /// window requests overwrites the newer one, and switching servers in a pane
   /// draws the previous machine's readings under this machine's name.
   int _historyGeneration = 0;
+  late final PluginService _pluginService;
 
   /// The window the chart draws, and what has been fetched for it.
   HistoryRange get _range => _viewNotifier.current.range;
@@ -422,6 +424,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
 
   @override
   void dispose() {
+    _pluginService.releaseProbeFocus(widget.args.spi.id);
     _coreScrollTimer?.cancel();
     _coreScrollTimer = null;
     _scrollCtrl.dispose();
@@ -443,6 +446,8 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   void didUpdateWidget(ServerDetailPage old) {
     super.didUpdateWidget(old);
     if (widget.args.spi.id == old.args.spi.id) return;
+    _pluginService.releaseProbeFocus(old.args.spi.id);
+    _pluginService.acquireProbeFocus(widget.args.spi.id);
     _coreScrollTimer?.cancel();
     _coreScrollTimer = null;
     _historyGeneration++;
@@ -466,6 +471,8 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     super.initState();
     _cardsOff.addAll(_settings.detailCardDisabled.fetch());
     final serverId = widget.args.spi.id;
+    _pluginService = ref.read(pluginServiceProvider);
+    _pluginService.acquireProbeFocus(serverId);
     final initialRange = ref.read(detailRangeProvider(serverId));
     if (initialRange != null && initialRange != HistoryRange.live) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -2867,6 +2867,55 @@ pub fn action_success_message(action: &StorageAction) -> String {
     }
 }
 
+/// Summarizes Linux `/proc/diskstats` across whole block devices (excluding
+/// loop/ram/dm partitions) into `(block_device_count, total_inflight_io)`.
+pub fn parse_proc_diskstats_summary(raw: &str) -> (u64, u64) {
+    const PREFIXES: &[&str] = &["sd", "hd", "vd", "nvme", "mmcblk", "xvd", "md"];
+    let mut rows: Vec<(&str, u64)> = Vec::new();
+    for line in raw.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        // Format: major minor name rd_ios rd_merges rd_sectors rd_ticks wr_ios wr_merges wr_sectors wr_ticks ios_in_prog ...
+        if cols.len() < 12 {
+            continue;
+        }
+        let name = cols[2];
+        if !PREFIXES.iter().any(|p| name.starts_with(p)) {
+            continue;
+        }
+        let inflight = cols[11].parse::<u64>().unwrap_or(0);
+        rows.push((name, inflight));
+    }
+    let all_names: Vec<&str> = rows.iter().map(|(n, _)| *n).collect();
+    let mut devices = 0u64;
+    let mut total_inflight = 0u64;
+    for (dev, inflight) in rows {
+        let is_partition = all_names.iter().any(|parent| {
+            if parent.len() >= dev.len() || !dev.starts_with(parent) {
+                return false;
+            }
+            let suffix = &dev[parent.len()..];
+            // Linux inserts `p` before partition numbers when the parent device
+            // name ends in a digit (e.g. `nvme0n1p1`, `md0p1`, `mmcblk0p1`);
+            // bare numeric suffixes apply only to letter-ending parents (`sda1`).
+            let ends_with_digit = parent.as_bytes().last().is_some_and(u8::is_ascii_digit);
+            let digits = if ends_with_digit {
+                let Some(rest) = suffix.strip_prefix('p') else {
+                    return false;
+                };
+                rest
+            } else {
+                suffix
+            };
+            !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+        });
+        if !is_partition {
+            devices += 1;
+            total_inflight = total_inflight.saturating_add(inflight);
+        }
+    }
+    (devices, total_inflight)
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm_entry {
     use super::*;
@@ -2878,7 +2927,8 @@ mod wasm_entry {
     });
 
     use exports::lk::storage::{api, ui};
-    use sbm::app::host;
+    use exports::sbm::app::probes;
+    use sbm::app::{host, metrics};
     use sbm::app::types::Error;
 
     struct StoragePlugin;
@@ -3354,12 +3404,129 @@ mod wasm_entry {
         }
     }
 
+    impl probes::Guest for StoragePlugin {
+        fn spec() -> Result<Vec<probes::ProbeDef>, Error> {
+            Ok(vec![
+                probes::ProbeDef {
+                    id: "diskstats".into(),
+                    os: vec!["linux".into()],
+                    source: probes::ProbeSource::ReadFiles(vec!["/proc/diskstats".into()]),
+                    tier: probes::ProbeTier::Medium,
+                    priority: 140,
+                    dedup_key: Some("linux:proc-diskstats".into()),
+                    requires_root: false,
+                    timeout_ms: 2000,
+                },
+                probes::ProbeDef {
+                    id: "mdstat".into(),
+                    os: vec!["linux".into()],
+                    source: probes::ProbeSource::ReadFiles(vec!["/proc/mdstat".into()]),
+                    tier: probes::ProbeTier::Slow,
+                    priority: 120,
+                    dedup_key: Some("linux:proc-mdstat".into()),
+                    requires_root: false,
+                    timeout_ms: 2000,
+                },
+            ])
+        }
+
+        fn parse(results: Vec<probes::ProbeResult>) -> Result<(), Error> {
+            let mut samples = Vec::new();
+            for item in results {
+                let probes::ProbePayload::Files(blobs) = item.payload else {
+                    continue;
+                };
+                match item.probe_id.as_str() {
+                    "diskstats" => {
+                        for blob in blobs {
+                            if blob.path == "/proc/diskstats"
+                                && let Some(bytes) = blob.content
+                                && let Ok(text) = std::str::from_utf8(&bytes)
+                            {
+                                let (devices, inflight) = parse_proc_diskstats_summary(text);
+                                samples.push(metrics::MetricSample {
+                                    key: "plugin.lk.storage.block_devices".into(),
+                                    labels: Vec::new(),
+                                    value: metrics::MetricValue::Gauge(devices as f64),
+                                    ts_ms: 0,
+                                    unit: None,
+                                });
+                                samples.push(metrics::MetricSample {
+                                    key: "plugin.lk.storage.inflight_io".into(),
+                                    labels: Vec::new(),
+                                    value: metrics::MetricValue::Gauge(inflight as f64),
+                                    ts_ms: 0,
+                                    unit: None,
+                                });
+                            }
+                        }
+                    }
+                    "mdstat" => {
+                        for blob in blobs {
+                            if blob.path == "/proc/mdstat"
+                                && let Some(bytes) = blob.content
+                                && let Ok(text) = std::str::from_utf8(&bytes)
+                            {
+                                let arrays = model::parse_mdstat(text);
+                                let degraded = arrays
+                                    .iter()
+                                    .filter(|a| {
+                                        a.members.iter().any(|m| m.faulty)
+                                            || matches!(
+                                                (a.raid_disks, a.working_disks),
+                                                (Some(n), Some(w)) if w < n
+                                            )
+                                    })
+                                    .count();
+                                samples.push(metrics::MetricSample {
+                                    key: "plugin.lk.storage.raid_arrays".into(),
+                                    labels: Vec::new(),
+                                    value: metrics::MetricValue::Gauge(arrays.len() as f64),
+                                    ts_ms: 0,
+                                    unit: None,
+                                });
+                                samples.push(metrics::MetricSample {
+                                    key: "plugin.lk.storage.raid_degraded".into(),
+                                    labels: Vec::new(),
+                                    value: metrics::MetricValue::Gauge(degraded as f64),
+                                    ts_ms: 0,
+                                    unit: None,
+                                });
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if !samples.is_empty() {
+                metrics::publish(&samples)?;
+            }
+            Ok(())
+        }
+    }
+
     export!(StoragePlugin);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_proc_diskstats_whole_disks() {
+        let raw = "\
+   8       0 sda 100 0 200 10 50 0 100 5 2 15 15
+   8       1 sda1 100 0 200 10 50 0 100 5 2 15 15
+ 259       0 nvme0n1 300 0 600 20 80 0 160 8 4 28 28
+ 259       1 nvme0n1p1 300 0 600 20 80 0 160 8 4 28 28
+ 259       2 nvme0n10 300 0 600 20 80 0 160 8 1 28 28
+   9       1 md1 10 0 20 1 5 0 10 1 2 5 5
+   9      10 md10 10 0 20 1 5 0 10 1 3 5 5
+   9      11 md10p1 10 0 20 1 5 0 10 1 9 5 5
+   7       0 loop0 0 0 0 0 0 0 0 0 0 0 0
+";
+        assert_eq!(parse_proc_diskstats_summary(raw), (5, 12));
+    }
 
     #[test]
     fn spec_stays_within_host_limits() {

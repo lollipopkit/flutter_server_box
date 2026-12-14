@@ -521,6 +521,23 @@ pub fn build_table_patch(table: &ProcessTable) -> UiActionResult {
     }))
 }
 
+/// Parses Linux `/proc/loadavg` (`1m 5m 15m running/total last_pid`) into
+/// `(load_1m, running_tasks, total_tasks)`.
+pub fn parse_proc_loadavg(raw: &str) -> Option<(f64, u64, u64)> {
+    let mut parts = raw.split_whitespace();
+    let load1: f64 = parts.next()?.parse().ok()?;
+    if !load1.is_finite() {
+        return None;
+    }
+    let _load5 = parts.next()?;
+    let _load15 = parts.next()?;
+    let tasks = parts.next()?;
+    let (running, total) = tasks.split_once('/')?;
+    let running: u64 = running.parse().ok()?;
+    let total: u64 = total.parse().ok()?;
+    Some((load1, running, total))
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm_entry {
     use super::*;
@@ -532,7 +549,8 @@ mod wasm_entry {
     });
 
     use exports::lk::process::{api, ui};
-    use sbm::app::{host, types::Error};
+    use exports::sbm::app::probes;
+    use sbm::app::{host, metrics, types::Error};
 
     struct ProcessPlugin;
 
@@ -735,12 +753,80 @@ mod wasm_entry {
         }
     }
 
+    impl probes::Guest for ProcessPlugin {
+        fn spec() -> Result<Vec<probes::ProbeDef>, Error> {
+            Ok(vec![probes::ProbeDef {
+                id: "proc-loadavg".into(),
+                os: vec!["linux".into()],
+                source: probes::ProbeSource::ReadFiles(vec!["/proc/loadavg".into()]),
+                tier: probes::ProbeTier::Fast,
+                priority: 200,
+                dedup_key: Some("linux:proc-loadavg".into()),
+                requires_root: false,
+                timeout_ms: 2000,
+            }])
+        }
+
+        fn parse(results: Vec<probes::ProbeResult>) -> Result<(), Error> {
+            let mut samples = Vec::new();
+            for item in results {
+                if item.probe_id != "proc-loadavg" {
+                    continue;
+                }
+                if let probes::ProbePayload::Files(blobs) = item.payload {
+                    for blob in blobs {
+                        if blob.path == "/proc/loadavg"
+                            && let Some(bytes) = blob.content
+                            && let Ok(text) = std::str::from_utf8(&bytes)
+                            && let Some((load1, running, total)) = parse_proc_loadavg(text)
+                        {
+                            samples.push(metrics::MetricSample {
+                                key: "plugin.lk.process.load_1m".into(),
+                                labels: Vec::new(),
+                                value: metrics::MetricValue::Gauge(load1),
+                                ts_ms: 0,
+                                unit: None,
+                            });
+                            samples.push(metrics::MetricSample {
+                                key: "plugin.lk.process.tasks_running".into(),
+                                labels: Vec::new(),
+                                value: metrics::MetricValue::Gauge(running as f64),
+                                ts_ms: 0,
+                                unit: None,
+                            });
+                            samples.push(metrics::MetricSample {
+                                key: "plugin.lk.process.tasks_total".into(),
+                                labels: Vec::new(),
+                                value: metrics::MetricValue::Gauge(total as f64),
+                                ts_ms: 0,
+                                unit: None,
+                            });
+                        }
+                    }
+                }
+            }
+            if !samples.is_empty() {
+                metrics::publish(&samples)?;
+            }
+            Ok(())
+        }
+    }
+
     export!(ProcessPlugin);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_proc_loadavg_tasks() {
+        assert_eq!(
+            parse_proc_loadavg("0.42 0.31 0.25 3/412 19821\n"),
+            Some((0.42, 3, 412))
+        );
+        assert_eq!(parse_proc_loadavg("bad"), None);
+    }
 
     #[test]
     fn spec_stays_within_host_limits() {

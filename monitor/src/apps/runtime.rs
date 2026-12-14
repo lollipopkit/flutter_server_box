@@ -11,9 +11,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use sbm_app_runtime::probes::{ProbeDef, ProbeResult};
 use sbm_app_runtime::runtime::wit::sbm::app::{agent as wit_agent, host as wit_host, http as wit_http};
 use sbm_app_runtime::runtime::{
     AppHost, ComponentBackend, ExecOutput, ExportKind, HttpLineStream, HttpLines, InvokeError,
+    PureSpecHost,
 };
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
@@ -55,6 +57,7 @@ pub enum Kind {
     Job,
     Ui,
     Hook,
+    Probe,
 }
 
 impl From<Kind> for ExportKind {
@@ -64,6 +67,7 @@ impl From<Kind> for ExportKind {
             Kind::Job => Self::Job,
             Kind::Ui => Self::Ui,
             Kind::Hook => Self::Hook,
+            Kind::Probe => Self::Probe,
         }
     }
 }
@@ -139,6 +143,37 @@ impl Backend {
         self.inner.has_server_card()
     }
 
+    /// Whether the component exports declarative probes (`probes.spec` & `probes.parse`).
+    pub fn has_probes(&self) -> bool {
+        self.inner.has_probes()
+    }
+
+    /// Queries the component's declared probe list with a zero-capability host.
+    pub async fn probe_spec(&self) -> Result<Vec<ProbeDef>, Failure> {
+        let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
+        self.inner
+            .probe_spec(Vec::new(), host, None)
+            .await
+            .map_err(Failure::from)
+    }
+
+    /// Delivers host-collected probe payloads to `probes.parse()` using a
+    /// restricted background host (allows `log`, `status`, `metrics`; denies
+    /// `exec`, `exec_root`, `http`, and per-user `kv`).
+    pub async fn probe_parse(
+        &self,
+        app_id: String,
+        permissions: Vec<String>,
+        state: Arc<AppState>,
+        results: &[ProbeResult],
+    ) -> Result<(), Failure> {
+        let host: Arc<dyn AppHost> = Arc::new(ProbeParseHost { app_id, state });
+        self.inner
+            .probe_parse(results, permissions, host, None)
+            .await
+            .map_err(Failure::from)
+    }
+
     /// Evicts idle resident Wasmtime Stores older than [max_age] (or all idle
     /// Stores when `max_age` is zero).
     pub fn trim_idle(&self, max_age: Duration) -> usize {
@@ -173,12 +208,66 @@ impl Backend {
         let wall = match kind {
             Kind::Job => None,
             Kind::Hook => Some(sbm_app_runtime::runtime::HOOK_WALL),
+            Kind::Probe => Some(sbm_app_runtime::runtime::PROBE_WALL),
             Kind::Call | Kind::Ui => Some(CALL_WALL),
         };
         self.inner
             .invoke_with_timeout(kind.into(), name, args, permissions, host, cancel_rx, wall)
             .await
             .map_err(Failure::from)
+    }
+}
+
+/// Restricted host for background `probes.parse()` invocations: permits `log`,
+/// `status`, and `metrics` (`publish`/`query_*`) while refusing command
+/// execution, network egress, and per-user storage.
+struct ProbeParseHost {
+    app_id: String,
+    state: Arc<AppState>,
+}
+
+#[async_trait]
+impl AppHost for ProbeParseHost {
+    fn resident_key(&self) -> Option<String> {
+        Some("probe:local".to_string())
+    }
+
+    fn plugin_id(&self) -> Option<&str> {
+        Some(&self.app_id)
+    }
+
+    fn metric_target(&self) -> Option<String> {
+        Some("local".to_string())
+    }
+
+    fn metric_store(&self) -> Option<Arc<sbm_app_runtime::metrics::MetricStore>> {
+        Some(self.state.apps.metrics.clone())
+    }
+
+    async fn log(&self, level: wit_host::Level, message: String) {
+        use wit_host::Level;
+        let message: String = message.chars().filter(|c| !c.is_control()).take(MAX_LOG).collect();
+        let app = &self.app_id;
+        match level {
+            Level::Debug => tracing::debug!(app = %app, "probe log: {message}"),
+            Level::Info => tracing::info!(app = %app, "probe log: {message}"),
+            Level::Warn => tracing::warn!(app = %app, "probe log: {message}"),
+            Level::Error => tracing::error!(app = %app, "probe log: {message}"),
+        }
+    }
+
+    async fn exec(&self, _script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        Err(AppError::PermissionDenied("probeParseNoExec".into()))
+    }
+
+    async fn exec_root(&self, _script: String) -> Result<ExecOutput, AppError> {
+        Err(AppError::PermissionDenied("probeParseNoExec".into()))
+    }
+
+    async fn status(&self) -> Result<String, AppError> {
+        let metrics = self.state.current_metrics.read().await;
+        let m = metrics.as_ref().ok_or_else(|| AppError::Unavailable("noSample".into()))?;
+        serde_json::to_string(m).map_err(|e| AppError::Internal(e.to_string()))
     }
 }
 
