@@ -145,6 +145,9 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
   ) async => const [];
 
   @override
+  Future<int> trimIdleInstances(Duration maxAge) async => 0;
+
+  @override
   String validateUiJson(String jsonStr) => jsonStr;
 }
 

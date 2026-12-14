@@ -6,14 +6,15 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde_json::Value;
 use tokio::sync::watch;
 use wasmtime::component::types::ComponentItem;
-use wasmtime::component::{ComponentExportIndex, HasSelf, InstancePre, Linker, Resource, ResourceTable, Type, Val};
+use wasmtime::component::{ComponentExportIndex, HasSelf, Instance, InstancePre, Linker, Resource, ResourceTable, Type, Val};
 use wasmtime::{CallHook, Engine, ResourceLimiter, Store, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
@@ -38,16 +39,54 @@ pub const MAX_GUEST_TIME: Duration = Duration::from_secs(10);
 pub const CALL_WALL: Duration = Duration::from_secs(60);
 pub const HOOK_WALL: Duration = Duration::from_secs(10);
 pub const MAX_LOG: usize = 1024;
+/// Maximum combined linear memory a resident Store may retain between calls
+/// before it is evicted instead of returned to the pool.
+pub const MAX_RESIDENT_MEMORY: usize = 16 << 20;
+/// Maximum combined table elements a resident Store may retain between calls.
+pub const MAX_RESIDENT_TABLE_ELEMENTS: usize = 4_096;
+/// Default maximum number of idle resident Stores retained per component.
+pub const DEFAULT_MAX_RESIDENT_SLOTS: usize = 2;
 const MAX_CORE_INSTANCES: usize = 16;
 const MAX_HTTP_LINES: usize = 16;
+const MAX_RESOURCE_TABLE_ENTRIES: usize = 128;
+const MAX_RESIDENT_RESOURCES: usize = 8;
+
+/// Configuration bounding resident Wasmtime instance reuse per component.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResidentPoolConfig {
+    pub max_slots: usize,
+    pub max_resident_memory: usize,
+    pub max_resident_table_elements: usize,
+}
+
+impl Default for ResidentPoolConfig {
+    fn default() -> Self {
+        Self {
+            max_slots: DEFAULT_MAX_RESIDENT_SLOTS,
+            max_resident_memory: MAX_RESIDENT_MEMORY,
+            max_resident_table_elements: MAX_RESIDENT_TABLE_ELEMENTS,
+        }
+    }
+}
+
+/// Runtime telemetry for a component's resident instance pool.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PoolStats {
+    pub hits: u64,
+    pub misses: u64,
+    pub evictions: u64,
+    pub idle: usize,
+}
 
 /// Store-wide Wasmtime resource limiter enforcing a *combined* linear memory
 /// budget across all memories in an invocation, plus a total table-element cap.
 pub struct StoreBudgetLimiter {
     total_memory: usize,
     memory_limit: usize,
+    last_memory_delta: usize,
     total_table_elements: usize,
     table_limit: usize,
+    last_table_delta: usize,
     instances_limit: usize,
 }
 
@@ -56,10 +95,20 @@ impl StoreBudgetLimiter {
         Self {
             total_memory: 0,
             memory_limit,
+            last_memory_delta: 0,
             total_table_elements: 0,
             table_limit,
+            last_table_delta: 0,
             instances_limit,
         }
+    }
+
+    pub fn total_memory(&self) -> usize {
+        self.total_memory
+    }
+
+    pub fn total_table_elements(&self) -> usize {
+        self.total_table_elements
     }
 }
 
@@ -74,8 +123,12 @@ impl ResourceLimiter for StoreBudgetLimiter {
         &mut self,
         current: usize,
         desired: usize,
-        _maximum: Option<usize>,
+        maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
+        self.last_memory_delta = 0;
+        if maximum.is_some_and(|max| desired > max) {
+            return Ok(false);
+        }
         let delta = desired.saturating_sub(current);
         let Some(next) = self.total_memory.checked_add(delta) else {
             return Ok(false);
@@ -84,15 +137,26 @@ impl ResourceLimiter for StoreBudgetLimiter {
             return Ok(false);
         }
         self.total_memory = next;
+        self.last_memory_delta = delta;
         Ok(true)
+    }
+
+    fn memory_grow_failed(&mut self, _error: wasmtime::Error) -> wasmtime::Result<()> {
+        self.total_memory = self.total_memory.saturating_sub(self.last_memory_delta);
+        self.last_memory_delta = 0;
+        Ok(())
     }
 
     fn table_growing(
         &mut self,
         current: usize,
         desired: usize,
-        _maximum: Option<usize>,
+        maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
+        self.last_table_delta = 0;
+        if maximum.is_some_and(|max| desired > max) {
+            return Ok(false);
+        }
         let delta = desired.saturating_sub(current);
         let Some(next) = self.total_table_elements.checked_add(delta) else {
             return Ok(false);
@@ -101,7 +165,14 @@ impl ResourceLimiter for StoreBudgetLimiter {
             return Ok(false);
         }
         self.total_table_elements = next;
+        self.last_table_delta = delta;
         Ok(true)
+    }
+
+    fn table_grow_failed(&mut self, _error: wasmtime::Error) -> wasmtime::Result<()> {
+        self.total_table_elements = self.total_table_elements.saturating_sub(self.last_table_delta);
+        self.last_table_delta = 0;
+        Ok(())
     }
 
     fn instances(&self) -> usize {
@@ -191,6 +262,14 @@ impl InvokeError {
 /// Host capabilities delegated by the embedding client (App or Monitor).
 #[async_trait]
 pub trait AppHost: Send + Sync + 'static {
+    /// Optional isolation key enabling resident Wasmtime instance reuse for
+    /// non-job calls sharing the same tenant/server scope (e.g. a server ID in
+    /// the App or an account ID in Monitor). Returning `None` runs the call in
+    /// a fresh ephemeral Store.
+    fn resident_key(&self) -> Option<String> {
+        None
+    }
+
     /// Additional host-side authorization check layered on top of manifest
     /// permissions (e.g. Monitor's transport/caller reach check).
     fn check_permission(&self, _perm: &str) -> Result<(), AppError> {
@@ -302,19 +381,49 @@ pub trait AppHost: Send + Sync + 'static {
     }
 }
 
+/// Inert placeholder host swapped into idle resident Stores so cached
+/// instances never retain caller callbacks, credentials, or server handles.
+struct DetachedHost;
+
+#[async_trait]
+impl AppHost for DetachedHost {}
+
 struct StoreState {
     host: Arc<dyn AppHost>,
     permissions: Vec<String>,
     is_job: bool,
+    used_root: bool,
     wasi: WasiCtx,
     table: ResourceTable,
     limits: StoreBudgetLimiter,
     clock: Arc<Mutex<Clock>>,
     open_http_lines: usize,
-    cpu_timed_out: Arc<std::sync::atomic::AtomicBool>,
+    cpu_timed_out: Arc<AtomicBool>,
 }
 
 impl StoreState {
+    fn rebind(
+        &mut self,
+        host: Arc<dyn AppHost>,
+        permissions: Vec<String>,
+        clock: Arc<Mutex<Clock>>,
+        cpu_timed_out: Arc<AtomicBool>,
+    ) {
+        self.host = host;
+        self.permissions = permissions;
+        self.is_job = false;
+        self.used_root = false;
+        self.clock = clock;
+        self.cpu_timed_out = cpu_timed_out;
+    }
+
+    fn detach(&mut self) {
+        self.host = Arc::new(DetachedHost);
+        self.permissions.clear();
+        self.clock = Arc::new(Mutex::new(Clock::default()));
+        self.cpu_timed_out = Arc::new(AtomicBool::new(false));
+    }
+
     fn require(&self, perm: &str) -> Result<(), AppError> {
         if !self.permissions.iter().any(|p| p == perm) {
             return Err(AppError::PermissionDenied(perm.into()));
@@ -355,6 +464,7 @@ impl wit::sbm::app::host::Host for StoreState {
 
     async fn exec_root(&mut self, script: String) -> Result<ExecOutput, AppError> {
         self.require("root")?;
+        self.used_root = true;
         self.host.exec_root(script).await
     }
 
@@ -470,6 +580,7 @@ impl wit::sbm::app::job::Host for StoreState {
     async fn run_root(&mut self, script: String) -> Result<i32, AppError> {
         self.require_job()?;
         self.require("root")?;
+        self.used_root = true;
         self.host.job_run_root(script).await
     }
 
@@ -493,11 +604,166 @@ struct MethodEntry {
     params: Vec<(String, Type)>,
 }
 
-/// Compiled and linked WebAssembly component ready for isolated per-call instantiation.
+fn canonical_permissions(permissions: &[String]) -> Vec<String> {
+    let mut sorted = permissions.to_vec();
+    sorted.sort();
+    sorted.dedup();
+    sorted
+}
+
+struct ResidentSlot {
+    key: String,
+    permissions: Vec<String>,
+    store: Store<StoreState>,
+    instance: Instance,
+    last_used: Instant,
+}
+
+struct ResidentPoolInner {
+    idle: Vec<ResidentSlot>,
+    drain_epoch: u64,
+}
+
+struct ResidentPool {
+    config: ResidentPoolConfig,
+    inner: Mutex<ResidentPoolInner>,
+    hits: AtomicU64,
+    misses: AtomicU64,
+    evictions: AtomicU64,
+}
+
+impl ResidentPool {
+    fn new(config: ResidentPoolConfig) -> Self {
+        Self {
+            config,
+            inner: Mutex::new(ResidentPoolInner {
+                idle: Vec::new(),
+                drain_epoch: 0,
+            }),
+            hits: AtomicU64::new(0),
+            misses: AtomicU64::new(0),
+            evictions: AtomicU64::new(0),
+        }
+    }
+
+    fn checkout(&self, key: &str, permissions: &[String]) -> (Option<ResidentSlot>, u64) {
+        if self.config.max_slots == 0 {
+            return (None, 0);
+        }
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let epoch = inner.drain_epoch;
+        if let Some(pos) = inner
+            .idle
+            .iter()
+            .rposition(|s| s.key == key && s.permissions == permissions)
+        {
+            let slot = inner.idle.remove(pos);
+            self.hits.fetch_add(1, Ordering::Relaxed);
+            return (Some(slot), epoch);
+        }
+        self.misses.fetch_add(1, Ordering::Relaxed);
+        (None, epoch)
+    }
+
+    fn checkin(&self, mut slot: ResidentSlot, start_epoch: u64) {
+        slot.store.data_mut().detach();
+        let resource_count = slot.store.data_mut().table.iter_mut().count();
+        let data = slot.store.data();
+        let retain = self.config.max_slots > 0
+            && !data.used_root
+            && data.open_http_lines == 0
+            && resource_count <= MAX_RESIDENT_RESOURCES
+            && data.limits.total_memory() <= self.config.max_resident_memory
+            && data.limits.total_table_elements() <= self.config.max_resident_table_elements;
+        if !retain {
+            drop(slot);
+            self.evictions.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        slot.last_used = Instant::now();
+        let mut evicted = Vec::new();
+        {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if inner.drain_epoch != start_epoch {
+                evicted.push(slot);
+            } else {
+                inner.idle.push(slot);
+                while inner.idle.len() > self.config.max_slots {
+                    evicted.push(inner.idle.remove(0));
+                }
+            }
+        }
+        if !evicted.is_empty() {
+            self.evictions.fetch_add(evicted.len() as u64, Ordering::Relaxed);
+            drop(evicted);
+        }
+    }
+
+    fn record_eviction(&self) {
+        self.evictions.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn trim_idle(&self, max_age: Duration) -> usize {
+        let evicted = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if max_age.is_zero() {
+                inner.drain_epoch = inner.drain_epoch.wrapping_add(1);
+                std::mem::take(&mut inner.idle)
+            } else {
+                let mut keep = Vec::with_capacity(inner.idle.len());
+                let mut drop_list = Vec::new();
+                for slot in inner.idle.drain(..) {
+                    if slot.last_used.elapsed() < max_age {
+                        keep.push(slot);
+                    } else {
+                        drop_list.push(slot);
+                    }
+                }
+                inner.idle = keep;
+                drop_list
+            }
+        };
+        let removed = evicted.len();
+        if removed > 0 {
+            self.evictions.fetch_add(removed as u64, Ordering::Relaxed);
+            drop(evicted);
+        }
+        removed
+    }
+
+    fn stats(&self) -> PoolStats {
+        let idle = self.inner.lock().unwrap_or_else(|e| e.into_inner()).idle.len();
+        PoolStats {
+            hits: self.hits.load(Ordering::Relaxed),
+            misses: self.misses.load(Ordering::Relaxed),
+            evictions: self.evictions.load(Ordering::Relaxed),
+            idle,
+        }
+    }
+}
+
+/// Ensures any resident instance that traps, times out, or is cancelled mid-call
+/// is dropped and accounted as evicted rather than returned to the pool.
+struct ResidentGuard<'a> {
+    pool: &'a ResidentPool,
+    slot: Option<ResidentSlot>,
+}
+
+impl Drop for ResidentGuard<'_> {
+    fn drop(&mut self) {
+        if self.slot.take().is_some() {
+            self.pool.record_eviction();
+        }
+    }
+}
+
+/// Compiled and linked WebAssembly component with optional per-scope resident
+/// instance reuse and strict trap/memory/resource eviction guards.
 pub struct ComponentBackend {
     engine: Engine,
     pre: InstancePre<StoreState>,
     methods: BTreeMap<(ExportKind, String), MethodEntry>,
+    pool: ResidentPool,
 }
 
 fn build_linker(engine: &Engine) -> Result<Linker<StoreState>, String> {
@@ -560,6 +826,18 @@ impl ComponentBackend {
         digest: &str,
         cache: &Path,
     ) -> Result<Self, String> {
+        Self::load_with_engine_and_pool(engine, wasm_bytes, digest, cache, ResidentPoolConfig::default())
+    }
+
+    /// Compiles (or loads from [cache]) [wasm_bytes] with explicit [engine] and
+    /// [pool_config].
+    pub fn load_with_engine_and_pool(
+        engine: Engine,
+        wasm_bytes: &[u8],
+        digest: &str,
+        cache: &Path,
+        pool_config: ResidentPoolConfig,
+    ) -> Result<Self, String> {
         let component = load_component_cached(&engine, wasm_bytes, digest, cache)?;
         let linker = build_linker(&engine)?;
         let pre = linker
@@ -596,7 +874,23 @@ impl ComponentBackend {
                 methods.insert((kind, value::camel(fname)), MethodEntry { index, params });
             }
         }
-        Ok(Self { engine, pre, methods })
+        Ok(Self {
+            engine,
+            pre,
+            methods,
+            pool: ResidentPool::new(pool_config),
+        })
+    }
+
+    /// Evicts idle resident Stores older than [max_age] (or all idle Stores when
+    /// `max_age` is zero), returning the number of Stores dropped.
+    pub fn trim_idle(&self, max_age: Duration) -> usize {
+        self.pool.trim_idle(max_age)
+    }
+
+    /// Returns hit/miss/eviction counters for this component's resident pool.
+    pub fn pool_stats(&self) -> PoolStats {
+        self.pool.stats()
     }
 
     pub fn exported_methods(&self) -> Vec<ExportedMethod> {
@@ -709,67 +1003,122 @@ impl ComponentBackend {
             .collect::<Result<_, _>>()
             .map_err(InvokeError::InvalidArguments)?;
 
+        if cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
+            return Err(InvokeError::Cancelled);
+        }
+
         let clock = Arc::new(Mutex::new(Clock::default()));
-        let cpu_timed_out = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let state = StoreState {
-            host,
-            permissions,
-            is_job: kind == ExportKind::Job,
-            wasi: WasiCtx::builder().build(),
-            table: ResourceTable::new(),
-            limits: StoreBudgetLimiter::default(),
-            clock: clock.clone(),
-            open_http_lines: 0,
-            cpu_timed_out: cpu_timed_out.clone(),
+        let cpu_timed_out = Arc::new(AtomicBool::new(false));
+        let resident_key = if kind == ExportKind::Job || self.pool.config.max_slots == 0 {
+            None
+        } else {
+            host.resident_key().filter(|k| !k.is_empty())
         };
 
         let engine = self.engine.clone();
         let pre = self.pre.clone();
         let method_index = method.index;
         let cpu_flag = cpu_timed_out.clone();
+        let run_clock = clock.clone();
+        let pool = &self.pool;
+
+        let canonical_perms = canonical_permissions(&permissions);
         let run = async move {
-            let mut store = Store::new(&engine, state);
-            store.limiter(|s| &mut s.limits);
-            store.call_hook(|s, hook| {
-                let mut clock = s.data().clock.lock().unwrap_or_else(|e| e.into_inner());
-                match hook {
-                    CallHook::CallingHost => clock.enter_host(),
-                    CallHook::ReturningFromHost => clock.leave_host(),
-                    _ => {}
-                }
-                Ok(())
-            });
-            store.set_epoch_deadline(1);
-            store.epoch_deadline_callback(|s| {
-                if s.data().clock.lock().unwrap_or_else(|e| e.into_inner()).guest() > MAX_GUEST_TIME {
-                    s.data()
-                        .cpu_timed_out
-                        .store(true, std::sync::atomic::Ordering::Release);
-                    return Ok(UpdateDeadline::Interrupt);
-                }
-                Ok(UpdateDeadline::Yield(1))
-            });
             let map_trap = |e: wasmtime::Error| {
-                if cpu_flag.load(std::sync::atomic::Ordering::Acquire) {
+                if cpu_flag.load(Ordering::Acquire) {
                     InvokeError::CpuLimitExceeded
                 } else {
                     InvokeError::Trap(format!("{e:#}"))
                 }
             };
-            let instance = pre.instantiate_async(&mut store).await.map_err(&map_trap)?;
-            let func = instance
-                .get_func(&mut store, method_index)
-                .ok_or(InvokeError::UnknownMethod)?;
-            let mut results = [Val::Bool(false)];
-            func.call_async(&mut store, &params, &mut results)
-                .await
-                .map_err(&map_trap)?;
-            let [answer] = results;
-            Ok::<_, InvokeError>(answer)
+
+            let (checked_out, start_epoch) = match resident_key.as_deref() {
+                Some(k) => pool.checkout(k, &canonical_perms),
+                None => (None, 0),
+            };
+            let mut guard = ResidentGuard { pool, slot: None };
+            let (mut store, instance) = if let Some(mut slot) = checked_out {
+                slot.store
+                    .data_mut()
+                    .rebind(host, permissions, run_clock, cpu_timed_out);
+                slot.store.set_epoch_deadline(1);
+                let store = slot.store;
+                let instance = slot.instance;
+                (store, instance)
+            } else {
+                let mut table = ResourceTable::new();
+                table.set_max_capacity(MAX_RESOURCE_TABLE_ENTRIES);
+                let state = StoreState {
+                    host,
+                    permissions,
+                    is_job: kind == ExportKind::Job,
+                    used_root: false,
+                    wasi: WasiCtx::builder().build(),
+                    table,
+                    limits: StoreBudgetLimiter::default(),
+                    clock: run_clock,
+                    open_http_lines: 0,
+                    cpu_timed_out,
+                };
+                let mut store = Store::new(&engine, state);
+                store.limiter(|s| &mut s.limits);
+                store.call_hook(|s, hook| {
+                    let mut clock = s.data().clock.lock().unwrap_or_else(|e| e.into_inner());
+                    match hook {
+                        CallHook::CallingHost => clock.enter_host(),
+                        CallHook::ReturningFromHost => clock.leave_host(),
+                        _ => {}
+                    }
+                    Ok(())
+                });
+                store.set_epoch_deadline(1);
+                store.epoch_deadline_callback(|s| {
+                    if s.data().clock.lock().unwrap_or_else(|e| e.into_inner()).guest() > MAX_GUEST_TIME {
+                        s.data().cpu_timed_out.store(true, Ordering::Release);
+                        return Ok(UpdateDeadline::Interrupt);
+                    }
+                    Ok(UpdateDeadline::Yield(1))
+                });
+                let instance = pre.instantiate_async(&mut store).await.map_err(&map_trap)?;
+                (store, instance)
+            };
+
+            let resident_key_for_guard = resident_key;
+            if let Some(key) = resident_key_for_guard {
+                guard.slot = Some(ResidentSlot {
+                    key,
+                    permissions: canonical_perms,
+                    store,
+                    instance,
+                    last_used: Instant::now(),
+                });
+                let slot = guard.slot.as_mut().unwrap();
+                let func = slot
+                    .instance
+                    .get_func(&mut slot.store, method_index)
+                    .ok_or(InvokeError::UnknownMethod)?;
+                let mut results = [Val::Bool(false)];
+                func.call_async(&mut slot.store, &params, &mut results)
+                    .await
+                    .map_err(&map_trap)?;
+                let [answer] = results;
+                let clean_slot = guard.slot.take().unwrap();
+                Ok::<_, InvokeError>((answer, Some((clean_slot, start_epoch))))
+            } else {
+                let func = instance
+                    .get_func(&mut store, method_index)
+                    .ok_or(InvokeError::UnknownMethod)?;
+                let mut results = [Val::Bool(false)];
+                func.call_async(&mut store, &params, &mut results)
+                    .await
+                    .map_err(&map_trap)?;
+                let [answer] = results;
+                Ok::<_, InvokeError>((answer, None))
+            }
         };
 
         let timed = Timed { inner: Box::pin(run), clock };
-        let answer = match (wall, cancel.as_mut()) {
+        let (answer, clean_slot) = match (wall, cancel.as_mut()) {
             (Some(limit), Some(rx)) => {
                 if *rx.borrow() {
                     return Err(InvokeError::Cancelled);
@@ -794,11 +1143,22 @@ impl ComponentBackend {
             (None, None) => timed.await?,
         };
 
-        match answer {
+        let outcome = match answer {
             Val::Result(Ok(v)) => Ok(v.as_deref().map_or(Value::Null, value::to_json)),
             Val::Result(Err(Some(e))) => Err(InvokeError::App(decode_app_error(&e))),
             _ => Err(InvokeError::Trap("not a result".into())),
+        };
+
+        if let Some((slot, start_epoch)) = clean_slot {
+            if outcome.is_ok() && !cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
+                self.pool.checkin(slot, start_epoch);
+            } else {
+                drop(slot);
+                self.pool.record_eviction();
+            }
         }
+
+        outcome
     }
 }
 
@@ -841,5 +1201,21 @@ mod tests {
 
         // Instance cap is exposed to Wasmtime.
         assert_eq!(lim.instances(), 4);
+
+        // `maximum` rejection and grow_failed rollback keep totals accurate.
+        let mut lim2 = StoreBudgetLimiter::new(1024, 100, 4);
+        assert!(!lim2.memory_growing(0, 200, Some(100)).unwrap());
+        assert_eq!(lim2.total_memory(), 0);
+        assert!(lim2.memory_growing(0, 500, Some(1024)).unwrap());
+        assert_eq!(lim2.total_memory(), 500);
+        lim2.memory_grow_failed(wasmtime::Error::msg("oom")).unwrap();
+        assert_eq!(lim2.total_memory(), 0);
+
+        assert!(!lim2.table_growing(0, 50, Some(10)).unwrap());
+        assert_eq!(lim2.total_table_elements(), 0);
+        assert!(lim2.table_growing(0, 50, Some(100)).unwrap());
+        assert_eq!(lim2.total_table_elements(), 50);
+        lim2.table_grow_failed(wasmtime::Error::msg("table oom")).unwrap();
+        assert_eq!(lim2.total_table_elements(), 0);
     }
 }

@@ -569,6 +569,16 @@ pub async fn resume(state: &Arc<AppState>) {
         crate::api::apps::keep_first_party(&st).await;
     });
     tokio::spawn(health::watch(state.clone()));
+    let apps = state.apps.clone();
+    tokio::spawn(async move {
+        const IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+        let mut tick = tokio::time::interval(IDLE_TTL);
+        tick.tick().await;
+        loop {
+            tick.tick().await;
+            apps.trim_idle_instances(IDLE_TTL);
+        }
+    });
     match store::fail_interrupted(&state.db).await {
         Ok(0) => {}
         Ok(n) => tracing::warn!("{n} app deployments were interrupted by a restart"),

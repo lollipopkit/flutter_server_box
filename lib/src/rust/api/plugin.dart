@@ -11,7 +11,7 @@ part 'plugin.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `get_manager`, `invoke_inner`, `reply_err`, `slot_lock`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DartHostBridge`, `RuntimeSlot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_remove`, `kv_set`, `log`, `status`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_remove`, `kv_set`, `log`, `resident_key`, `status`
 
 /// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
 PluginCancelToken pluginCancelToken() =>
@@ -138,6 +138,13 @@ Future<List<String>> pluginDispatchHook({
   argsJson: argsJson,
   hostCall: hostCall,
 );
+
+/// Evicts idle resident Wasmtime Stores older than [max_age_secs] (or all idle
+/// Stores when `0`), returning the number of Stores released.
+Future<BigInt> pluginTrimIdleInstances({required BigInt maxAgeSecs}) => RustLib
+    .instance
+    .api
+    .crateApiPluginPluginTrimIdleInstances(maxAgeSecs: maxAgeSecs);
 
 /// Validates a declarative native UI JSON tree against `sbm_app_runtime::ui`
 /// depth, node-count, and payload-size bounds, returning canonical JSON.
@@ -399,16 +406,25 @@ class PluginInvokeRequest {
   final String method;
   final String argsJson;
 
+  /// Optional isolation scope (e.g. server ID) enabling resident Wasmtime
+  /// instance reuse across calls targeting the same server.
+  final String? scope;
+
   const PluginInvokeRequest({
     required this.pluginId,
     required this.kind,
     required this.method,
     required this.argsJson,
+    this.scope,
   });
 
   @override
   int get hashCode =>
-      pluginId.hashCode ^ kind.hashCode ^ method.hashCode ^ argsJson.hashCode;
+      pluginId.hashCode ^
+      kind.hashCode ^
+      method.hashCode ^
+      argsJson.hashCode ^
+      scope.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -418,7 +434,8 @@ class PluginInvokeRequest {
           pluginId == other.pluginId &&
           kind == other.kind &&
           method == other.method &&
-          argsJson == other.argsJson;
+          argsJson == other.argsJson &&
+          scope == other.scope;
 }
 
 enum PluginLogLevel { debug, info, warn, error }

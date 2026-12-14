@@ -690,6 +690,7 @@ impl PluginManager {
         let mut stale_fsba: Option<PathBuf> = None;
         let mut evict_digest: Option<String> = None;
         let old_cancel: Option<watch::Sender<bool>>;
+        let old_backend: Option<Arc<ComponentBackend>>;
         let was_existing: bool;
         let snapshot: PluginSnapshot;
 
@@ -710,10 +711,12 @@ impl PluginManager {
                         stale_fsba = Some(file);
                     }
                     old_cancel = Some(p.scope_cancel);
+                    old_backend = Some(p.backend);
                     Some(p.wasm_digest)
                 }
                 None => {
                     old_cancel = None;
+                    old_backend = None;
                     None
                 }
             };
@@ -746,6 +749,9 @@ impl PluginManager {
 
         if let Some(cancel_tx) = old_cancel {
             let _ = cancel_tx.send(true);
+        }
+        if let Some(old_be) = old_backend {
+            old_be.trim_idle(std::time::Duration::ZERO);
         }
         if let Some(old) = evict_digest {
             remove_cached_component(&old, &self.cache_dir());
@@ -807,6 +813,7 @@ impl PluginManager {
 
         let mut evict_digest: Option<String> = None;
         let old_cancel: watch::Sender<bool>;
+        let old_backend: Arc<ComponentBackend>;
         let snapshot: PluginSnapshot;
 
         {
@@ -816,6 +823,7 @@ impl PluginManager {
                 .remove(id)
                 .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
             old_cancel = prev.scope_cancel;
+            old_backend = prev.backend;
             let old_digest = prev.wasm_digest;
 
             let (tx, _) = watch::channel(false);
@@ -842,6 +850,7 @@ impl PluginManager {
         }
 
         let _ = old_cancel.send(true);
+        old_backend.trim_idle(std::time::Duration::ZERO);
         if let Some(old) = evict_digest {
             remove_cached_component(&old, &self.cache_dir());
         }
@@ -867,7 +876,7 @@ impl PluginManager {
         };
         self.write_registry_records(records)?;
 
-        let cancel_tx = {
+        let disabled_cleanup = {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let entry = st
                 .plugins
@@ -875,14 +884,15 @@ impl PluginManager {
                 .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
             entry.enabled = enabled;
             if !enabled {
-                Some(entry.scope_cancel.clone())
+                Some((entry.scope_cancel.clone(), entry.backend.clone()))
             } else {
                 entry.scope_cancel = watch::channel(false).0;
                 None
             }
         };
-        if let Some(tx) = cancel_tx {
+        if let Some((tx, backend)) = disabled_cleanup {
             let _ = tx.send(true);
+            backend.trim_idle(std::time::Duration::ZERO);
         }
         let _ = self.events.send(PluginEvent::Toggled {
             id: id.to_string(),
@@ -929,6 +939,7 @@ impl PluginManager {
             (removed, evict)
         };
         let _ = removed.scope_cancel.send(true);
+        removed.backend.trim_idle(std::time::Duration::ZERO);
         if let Some(digest) = evict_digest {
             remove_cached_component(&digest, &self.cache_dir());
         }
@@ -954,6 +965,16 @@ impl PluginManager {
     pub fn has_known_id(&self, id: &str) -> bool {
         let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.plugins.contains_key(id) || st.unresolved.contains_key(id)
+    }
+
+    /// Evicts idle resident Wasmtime Stores older than [max_age] across all
+    /// loaded plugins (or all idle Stores when `max_age` is zero).
+    pub fn trim_idle_instances(&self, max_age: std::time::Duration) -> usize {
+        let backends: Vec<Arc<ComponentBackend>> = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.plugins.values().map(|p| p.backend.clone()).collect()
+        };
+        backends.iter().map(|b| b.trim_idle(max_age)).sum()
     }
 
     pub async fn invoke(

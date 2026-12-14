@@ -139,6 +139,12 @@ impl Backend {
         self.inner.has_server_card()
     }
 
+    /// Evicts idle resident Wasmtime Stores older than [max_age] (or all idle
+    /// Stores when `max_age` is zero).
+    pub fn trim_idle(&self, max_age: Duration) -> usize {
+        self.inner.trim_idle(max_age)
+    }
+
     /// Runs [name] of [kind] with [args] (an object by parameter name, in
     /// camelCase) as [ctx] allows; its value as JSON. A job runs until it
     /// returns or its job is cancelled; a call runs for [`CALL_WALL`] at most.
@@ -410,6 +416,14 @@ async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, Ap
 
 #[async_trait]
 impl AppHost for Ctx {
+    fn resident_key(&self) -> Option<String> {
+        if self.job.is_some() || self.password.is_some() || self.grant.reach.is_err() {
+            None
+        } else {
+            Some(format!("{}\0{}", self.grant.app, self.grant.user))
+        }
+    }
+
     fn check_permission(&self, _perm: &str) -> Result<(), AppError> {
         self.grant.reach.clone().map_err(AppError::PermissionDenied)
     }
