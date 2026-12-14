@@ -75,7 +75,7 @@ final class DialTarget {
           port: node.port,
           nodeId: node.id,
           user: cred?.user,
-          originalHost: serverName,
+          originalHost: node.tokenOriginalHost(serverName),
           hookServer: node.ownerServerId != null
               ? context.hookServersById[node.ownerServerId!]
               : null,
@@ -387,7 +387,7 @@ final class RouteDialContext {
                   cur,
                   cred,
                   via: cur.via == null ? null : nodesById[cur.via!],
-                  originalHost: spiForNode(cur).name,
+                  originalHost: cur.tokenOriginalHost(spiForNode(cur).name),
                 ),
                 cancel,
                 onLateComplete: (_) {},
@@ -921,7 +921,7 @@ final class SshHopDialer implements NodeDialer {
           openThroughMasterNode(
             node,
             user: cred.user,
-            originalHost: context.spiForNode(node).name,
+            originalHost: node.tokenOriginalHost(context.spiForNode(node).name),
             host: next.host,
             port: next.port,
             timeout: context.timeout,
@@ -1504,7 +1504,7 @@ buildSshClientForNode(
           (cred.pwd?.isNotEmpty == true) ||
           keyRefs.isNotEmpty ||
           onKb != null,
-      originalHost: nodeSpi.name,
+      originalHost: node.tokenOriginalHost(nodeSpi.name),
     );
   } catch (_) {
     transport.destroy();
@@ -1606,7 +1606,7 @@ buildSshClientForNode(
             node,
             cred,
             via: hop,
-            originalHost: nodeSpi.name,
+            originalHost: node.tokenOriginalHost(nodeSpi.name),
           );
           cancel.throwIfCancelled();
           for (final MapEntry(key: ref, :value) in resolved.entries) {
@@ -1687,7 +1687,12 @@ buildSshClientForNode(
   }
 
   final forwardAgent = cred.forwardAgent
-      ? sshAgentConnector(node, cred, via: hop, originalHost: nodeSpi.name)
+      ? sshAgentConnector(
+          node,
+          cred,
+          via: hop,
+          originalHost: node.tokenOriginalHost(nodeSpi.name),
+        )
       : null;
 
   final algorithms = SshAlgorithms.of(

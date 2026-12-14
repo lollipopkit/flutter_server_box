@@ -60,6 +60,7 @@ final class RouteBatchTargetPlan {
 /// URL/pin/credential while sharing the template's hop topology.
 List<RouteBatchTargetPlan> buildRouteBatchPlans({
   required String sourceServerId,
+  String? sourceServerName,
   required RouteDraftState sourceDraft,
   required List<Spi> targetServers,
   required Map<String, Node> storeNodes,
@@ -108,6 +109,7 @@ List<RouteBatchTargetPlan> buildRouteBatchPlans({
       if (target.id != sourceServerId)
         _planOneTarget(
           sourceServerId: sourceServerId,
+          sourceServerName: sourceServerName,
           rekeyedSource: rekeyedSource,
           sourceMerged: sourceMerged,
           sourcePrimarySsh: sourcePrimarySsh,
@@ -125,6 +127,7 @@ List<RouteBatchTargetPlan> buildRouteBatchPlans({
 
 RouteBatchTargetPlan _planOneTarget({
   required String sourceServerId,
+  required String? sourceServerName,
   required RouteDraftState rekeyedSource,
   required ({Map<String, Node> nodesById, Map<String, rc.Credential> credsById})
   sourceMerged,
@@ -327,6 +330,7 @@ RouteBatchTargetPlan _planOneTarget({
             via: clonedVia,
             legacyAlgorithms: n.legacyAlgorithms,
             controlPath: clonedVia == null ? n.controlPath : null,
+            alias: n.normalizedAlias ?? SshNode.normalizeAlias(sourceServerName),
           );
         }(),
         MonitorNode n => () {
@@ -466,6 +470,9 @@ RouteBatchTargetPlan _planOneTarget({
               : (matchesSourcePrimary
                     ? targetPrimarySsh!.controlPath
                     : n.controlPath),
+          alias: matchesSourcePrimary
+              ? targetPrimarySsh!.normalizedAlias
+              : n.normalizedAlias,
         );
         appliedRoutes.add(ServerRoute(nodeId: nextId, enabled: r.enabled));
 
@@ -756,6 +763,7 @@ class _RouteBatchApplySheetBodyState
     final basePlanner = Stores.server.routePlanner();
     final plans = buildRouteBatchPlans(
       sourceServerId: widget.sourceServerId,
+      sourceServerName: serversById[widget.sourceServerId]?.name,
       sourceDraft: widget.sourceDraft,
       targetServers: liveCandidates,
       storeNodes: storeNodes,

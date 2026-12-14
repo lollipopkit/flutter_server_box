@@ -1119,6 +1119,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           return;
         }
         final cp = _controlPathCtrl.text.trim();
+        final loaded = _loaded;
         built = SshNode(
           id: id,
           name: name,
@@ -1128,6 +1129,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           via: _viaNodeId,
           legacyAlgorithms: _legacyAlgorithms,
           controlPath: _viaNodeId == null && cp.isNotEmpty ? cp : null,
+          alias: loaded is SshNode ? loaded.alias : null,
         );
       case NodeKind.monitor:
         final rawUrl = _urlCtrl.text.trim();

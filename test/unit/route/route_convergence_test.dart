@@ -352,7 +352,7 @@ void main() {
       );
 
       final bak = await BackupArchive.loadFromStore();
-      expect(bak.version, 53);
+      expect(bak.version, BackupV2.formatVer);
       expect(bak.credentials.containsKey('c1'), isTrue);
       expect(bak.nodes.containsKey('n1'), isTrue);
       expect(bak.sshProxies, isEmpty);

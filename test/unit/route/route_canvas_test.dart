@@ -1247,5 +1247,105 @@ void main() {
         );
       },
     );
+
+    test(
+      'cloning source-owned intermediate SSH hop preserves explicit alias or sourceServerName (#2145)',
+      () {
+        const hopWithAliasCred = rc.SshCredential(
+          id: 'c-hop-alias',
+          ownerServerId: 'src',
+          user: 'ops',
+        );
+        const hopWithoutAliasCred = rc.SshCredential(
+          id: 'c-hop-plain',
+          ownerServerId: 'src',
+          user: 'ops',
+        );
+        const destCred = rc.SshCredential(
+          id: 'c-dest',
+          ownerServerId: 'src',
+          user: 'root',
+        );
+        const dstCred = rc.SshCredential(
+          id: 'c-dst',
+          ownerServerId: 'dst',
+          user: 'root',
+        );
+        const hopWithAlias = SshNode(
+          id: 'n-hop-alias',
+          ownerServerId: 'src',
+          host: '10.0.0.20',
+          port: 2200,
+          credentialId: 'c-hop-alias',
+          alias: 'bastion-explicit',
+        );
+        const hopWithoutAlias = SshNode(
+          id: 'n-hop-plain',
+          ownerServerId: 'src',
+          host: '10.0.0.21',
+          port: 22,
+          credentialId: 'c-hop-plain',
+          via: 'n-hop-alias',
+        );
+        const srcDest = SshNode(
+          id: 'n-src-dest',
+          ownerServerId: 'src',
+          host: '10.0.0.30',
+          port: 22,
+          credentialId: 'c-dest',
+          via: 'n-hop-plain',
+        );
+        const dstDest = SshNode(
+          id: 'n-dst-dest',
+          ownerServerId: 'dst',
+          host: '10.0.0.31',
+          port: 22,
+          credentialId: 'c-dst',
+          alias: 'dst-alias',
+        );
+        const dst = Spi(
+          id: 'dst',
+          name: 'target-app',
+          routes: [ServerRoute(nodeId: 'n-dst-dest')],
+        );
+        const draft = RouteDraftState(
+          routes: [ServerRoute(nodeId: 'n-src-dest')],
+          ownedNodes: {
+            'n-hop-alias': hopWithAlias,
+            'n-hop-plain': hopWithoutAlias,
+            'n-src-dest': srcDest,
+          },
+          ownedCredentials: {
+            'c-hop-alias': hopWithAliasCred,
+            'c-hop-plain': hopWithoutAliasCred,
+            'c-dest': destCred,
+          },
+        );
+        var seq = 0;
+        final plan = buildRouteBatchPlans(
+          sourceServerId: 'src',
+          sourceServerName: 'source-template',
+          sourceDraft: draft,
+          targetServers: const [dst],
+          storeNodes: {dstDest.id: dstDest},
+          storeCreds: {dstCred.id: dstCred},
+          basePlanner: RoutePlanner(
+            nodesById: {dstDest.id: dstDest},
+            credentialsById: {dstCred.id: dstCred},
+            tailscaleAccountsById: const {},
+          ),
+          idGenerator: () => 'cl-${++seq}',
+        ).single;
+
+        expect(plan.canApply, isTrue);
+        final nodesById = {for (final n in plan.ownedNodes) n.id: n};
+        final clonedDest = nodesById[plan.nextSpi!.routes.single.nodeId]! as SshNode;
+        final clonedHopPlain = nodesById[clonedDest.via!]! as SshNode;
+        final clonedHopAlias = nodesById[clonedHopPlain.via!]! as SshNode;
+        expect(clonedDest.alias, 'dst-alias');
+        expect(clonedHopAlias.alias, 'bastion-explicit');
+        expect(clonedHopPlain.alias, 'source-template');
+      },
+    );
   });
 }

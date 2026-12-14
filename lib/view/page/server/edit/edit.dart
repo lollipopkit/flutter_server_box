@@ -195,6 +195,7 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   // Preserved owned IDs in Simple mode so saving keeps host keys & login devices.
   String? _simpleSshNodeId;
   String? _simpleSshCredId;
+  String? _simpleSshAlias;
   String? _simpleMonitorNodeId;
   String? _simpleMonitorCredId;
   String? _simpleLocalNodeId;

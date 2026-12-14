@@ -36,6 +36,7 @@ final class SshHostDraft {
     String? identityAgent,
     bool forwardAgent = false,
     String? controlPath,
+    String? alias,
     String? tailscaleAccountId,
     String? proxyCommand,
     List<String> jumpServerIds = const [],
@@ -60,6 +61,7 @@ final class SshHostDraft {
         credentialId: '',
         via: hop?.id,
         controlPath: controlPath,
+        alias: SshNode.normalizeAlias(alias),
       ),
       credential: route.SshCredential(
         id: '',
@@ -181,6 +183,7 @@ final class SshHostDraft {
           via: () => altVia,
           legacyAlgorithms: node.legacyAlgorithms,
           controlPath: () => node.controlPath,
+          alias: () => node.alias,
         );
         nodes.add(second);
         routes.add(ServerRoute(nodeId: second.id, enabled: altEnabled));

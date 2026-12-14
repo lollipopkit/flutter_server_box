@@ -58,7 +58,7 @@ final class ServerNotifierProvider
   }
 }
 
-String _$serverNotifierHash() => r'd46d2d628cea466095700bfdb4c3f4296e1e611a';
+String _$serverNotifierHash() => r'4fd5b32618086b7c4c31521cbca89d4201613234';
 
 final class ServerNotifierFamily extends $Family
     with

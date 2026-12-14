@@ -159,5 +159,61 @@ void main() {
         expect(connections, greaterThan(0));
       },
     );
+
+    test(
+      'openThroughMasterNode expands %n from jump.alias rather than display originalHost (#2145)',
+      () async {
+        await initRustLibForTest();
+        final aliasPath = '${dir.path}/cm-bastion';
+        final aliasListener = await ServerSocket.bind(
+          InternetAddress(aliasPath, type: InternetAddressType.unix),
+          0,
+        );
+        addTearDown(aliasListener.close);
+        var aliasConnections = 0;
+        final sub = aliasListener.listen((socket) {
+          aliasConnections++;
+          socket.destroy();
+        });
+        addTearDown(sub.cancel);
+
+        final template = '${dir.path}/cm-%n';
+
+        // Without alias, %n expands to display name `bastion (ops@2200)`,
+        // which has no socket, so master reuse returns null without dialing.
+        final withoutAlias = SshNode(
+          id: 'j-no-alias',
+          ownerServerId: 's-copy',
+          host: '10.0.0.1',
+          port: 2200,
+          credentialId: 'c1',
+          controlPath: template,
+        );
+        expect(
+          await openThroughMasterNode(
+            withoutAlias,
+            user: 'ops',
+            originalHost: 'bastion (ops@2200)',
+            host: '10.0.0.2',
+            port: 22,
+            timeout: const Duration(seconds: 2),
+          ),
+          isNull,
+        );
+        expect(aliasConnections, 0);
+
+        // With alias `'bastion'`, %n resolves to `cm-bastion` and dials it.
+        final withAlias = withoutAlias.copyWith(alias: () => 'bastion');
+        await openThroughMasterNode(
+          withAlias,
+          user: 'ops',
+          originalHost: 'bastion (ops@2200)',
+          host: '10.0.0.2',
+          port: 22,
+          timeout: const Duration(seconds: 2),
+        ).catchError((_) => null);
+        expect(aliasConnections, greaterThan(0));
+      },
+    );
   });
 }

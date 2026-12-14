@@ -1682,16 +1682,10 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
 
     final viaChanged = nextVia != effectiveCurrentVia;
     final updatedNode = switch (node) {
-      SshNode n => SshNode(
-        id: n.id,
-        name: n.name,
-        ownerServerId: n.ownerServerId,
+      SshNode n => n.copyWith(
         host: nextSshHost ?? n.host,
-        port: n.port,
-        credentialId: n.credentialId,
-        via: nextVia,
-        legacyAlgorithms: n.legacyAlgorithms,
-        controlPath: nextVia == null ? n.controlPath : null,
+        via: () => nextVia,
+        controlPath: () => nextVia == null ? n.controlPath : null,
       ),
       MonitorNode n => MonitorNode(
         id: n.id,

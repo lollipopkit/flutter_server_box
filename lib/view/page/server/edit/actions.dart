@@ -76,6 +76,7 @@ extension _Discovery on _ServerEditPageState {
             host: ssh.host,
             port: ssh.port,
             credentialId: credId,
+            alias: ssh.node.alias,
           );
         _routeDraft.value = cur.copyWith(
           routes: [...cur.routes, ServerRoute(nodeId: nodeId)],
@@ -83,6 +84,7 @@ extension _Discovery on _ServerEditPageState {
           ownedCredentials: ownedCreds,
         );
       } else {
+        _simpleSshAlias = ssh.node.alias;
         _ipController.text = ssh.host;
         _portController.text = '${ssh.port}';
         if (found.userKnown) _usernameController.text = ssh.user;
@@ -247,6 +249,10 @@ extension _Discovery on _ServerEditPageState {
             credentialId: hopCredId,
             via: prevVia,
             legacyAlgorithms: jumpNode.legacyAlgorithms,
+            alias:
+                jumpNode.normalizedAlias ??
+                SshNode.normalizeAlias(jumpServer?.name) ??
+                SshNode.normalizeAlias(jumpNode.name),
           );
           prevVia = clonedNodeId;
         }
@@ -294,6 +300,7 @@ extension _Discovery on _ServerEditPageState {
       credentialId: credId,
       via: viaNodeId,
       controlPath: viaNodeId == null ? controlPath : null,
+      alias: ssh.node.alias,
     );
     _routeDraft.value = baseDraft.copyWith(
       routes: [...baseDraft.routes, ServerRoute(nodeId: nodeId)],
@@ -587,6 +594,7 @@ extension _Actions on _ServerEditPageState {
             host: host,
             port: port.clamp(1, 65535),
             credentialId: cid,
+            alias: _simpleSshAlias,
           );
           routes.add(
             ServerRoute(nodeId: nid, enabled: !isLocal && _useSsh.value),
@@ -642,6 +650,7 @@ extension _Actions on _ServerEditPageState {
     _preferMonitorHttp.value = false;
     _simpleSshNodeId = null;
     _simpleSshCredId = null;
+    _simpleSshAlias = null;
     _simpleMonitorNodeId = null;
     _simpleMonitorCredId = null;
     _simpleLocalNodeId = null;
@@ -662,6 +671,7 @@ extension _Actions on _ServerEditPageState {
           _useSsh.value = r.enabled;
           _simpleSshNodeId = node.id;
           _simpleSshCredId = node.credentialId;
+          _simpleSshAlias = node.alias;
           _ipController.text = node.host;
           _portController.text = '${node.port}';
           final cred = allCreds[node.credentialId];
@@ -759,16 +769,7 @@ extension _Actions on _ServerEditPageState {
     );
     if (pickedVia == null || !mounted) return;
     final updated = switch (current) {
-      SshNode n => SshNode(
-        id: n.id,
-        ownerServerId: n.ownerServerId,
-        host: n.host,
-        port: n.port,
-        credentialId: n.credentialId,
-        via: pickedVia,
-        legacyAlgorithms: n.legacyAlgorithms,
-        controlPath: null,
-      ),
+      SshNode n => n.copyWith(via: () => pickedVia, controlPath: () => null),
       MonitorNode n => MonitorNode(
         id: n.id,
         ownerServerId: n.ownerServerId,
@@ -1082,6 +1083,7 @@ extension _Actions on _ServerEditPageState {
           host: host,
           port: port,
           credentialId: cid,
+          alias: _simpleSshAlias,
         );
       }
     }

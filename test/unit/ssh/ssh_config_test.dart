@@ -1,7 +1,17 @@
 import 'dart:io';
-import 'package:flutter_test/flutter_test.dart';
 
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/hop_pool.dart';
+import 'package:server_box/core/route/node_dialers.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/config.dart';
+import 'package:server_box/core/ssh/identities.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
 
 void main() {
   group('SSHConfig Tests', () {
@@ -682,6 +692,295 @@ Host internal-server
           r'''ProxyCommand sh -c "echo \# '#'"''',
         );
       });
+    });
+
+    group('ProxyJump alias preservation and %n expansion (#2145)', () {
+      test(
+        'ProxyJump user/port copy keeps original alias for %n across IdentityFile, IdentityAgent, and ProxyCommand',
+        () async {
+          final aliasTempDir = await Directory.systemTemp.createTemp(
+            'ssh_config_alias_test_',
+          );
+          addTearDown(() async {
+            if (await aliasTempDir.exists()) {
+              await aliasTempDir.delete(recursive: true);
+            }
+          });
+
+          // Create key file named after the OpenSSH alias (`bastion`), NOT the
+          // copy's display name (`bastion (ops@2200)`).
+          final expectedKey = File('${aliasTempDir.path}/bastion-ops-2200');
+          await expectedKey.writeAsString('FAKE-OPENSSH-KEY');
+
+          final aliasConfigFile = File('${aliasTempDir.path}/config');
+          await aliasConfigFile.writeAsString('''
+Host bastion
+  HostName 10.0.0.10
+  User admin
+  Port 22
+  IdentityFile ${aliasTempDir.path}/%n-%r-%p
+  IdentityAgent ${aliasTempDir.path}/agent-%n
+  ControlPath ${aliasTempDir.path}/cm-%n-%r-%p
+
+Host app
+  HostName 10.0.1.20
+  User deploy
+  ProxyJump ops@bastion:2200
+
+Host via-raw
+  HostName 10.0.2.30
+  User deploy
+  ProxyJump ops@192.0.2.9:2222
+''');
+
+          final drafts = await SSHConfig.parseConfig(aliasConfigFile.path);
+          final jumpCopy = drafts.singleWhere(
+            (d) => d.name == 'bastion (ops@2200)',
+          );
+          final directRaw = drafts.singleWhere(
+            (d) => d.name == 'ops@192.0.2.9:2222',
+          );
+          expect(jumpCopy.node.alias, 'bastion');
+          expect(directRaw.node.alias, '192.0.2.9');
+
+          // Persisted SshNode retains `alias` through `toServer`.
+          final saved = jumpCopy.toServer(
+            jumpNodeIds: (_) => const [],
+            tailscaleAccountName: (_) => null,
+          );
+          final sshNode = saved.nodes.whereType<SshNode>().single;
+          final sshCred = saved.credentials
+              .whereType<route.SshCredential>()
+              .single;
+          expect(sshNode.alias, 'bastion');
+
+          // IdentityFile expands `%n` to `bastion`, locating `bastion-ops-2200`.
+          final resolvedKeys = resolvePrivateKeys(
+            sshNode,
+            sshCred,
+            via: null,
+            originalHost: saved.spi.name,
+          );
+          expect(resolvedKeys.values, contains('FAKE-OPENSSH-KEY'));
+          final resolvedKeysAsync = await resolvePrivateKeysAsync(
+            sshNode,
+            sshCred,
+            via: null,
+            originalHost: saved.spi.name,
+          );
+          expect(resolvedKeysAsync.values, contains('FAKE-OPENSSH-KEY'));
+
+          // DialTarget, RouteDialContext.resolveChainIdentityFiles,
+          // ControlPath, and ProxyCommand expand `%n` to `bastion`.
+          final dialCtx = RouteDialContext(
+            spi: saved.spi,
+            serverNamesById: {saved.spi.id: saved.spi.name},
+            nodesById: {sshNode.id: sshNode},
+            credentialsById: {sshCred.id: sshCred},
+            tailscaleAccountsById: const {},
+          );
+          final chainKeys = await dialCtx.resolveChainIdentityFiles(
+            sshNode,
+            cancel: DialCancel(),
+          );
+          expect(chainKeys.values, contains('FAKE-OPENSSH-KEY'));
+          expect(
+            SSHConfig.expandControlPath(
+              sshNode.controlPath!,
+              hostname: sshNode.host,
+              remoteUser: sshCred.user,
+              originalHost: sshNode.tokenOriginalHost(saved.spi.name),
+              port: sshNode.port,
+            ),
+            '${aliasTempDir.path}/cm-bastion-ops-2200',
+          );
+
+          final target = DialTarget.forNode(sshNode, context: dialCtx);
+          expect(target.originalHost, 'bastion');
+          expect(
+            CommandNodeDialer.expandCommand(
+              const CommandNode(
+                id: 'cmd',
+                ownerServerId: 's',
+                command: 'nc -X connect %n %p',
+              ),
+              next: target,
+              context: dialCtx,
+            ),
+            'nc -X connect bastion 2200',
+          );
+
+          // IdentityAgent (both openSshAgent and sshAgentConnector) expands
+          // `%n` to `bastion` (not display name).
+          if (sshAgentSupported) {
+            await expectLater(
+              openSshAgent(
+                sshNode,
+                sshCred,
+                via: null,
+                hasOtherAuth: false,
+                originalHost: saved.spi.name,
+              ),
+              throwsA(
+                predicate<Object>(
+                  (e) =>
+                      e.toString().contains(
+                        '${aliasTempDir.path}/agent-bastion',
+                      ) &&
+                      !e.toString().contains('bastion (ops@2200)'),
+                ),
+              ),
+            );
+            final connector = sshAgentConnector(
+              sshNode,
+              sshCred,
+              via: null,
+              originalHost: saved.spi.name,
+            );
+            expect(connector, isNotNull);
+            await expectLater(
+              connector!(),
+              throwsA(
+                predicate<Object>(
+                  (e) =>
+                      e.toString().contains(
+                        '${aliasTempDir.path}/agent-bastion',
+                      ) &&
+                      !e.toString().contains('bastion (ops@2200)'),
+                ),
+              ),
+            );
+          }
+
+          // HopPoolKey and SpiRouteQuery.routeSignatureOf track alias changes
+          // and treat whitespace-only aliases identically to null.
+          final withoutAlias = sshNode.copyWith(alias: () => null);
+          final blankAlias = sshNode.copyWith(alias: () => '   ');
+          final poolWithAlias = HopPoolKey.forNode(
+            sshNode,
+            nodesById: {sshNode.id: sshNode},
+            credentialsById: {sshCred.id: sshCred},
+            tailscaleAccountsById: const {},
+          );
+          final poolWithoutAlias = HopPoolKey.forNode(
+            withoutAlias,
+            nodesById: {withoutAlias.id: withoutAlias},
+            credentialsById: {sshCred.id: sshCred},
+            tailscaleAccountsById: const {},
+          );
+          final poolBlankAlias = HopPoolKey.forNode(
+            blankAlias,
+            nodesById: {blankAlias.id: blankAlias},
+            credentialsById: {sshCred.id: sshCred},
+            tailscaleAccountsById: const {},
+          );
+          expect(
+            poolWithAlias.configDigest,
+            isNot(poolWithoutAlias.configDigest),
+          );
+          expect(poolBlankAlias.configDigest, poolWithoutAlias.configDigest);
+
+          final sigWithAlias = SpiRouteQuery.routeSignatureOf(
+            saved.spi,
+            nodesById: {sshNode.id: sshNode},
+            credentialsById: {sshCred.id: sshCred},
+          );
+          final sigWithoutAlias = SpiRouteQuery.routeSignatureOf(
+            saved.spi,
+            nodesById: {withoutAlias.id: withoutAlias},
+            credentialsById: {sshCred.id: sshCred},
+          );
+          final sigBlankAlias = SpiRouteQuery.routeSignatureOf(
+            saved.spi,
+            nodesById: {blankAlias.id: blankAlias},
+            credentialsById: {sshCred.id: sshCred},
+          );
+          expect(sigWithAlias, isNot(sigWithoutAlias));
+          expect(sigBlankAlias, sigWithoutAlias);
+
+          // Without an alias (or with whitespace-only alias), `%n` falls back
+          // to the owning server's name.
+          final fallbackTarget = DialTarget.forNode(
+            withoutAlias,
+            context: RouteDialContext(
+              spi: saved.spi,
+              serverNamesById: {saved.spi.id: saved.spi.name},
+              nodesById: {withoutAlias.id: withoutAlias},
+              credentialsById: {sshCred.id: sshCred},
+              tailscaleAccountsById: const {},
+            ),
+          );
+          expect(fallbackTarget.originalHost, 'bastion (ops@2200)');
+          expect(
+            DialTarget.forNode(
+              blankAlias,
+              context: RouteDialContext(
+                spi: saved.spi,
+                serverNamesById: {saved.spi.id: saved.spi.name},
+                nodesById: {blankAlias.id: blankAlias},
+                credentialsById: {sshCred.id: sshCred},
+                tailscaleAccountsById: const {},
+              ),
+            ).originalHost,
+            'bastion (ops@2200)',
+          );
+        },
+      );
+
+      test(
+        'expandIdentityFile expands tokens in a single pass without double-expanding %n',
+        () {
+          expect(
+            SSHConfig.expandIdentityFile(
+              '/tmp/%n-%p-%r-%%p',
+              hostname: '10.0.0.10',
+              remoteUser: 'ops',
+              originalHost: 'box-%p-%r',
+              port: 2200,
+            ),
+            '/tmp/box-%p-%r-2200-ops-%p',
+          );
+        },
+      );
+
+      test(
+        'ProxyCommand rejects unsafe characters in SshNode.alias when substituting %n',
+        () {
+          const cred = route.SshCredential(
+            id: 'c-bad',
+            ownerServerId: 's-bad',
+            user: 'ops',
+          );
+          const unsafeAliasNode = SshNode(
+            id: 'n-bad',
+            ownerServerId: 's-bad',
+            host: '10.0.0.10',
+            port: 22,
+            credentialId: 'c-bad',
+            alias: 'bastion;id',
+          );
+          final ctx = RouteDialContext(
+            spi: const Spi(id: 's-bad', name: 'bastion'),
+            serverNamesById: const {'s-bad': 'bastion'},
+            nodesById: const {'n-bad': unsafeAliasNode},
+            credentialsById: const {'c-bad': cred},
+            tailscaleAccountsById: const {},
+          );
+          final target = DialTarget.forNode(unsafeAliasNode, context: ctx);
+          expect(
+            () => CommandNodeDialer.expandCommand(
+              const CommandNode(
+                id: 'cmd',
+                ownerServerId: 's-bad',
+                command: 'nc %n %p',
+              ),
+              next: target,
+              context: ctx,
+            ),
+            throwsA(isA<SSHErr>()),
+          );
+        },
+      );
     });
   });
 }

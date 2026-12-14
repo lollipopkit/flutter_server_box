@@ -84,7 +84,7 @@ Future<SSHAgentClient> Function()? sshAgentConnector(
         name,
         hostname: node.tokenHostThrough(via),
         remoteUser: cred.user,
-        originalHost: originalHost,
+        originalHost: node.normalizedAlias ?? originalHost,
         port: node.port,
       ) ??
       (isWindows && name == route.SshCredential.authSock
