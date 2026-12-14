@@ -542,6 +542,53 @@ void main() {
     await sync();
     expect(Stores.server.fetch().map((s) => s.id).toSet(), {'s1'});
   });
+
+  test(
+    'force restore preserves higher deletion timestamps on SQLite KV stores',
+    () async {
+      await become(phone);
+      Stores.history.set('deletedKey', 'local-v1');
+      Stores.history.set('keptKey', 'local-old');
+      await _settle();
+      Stores.history.set(Stores.history.lastUpdateTsKey, {
+        'deletedKey': 4000,
+        'keptKey': 500,
+      }, updateLastUpdateTsOnSet: false);
+
+      final base = await BackupArchive.loadFromStore();
+      await base
+          .copyWith(
+            history: {
+              'keptKey': 'restored',
+              Stores.history.lastUpdateTsKey: {
+                'deletedKey': 1000,
+                'keptKey': 1000,
+              },
+            },
+          )
+          .merge(force: true);
+
+      expect(Stores.history.get<Object>('deletedKey'), isNull);
+      expect(Stores.history.get<Object>('keptKey'), 'restored');
+      expect(Stores.history.lastUpdateTs?['deletedKey'], 4000);
+      expect(Stores.history.lastUpdateTs?['keptKey'], 1000);
+
+      // A later normal backup carrying deletedKey @ 2000 must not resurrect it.
+      await base
+          .copyWith(
+            history: {
+              'deletedKey': 'stale',
+              'keptKey': 'restored',
+              Stores.history.lastUpdateTsKey: {
+                'deletedKey': 2000,
+                'keptKey': 1000,
+              },
+            },
+          )
+          .merge(force: false);
+      expect(Stores.history.get<Object>('deletedKey'), isNull);
+    },
+  );
 }
 
 const _deviceLocal = {

@@ -2168,7 +2168,9 @@ Set<String> _mergeSqliteStore(
     }
     notifications.add(key);
     if (!store.isInternalKey(key)) {
-      timestamps[key] = backupTimestamp;
+      timestamps[key] = value == null && currentTimestamp > backupTimestamp
+          ? currentTimestamp
+          : backupTimestamp;
       timestampDirty = true;
     }
   }
@@ -2179,9 +2181,11 @@ Set<String> _mergeSqliteStore(
     );
     if (maxTimestamp > 0) {
       for (final key in timestamps.keys) {
-        timestamps[key] = maxTimestamp;
+        if ((timestamps[key] ?? 0) < maxTimestamp) {
+          timestamps[key] = maxTimestamp;
+          timestampDirty = true;
+        }
       }
-      timestampDirty = true;
     }
   }
 
