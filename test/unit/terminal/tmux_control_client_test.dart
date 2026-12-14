@@ -2,12 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
+import 'package:server_box/data/terminal/terminal_session.dart';
+import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_client.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_models.dart';
 import 'package:server_box/data/terminal/tmux/tmux_control_shell_session.dart';
 import 'package:server_box/data/terminal/tmux/tmux_format.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
+import 'package:server_box/view/page/ssh/widget/terminal_header.dart';
 import 'package:test/test.dart';
 import 'package:xterm_plus/core.dart';
 
@@ -527,6 +531,55 @@ void main() {
       shell.close();
     });
 
+    test(
+      'same-pane tmux currentPath update supersedes stale OSC 7 until next OSC 7',
+      () async {
+        final shell = _FakeTmuxShell();
+        final client = TmuxControlClient(shell);
+        final session = TerminalSession(
+          source: const ServerSource(Spi(name: 'pve', id: 'pve')),
+        );
+        addTearDown(() async {
+          session.close();
+          shell.close();
+        });
+
+        final initialized = client.initialize();
+        shell.emit('\x1bP1000p%begin 1 100 1\n%end 1 100 1\n');
+        await initialized;
+        await _pumpEventQueue();
+        session.tmux.attach(client);
+
+        // Initial path comes from tmux pane_current_path.
+        expect(
+          resolveTerminalTitleSignals(session).workingDir,
+          '/home/ops/proj',
+        );
+
+        // OSC 7 on same pane updates live directory ahead of tmux refresh.
+        session.terminal.write('\x1b]7;file://pve/home/ops/osc-dir\x07');
+        expect(
+          resolveTerminalTitleSignals(session).workingDir,
+          '/home/ops/osc-dir',
+        );
+
+        // When tmux later reports a new currentPath on the same pane, it
+        // clears the stale OSC 7 directory and takes over.
+        shell.pane0Path = '/srv/deploy';
+        await client.refreshState();
+        await _pumpEventQueue();
+        expect(session.workingDirectory, isNull);
+        expect(resolveTerminalTitleSignals(session).workingDir, '/srv/deploy');
+
+        // A subsequent OSC 7 report takes precedence again.
+        session.terminal.write('\x1b]7;file://pve/srv/deploy/api\x07');
+        expect(
+          resolveTerminalTitleSignals(session).workingDir,
+          '/srv/deploy/api',
+        );
+      },
+    );
+
     test('switches window when selecting a pane in an inactive window', () async {
       final shell = _FakeTmuxShell();
       final client = TmuxControlClient(shell);
@@ -989,6 +1042,7 @@ final class _FakeTmuxShell implements ShellSession {
   final _held = <String>[];
   String captureOutput = 'main prompt';
   int paneHeight = 24;
+  String pane0Path = '/home/ops/proj';
   String paneModeOutput =
       '0\t0\t0\t1\t0\tdefault\t0\t0\t0\t1\t0\t0\t0'
       '\t0\t0\t0\t0\t0\t0\tVT10x';
@@ -1100,11 +1154,11 @@ final class _FakeTmuxShell implements ShellSession {
         _result('%3\t0\t1\tlogs\tcat\t0\t0\t$paneHeight\t/var/log');
       } else if (splitPanes) {
         _result(
-          '%0\t0\t${activePaneId == '%0' ? 1 : 0}\tshell\tzsh\t5\t2\t$paneHeight\t/home/ops/proj\n'
+          '%0\t0\t${activePaneId == '%0' ? 1 : 0}\tshell\tzsh\t5\t2\t$paneHeight\t$pane0Path\n'
           '%3\t1\t${activePaneId == '%3' ? 1 : 0}\tlogs\tcat\t0\t0\t$paneHeight\t/var/log',
         );
       } else {
-        _result('$activePaneId\t0\t1\tshell\tzsh\t5\t2\t$paneHeight\t/home/ops/proj');
+        _result('$activePaneId\t0\t1\tshell\tzsh\t5\t2\t$paneHeight\t$pane0Path');
       }
       return;
     }

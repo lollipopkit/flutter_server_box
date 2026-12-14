@@ -192,6 +192,8 @@ class TerminalSession {
   String? get terminalTitle => _terminalTitle;
   String? _terminalTitle;
   TmuxPaneId? _lastTmuxPaneId;
+  String? _lastTmuxPanePath;
+  String? _lastTmuxPaneTitle;
   bool _disposed = false;
 
   void _handleTitleChange(String raw) {
@@ -205,12 +207,30 @@ class TerminalSession {
 
   void _handleTmuxPaneMetaChanged() {
     if (_disposed) return;
-    final paneId = tmux.activePaneId;
+    final pane = tmux.activePane;
+    final paneId = pane?.id;
+    final panePath = pane?.currentPath;
+    final paneTitle = pane?.title;
     if (paneId != _lastTmuxPaneId) {
       _lastTmuxPaneId = paneId;
+      _lastTmuxPanePath = panePath;
+      _lastTmuxPaneTitle = paneTitle;
       _workingDirectory = null;
       _terminalTitle = null;
       _osc7Host = null;
+    } else {
+      if (panePath != _lastTmuxPanePath) {
+        _lastTmuxPanePath = panePath;
+        if (panePath != null && panePath.isNotEmpty) {
+          _workingDirectory = null;
+        }
+      }
+      if (paneTitle != _lastTmuxPaneTitle) {
+        _lastTmuxPaneTitle = paneTitle;
+        if (paneTitle != null && paneTitle.isNotEmpty) {
+          _terminalTitle = null;
+        }
+      }
     }
     _titleMeta.bump();
   }

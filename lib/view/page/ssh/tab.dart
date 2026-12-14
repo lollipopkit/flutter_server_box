@@ -1,3 +1,5 @@
+import 'dart:ui' show FlutterView;
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_tty/fl_tty.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -267,7 +269,7 @@ extension on SessionTabsController<_SshSession> {
 }
 
 class _SSHTabPageState extends ConsumerState<SSHTabPage>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   // Named for what the page is, a list to pick from: "Add" with a plus read
   // as a button that did nothing (#1808).
   late final _sessions = SessionTabsController<_SshSession>(
@@ -290,6 +292,12 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
 
   /// Cached listenable for the narrow launchpad [SessionTabBar].
   late final _tabBarVersion = Listenable.merge([_sessions, _sortVersion]);
+
+  /// Whether the platform software keyboard is currently open, tracked via
+  /// [WidgetsBindingObserver.didChangeMetrics] so it stays reactive even when
+  /// an ancestor [Scaffold] consumes `MediaQuery.viewInsets.bottom`.
+  final _platformKeyboardOpen = ValueNotifier<bool>(false);
+  FlutterView? _view;
 
   double _headerDragDelta = 0;
 
@@ -314,12 +322,30 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     );
     // Here and not lazily: [dispose] touches it, and `ref` is gone by then.
     _floating = ValueNotifier(ref.read(terminalShellProvider)?.session);
+    WidgetsBinding.instance.addObserver(this);
     Rootfs.removed.addListener(_onRootfsRemoved);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _drainCloseAll();
       _drainRequests();
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _view = View.maybeOf(context);
+    _syncPlatformKeyboardInset();
+  }
+
+  @override
+  void didChangeMetrics() {
+    _syncPlatformKeyboardInset();
+  }
+
+  void _syncPlatformKeyboardInset() {
+    final bottom = _view?.viewInsets.bottom ?? 0;
+    _platformKeyboardOpen.value = bottom > 0;
   }
 
   @override
@@ -336,6 +362,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
         s.disposeNotifiers();
       }
     });
+    WidgetsBinding.instance.removeObserver(this);
     Rootfs.removed.removeListener(_onRootfsRemoved);
     _hideFromAgent();
     _sessions.dispose();
@@ -343,6 +370,7 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
     _search.dispose();
     _tag.dispose();
     _floating.dispose();
+    _platformKeyboardOpen.dispose();
     super.dispose();
   }
 
@@ -441,6 +469,9 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
         );
 
         final showSessionBar = split || _sessions.index > 0;
+        // Read viewInsets above the inner Scaffold (which consumes them for
+        // `body`), combined with [_platformKeyboardOpen] for ancestor Scaffolds.
+        final mediaKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
         return Scaffold(
           appBar: showSessionBar
               ? _buildSessionAppBar(wide: split)
@@ -454,10 +485,14 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
             children: [
               Expanded(child: tabsView),
               if (!split && _sessions.index > 0 && _sessions.tabs.length >= 2)
-                _BottomSessionDock(
-                  sessions: _sessions,
-                  onSelect: _sessions.select,
-                  onOpenLaunchpad: () => _sessions.select(0),
+                ValueListenableBuilder<bool>(
+                  valueListenable: _platformKeyboardOpen,
+                  builder: (_, platformOpen, _) => _BottomSessionDock(
+                    sessions: _sessions,
+                    keyboardOpen: mediaKeyboardOpen || platformOpen,
+                    onSelect: _sessions.select,
+                    onOpenLaunchpad: () => _sessions.select(0),
+                  ),
                 ),
             ],
           ),
@@ -601,13 +636,18 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
           ),
         );
         if (wide) return bar;
-        return GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onHorizontalDragStart: (_) => _headerDragDelta = 0,
-          onHorizontalDragUpdate: (d) => _headerDragDelta += d.delta.dx,
-          onHorizontalDragEnd: _onSessionHeaderSwipe,
-          onHorizontalDragCancel: () => _headerDragDelta = 0,
-          child: bar,
+        // Narrow uses CustomAppBar (46+2px) instead of SwitcherBar (40px) to
+        // accommodate the two-line OSC 7501 status row and progress hairline;
+        // explicitly wrap in WindowControlsInset to clear iPadOS window chrome.
+        return WindowControlsInset(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragStart: (_) => _headerDragDelta = 0,
+            onHorizontalDragUpdate: (d) => _headerDragDelta += d.delta.dx,
+            onHorizontalDragEnd: _onSessionHeaderSwipe,
+            onHorizontalDragCancel: () => _headerDragDelta = 0,
+            child: bar,
+          ),
         );
       },
     );
@@ -695,17 +735,19 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
 final class _BottomSessionDock extends StatelessWidget {
   const _BottomSessionDock({
     required this.sessions,
+    required this.keyboardOpen,
     required this.onSelect,
     required this.onOpenLaunchpad,
   });
 
   final SessionTabsController<_SshSession> sessions;
+  final bool keyboardOpen;
   final ValueChanged<int> onSelect;
   final VoidCallback onOpenLaunchpad;
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+    if (keyboardOpen) {
       return const SizedBox.shrink();
     }
     final scheme = Theme.of(context).colorScheme;

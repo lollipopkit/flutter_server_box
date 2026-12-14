@@ -1216,6 +1216,15 @@ class SSHPageState extends ConsumerState<SSHPage>
   List<Widget> _buildAppBarActions() {
     final reader = MediaQuery.accessibleNavigationOf(context);
     final actions = <Widget>[
+      // Keep reconnect one tap away on standalone server/console routes while
+      // folding secondary actions into the overflow menu so narrow headers
+      // keep enough room for the two-line title and OSC 7501 status row.
+      if (widget.args.canReconnect)
+        IconButton(
+          onPressed: reconnect,
+          tooltip: l10n.reconnect,
+          icon: const Icon(Icons.refresh),
+        ),
       // The agent's tools all name a server, so on this device the button
       // would look tappable and do nothing.
       if (widget.args.spi != null)
@@ -1248,12 +1257,6 @@ class SSHPageState extends ConsumerState<SSHPage>
       fallbackShellPath: resolveTerminalFallbackShellPath(widget.args.source),
     );
     return [
-      if (widget.args.canReconnect)
-        ContextMenuAction(
-          icon: Icons.refresh,
-          text: l10n.reconnect,
-          onTap: reconnect,
-        ),
       if (widget.args.detachInput != null)
         ContextMenuAction(
           icon: Icons.link_off,

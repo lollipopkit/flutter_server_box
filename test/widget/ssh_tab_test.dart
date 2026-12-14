@@ -341,6 +341,16 @@ void main() {
           find.byKey(const ValueKey('bottom-session-dock')),
           findsOneWidget,
         );
+        // Opening the software keyboard hides the dock; closing restores it.
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await settleFrames(tester, 6);
+        expect(find.byKey(const ValueKey('bottom-session-dock')), findsNothing);
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await settleFrames(tester, 6);
+        expect(
+          find.byKey(const ValueKey('bottom-session-dock')),
+          findsOneWidget,
+        );
         expect(find.byTooltip(libL10n.select), findsOneWidget);
         expect(
           find.descendant(
@@ -662,12 +672,12 @@ void main() {
           findsOneWidget,
         );
 
-        // Emit OSC 7501 working report: Line 2 + 2px progress hairline appear
-        // without overflowing even at 1.6x textScale on narrow width.
-        session.status.shell.apply(
-          ProgramStatusReport.parse([
-            'state=working:id=build:app=cargo:progress=78:title=${b64('Build release')}:msg=${b64('Compiling sbm')}',
-          ])!,
+        // Emit complete OSC 7501 working sequence through the terminal parser:
+        // Line 2 + 2px progress hairline appear without overflowing even at
+        // 1.6x textScale on narrow width.
+        session.terminal.write(
+          '\x1b]7501;state=working:id=build:app=cargo:progress=78:'
+          'title=${b64('Build release')}:msg=${b64('Compiling sbm')}\x07',
         );
         await settleFrames(tester, 6);
         expect(tester.takeException(), isNull);
@@ -691,11 +701,10 @@ void main() {
         Navigator.of(tester.element(find.byType(SSHTabPage))).pop();
         await settleFrames(tester, 8);
 
-        // Switching to persistent `done` shows inline dismiss and hides progress bar.
-        session.status.shell.apply(
-          ProgramStatusReport.parse([
-            'state=done:id=build:app=cargo:title=${b64('Build release')}',
-          ])!,
+        // Switching to persistent `done` via OSC 7501 shows inline dismiss and
+        // hides the progress bar.
+        session.terminal.write(
+          '\x1b]7501;state=done:id=build:app=cargo:title=${b64('Build release')}\x07',
         );
         await settleFrames(tester, 6);
         expect(
@@ -803,7 +812,20 @@ void main() {
           findsOneWidget,
         );
 
-        // Close alpha via overflow menu: must not throw use-after-dispose.
+        // Capture both sessions before closing alpha so we can assert disposal.
+        final sshStates = tester
+            .stateList<SSHPageState>(find.byType(SSHPage, skipOffstage: false))
+            .toList();
+        expect(sshStates, hasLength(2));
+        final alphaSession = sshStates
+            .firstWhere((s) => s.widget.args.spi?.id == s1.id)
+            .session;
+        final betaSession = sshStates
+            .firstWhere((s) => s.widget.args.spi?.id == s2.id)
+            .session;
+
+        // Close alpha via overflow menu: must close alpha without throwing
+        // use-after-dispose while keeping beta open and active.
         await tester.tap(find.byType(ContextMenuButton));
         await settleFrames(tester, 8);
         await tester.tap(find.text(libL10n.close));
@@ -811,6 +833,8 @@ void main() {
         await tester.tap(find.text(libL10n.ok));
         await settleFrames(tester, 12);
         expect(tester.takeException(), isNull);
+        expect(alphaSession.isClosed, isTrue);
+        expect(betaSession.isClosed, isFalse);
         expect(find.byType(SSHPage), findsOneWidget);
         expect(
           find.descendant(
