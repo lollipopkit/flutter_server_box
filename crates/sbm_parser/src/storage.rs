@@ -512,7 +512,7 @@ pub fn merge_zpool_status(pools: &mut [Pool], stdout: &str) {
 /// password (the schedule, the watch): nothing as root, else `sudo -n` per
 /// command, so a sudoers rule naming just those commands is enough
 /// (`smartctl`, `zpool scrub`, `mdadm --action=check`). `$S` before each.
-pub const UNATTENDED: &str = r#"S=; [ "$(id -u)" = 0 ] || S="sudo -n";"#;
+pub const UNATTENDED: &str = r#"S=; [ "$(id -u)" = 0 ] || S="env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -n";"#;
 
 /// Every disk's SMART reading, each after a `### <path>` line; read by
 /// [`parse_health`]. Checks `[ -r "$d" ]` first so accounts in the `disk`
@@ -520,7 +520,7 @@ pub const UNATTENDED: &str = r#"S=; [ "$(id -u)" = 0 ] || S="sudo -n";"#;
 /// `sudo -n` if the direct read reports permission denial (e.g. NVMe admin
 /// ioctls requiring `CAP_SYS_ADMIN`). `-n standby` leaves a disk that has
 /// spun down asleep.
-pub const HEALTH_COMMAND: &str = r####"command -v smartctl >/dev/null || exit 0; for d in $(lsblk -dn -o PATH,TYPE | awk '$2 == "disk" && $1 !~ /zram/ { print $1 }'); do echo "### $d"; if [ "$(id -u)" = 0 ]; then smartctl -n standby -a -j "$d"; elif [ -r "$d" ]; then out=$(smartctl -n standby -a -j "$d"); if printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then sudo -n smartctl -n standby -a -j "$d"; else printf '%s\n' "$out"; fi; else sudo -n smartctl -n standby -a -j "$d"; fi; done; true"####;
+pub const HEALTH_COMMAND: &str = r####"command -v smartctl >/dev/null || exit 0; for d in $(lsblk -dn -o PATH,TYPE | awk '$2 == "disk" && $1 !~ /zram/ { print $1 }'); do echo "### $d"; if [ "$(id -u)" = 0 ]; then smartctl -n standby -a -j "$d"; elif [ -r "$d" ]; then out=$(smartctl -n standby -a -j "$d"); if printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -n smartctl -n standby -a -j "$d"; else printf '%s\n' "$out"; fi; else env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -n smartctl -n standby -a -j "$d"; fi; done; true"####;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DiskHealth {

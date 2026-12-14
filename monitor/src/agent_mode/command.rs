@@ -60,7 +60,11 @@ pub async fn run(spec: Spec<'_>, lines: mpsc::UnboundedSender<(Stream, String)>,
         // read and print, which is to say for the model.
         Some(_) => {
             let mut c = Command::new("sudo");
-            c.args(["-S", "-k", "-p", "", "--", "/bin/sh", "-c"]).arg(format!("exec </dev/null\n{}", spec.command));
+            c.args(["-S", "-k", "-p", "", "--", "/bin/sh", "-c"])
+                .arg(format!("exec </dev/null\n{}", spec.command))
+                .env("LC_ALL", "")
+                .env("LC_MESSAGES", "C")
+                .env("LANGUAGE", "");
             c
         }
         None => {

@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
+import 'package:server_box/src/rust/api/exec_session.dart' show SudoEntry, sudoEntry;
 
 import '../../helpers/rust_lib_helper.dart';
 
@@ -72,7 +73,11 @@ void main() {
     expect(result.sudoRejected, isTrue);
     expect(exec.calls, hasLength(1));
     expect(exec.calls.first.script, 'true');
-    expect(exec.calls.first.entry, 'sudo -n sh');
+    expect(
+      exec.calls.first.entry,
+      sudoEntry(entry: SudoEntry.sudoNoPassword, body: 'sh'),
+    );
+    expect(exec.calls.first.entry, contains('LC_MESSAGES=C'));
   });
 
   test('a passwordless sudo probe is followed by sudo -n sh', () async {
@@ -85,7 +90,10 @@ void main() {
 
     expect(exec.calls, hasLength(2));
     expect(exec.calls.last.script, 'usermod deploy');
-    expect(exec.calls.last.entry, 'sudo -n sh');
+    expect(
+      exec.calls.last.entry,
+      sudoEntry(entry: SudoEntry.sudoNoPassword, body: 'sh'),
+    );
     expect(exec.calls.last.stdin, isNull);
   });
 
@@ -103,7 +111,11 @@ void main() {
 
     expect(exec.calls, hasLength(1));
     expect(exec.calls.first.script, 'useradd deploy');
-    expect(exec.calls.first.entry, "sudo -S -p '' sh");
+    expect(
+      exec.calls.first.entry,
+      sudoEntry(entry: SudoEntry.sudoPassword, body: 'sh'),
+    );
+    expect(exec.calls.first.entry, contains('LC_MESSAGES=C'));
     expect(exec.calls.first.stdin, 'secret\n');
   });
 }

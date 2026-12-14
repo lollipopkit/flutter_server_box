@@ -880,6 +880,7 @@ abstract final class ServiceUi {
       SshPageArgs(
         source: ServerSource(spi),
         initCmd: command,
+        initCmdSudo: command.startsWith('sudo '),
         notFromTab: true,
       ),
     );

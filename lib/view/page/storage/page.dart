@@ -219,6 +219,7 @@ final class _StoragePageState extends ConsumerState<StoragePage> {
   Timer? _poll;
   Timer? _healthPoll;
   Future<void> _rootLookup = Future<void>.value();
+  String? _rejectedQuietPassword;
 
   _StoragePageNotifier get _uiNotifier =>
       ref.read(_storagePageProvider(_stateKey).notifier);
@@ -981,11 +982,27 @@ extension on _StoragePageState {
       if (!mounted) return;
       if (quiet) {
         final isRoot = _ui.isRoot;
-        final result = await StorageManager.health(
-          await _exec(),
-          isRoot: isRoot,
-        );
+        final exec = await _exec();
+        List<DiskHealth> result;
+        try {
+          result = await StorageManager.health(exec, isRoot: isRoot);
+        } on SudoRejected {
+          final pwd = SudoPassword.known(widget.args.spi.id);
+          if (pwd == null || pwd == _rejectedQuietPassword) rethrow;
+          try {
+            result = await StorageManager.health(
+              exec,
+              isRoot: isRoot,
+              password: pwd,
+            );
+          } on SudoRejected {
+            _rejectedQuietPassword = pwd;
+            SudoPassword.forget(widget.args.spi.id, onlyIf: pwd);
+            rethrow;
+          }
+        }
         if (mounted) {
+          _rejectedQuietPassword = null;
           _uiNotifier.setHealth(result);
           _syncHealthPoll();
         }
@@ -1019,13 +1036,17 @@ extension on _StoragePageState {
         return;
       }
       if (disks case final disks? when mounted) {
+        _rejectedQuietPassword = null;
         _uiNotifier.setHealth(disks);
         _syncHealthPoll();
       }
     } catch (e, s) {
       Loggers.app.warning('Read storage health on ${widget.args.spi.id}', e, s);
       if (quiet && e is SudoRejected) {
-        if (mounted) _uiNotifier.setHealthLocked();
+        if (mounted) {
+          _uiNotifier.setHealthLocked();
+          _syncHealthPoll();
+        }
       } else if (!quiet && mounted) {
         Toast.error('$e');
       }

@@ -78,6 +78,12 @@ class ContainerNotifier extends _$ContainerNotifier {
   /// not anything had actually changed.
   var _refreshing = false;
 
+  /// Saved sudo password that sudo has already rejected for this server.
+  /// Tracked by value rather than a boolean so editing the saved password in
+  /// ServerEditPage takes effect immediately and a manually typed password
+  /// succeeding never unblocks a known-bad saved password (#2168).
+  String? _rejectedSavedPassword;
+
   /// The command holding [ContainerState.runLog]. Kept apart from the refresh
   /// generation: a refresh restarted by a server change supersedes the
   /// command's output, but only the command can release the log it holds.
@@ -135,6 +141,7 @@ class ContainerNotifier extends _$ContainerNotifier {
     // Whatever was running is now stale and will return without finishing, so
     // the guard has to be lifted here or nothing could ever refresh again.
     _refreshing = false;
+    _rejectedSavedPassword = null;
     return ++_refreshGeneration;
   }
 
@@ -255,16 +262,34 @@ class ContainerNotifier extends _$ContainerNotifier {
   /// the user took, and this runs by itself on first open; where a password is
   /// already cached from a refresh it is reused, and where it is not the fetch
   /// is skipped rather than escalated.
+  String? _unattendedSudoPassword() {
+    if (SudoPassword.typed(serverId) case final typed?) return typed;
+    final saved = SudoPassword.saved(serverId);
+    if (saved == null || saved == _rejectedSavedPassword) return null;
+    return saved;
+  }
+
+  void _recordSudoRejection(String? sentPassword) {
+    if (sentPassword == null) return;
+    if (sentPassword == SudoPassword.saved(serverId)) {
+      _rejectedSavedPassword = sentPassword;
+    }
+    SudoPassword.forget(serverId, onlyIf: sentPassword);
+  }
+
   Future<void> refreshDiskUsage() async {
+    final generation = _refreshGeneration;
     final type = state.type;
     final containerHost = Stores.container.fetch(serverId, type);
     final sudo = _sudoCompleters[ContainerRefreshTarget.containers]!;
     final needSudo = sudo.isCompleted && await sudo.future;
-    final password = needSudo ? SudoPassword.typed(serverId) : null;
+    if (_isStaleRefresh(generation)) return;
+    final password = needSudo ? _unattendedSudoPassword() : null;
     if (needSudo && password == null) return;
 
     try {
       final exec = await ref.read(serverProvider(serverId).notifier).ensureExec();
+      if (_isStaleRefresh(generation)) return;
       final result = await exec.runWithSudo(
         _wrap(
           ffi.containerCommand(
@@ -278,6 +303,11 @@ class ContainerNotifier extends _$ContainerNotifier {
         ),
         password: password,
       );
+      if (_isStaleRefresh(generation)) return;
+      if (needSudo && result.sudoRejected) {
+        _recordSudoRejection(password);
+        return;
+      }
       final usage = ffi.containerParseDiskUsage(raw: result.stdout);
       if (usage != null) {
         state = state.copyWith(diskUsage: ContainerDiskUsage.fromFfi(usage));
@@ -294,6 +324,7 @@ class ContainerNotifier extends _$ContainerNotifier {
     required ContainerType type,
     required bool needSudo,
     required bool isRefresh,
+    String? sentPassword,
   }) {
     if (result.outputIncomplete) {
       if (isRefresh) {
@@ -312,11 +343,17 @@ class ContainerNotifier extends _$ContainerNotifier {
     }
 
     if (needSudo && result.sudoRejected) {
-      SudoPassword.forget(serverId);
+      _recordSudoRejection(sentPassword);
       return ContainerErr(
         type: ContainerErrType.sudoPasswordIncorrect,
         message: l10n.containerSudoPasswordIncorrect,
       );
+    }
+    if (needSudo &&
+        result.succeeded &&
+        sentPassword != null &&
+        sentPassword == _rejectedSavedPassword) {
+      _rejectedSavedPassword = null;
     }
 
     final detail = containerExecErrorDetail(result);
@@ -413,13 +450,12 @@ class ContainerNotifier extends _$ContainerNotifier {
       _ensureRefreshCurrent(refreshGeneration, serverChanged: serverChanged);
 
       /// If sudo is required and auto refresh is enabled, skip the refresh
-      /// unless a password was typed this session: it would ask again and
-      /// again. The typed one is dropped on a refusal, so this does not keep
-      /// sending a wrong one.
+      /// when no session or unrejected saved password is available: it would
+      /// ask again and again or keep sending a password sudo already refused.
       if (needSudo &&
           isAuto &&
           password == null &&
-          SudoPassword.typed(serverId) == null) {
+          _unattendedSudoPassword() == null) {
         return null;
       }
 
@@ -500,6 +536,7 @@ class ContainerNotifier extends _$ContainerNotifier {
             type: type,
             needSudo: needSudo,
             isRefresh: true,
+            sentPassword: sudoPassword,
           )
           case final err?) {
         _setRefreshError(target, err);
@@ -939,6 +976,7 @@ class ContainerNotifier extends _$ContainerNotifier {
             type: type,
             needSudo: needSudo,
             isRefresh: false,
+            sentPassword: sudoPassword,
           )
           case final err?) {
         return err;
@@ -972,7 +1010,7 @@ class ContainerNotifier extends _$ContainerNotifier {
     }
   }
 
-  Future<String?> prepareInteractiveCommand(
+  Future<({String command, bool needSudo})?> prepareInteractiveCommand(
     String cmd, {
     ContainerRefreshTarget target = ContainerRefreshTarget.containers,
   }) async {
@@ -985,7 +1023,24 @@ class ContainerNotifier extends _$ContainerNotifier {
     }
     final needSudo = await sudo.future;
     if (_isStaleRefresh(generation)) return null;
-    return _wrap(cmd, sudo: needSudo, type: type, containerHost: containerHost);
+    if (!needSudo || _isWindows) {
+      return (
+        command: _wrap(cmd, sudo: false, type: type, containerHost: containerHost),
+        needSudo: false,
+      );
+    }
+    // Interactive terminal commands run in a PTY where sudo prints its own
+    // prompt (do not use `sudo -S -p ''`, which hides the prompt and prevents
+    // the terminal sudo key and `_answerSudo` from detecting it) (#2168).
+    final envArgs = [
+      'LANG=en_US.UTF-8',
+      if (containerHost != null && containerHost.isNotEmpty)
+        "${type == ContainerType.podman ? 'CONTAINER_HOST' : 'DOCKER_HOST'}='${containerHost.replaceAll("'", "'\\''")}'",
+    ];
+    return (
+      command: 'sudo env ${envArgs.join(' ')} $cmd',
+      needSudo: true,
+    );
   }
 
   /// Wrap commands with the container runtime host environment variable.

@@ -5,6 +5,8 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/utils/sudo_password.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/container.dart';
@@ -22,7 +24,9 @@ const _sid = 'box';
 /// the gate [hold] returns for it, if any.
 final class _Exec implements CommandExec {
   final scripts = <String>[];
+  final stdins = <String?>[];
   Future<void>? Function(String script)? hold;
+  ExecResult? Function(String script, String? stdin)? onRun;
 
   @override
   Future<ExecResult> run(
@@ -35,7 +39,9 @@ final class _Exec implements CommandExec {
     Future<void>? cancel,
   }) async {
     scripts.add(script);
+    stdins.add(stdin);
     await hold?.call(script);
+    if (onRun?.call(script, stdin) case final custom?) return custom;
     final sep = RegExp('${RegExp.escape(ffi.containerSeparatorPrefix())}_\\d+_\\d+')
         .firstMatch(script)
         ?.group(0);
@@ -197,5 +203,116 @@ void main() {
     gate.complete();
     await pending;
     expect(exec.scripts.last.contains('docker version'), isTrue);
+  });
+
+  group('saved sudo password lifecycle (#2168)', () {
+    setUp(() {
+      Stores.setting.containerTrySudo.put(true);
+      SudoPassword.forgetAll();
+    });
+
+    tearDown(SudoPassword.forgetAll);
+
+    test(
+      'refreshDiskUsage and auto-refresh reuse saved password, stop after rejection, stay blocked across typed recovery, and resume when saved password changes',
+      () async {
+        const goodPw = 'good-pw';
+        const badPw = 'bad-pw';
+        SudoPassword.save(_sid, goodPw);
+
+        // Non-root user without direct docker socket access: the unprivileged
+        // `docker ps` probe fails with permission denied so `_requiresSudo`
+        // resolves to true.
+        exec.onRun = (script, stdin) {
+          if (!script.contains('sudo -S') && script.contains('docker ps')) {
+            return const ExecResult(
+              exitCode: 1,
+              stdout: '',
+              stderr:
+                  'permission denied while trying to connect to the Docker daemon socket\n',
+            );
+          }
+          if (script.contains('sudo -S')) {
+            if (stdin != '$goodPw\n') {
+              return const ExecResult(
+                exitCode: 1,
+                stdout: '',
+                stderr: 'Sorry, try again.\n',
+              );
+            }
+            if (script.contains('system df')) {
+              return const ExecResult(
+                exitCode: 0,
+                stdout:
+                    '{"Type":"Images","TotalCount":"2","Active":"1","Size":"100MB","Reclaimable":"50MB (50%)"}\n',
+                stderr: '',
+              );
+            }
+          }
+          return null;
+        };
+
+        final n = notifier();
+        // Initial manual refresh succeeds with saved password.
+        expect(await n.refreshContainers(), isNull);
+
+        // refreshDiskUsage reuses the saved password (not only `typed`).
+        await n.refreshDiskUsage();
+        expect(container.read(containerProvider(_sid)).diskUsage, isNotNull);
+
+        // Auto refresh reuses the saved password.
+        exec.scripts.clear();
+        expect(await n.refreshContainers(isAuto: true), isNull);
+        expect(exec.scripts.where((s) => _runs(s, 'ps')), hasLength(1));
+
+        // Interactive terminal command uses interactive `sudo` (no `-S -p ''`)
+        // and sets needSudo = true so the PTY prompt remains visible.
+        final prepared = await n.prepareInteractiveCommand('docker logs web');
+        expect(prepared, isNotNull);
+        expect(prepared!.needSudo, isTrue);
+        expect(prepared.command, startsWith('sudo env '));
+        expect(prepared.command, isNot(contains("-p ''")));
+
+        // Replace saved password with a wrong one -> rejected once, then
+        // unattended auto-refresh stops retrying that bad saved password.
+        SudoPassword.save(_sid, badPw);
+        final err = await n.refreshContainers(isAuto: true);
+        expect(err?.type, ContainerErrType.sudoPasswordIncorrect);
+
+        exec.scripts.clear();
+        expect(await n.refreshContainers(isAuto: true), isNull);
+        expect(exec.scripts, isEmpty);
+
+        // Manually supplying the correct password without remembering it must
+        // NOT unblock the known-bad saved password for later auto-refreshes.
+        Stores.setting.rememberPwdInMem.put(false);
+        expect(await n.refreshContainers(password: goodPw), isNull);
+        exec.scripts.clear();
+        expect(await n.refreshContainers(isAuto: true), isNull);
+        expect(exec.scripts, isEmpty);
+
+        // Updating the saved password to the valid one immediately unblocks
+        // unattended auto-refresh without needing a full server reload.
+        SudoPassword.save(_sid, goodPw);
+        expect(await n.refreshContainers(isAuto: true), isNull);
+        expect(exec.scripts.where((s) => _runs(s, 'ps')), hasLength(1));
+
+        // A late disk-usage rejection for a stale saved password must not
+        // clear a newer valid typed password remembered meanwhile.
+        Stores.setting.rememberPwdInMem.put(true);
+        SudoPassword.forgetAll();
+        SudoPassword.save(_sid, badPw);
+        final dfGate = Completer<void>();
+        exec.hold = (s) => s.contains('system df') && !dfGate.isCompleted
+            ? dfGate.future
+            : null;
+        final lateDf = n.refreshDiskUsage();
+        await pumpEventQueue();
+        SudoPassword.remember(_sid, goodPw);
+        dfGate.complete();
+        await lateDf;
+        expect(SudoPassword.typed(_sid), goodPw);
+      },
+    );
   });
 }

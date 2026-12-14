@@ -282,7 +282,10 @@ void main() {
         ),
         isTrue,
       );
-      expect(remote.sessions.single.command, startsWith("sudo -S -p '' sh -c"));
+      expect(
+        remote.sessions.single.command,
+        startsWith("env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -S -p '' sh -c"),
+      );
       expect(remote.sessions.single.file, bytes.all);
 
       // sudo did not ask (cached, NOPASSWD): the script found the password
@@ -297,7 +300,10 @@ void main() {
       );
       expect(remote2.sessions, hasLength(2));
       expect(remote2.sessions.first.file, isEmpty);
-      expect(remote2.sessions.last.command, startsWith('sudo -n sh -c'));
+      expect(
+        remote2.sessions.last.command,
+        startsWith('env LC_ALL= LC_MESSAGES=C LANGUAGE= sudo -n sh -c'),
+      );
       expect(remote2.sessions.last.file, bytes.all);
       expect(utf8.decode(remote2.sessions.last.file, allowMalformed: true), isNot(contains('pw\n')));
     });
@@ -460,7 +466,7 @@ class _Session implements ExecSession {
   var _phase = 0;
   var killed = false;
 
-  bool get _sudoPassword => command.startsWith('sudo -S');
+  bool get _sudoPassword => command.contains('sudo -S');
 
   @override
   Stream<String> get stdout => _out.stream;

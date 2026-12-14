@@ -1470,6 +1470,7 @@ fn a_rejected_sudo_password_is_told_apart_from_a_failing_command() {
         "Sorry, try again.\nsudo: 1 incorrect password attempt",
         "sudo: 1 incorrect password attempt",
         "sudo: a password is required",
+        "sudo: no password was provided",
         // Not the first line: `sudo -S` writes its prompt to stderr first.
         "Password: \nsudo: a password is required\n",
         // sudo-rs (Ubuntu 25.10+), as captured from 0.2.13: a wrong password
@@ -1491,4 +1492,91 @@ fn a_rejected_sudo_password_is_told_apart_from_a_failing_command() {
     ] {
         assert!(!script::sudo_password_rejected(stderr), "{stderr:?}");
     }
+}
+
+/// Power functions must preserve stderr and non-zero exit status so callers
+/// detect sudo rejection and retry with the stored password instead of
+/// silently succeeding (#2168).
+#[cfg(unix)]
+#[test]
+fn power_functions_preserve_stderr_and_exit_code_on_sudo_rejection() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::{Command, Stdio};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("sbm_power_sudo_{}_{}", std::process::id(), nonce));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Fake `id` returning non-root and fake `sudo` that enforces C locale and
+    // checks stdin password, mimicking real `sudo -S -p ''`.
+    let fake_id = dir.join("id");
+    std::fs::write(&fake_id, "#!/bin/sh\necho 1000\n").unwrap();
+    std::fs::set_permissions(&fake_id, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let fake_sudo = dir.join("sudo");
+    std::fs::write(
+        &fake_sudo,
+        "#!/bin/sh\n\
+         if [ \"$LC_MESSAGES\" != \"C\" ] || [ -n \"$LC_ALL\" ] || [ -n \"$LANGUAGE\" ]; then\n\
+           echo 'sudo: locale not forced to C' >&2\n\
+           exit 2\n\
+         fi\n\
+         if ! IFS= read -r pw; then\n\
+           echo 'sudo: no password was provided' >&2\n\
+           exit 1\n\
+         fi\n\
+         if [ \"$pw\" != \"secret-pw\" ]; then\n\
+           echo 'Sorry, try again.' >&2\n\
+           exit 1\n\
+         fi\n\
+         echo \"OK:$*\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let script_path = dir.join("status.sh");
+    std::fs::write(&script_path, build_script(SystemType::Linux, &opts())).unwrap();
+
+    let base_path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_owned());
+    let path_env = format!("{}:{base_path}", dir.display());
+
+    for flag in ["-r", "-sd", "-sp"] {
+        // Without stdin password -> non-zero exit and sudo_password_rejected == true.
+        let out_no_pw = Command::new("sh")
+            .arg(&script_path)
+            .arg(flag)
+            .env("PATH", &path_env)
+            .env("LC_ALL", "zh_CN.UTF-8")
+            .env("LANGUAGE", "zh_CN:zh")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!out_no_pw.status.success(), "expected non-zero for {flag}");
+        let stderr = String::from_utf8_lossy(&out_no_pw.stderr);
+        assert!(script::sudo_password_rejected(&stderr), "flag={flag} stderr={stderr:?}");
+
+        // With valid password on stdin -> exit 0.
+        let mut child = Command::new("sh")
+            .arg(&script_path)
+            .arg(flag)
+            .env("PATH", &path_env)
+            .env("LC_ALL", "zh_CN.UTF-8")
+            .env("LANGUAGE", "zh_CN:zh")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(b"secret-pw\n").unwrap();
+        let out_ok = child.wait_with_output().unwrap();
+        assert!(
+            out_ok.status.success(),
+            "expected success for {flag}, stderr={}",
+            String::from_utf8_lossy(&out_ok.stderr)
+        );
+    }
+
+    std::fs::remove_dir_all(&dir).ok();
 }
