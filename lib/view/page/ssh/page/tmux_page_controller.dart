@@ -179,6 +179,7 @@ final class TmuxPageController {
           sessionId: plan.sessionId,
           sessionName: plan.sessionName,
           windowIndex: plan.windowIndex,
+          monitorNodeId: plan.monitorNodeId,
         );
       } catch (e, st) {
         Loggers.app.warning('Failed to open foreground tmux session', e, st);
@@ -221,6 +222,7 @@ final class TmuxPageController {
     TmuxSessionId? sessionId,
     String? sessionName,
     int? windowIndex,
+    String? monitorNodeId,
   }) async {
     final ShellSession? rawSession;
     final backend = session.backend;
@@ -231,6 +233,7 @@ final class TmuxPageController {
         sessionId: sessionId?.value,
         windowIndex: windowIndex,
         newSessionName: sessionId == null ? sessionName : null,
+        onlyNodeId: monitorNodeId,
       );
     } else {
       rawSession = await session.execute(command);
@@ -282,6 +285,7 @@ final class TmuxPageController {
         sessionId: plan.sessionId,
         sessionName: plan.sessionName,
         windowIndex: plan.windowIndex,
+        monitorNodeId: plan.monitorNodeId,
       );
     } catch (e, st) {
       Loggers.app.warning(
@@ -376,13 +380,14 @@ final class TmuxPageController {
     if (session.backend != null && !session.backend!.supportsTmux) {
       return TmuxReattachResult.missing;
     }
-    final TmuxSession control;
+    final ({TmuxSession session, String? Function() nodeId}) discovery;
     try {
-      control = await _createDiscoverySession();
+      discovery = await _createDiscoverySession();
     } catch (e, st) {
       Loggers.app.warning('tmux discovery session on reconnect failed', e, st);
       return TmuxReattachResult.failed;
     }
+    final control = discovery.session;
     try {
       bool available;
       try {
@@ -446,6 +451,7 @@ final class TmuxPageController {
           sessionId: restoredSession.id,
           sessionName: sessionName,
           windowIndex: windowIndex,
+          monitorNodeId: discovery.nodeId(),
         );
       } catch (e, st) {
         Loggers.app.warning('tmux control reattach failed', e, st);
@@ -473,31 +479,35 @@ final class TmuxPageController {
     }
   }
 
-  Future<TmuxSession> _createDiscoverySession() async {
+  Future<({TmuxSession session, String? Function() nodeId})>
+  _createDiscoverySession() async {
     if (discoverySessionFactory case final factory?) {
-      return factory();
+      return (session: await factory(), nodeId: () => null);
     }
     final backend = session.backend;
     if (backend is MonitorShellBackend) {
-      return TmuxSession.runner(backend.runExec);
+      return backend.createTmuxDiscovery();
     }
     final sshClient = session.client;
-    return TmuxSession(
-      PersistentShell(
-        sshClient,
-        sessionFactory: () async {
-          if (sshClient != null) {
-            final sh = await sshClient.execute(
-              'sh',
-              environment: session.environment,
+    return (
+      session: TmuxSession(
+        PersistentShell(
+          sshClient,
+          sessionFactory: () async {
+            if (sshClient != null) {
+              final sh = await sshClient.execute(
+                'sh',
+                environment: session.environment,
+              );
+              return SshPersistentShellSession(sh);
+            }
+            return PtyPersistentShellSession.open(
+              (command) async => (await session.execute(command))!,
             );
-            return SshPersistentShellSession(sh);
-          }
-          return PtyPersistentShellSession.open(
-            (command) async => (await session.execute(command))!,
-          );
-        },
+          },
+        ),
       ),
+      nodeId: () => null,
     );
   }
 
@@ -513,20 +523,20 @@ final class TmuxPageController {
       return const TmuxLaunchPlan.none();
     }
 
-    final TmuxSession tmuxSession;
+    final ({TmuxSession session, String? Function() nodeId}) discovery;
     final listedOn = session.backend;
     var timedOut = false;
     final discoveryFuture = _createDiscoverySession();
     unawaited(
       discoveryFuture.then(
-        (lateSession) {
-          if (timedOut) unawaited(lateSession.dispose());
+        (lateDiscovery) {
+          if (timedOut) unawaited(lateDiscovery.session.dispose());
         },
         onError: (_) {},
       ),
     );
     try {
-      tmuxSession = await discoveryFuture.timeout(
+      discovery = await discoveryFuture.timeout(
         const Duration(seconds: 5),
       );
     } on TimeoutException catch (e, st) {
@@ -537,6 +547,7 @@ final class TmuxPageController {
       Loggers.app.warning('tmux control session creation failed', e, st);
       return const TmuxLaunchPlan.none();
     }
+    final tmuxSession = discovery.session;
 
     try {
       bool available;
@@ -560,13 +571,16 @@ final class TmuxPageController {
         sessions,
         tmuxBin: tmuxBin,
       );
-      if (restoredPlan.shouldLaunchTmux) return restoredPlan;
+      if (restoredPlan.shouldLaunchTmux) {
+        return restoredPlan.withMonitorNodeId(discovery.nodeId());
+      }
 
-      return await _buildInitialForegroundLaunchPlan(
+      final initialPlan = await _buildInitialForegroundLaunchPlan(
         sessions: sessions,
         tmuxBin: tmuxBin,
         listedOn: listedOn,
       );
+      return initialPlan.withMonitorNodeId(discovery.nodeId());
     } finally {
       await tmuxSession.dispose();
     }
@@ -673,7 +687,8 @@ final class TmuxPageController {
     }
 
     final listedOn = session.backend;
-    final tmuxSession = await _createDiscoverySession();
+    final discovery = await _createDiscoverySession();
+    final tmuxSession = discovery.session;
     try {
       final bool available;
       try {
@@ -696,12 +711,12 @@ final class TmuxPageController {
         return;
       }
 
-      final plan = await _pickDiscoveryLaunchPlan(
+      final plan = (await _pickDiscoveryLaunchPlan(
         sessions,
         tmuxBin: tmuxBin,
         defaultSessionName: _defaultSessionName(),
         listedOn: listedOn,
-      );
+      )).withMonitorNodeId(discovery.nodeId());
       if (!plan.shouldLaunchTmux) return;
       await _replaceForegroundWithLaunchPlan(plan);
     } finally {

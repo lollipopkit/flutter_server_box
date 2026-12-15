@@ -11,6 +11,7 @@ import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/terminal/persistent_shell.dart';
+import 'package:server_box/data/terminal/tmux/tmux_session.dart';
 
 /// A shell from a `monitor` agent, with no SSH anywhere in it.
 ///
@@ -57,7 +58,6 @@ class MonitorShellBackend implements ShellBackend {
   final bool supportsTmux;
 
   String? _preferredNodeId;
-  String? _lastExecNodeId;
   RouteMonitorHolder? _execHolder;
   final Set<MonitorShellSession> _sessions = {};
   MonitorShellSession? _foregroundSession;
@@ -91,8 +91,7 @@ class MonitorShellBackend implements ShellBackend {
   @override
   bool get supportsExec => false;
 
-  /// Runs a short command over the agent's `/api/v1/exec` endpoint (used for
-  /// tmux discovery).
+  /// Runs a short command over the agent's `/api/v1/exec` endpoint.
   ///
   /// Enforces [timeout] on the returned future rather than as Dio's
   /// `receiveTimeout`, so a slow remote command (e.g. a 5s probe against a slow
@@ -101,13 +100,7 @@ class MonitorShellBackend implements ShellBackend {
   Future<PersistentShellCommandResult> runExec(
     String command, {
     Duration? timeout,
-  }) async {
-    if (_closed) {
-      throw const MonitorHttpErr(
-        type: MonitorHttpErrType.net,
-        message: 'Monitor terminal backend is closed',
-      );
-    }
+  }) {
     final holder = _execHolder ??= RouteMonitorHolder(
       (cancel) => RouteDialService.acquireMonitor(
         _spi,
@@ -117,12 +110,64 @@ class MonitorShellBackend implements ShellBackend {
         cancel: cancel,
       ),
     );
-    final future = holder.run(
-      (client) => client.exec(command),
+    return _runExecOnHolder(
+      holder,
+      command,
+      timeout: timeout,
       onLease: (lease) {
-        _lastExecNodeId = lease.route.nodeId;
         _preferredNodeId ??= lease.route.nodeId;
       },
+    );
+  }
+
+  /// Creates a per-discovery [TmuxSession] whose commands (`find`,
+  /// `list-sessions`, `list-windows`) stay pinned to the first Monitor node
+  /// that answers, and exposes that [nodeId] so a subsequent [openTmuxControl]
+  /// attach targets the exact agent that listed the session `$id`.
+  ({TmuxSession session, String? Function() nodeId}) createTmuxDiscovery() {
+    String? pinnedNodeId = _onlyNodeId;
+    final holder = RouteMonitorHolder(
+      (cancel) => RouteDialService.acquireMonitor(
+        _spi,
+        graph: _routeGraph,
+        preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
+        onlyNodeId: pinnedNodeId,
+        cancel: cancel,
+      ),
+    );
+    Future<PersistentShellCommandResult> run(
+      String command, {
+      Duration? timeout,
+    }) => _runExecOnHolder(
+      holder,
+      command,
+      timeout: timeout,
+      onLease: (lease) {
+        pinnedNodeId ??= lease.route.nodeId;
+        _preferredNodeId ??= lease.route.nodeId;
+      },
+    );
+    return (
+      session: TmuxSession.runner(run, onDispose: () async => holder.release()),
+      nodeId: () => pinnedNodeId,
+    );
+  }
+
+  Future<PersistentShellCommandResult> _runExecOnHolder(
+    RouteMonitorHolder holder,
+    String command, {
+    Duration? timeout,
+    void Function(RouteMonitorLease lease)? onLease,
+  }) async {
+    if (_closed) {
+      throw const MonitorHttpErr(
+        type: MonitorHttpErrType.net,
+        message: 'Monitor terminal backend is closed',
+      );
+    }
+    final future = holder.run(
+      (client) => client.exec(command),
+      onLease: onLease,
     );
     final out = timeout == null
         ? await future
@@ -159,13 +204,16 @@ class MonitorShellBackend implements ShellBackend {
   /// Opens a `tmux -CC` control-mode PTY on the agent.
   ///
   /// Exactly one of [sessionId] (attach existing `$id`) or [newSessionName]
-  /// (create or attach by name) must be provided.
+  /// (create or attach by name) must be provided. When attaching an existing
+  /// [sessionId], pass [onlyNodeId] from the discovery that listed it so
+  /// failover cannot attach to an unrelated host's session.
   Future<MonitorShellSession> openTmuxControl({
     required int width,
     required int height,
     String? sessionId,
     int? windowIndex,
     String? newSessionName,
+    String? onlyNodeId,
     void Function()? onGapTruncated,
   }) {
     final Map<String, dynamic> target;
@@ -192,9 +240,7 @@ class MonitorShellBackend implements ShellBackend {
       height: height,
       target: target,
       controlMode: true,
-      // Attaching an existing `$id` must reach the exact Monitor node that
-      // listed it so failover cannot enter an unrelated host's session.
-      onlyNodeId: sessionId != null ? (_onlyNodeId ?? _lastExecNodeId) : null,
+      onlyNodeId: sessionId != null ? (_onlyNodeId ?? onlyNodeId) : null,
       onGapTruncated: onGapTruncated,
     );
   }

@@ -591,4 +591,74 @@ void main() {
       ),
     );
   });
+
+  test('createTmuxDiscovery pins window listing and attach to the node that listed the session', () async {
+    var nodeBRequests = 0;
+    final serverB = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => serverB.close(force: true));
+    serverB.listen((req) async {
+      nodeBRequests++;
+      if (await answerAgentHealth(req)) return;
+      await req.drain<void>();
+      req.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'token': 'tok-b'}));
+      await req.response.close();
+    });
+
+    onExec = (cmd) async {
+      if (cmd.contains('command -v tmux')) {
+        return {'stdout': '/usr/bin/tmux\n', 'stderr': '', 'exit_code': 0};
+      }
+      if (cmd.contains('list-sessions')) {
+        return {
+          'stdout': '\$3\tmain\t1\t0\t1\t0\t1\n',
+          'stderr': '',
+          'exit_code': 0,
+        };
+      }
+      return {'stdout': '', 'stderr': '', 'exit_code': 0};
+    };
+
+    final spi = seedMonitorServer(
+      id: 'srv-multi-mon',
+      name: 'multi-mon',
+      url: 'http://127.0.0.1:${server.port}',
+      fallbackUrl: 'http://127.0.0.1:${serverB.port}',
+      allowInsecure: true,
+    );
+
+    final backend = MonitorShellBackend.forServer(
+      spi,
+      supportsTmux: true,
+    );
+    addTearDown(backend.close);
+
+    final discovery = backend.createTmuxDiscovery();
+    addTearDown(discovery.session.dispose);
+
+    final sessions = await discovery.session.tryListSessions();
+    expect(sessions, isNotNull);
+    expect(sessions!.single.id.value, r'$3');
+    expect(discovery.nodeId(), 'srv-multi-mon:mon');
+
+    // Take node A offline and invalidate pools: node B is still reachable, but
+    // neither `tryListWindows` on this discovery nor `openTmuxControl($3)`
+    // pinned to `discovery.nodeId()` may silently fail over to node B.
+    await server.close(force: true);
+    RouteDialService.onNetworkChanged();
+
+    expect(await discovery.session.tryListWindows(r'$3'), isNull);
+    await expectLater(
+      backend.openTmuxControl(
+        width: 80,
+        height: 24,
+        sessionId: r'$3',
+        onlyNodeId: discovery.nodeId(),
+      ),
+      throwsA(anything),
+    );
+    expect(nodeBRequests, 0);
+  });
 }
