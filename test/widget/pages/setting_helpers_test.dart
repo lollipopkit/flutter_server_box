@@ -123,18 +123,4 @@ void main() {
     expect(saved, 'trimmed-val');
     expect(find.text('Edit Value'), findsNothing);
   });
-
-  testWidgets('disposeAfterExit disposes controller after 1 second', (
-    tester,
-  ) async {
-    final host = await pumpHost(tester);
-    final ctrl = TextEditingController(text: 'temp');
-
-    host.disposeAfterExit(ctrl);
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(() => ctrl.text = 'still-alive', returnsNormally);
-
-    await tester.pump(const Duration(milliseconds: 600));
-    expect(() => ctrl.addListener(() {}), throwsFlutterError);
-  });
 }

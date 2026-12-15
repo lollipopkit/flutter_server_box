@@ -2306,19 +2306,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get unitDevices => 'Geräten';
 
   @override
-  String get unitSensors => 'Sensoren';
-
-  @override
   String get unitBatteries => 'Akkus';
 
   @override
   String get unitCommands => 'Befehlen';
-
-  @override
-  String get unitReadings => 'Messwerten';
-
-  @override
-  String get unitGpus => 'GPUs';
 
   @override
   String get hottest => 'am heißesten';
@@ -2466,41 +2457,12 @@ class AppLocalizationsDe extends AppLocalizations {
       'Welche Befehle laufen, eigene Befehle, welches Gerät gelesen wird';
 
   @override
-  String get tagAllTags => 'Alle Tags';
-
-  @override
-  String get tagMatching => 'Treffer';
-
-  @override
   String get tagNewHint => 'Neuer Tag';
 
   @override
   String tagCreateFmt(String tag) {
     return '#$tag erstellen';
   }
-
-  @override
-  String get tagOnThisServer => 'auf diesem Server';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count Server';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '$count auf diesem Server';
-  }
-
-  @override
-  String get tagMatchesTyped => 'passt zur Eingabe';
-
-  @override
-  String get tagEditorTip =>
-      'Die Eingabe filtert die Liste; die Schaltfläche erstellt den Tag und setzt ihn in einem Schritt auf diesen Server. Das Stiftsymbol benennt ihn auf jedem Server um, der ihn trägt. Ein Tag, den kein Server trägt, verschwindet beim Speichern.';
-
-  @override
-  String get tagRenamesOnSave => 'Umbenennungen gelten beim Speichern';
 
   @override
   String get scheduledTasks => 'Geplante Aufgaben';
@@ -2820,9 +2782,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get groupByTag => 'Nach Tag gruppieren';
 
   @override
-  String get groupByTagTip => 'Tags werden im Editor des Servers gesetzt.';
-
-  @override
   String get connecting => 'Verbinden…';
 
   @override
@@ -2905,10 +2864,6 @@ class AppLocalizationsDe extends AppLocalizations {
       'Strg+Alt+Entf, Neu verbinden und Steuerungen, die nicht in die Symbolleiste passen, finden Sie hier. Bei ausreichend Platz steht Vollbild direkt in der Symbolleiste.';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      'Ebenso den direkten Zeiger, bei dem ein Finger dort klickt, wo er tippt.';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'Die VNC-Zwischenablage unterstützt nur Latin-1-Text.';
 
@@ -2923,10 +2878,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => 'Remotedesktop bearbeiten';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      'Das Ziel wird über den SSH-Server oder den Monitor aufgelöst. localhost meint diese Maschine.';
 
   @override
   String get remoteDesktopDomain => 'Domäne (optional)';
@@ -6222,10 +6173,6 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get storageBusy =>
-      'Eine andere Änderung an den Laufwerken läuft bereits.';
-
-  @override
   String get storageHealthRead => 'Festplattenzustand lesen';
 
   @override
@@ -7736,12 +7683,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get uptimerOngoing => 'Andauernd';
 
   @override
-  String get uptimerIncidents => 'Vorfälle';
-
-  @override
-  String get uptimerMaintenance => 'Wartung';
-
-  @override
   String get uptimerUpcoming => 'Anstehend';
 
   @override
@@ -8070,9 +8011,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get tailscaleEphemeral => 'Temporärer Knoten';
 
   @override
-  String get tailscaleSession => 'Sitzung';
-
-  @override
   String get tailscaleSignIn => 'Anmelden';
 
   @override
@@ -8210,89 +8148,82 @@ class AppLocalizationsDe extends AppLocalizations {
   String get settingsGroupConnections => 'Verbindungen';
 
   @override
-  String get smartNoPerm => 'Permission required';
+  String get smartNoPerm => 'Berechtigung erforderlich';
 
   @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+  String get smartStopSudo => 'Passwortloses sudo deaktivieren';
 
   @override
-  String get smartTrySudo => 'Use passwordless sudo';
+  String get smartConfigure => 'Einrichten';
 
   @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+  String get smartPermSheetTitle => 'S.M.A.R.T.-Zugriff einrichten';
 
   @override
   String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+      'smartctl braucht Lesezugriff auf Blockgeräte. Wähle, wie der Zugriff gewährt wird, ohne sudo-Warnmails auszulösen:';
 
   @override
-  String get smartPermTabDisk => 'disk group';
+  String get smartPermTabDisk => 'Gruppe disk';
 
   @override
   String get smartPermTabSudo => 'NOPASSWD';
 
   @override
   String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+      'Fügt das Konto der Gruppe disk hinzu und verbindet SSH neu, damit die neue Gruppe sofort gilt.';
 
   @override
   String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+      'Füge das Konto des Monitor-Dienstes der Gruppe disk hinzu (nur SATA/SCSI) und starte den Monitor-Dienst neu, damit die neue Gruppe gilt.';
 
   @override
   String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+      'Schreibt eine eigene sudoers-Datei (/etc/sudoers.d/zz-serverbox-smartctl, 0440) und aktiviert passwortloses sudo für smartctl.';
 
   @override
   String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+      'Setze nach dem Schreiben der sudoers-Datei SBM_SMARTCTL_SUDO=1 für den Monitor-Dienst und starte ihn neu.';
 
   @override
-  String get smartPermApply => 'Configure now';
+  String get smartPermApply => 'Jetzt einrichten';
 
   @override
-  String get smartPermApplying => 'Configuring…';
+  String get smartPermApplying => 'Wird eingerichtet…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
+  String get smartPermApplied => 'S.M.A.R.T.-Zugriff eingerichtet';
 
   @override
-  String get smartPermFailed => 'Configuration failed';
+  String get smartPermFailed => 'Einrichtung fehlgeschlagen';
 
   @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
+  String get smartPermEnableRecheck => 'Aktivieren und erneut prüfen';
 
   @override
-  String get smartPermRecheck => 'Recheck';
+  String get smartPermRecheck => 'Erneut prüfen';
 
   @override
-  String get smartOpenTerminal => 'Open SSH Terminal';
+  String get smartOpenTerminal => 'SSH-Terminal öffnen';
 
   @override
   String permGrantGroupTitle(String group) {
-    return 'Grant $group group access';
+    return 'Zugriff über die Gruppe $group gewähren';
   }
 
   @override
   String permGrantGroupSub(String group) {
-    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+    return 'Füge dieses Konto der Gruppe $group hinzu und verbinde SSH neu, damit der Zugriff ohne jedes Mal nach sudo zu fragen funktioniert.';
   }
 
   @override
   String permGrantGroupNote(String group) {
-    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+    return 'Fügt das Konto der Gruppe $group hinzu und verbindet SSH neu, damit die neue Gruppe sofort gilt.';
   }
 
   @override
   String permGrantGroupApplied(String group) {
-    return 'Added to $group group';
+    return 'Zur Gruppe $group hinzugefügt';
   }
 
   @override

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/route_transport.dart';
@@ -12,21 +11,9 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart' show ProxyNode, ProxyType;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 
-/// An [SSHSocket] tunnelled through a SOCKS5 (RFC 1928 / RFC 1929) or
-/// HTTP CONNECT (RFC 9110 §9.3.6) proxy.
-class ProxySocket implements SSHSocket {
-  ProxySocket._(
-    this._socket,
-    this._stream,
-    this._proxyLabel,
-    this._target,
-  );
-
-  final Socket _socket;
-  final Stream<Uint8List> _stream;
-  final String _proxyLabel;
-  final String _target;
-
+/// The SOCKS5 (RFC 1928 / RFC 1929) and HTTP CONNECT (RFC 9110 §9.3.6)
+/// handshakes, run over a route's own transport.
+abstract final class ProxySocket {
   static const _defaultTimeout = Duration(seconds: 15);
   static const _maxHttpHeaderBytes = 16 * 1024;
   static const _maxStatusLineLogChars = 120;
@@ -34,139 +21,6 @@ class ProxySocket implements SSHSocket {
 
   static final _httpStatusLine = RegExp(r'^HTTP/1\.[01]\s+(\d{3})(?:\s+(.*))?$');
   static final _controlChars = RegExp(r'[\x00-\x1F\x7F]');
-
-  /// Connects to [host]:[port] via a [ProxyNode] endpoint within [timeout].
-  static Future<SSHSocket> connectViaEndpoint({
-    required ProxyType type,
-    required String proxyHost,
-    required int proxyPort,
-    String? user,
-    String? pwd,
-    required String host,
-    required int port,
-    Duration? timeout,
-  }) async {
-    final cleanProxyHost = ProxyNode.stripBrackets(proxyHost);
-    final proxyLabel =
-        '${type.scheme}://${_formatAuthority(cleanProxyHost, port: proxyPort)}';
-    if (!ProxyNode.isValidHost(cleanProxyHost) ||
-        proxyPort < 1 ||
-        proxyPort > 65535) {
-      throw SSHErr(
-        type: SSHErrType.connect,
-        message: 'Invalid proxy endpoint: $proxyLabel',
-      );
-    }
-    final targetHost = ProxyNode.stripBrackets(host);
-    if (!ProxyNode.isValidHost(targetHost) || port < 1 || port > 65535) {
-      throw SSHErr(
-        type: SSHErrType.connect,
-        message: 'Invalid SSH target: $host:$port',
-      );
-    }
-    final hasAuth =
-        (user != null && user.isNotEmpty) || (pwd != null && pwd.isNotEmpty);
-
-    // Validate protocol-specific inputs before opening any TCP connection.
-    switch (type) {
-      case ProxyType.socks5:
-        if (!ProxyNode.isValidSocks5Auth(user, pwd)) {
-          throw SSHErr(
-            type: SSHErrType.auth,
-            message:
-                'SOCKS5 authentication requires both username and password (1-255 bytes each)',
-          );
-        }
-        _encodeSocks5Address(targetHost);
-      case ProxyType.http:
-        if (hasAuth && (user ?? '').contains(':')) {
-          throw SSHErr(
-            type: SSHErrType.auth,
-            message: 'HTTP proxy username cannot contain ":"',
-          );
-        }
-    }
-
-    final overallTimeout = timeout ?? _defaultTimeout;
-    final stopwatch = Stopwatch()..start();
-    Duration remaining() {
-      final left = overallTimeout - stopwatch.elapsed;
-      if (left <= Duration.zero) {
-        throw TimeoutException(
-          'Proxy connection timed out after ${overallTimeout.inSeconds}s',
-        );
-      }
-      return left;
-    }
-
-    final socket = await Socket.connect(
-      cleanProxyHost,
-      proxyPort,
-      timeout: remaining(),
-    );
-    socket.setOption(SocketOption.tcpNoDelay, true);
-    final head = SocketHead(socket);
-    try {
-      switch (type) {
-        case ProxyType.socks5:
-          await _handshakeSocks5(
-            sink: socket,
-            flush: socket.flush,
-            head: head,
-            user: user,
-            pwd: pwd,
-            hasAuth: hasAuth,
-            targetHost: targetHost,
-            targetPort: port,
-            remaining: remaining,
-          );
-        case ProxyType.http:
-          await _handshakeHttpConnect(
-            sink: socket,
-            flush: socket.flush,
-            head: head,
-            user: user,
-            pwd: pwd,
-            hasAuth: hasAuth,
-            targetHost: targetHost,
-            targetPort: port,
-            remaining: remaining,
-          );
-      }
-      final stream = head.rest().map(
-        (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
-      );
-      return ProxySocket._(
-        socket,
-        stream,
-        proxyLabel,
-        _formatAuthority(targetHost, port: port),
-      );
-    } catch (_) {
-      try {
-        await head.cancel();
-      } catch (_) {}
-      socket.destroy();
-      rethrow;
-    }
-  }
-
-  /// Connects to [host]:[port] via legacy [proxy] within a single overall [timeout].
-  static Future<SSHSocket> connect({
-    required SshProxy proxy,
-    required String host,
-    required int port,
-    Duration? timeout,
-  }) => connectViaEndpoint(
-    type: ProxyType.fromLegacy(proxy.type),
-    proxyHost: proxy.host,
-    proxyPort: proxy.port,
-    user: proxy.user,
-    pwd: proxy.pwd,
-    host: host,
-    port: port,
-    timeout: timeout,
-  );
 
   /// Runs the SOCKS5 or HTTP CONNECT handshake over an already-opened
   /// [transport] (which may itself traverse SSH, Tailscale, or another proxy)
@@ -553,27 +407,6 @@ class ProxySocket implements SSHSocket {
         : withoutZone;
     return '$formattedHost:$port';
   }
-
-  @override
-  Stream<Uint8List> get stream => _stream;
-
-  @override
-  StreamSink<List<int>> get sink => _socket;
-
-  @override
-  Future<void> close() => _socket.close();
-
-  @override
-  Future<void> get done => _socket.done;
-
-  @override
-  void destroy() => _socket.destroy();
-
-  @override
-  Future<void> flush() => _socket.flush();
-
-  @override
-  String toString() => 'ProxySocket($_proxyLabel -> $_target)';
 }
 
 final class _TransportProxyWrapper implements RouteTransport {

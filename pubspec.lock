@@ -210,7 +210,7 @@ packages:
     source: hosted
     version: "2.0.4"
   choice:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: choice
       sha256: "52d07065e8056beba5b26cff7786134cbfa24927b1f5bf60a05d50058597b2d9"

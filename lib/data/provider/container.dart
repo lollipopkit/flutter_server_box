@@ -95,7 +95,13 @@ class ContainerNotifier extends _$ContainerNotifier {
 
   @override
   ContainerState build(String serverId) {
-    ref.onDispose(_clearPendingRefresh);
+    ref.onDispose(() {
+      _clearPendingRefresh();
+      // A refresh waiting on the sudo probe would otherwise wait for good.
+      for (final c in _sudoCompleters.values) {
+        if (!c.isCompleted) c.complete(false);
+      }
+    });
     final type = Stores.container.getType(serverId);
     return ContainerState(type: type);
   }

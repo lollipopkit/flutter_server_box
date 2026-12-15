@@ -244,15 +244,19 @@ class MonitorShellSession implements ShellSession {
         holder.currentLease!.route.nodeId != _pinnedNodeId) {
       holder.dropLease();
     }
-    final lease = await holder.current();
-    if (_finished) return;
-    _pinnedNodeId ??= lease.route.nodeId;
-    _routeGraph ??= lease.connection.dialedGraph;
+    // A reference of its own across the open: a failover or the holder's
+    // release meanwhile would otherwise dispose the client under it.
+    final lease = await holder.retainCurrent();
     try {
+      if (_finished) return;
+      _pinnedNodeId ??= lease.route.nodeId;
+      _routeGraph ??= lease.connection.dialedGraph;
       socket = await lease.client.openTerminal();
     } catch (e) {
       if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
       rethrow;
+    } finally {
+      lease.release();
     }
     if (_finished) {
       unawaited(socket.close());

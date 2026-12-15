@@ -8,7 +8,7 @@ FROM node:24-alpine AS frontend-builder
 # (/app/monitor/sdk/serverbox-desk from /app/monitor/frontend).
 WORKDIR /app/monitor/frontend
 COPY monitor/frontend/package*.json ./
-RUN npm install
+RUN npm ci
 
 COPY monitor/frontend/ ./
 # The desk's app bridge imports the protocol from the app SDK's source.

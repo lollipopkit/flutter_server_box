@@ -56,10 +56,15 @@ abstract final class KeyPassphrases {
   /// Again at the next launch when the keychain fails.
   /// TODO: remove once no install can still hold them.
   static Future<void> _leaveKeychain({required bool keep}) async {
+    // Once done, never asked again: each launch read the keychain for it.
+    if (_leftKeychain.get()) return;
     final vault = SecureStore.storage;
     try {
       final raw = await vault.read(key: _legacyIndex);
-      if (raw == null) return;
+      if (raw == null) {
+        await _leftKeychain.set(true);
+        return;
+      }
       for (final name in [for (final n in jsonDecode(raw) as List) n as String]) {
         final value = await vault.read(key: name);
         final key = name.substring(_legacyPrefix.length);
@@ -69,8 +74,15 @@ abstract final class KeyPassphrases {
         await vault.delete(key: name);
       }
       await vault.delete(key: _legacyIndex);
+      await _leftKeychain.set(true);
     } catch (e, s) {
       Loggers.app.warning('Move key passphrases out of the keychain', e, s);
     }
   }
+
+  static const _leftKeychain = PrefPropDefault(
+    'ssh_key_passphrases_left_keychain',
+    false,
+    updateLastUpdateTsOnSetProp: false,
+  );
 }

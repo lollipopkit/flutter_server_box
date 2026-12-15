@@ -108,34 +108,8 @@ class TailscaleAccountStore extends EntityStore<TailscaleAccount> {
         affectedServerIds: const {},
       );
     }
-    final closure = <String>{...seedNodes};
-    var frontier = <String>{...seedNodes};
-    while (frontier.isNotEmpty) {
-      final next = <String>{};
-      for (final nid in frontier) {
-        for (final row in db.select(
-          'SELECT n.id FROM node n '
-          'LEFT JOIN server s ON s.id = n.owner_server_id '
-          'WHERE n.via = ? AND n.held = 0 AND (s.id IS NULL OR s.held = 0);',
-          [nid],
-        )) {
-          final child = row['id'] as String;
-          if (closure.add(child)) next.add(child);
-        }
-      }
-      frontier = next;
-    }
-    final servers = <String>{};
-    for (final nid in closure) {
-      for (final row in db.select(
-        'SELECT sr.server_id FROM server_route sr '
-        'JOIN server s ON s.id = sr.server_id '
-        'WHERE sr.node_id = ? AND s.held = 0;',
-        [nid],
-      )) {
-        servers.add(row['server_id'] as String);
-      }
-    }
+    final closure = nodeDependants(db, seedNodes);
+    final servers = serversRoutingThrough(db, closure);
     return (
       tailscaleNodeIds: seedNodes,
       referencingNodeIds: closure.difference(seedNodes),

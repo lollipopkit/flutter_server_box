@@ -18,9 +18,10 @@ import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart'
-    show ServerTransport;
+    show ServerTransport, Spi;
 import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/model/server/status/disk_smart.dart';
@@ -163,9 +164,21 @@ const _kFuncBarInset = kFuncBarInset;
 /// it connects — see `_buildNothingYet`.
 ({List<ServerFuncEntry> entries, bool any}) serverDetailFuncBtns(
   ServerState srv,
-) {
-  final entries = serverFuncBtnsFor(srv.spi, srv.agentAccess);
-  if (!serverDetailHasContent(srv)) {
+) => serverDetailFuncBtnsOf(
+  srv.spi,
+  srv.agentAccess,
+  hasContent: serverDetailHasContent(srv),
+);
+
+/// [serverDetailFuncBtns] from the three things it reads, for a caller that
+/// selects them rather than watching the whole state.
+({List<ServerFuncEntry> entries, bool any}) serverDetailFuncBtnsOf(
+  Spi spi,
+  MonitorAccess? access, {
+  required bool hasContent,
+}) {
+  final entries = serverFuncBtnsFor(spi, access);
+  if (!hasContent) {
     return (
       entries: [for (final e in entries) (btn: e.btn, available: false, reason: null)],
       any: false,

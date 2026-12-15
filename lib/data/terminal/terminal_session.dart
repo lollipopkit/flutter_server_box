@@ -926,6 +926,7 @@ class TerminalSession {
   /// Puts [session] on the screen: its bytes into the terminal, the terminal's
   /// keystrokes and size into it.
   void bindForeground(ShellSession session) {
+    if (_disposed) return;
     // The new shell starts on a clear main screen, in the terminal's default
     // colors and modes: the last one's, a tmux pane's included, are not its.
     terminal.write('\x1b[?1049l');
@@ -1048,8 +1049,10 @@ class TerminalSession {
         ..onPrediction = null
         ..onLinkStatus = null;
     }
-    predictionOverlay.value = TerminalPredictionOverlay.empty;
-    moshLinkStatus.value = null;
+    if (!_disposed) {
+      predictionOverlay.value = TerminalPredictionOverlay.empty;
+      moshLinkStatus.value = null;
+    }
   }
 
   Future<void> _awaitDone(ShellSession session) async {
@@ -1170,6 +1173,10 @@ class TerminalSession {
     _cancelOutputSubscriptions();
     status.dispose();
     _titleMeta.dispose();
+    // A Mosh session still running would write to them after this.
+    _detachMoshCallbacks();
+    predictionOverlay.dispose();
+    moshLinkStatus.dispose();
     unawaited(tmux.disposeClient());
   }
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart' show ThemeBlobStore;
@@ -160,9 +161,7 @@ final class LkcThemeBlobs implements ThemeBlobStore {
         // Gone since it was listed: nothing to restore from it.
         if (fetched.missing) continue;
         final plain = await key.open(sealed: await File(path).readAsBytes());
-        final (backup, _) = BackupReader.fromBytes(plain);
-        if (backup is! BackupV2) continue;
-        names.addAll(namedBy(backup));
+        names.addAll(await _blobsNamedIn(plain));
       }
     } finally {
       await dir.delete(recursive: true);
@@ -170,6 +169,14 @@ final class LkcThemeBlobs implements ThemeBlobStore {
     return names;
   }
 }
+
+/// [LkcThemeBlobs.namedBy] of a backup's [plain] bytes, read off this
+/// isolate: a whole backup unzipped and decoded per kept version. Top-level,
+/// so the closure carries the bytes alone.
+Future<List<String>> _blobsNamedIn(Uint8List plain) => Isolate.run(() {
+  final (backup, _) = BackupReader.fromBytes(plain);
+  return backup is BackupV2 ? LkcThemeBlobs.namedBy(backup).toList() : const <String>[];
+});
 
 /// Thrown when a theme blob referenced by a backup is no longer present on LK Cloud.
 class ThemeBlobMissingException implements Exception {

@@ -1208,7 +1208,10 @@ abstract final class RouteDialService {
       final pendingCreds = PendingRefs.allNodeCreds(Stores.server.db);
       final seen = <String>{};
       String? cur = viaNodeId;
-      while (cur != null && seen.add(cur)) {
+      while (cur != null) {
+        if (!seen.add(cur)) {
+          throw RouteConfigurationException('Cycle detected at node $cur', nodeId: cur);
+        }
         if (pendingVias.containsKey(cur)) {
           throw RouteConfigurationException(
             'Hop node $cur has unresolved pending via reference',

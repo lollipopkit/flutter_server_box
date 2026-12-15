@@ -939,29 +939,38 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
   Widget _privacyTab(_ShareStatusState s) {
     return Column(
       children: [
-        SwitchListTile(
+        ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.visibility_off, size: 20),
+          leading: const Icon(Icons.visibility_off, size: 20),
           title: Text(l10n.hideServerName),
-          value: s.hideName,
-          onChanged: _notifier.setHideName,
+          trailing: SwitchX(
+            value: s.hideName,
+            onChanged: _notifier.setHideName,
+          ),
+          onTap: () => _notifier.setHideName(!s.hideName),
         ),
-        SwitchListTile(
+        ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.badge, size: 20),
+          leading: const Icon(Icons.badge, size: 20),
           title: Text(l10n.hideSystemVersion),
-          value: s.hideSystem,
-          onChanged: _notifier.setHideSystem,
+          trailing: SwitchX(
+            value: s.hideSystem,
+            onChanged: _notifier.setHideSystem,
+          ),
+          onTap: () => _notifier.setHideSystem(!s.hideSystem),
         ),
-        SwitchListTile(
+        ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.dns_outlined, size: 20),
+          leading: const Icon(Icons.dns_outlined, size: 20),
           title: Text(l10n.hideHostAndIp),
-          value: s.hideHost,
-          onChanged: _notifier.setHideHost,
+          trailing: SwitchX(
+            value: s.hideHost,
+            onChanged: _notifier.setHideHost,
+          ),
+          onTap: () => _notifier.setHideHost(!s.hideHost),
         ),
       ],
     );

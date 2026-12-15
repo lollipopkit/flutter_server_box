@@ -276,7 +276,10 @@ class _WatchAppTile extends ConsumerWidget {
 /// what this page is for, and iOS issues none without.
 Future<String?> _requestPushToken() async {
   if (!isIOS) return null;
-  final instance = ApnsToken()..requestPermission();
-  await instance.onIosSettingsRegistered.first;
+  final instance = ApnsToken();
+  // Listened to first: the answer can come before the request's own does.
+  final registered = instance.onIosSettingsRegistered.first;
+  await instance.requestPermission();
+  await registered;
   return await instance.getToken();
 }

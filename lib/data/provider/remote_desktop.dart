@@ -188,6 +188,27 @@ class RemoteDesktopSessionView {
       'visible: $visible, viewOnly: $viewOnly)';
 }
 
+/// See [RemoteDesktopSessionsState.outline].
+@immutable
+final class RemoteDesktopSessionsOutline {
+  const RemoteDesktopSessionsOutline._(this.activeId, this.entries);
+
+  final String? activeId;
+  final List<(String, RemoteDesktopProfile, ffi.RemoteDesktopConnectionState)>
+  entries;
+
+  bool contains(String id) => entries.any((e) => e.$1 == id);
+
+  @override
+  bool operator ==(Object other) =>
+      other is RemoteDesktopSessionsOutline &&
+      other.activeId == activeId &&
+      listEquals(other.entries, entries);
+
+  @override
+  int get hashCode => Object.hash(activeId, Object.hashAll(entries));
+}
+
 class RemoteDesktopSessionsState {
   const RemoteDesktopSessionsState({
     this.sessions = const {},
@@ -206,6 +227,14 @@ class RemoteDesktopSessionsState {
 
   RemoteDesktopSessionView? get active => sessions[activeId];
   List<RemoteDesktopSessionView> get ordered => sessions.values.toList();
+
+  /// The tab's sessions without their pictures: what a list of them shows.
+  /// Equal across frames and cursor moves, so a `select` on it rebuilds a
+  /// list only when a session comes, goes, or changes state.
+  RemoteDesktopSessionsOutline get outline => RemoteDesktopSessionsOutline._(
+    activeId,
+    [for (final s in sessions.values) (s.id, s.profile, s.connectionState)],
+  );
 
   /// A session of either kind, by id — what the viewer shows.
   RemoteDesktopSessionView? byId(String id) => sessions[id] ?? consoles[id];

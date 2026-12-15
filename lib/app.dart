@@ -97,12 +97,6 @@ class _MyAppState extends State<MyApp> {
   bool _transparentNavBarConfigured = false;
 
   @override
-  void initState() {
-    super.initState();
-    installAppRoutes();
-  }
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_transparentNavBarConfigured) return;
@@ -155,23 +149,17 @@ class _MyAppState extends State<MyApp> {
 
         final lightTheme = _theme(seed: lightSeed);
         final darkTheme = _theme(seed: darkSeed, brightness: Brightness.dark);
+        final fallbackColor = Color(
+          ThemePackages.preview.value?.seed ?? Stores.setting.colorSeed.fetch(),
+        );
 
-        if (context.isDark && dark != null) {
-          UIs.primaryColor = dark.primary;
-          UIs.colorSeed = dark.primary;
-        } else if (!context.isDark && light != null) {
-          UIs.primaryColor = light.primary;
-          UIs.colorSeed = light.primary;
-        } else {
-          final fallbackColor = Color(
-            ThemePackages.preview.value?.seed ??
-                Stores.setting.colorSeed.fetch(),
-          );
-          UIs.primaryColor = fallbackColor;
-          UIs.colorSeed = fallbackColor;
-        }
-
-        return _buildApp(context, light: lightTheme, dark: darkTheme);
+        return _buildApp(
+          context,
+          light: lightTheme,
+          dark: darkTheme,
+          lightSeed: lightSeed ?? fallbackColor,
+          darkSeed: darkSeed ?? fallbackColor,
+        );
       },
     );
   }
@@ -193,6 +181,8 @@ class _MyAppState extends State<MyApp> {
     BuildContext ctx, {
     required ThemeData light,
     required ThemeData dark,
+    Color? lightSeed,
+    Color? darkSeed,
   }) {
     final themeMode = ThemePackages.effectiveMode;
     ServerFullScreenTheme.dark = dark;
@@ -211,6 +201,13 @@ class _MyAppState extends State<MyApp> {
       // Outside the breakpoints builder: a toast is sized against the window,
       // not against the scaled layout the breakpoints hand to the pages.
       builder: (ctx, child) {
+        // Below [MaterialApp] so `ctx.isDark` reflects the resolved ThemeMode
+        // and system platform brightness (which has no MediaQuery ancestor above).
+        if (lightSeed != null && darkSeed != null) {
+          final seed = ctx.isDark ? darkSeed : lightSeed;
+          UIs.primaryColor = seed;
+          UIs.colorSeed = seed;
+        }
         // Here rather than at launch: this `ctx` is below the theme, so it
         // rebuilds when the seed color, the brightness or the system's dynamic
         // color changes — each of which the native badge has to follow.

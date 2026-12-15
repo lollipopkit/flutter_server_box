@@ -5,6 +5,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
+import 'package:server_box/core/service/widget_sync.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -165,6 +166,9 @@ void main() {
     expect(Stores.selfAddr.probedAt('old-id'), isNull);
     expect(Stores.selfAddr.probedAt('new-id'), probedAt);
     expect(Stores.selfAddr.addrOf('new-id')?.address, '8.8.8.8');
+    // The old id's widget token is revoked after the save: done before the
+    // stores it reads are torn down.
+    await WidgetSync.instance.editsSettledForTest;
   });
 }
 

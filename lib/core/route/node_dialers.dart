@@ -25,6 +25,7 @@ import 'package:server_box/core/ssh/proxy_command_socket.dart';
 import 'package:server_box/core/ssh/proxy_socket.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/core/tailscale/manager.dart';
+import 'package:server_box/core/utils/late_value.dart';
 import 'package:server_box/core/utils/transport_failover.dart'
     show isSshAuthCancelled;
 import 'package:server_box/data/file/prompt_queue.dart';
@@ -995,7 +996,14 @@ final class SshHopDialer implements NodeDialer {
     try {
       final forwardFuture = lease.value
           .forwardLocal(next.host, next.port)
-          .timeout(context.timeout);
+          .timeoutDisposing(
+            context.timeout,
+            dispose: (stale) => stale.destroy(),
+            onTimeout: () => throw TimeoutException(
+              'Opening a channel through ${node.id}',
+              context.timeout,
+            ),
+          );
       final channel = await _raceCancel(
         forwardFuture,
         cancel,
@@ -1112,19 +1120,22 @@ final class MonitorHopDialer implements NodeDialer {
     via?.destroy();
 
     try {
-      var supportsHalfClose = false;
-      try {
-        final caps = await _raceCancel(
-          lease.value.capabilities(),
-          cancel,
-          onLateComplete: (_) {},
-        );
-        supportsHalfClose =
-            caps.features.contains(MonitorFeature.streamHalfClose);
-      } on DialCancelledException {
-        rethrow;
-      } catch (_) {
-        // Older agent or capability read error: fall back to non-half-close.
+      // Asked once per pooled client, not once per connection through it.
+      var supportsHalfClose = lease.value.knownStreamHalfClose ?? false;
+      if (lease.value.knownStreamHalfClose == null) {
+        try {
+          final caps = await _raceCancel(
+            lease.value.capabilities(),
+            cancel,
+            onLateComplete: (_) {},
+          );
+          supportsHalfClose =
+              caps.features.contains(MonitorFeature.streamHalfClose);
+        } on DialCancelledException {
+          rethrow;
+        } catch (_) {
+          // Older agent or capability read error: fall back to non-half-close.
+        }
       }
       cancel.throwIfCancelled();
       final channel = await _raceCancel(
@@ -1213,6 +1224,16 @@ Future<RouteTransport> openTransportChainForNode(
       'Cycle detected at node ${destination.id}',
       nodeId: destination.id,
     );
+  }
+  // The whole `via` chain, before any hop is dialed: an SSH or Monitor hop
+  // opens its own upstream through a pool, which [visited] does not reach,
+  // and a cycle there waits on its own in-flight entry for good. A route the
+  // planner checked has none; a draft being edited (a certificate probe) may.
+  final chain = <String>{destination.id};
+  for (var id = destination.via; id != null; id = context.nodesById[id]?.via) {
+    if (!chain.add(id)) {
+      throw RouteConfigurationException('Cycle detected at node $id', nodeId: id);
+    }
   }
   final nextVisited = {...visited, destination.id};
   final registry = context.dialers ?? NodeDialerRegistry.shared;

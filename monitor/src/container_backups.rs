@@ -537,7 +537,7 @@ pub async fn free_bytes(state: &AppState) -> Option<u64> {
     let root = state.container_backups.root();
     blocking(move || {
         let probe = root.ancestors().find(|p| p.exists())?.to_path_buf();
-        fs2::available_space(probe).ok()
+        sbm_fs::available_space(&probe).ok()
     })
     .await
     .flatten()

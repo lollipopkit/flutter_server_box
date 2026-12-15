@@ -24,11 +24,8 @@ extension McpSettingEntries on AppSettingsHost {
           l10n.enable,
           () => ValueListenableBuilder(
             valueListenable: appMcpListener,
-            builder: (context, server, _) => SwitchListTile(
-              secondary: const Icon(Icons.power_settings_new),
-              title: Text(l10n.enable),
-              value: server != null,
-              onChanged: (enabled) async {
+            builder: (context, server, _) {
+              Future<void> set(bool enabled) async {
                 if (enabled && !await AppAuth.confirm()) return;
                 if (!context.mounted) return;
                 try {
@@ -39,8 +36,15 @@ extension McpSettingEntries on AppSettingsHost {
                 } catch (e, s) {
                   if (context.mounted) context.showErrSheet(e, s, 'MCP');
                 }
-              },
-            ),
+              }
+
+              return ListTile(
+                leading: const Icon(Icons.power_settings_new),
+                title: Text(l10n.enable),
+                trailing: SwitchX(value: server != null, onChanged: set),
+                onTap: () => set(server == null),
+              );
+            },
           ),
         ),
         SettingsRow(

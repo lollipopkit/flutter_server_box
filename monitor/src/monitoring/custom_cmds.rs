@@ -16,7 +16,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use fs2::FileExt;
 use sbm_parser::script;
 use serde::{Deserialize, Serialize};
 
@@ -183,7 +182,7 @@ fn replace_lock(dir: &Path) -> Result<std::fs::File, Error> {
         .create(true)
         .truncate(false)
         .open(side_path(dir, "lock"))?;
-    lock.lock_exclusive()?;
+    lock.lock()?;
     Ok(lock)
 }
 
