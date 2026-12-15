@@ -298,6 +298,80 @@ void main() {
     );
 
     test(
+      'destroy waits for controllable exit confirmation before releasing guest',
+      () async {
+        var releases = 0;
+        final released = Completer<void>();
+        final exitCheckStarted = Completer<void>();
+        final exitCheckResult = Completer<bool>();
+        final socket = await ProxyCommandSocket.connect(
+          command: 'sleep 30',
+          host: 'localhost',
+          port: 22,
+          user: 'fixture',
+          originalHost: 'localhost',
+          jump: '',
+          onRelease: () {
+            releases++;
+            if (!released.isCompleted) released.complete();
+          },
+          isProcessAlive: () {
+            if (!exitCheckStarted.isCompleted) exitCheckStarted.complete();
+            return exitCheckResult.future;
+          },
+        );
+        addTearDown(() {
+          if (!exitCheckResult.isCompleted) exitCheckResult.complete(false);
+          socket.destroy();
+        });
+        socket.destroy();
+        await socket.done.timeout(const Duration(seconds: 2));
+        await exitCheckStarted.future.timeout(const Duration(seconds: 5));
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(releases, 0);
+
+        exitCheckResult.complete(false);
+        await released.future.timeout(const Duration(seconds: 2));
+        expect(releases, 1);
+      },
+      skip: Platform.isWindows,
+    );
+
+    test(
+      'close retains guest lease while process remains alive and releases once exit is confirmed',
+      () async {
+        var alive = true;
+        var releases = 0;
+        final released = Completer<void>();
+        final socket = await ProxyCommandSocket.connect(
+          command: 'sleep 30',
+          host: 'localhost',
+          port: 22,
+          user: 'fixture',
+          originalHost: 'localhost',
+          jump: '',
+          onRelease: () {
+            releases++;
+            if (!released.isCompleted) released.complete();
+          },
+          isProcessAlive: () async => alive,
+        );
+        addTearDown(() {
+          alive = false;
+        });
+
+        await socket.close();
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(releases, 0);
+
+        alive = false;
+        await released.future.timeout(const Duration(seconds: 2));
+        expect(releases, 1);
+      },
+      skip: Platform.isWindows,
+    );
+
+    test(
       'closing stderr while stdout stays active does not release guest early',
       () async {
         var releases = 0;

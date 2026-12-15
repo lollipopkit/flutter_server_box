@@ -120,6 +120,8 @@ pub(crate) mod test_support {
     use std::fs;
     use std::io;
     use std::path::PathBuf;
+    #[cfg(not(target_os = "linux"))]
+    use std::process::Command;
     use std::time::{Duration, Instant};
 
     /// Records the PID of a controlled background descendant process so tests
@@ -176,7 +178,8 @@ pub(crate) mod test_support {
             }
         }
 
-        /// Waits until the recorded descendant PID no longer exists (`ESRCH`).
+        /// Waits until the recorded descendant PID is no longer executing
+        /// (gone or zombie).
         pub(crate) async fn assert_terminated(&mut self, timeout: Duration) {
             let pid = self.wait_for_pid(Duration::from_secs(2)).await;
             let deadline = Instant::now() + timeout;
@@ -187,7 +190,7 @@ pub(crate) mod test_support {
                 }
                 assert!(
                     Instant::now() < deadline,
-                    "descendant pid {pid} was still alive after {timeout:?}"
+                    "descendant pid {pid} was still executing after {timeout:?}"
                 );
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
@@ -211,12 +214,42 @@ pub(crate) mod test_support {
         }
     }
 
+    /// Returns true only while `pid` exists and is still executing (not gone
+    /// and not a zombie).
     pub(crate) fn is_alive(pid: libc::pid_t) -> bool {
         // SAFETY: signal 0 probes process existence without delivering a signal.
         let rc = unsafe { libc::kill(pid, 0) };
-        if rc == 0 {
-            return true;
+        if rc != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+            return false;
         }
-        io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+        !is_zombie_or_gone(pid)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn is_zombie_or_gone(pid: libc::pid_t) -> bool {
+        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return true;
+        };
+        let Some(close) = stat.rfind(')') else {
+            return false;
+        };
+        let state = stat[close + 1..].split_whitespace().next();
+        matches!(state, Some("Z" | "X" | "x"))
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn is_zombie_or_gone(pid: libc::pid_t) -> bool {
+        let Ok(output) = Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+        else {
+            return false;
+        };
+        if !output.status.success() {
+            return String::from_utf8_lossy(&output.stderr).trim().is_empty();
+        }
+        let stat = String::from_utf8_lossy(&output.stdout);
+        let stat = stat.trim();
+        stat.is_empty() || stat.starts_with('Z')
     }
 }
