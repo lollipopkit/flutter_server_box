@@ -232,9 +232,8 @@ pub enum Source {
     Alert,
     /// A web app the agent deployed (`stacks`), by its id: `stack:<id>`.
     Stack(String),
-    /// A disk, array, pool or maintenance task (`storage_watch`):
-    /// `storage:<what>`.
-    Storage(String),
+    /// An installed desk app / Wasm plugin (`apps`), by its id: `app:<id>`.
+    App(String),
     /// The agent itself: a newer release (`api::update`).
     Agent,
     /// Backups of the monitor's settings (`monitor_backup`).
@@ -246,7 +245,7 @@ impl Source {
         match self {
             Source::Alert => "alert".into(),
             Source::Stack(id) => format!("stack:{id}"),
-            Source::Storage(what) => format!("storage:{what}"),
+            Source::App(id) => format!("app:{id}"),
             Source::Agent => "agent".into(),
             Source::Backup => "backup".into(),
         }

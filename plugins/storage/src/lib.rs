@@ -11,9 +11,15 @@ use std::collections::{HashMap, HashSet};
 
 #[cfg(any(target_arch = "wasm32", test))]
 use model::ProbeOutcome;
+#[cfg(target_arch = "wasm32")]
 use model::{
-    BlockDevice, DiskHealth, HealthProbe, HealthVerdict, MdArray, Pool, StorageAction,
-    StorageView, busy_reason_label, format_bytes, is_physical_disk, suggest_mountpoint,
+    ArraysPoolsWatchState, SmartWatchState, WatchLevel, WatchNotice, evaluate_arrays_pools,
+    evaluate_disks, merge_pending_notices,
+};
+use model::{
+    BlockDevice, DiskHealth, HealthProbe, HealthVerdict, Maintenance, MdArray, Pool, StorageAction,
+    StorageView, busy_reason_label, format_bytes, format_schedule_summary, is_physical_disk,
+    suggest_mountpoint,
 };
 use sbm_plugin_sdk::{
     UiActionResult, UiActionSpec, UiConfirmSpec, UiDataColumn, UiDerived, UiDerivedOp, UiEffect,
@@ -304,6 +310,54 @@ pub fn build_spec() -> UiSpec {
         ],
     );
 
+    let maintenance_tab = UiNode::column(
+        10.0,
+        vec![UiNode::ItemList {
+            id: "maintenance_list".into(),
+            items_key: "maintenanceTasks".into(),
+            item_key: "id".into(),
+            title_field: "title".into(),
+            subtitle_field: Some("subtitle".into()),
+            subtitle_prefix: None,
+            subtitle_monospace: false,
+            badge_field: Some("badge".into()),
+            tag_field: None,
+            meta_field: Some("meta".into()),
+            enabled_field: None,
+            toggle_action: None,
+            row_action: Some(
+                UiActionSpec::remote("open_schedule")
+                    .with_from_row("taskId", "id")
+                    .with_from_row("title", "title")
+                    .with_from_row("every", "every")
+                    .with_from_row("atTime", "atTime")
+                    .with_from_row("day", "day"),
+            ),
+            menu_actions: vec![
+                UiItemMenuAction {
+                    label: "Edit schedule".into(),
+                    icon: Some("schedule".into()),
+                    destructive: false,
+                    action: UiActionSpec::remote("open_schedule")
+                        .with_from_row("taskId", "id")
+                        .with_from_row("title", "title")
+                        .with_from_row("every", "every")
+                        .with_from_row("atTime", "atTime")
+                        .with_from_row("day", "day"),
+                },
+                UiItemMenuAction {
+                    label: "Run now".into(),
+                    icon: Some("play_arrow".into()),
+                    destructive: false,
+                    action: UiActionSpec::remote("run_maintenance")
+                        .with_from_row("taskId", "id"),
+                },
+            ],
+            empty_text: Some("Scheduled maintenance requires ServerBox Monitor.".into()),
+            empty_icon: Some("schedule".into()),
+        }],
+    );
+
     let root = UiNode::column(
         12.0,
         vec![
@@ -397,6 +451,7 @@ pub fn build_spec() -> UiSpec {
                             UiOption::new("disks", "Disks"),
                             UiOption::new("raid", "RAID"),
                             UiOption::new("zfs", "ZFS"),
+                            UiOption::new("maintenance", "Maintenance"),
                         ],
                         action: None,
                     },
@@ -419,6 +474,13 @@ pub fn build_spec() -> UiSpec {
                         equals: Some(json!("zfs")),
                         truthy: None,
                         then: vec![zfs_tab],
+                        otherwise: vec![],
+                    },
+                    UiNode::Cond {
+                        key: "tab".into(),
+                        equals: Some(json!("maintenance")),
+                        truthy: None,
+                        then: vec![maintenance_tab],
                         otherwise: vec![],
                     },
                 ],
@@ -1466,6 +1528,88 @@ pub fn build_spec() -> UiSpec {
         destructive: true,
     };
 
+    let schedule_sheet = UiSheetSpec {
+        title: "{{detailTitle}}".into(),
+        body: UiNode::column(
+            10.0,
+            vec![
+                UiNode::Select {
+                    id: "schedule_every".into(),
+                    label: Some("Cadence".into()),
+                    value: "off".into(),
+                    bind: Some("formLayout".into()),
+                    options: vec![
+                        UiOption::new("off", "Off"),
+                        UiOption::new("weekly", "Weekly"),
+                        UiOption::new("monthly", "Monthly"),
+                    ],
+                    action: None,
+                },
+                UiNode::Cond {
+                    key: "formLayout".into(),
+                    equals: Some(json!("weekly")),
+                    truthy: None,
+                    then: vec![UiNode::Select {
+                        id: "schedule_weekday".into(),
+                        label: Some("Day of week".into()),
+                        value: "6".into(),
+                        bind: Some("formatLabel".into()),
+                        options: vec![
+                            UiOption::new("0", "Monday"),
+                            UiOption::new("1", "Tuesday"),
+                            UiOption::new("2", "Wednesday"),
+                            UiOption::new("3", "Thursday"),
+                            UiOption::new("4", "Friday"),
+                            UiOption::new("5", "Saturday"),
+                            UiOption::new("6", "Sunday"),
+                        ],
+                        action: None,
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "formLayout".into(),
+                    equals: Some(json!("monthly")),
+                    truthy: None,
+                    then: vec![UiNode::Input {
+                        id: "schedule_monthday".into(),
+                        label: Some("Day of month (1-28)".into()),
+                        placeholder: Some("1".into()),
+                        value: "1".into(),
+                        bind: Some("mountPoint".into()),
+                        obscure: false,
+                    }],
+                    otherwise: vec![],
+                },
+                UiNode::Cond {
+                    key: "formLayout".into(),
+                    equals: Some(json!("off")),
+                    truthy: None,
+                    then: vec![],
+                    otherwise: vec![UiNode::Input {
+                        id: "schedule_at".into(),
+                        label: Some("Time (HH:MM)".into()),
+                        placeholder: Some("03:00".into()),
+                        value: "03:00".into(),
+                        bind: Some("formName".into()),
+                        obscure: false,
+                    }],
+                },
+            ],
+        ),
+        submit_label: Some("Save".into()),
+        submit_action: Some(
+            UiActionSpec::remote("save_schedule").with_send_keys([
+                "activeDevice",
+                "formLayout",
+                "formName",
+                "formatLabel",
+                "mountPoint",
+            ]),
+        ),
+        destructive: false,
+    };
+
     UiSpec::new(root)
         .state("tab", json!("disks"))
         .state("query", json!(""))
@@ -1490,6 +1634,7 @@ pub fn build_spec() -> UiSpec {
         .state("volumes", json!([]))
         .state("raidArrays", json!([]))
         .state("zfsPools", json!([]))
+        .state("maintenanceTasks", json!([]))
         // Sheet context (shared across mutually exclusive sheets, keeping total keys <= 64)
         .state("activeDevice", json!(""))
         .state("activeArray", json!(""))
@@ -1597,6 +1742,7 @@ pub fn build_spec() -> UiSpec {
         .sheet("pool_vdev_sheet", pool_vdev_sheet)
         .sheet("pick_device_sheet", pick_device_sheet)
         .sheet("confirm_action", confirm_action_sheet)
+        .sheet("schedule_sheet", schedule_sheet)
         .header_action(UiHeaderAction {
             id: "refresh".into(),
             label: "Refresh".into(),
@@ -1988,6 +2134,95 @@ fn parse_cached_view(payload: &Value) -> Option<StorageView> {
 
 fn parse_cached_health(payload: &Value) -> Vec<DiskHealth> {
     serde_json::from_str::<Vec<DiskHealth>>(str_field(payload, "healthJson")).unwrap_or_default()
+}
+
+pub fn handle_open_schedule(payload: &Value) -> UiActionResult {
+    let task_id = str_field(payload, "taskId");
+    let Some(task) = Maintenance::from_id(task_id) else {
+        return UiActionResult::new().toast(UiTone::Warning, "Unknown maintenance task");
+    };
+    let every = match str_field(payload, "every") {
+        "weekly" => "weekly",
+        "monthly" => "monthly",
+        _ => "off",
+    };
+    let at_time = {
+        let s = str_field(payload, "atTime");
+        if s.is_empty() { task.default_at() } else { s }
+    };
+    let raw_day = str_field(payload, "day").trim();
+    let weekday = if every == "weekly" && raw_day.parse::<u8>().is_ok_and(|d| d <= 6) {
+        raw_day
+    } else {
+        "6"
+    };
+    let monthday = if every == "monthly" && raw_day.parse::<u8>().is_ok_and(|d| (1..=28).contains(&d))
+    {
+        raw_day
+    } else {
+        "1"
+    };
+    patch_from(json!({
+        "activeDevice": task.id(),
+        "detailTitle": task.label(),
+        "formLayout": every,
+        "formName": at_time,
+        "formatLabel": weekday,
+        "mountPoint": monthday,
+    }))
+    .effect(UiEffect::OpenSheet {
+        sheet: "schedule_sheet".into(),
+    })
+}
+
+/// Projects host-stored schedule rows onto the fixed set of storage
+/// maintenance tasks for UI rendering.
+pub fn build_maintenance_rows(
+    configured: &[(String, String, String, u8, Option<String>, Option<String>)],
+) -> Vec<Value> {
+    Maintenance::ALL
+        .iter()
+        .map(|task| {
+            let found = configured.iter().find(|(id, ..)| id == task.id());
+            let (every, at_time, day, badge, subtitle, meta) = match found {
+                Some((_, every, at_time, day, last_run, last_error)) => {
+                    let summary = format_schedule_summary(every, *day, at_time);
+                    let meta = match (last_error.as_deref(), last_run.as_deref()) {
+                        (Some("sudoNeedsPassword"), _) => "Needs NOPASSWD sudo".to_string(),
+                        (Some(err), _) => format!("Error: {}", truncate_utf8(err, 80)),
+                        (None, Some(ts)) => format!("Last run: {}", ts.get(..16).unwrap_or(ts)),
+                        (None, None) => "Never run".to_string(),
+                    };
+                    (
+                        every.clone(),
+                        at_time.clone(),
+                        day.to_string(),
+                        if last_error.is_some() { "Failed" } else { "Scheduled" }.to_string(),
+                        summary,
+                        meta,
+                    )
+                }
+                None => (
+                    "off".to_string(),
+                    task.default_at().to_string(),
+                    "6".to_string(),
+                    "Off".to_string(),
+                    "Off".to_string(),
+                    String::new(),
+                ),
+            };
+            json!({
+                "id": task.id(),
+                "title": task.label(),
+                "subtitle": subtitle,
+                "badge": badge,
+                "meta": meta,
+                "every": every,
+                "atTime": at_time,
+                "day": day,
+            })
+        })
+        .collect()
 }
 
 pub fn handle_open_disk(payload: &Value) -> UiActionResult {
@@ -2927,9 +3162,166 @@ mod wasm_entry {
     });
 
     use exports::lk::storage::{api, ui};
-    use exports::sbm::app::probes;
-    use sbm::app::{host, metrics};
+    use exports::sbm::app::{background, probes};
+    use sbm::app::{host, metrics, notify, schedule, store};
     use sbm::app::types::Error;
+
+    const WATCH_BUCKET: &str = "watch";
+    const ARRAYS_POOLS_STATE_KEY: &str = "arrays_pools_state";
+    const SMART_STATE_KEY: &str = "smart_state";
+    const SMART_READING_KEY: &str = "last_smart_reading";
+    const SMART_SEQ_KEY: &str = "smart_reading_seq";
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct CachedSmartReading {
+        seq: u64,
+        disks: Vec<DiskHealth>,
+    }
+
+    fn load_arrays_pools_state() -> ArraysPoolsWatchState {
+        store::get(WATCH_BUCKET, ARRAYS_POOLS_STATE_KEY)
+            .ok()
+            .flatten()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_arrays_pools_state(state: &ArraysPoolsWatchState) {
+        if let Ok(bytes) = serde_json::to_vec(state) {
+            let _ = store::set(WATCH_BUCKET, ARRAYS_POOLS_STATE_KEY, &bytes, None);
+        }
+    }
+
+    fn load_smart_state() -> SmartWatchState {
+        store::get(WATCH_BUCKET, SMART_STATE_KEY)
+            .ok()
+            .flatten()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn save_smart_state(state: &SmartWatchState) {
+        if let Ok(bytes) = serde_json::to_vec(state) {
+            let _ = store::set(WATCH_BUCKET, SMART_STATE_KEY, &bytes, None);
+        }
+    }
+
+    fn read_smart_seq_counter() -> u64 {
+        store::get(WATCH_BUCKET, SMART_SEQ_KEY)
+            .ok()
+            .flatten()
+            .and_then(|b| std::str::from_utf8(&b).ok().and_then(|s| s.parse::<u64>().ok()))
+            .unwrap_or(0)
+    }
+
+    fn cache_smart_reading(disks: &[DiskHealth]) {
+        if disks.is_empty() {
+            return;
+        }
+        // Keep the monotonic sequence counter independent of the cached
+        // reading's TTL so expiry never resets seq back to 1.
+        let cached_seq = store::get(WATCH_BUCKET, SMART_READING_KEY)
+            .ok()
+            .flatten()
+            .and_then(|b| serde_json::from_slice::<CachedSmartReading>(&b).ok())
+            .map_or(0, |prev| prev.seq);
+        let next_seq = read_smart_seq_counter().max(cached_seq).saturating_add(1);
+        let _ = store::set(
+            WATCH_BUCKET,
+            SMART_SEQ_KEY,
+            next_seq.to_string().as_bytes(),
+            None,
+        );
+        let entry = CachedSmartReading {
+            seq: next_seq,
+            disks: disks.to_vec(),
+        };
+        if let Ok(bytes) = serde_json::to_vec(&entry) {
+            let _ = store::set(WATCH_BUCKET, SMART_READING_KEY, &bytes, Some(7200));
+        }
+    }
+
+    /// Dispatches [pending] notices and retains any that the host rejected
+    /// (e.g. transient rate limit) for retry on the next watch tick.
+    fn flush_pending_notices(pending: &mut Vec<WatchNotice>) {
+        let mut retained = Vec::new();
+        for n in pending.drain(..) {
+            let level = match n.level {
+                WatchLevel::Info => notify::Severity::Info,
+                WatchLevel::Warning => notify::Severity::Warning,
+                WatchLevel::Critical => notify::Severity::Critical,
+            };
+            let sent = notify::send(&notify::Notice {
+                key: n.key.clone(),
+                level,
+                subject: n.subject.clone(),
+                body: n.body.clone(),
+                kind: Some(n.kind.clone()),
+                params_json: Some(n.params.to_string()),
+                push: n.push,
+            });
+            if sent.is_err() {
+                retained.push(n);
+            }
+        }
+        *pending = retained;
+    }
+
+    fn load_maintenance_rows() -> Vec<Value> {
+        let Ok(rows) = schedule::list_tasks() else {
+            return Vec::new();
+        };
+        let mapped: Vec<(String, String, String, u8, Option<String>, Option<String>)> = rows
+            .into_iter()
+            .map(|r| (r.task_id, r.every, r.at_time, r.day, r.last_run, r.last_error))
+            .collect();
+        build_maintenance_rows(&mapped)
+    }
+
+    fn map_maintenance_rows(rows: Vec<schedule::TaskSchedule>) -> Vec<Value> {
+        let mapped: Vec<(String, String, String, u8, Option<String>, Option<String>)> = rows
+            .into_iter()
+            .map(|r| (r.task_id, r.every, r.at_time, r.day, r.last_run, r.last_error))
+            .collect();
+        build_maintenance_rows(&mapped)
+    }
+
+    fn error_code_string(err: &Error) -> String {
+        match err {
+            Error::PermissionDenied(m) if !m.is_empty() => m.clone(),
+            Error::PermissionDenied(_) => "permissionDenied".into(),
+            Error::DeadlineExceeded => "timedOut".into(),
+            Error::Cancelled => "cancelled".into(),
+            Error::InvalidArgument(m)
+            | Error::NotFound(m)
+            | Error::AlreadyExists(m)
+            | Error::FailedPrecondition(m)
+            | Error::Unavailable(m)
+            | Error::Internal(m) => {
+                if m.is_empty() { "failed".into() } else { m.clone() }
+            }
+        }
+    }
+
+    fn stderr_failure_reason(stderr: &str) -> String {
+        let lower = stderr.to_ascii_lowercase();
+        if lower.contains("a password is required")
+            || lower.contains("sorry, try again")
+            || lower.contains("incorrect password")
+            || lower.contains("no tty present")
+        {
+            return "sudoNeedsPassword".into();
+        }
+        stderr
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("failed")
+            .trim()
+            .chars()
+            .take(200)
+            .collect()
+    }
 
     struct StoragePlugin;
 
@@ -3162,7 +3554,10 @@ mod wasm_entry {
             }))),
             ProbeOutcome::Ready { view, user } => {
                 let health = probe_health_non_root(&view);
-                Ok(build_view_patch(&view, &health, user.as_deref()))
+                let mut res = build_view_patch(&view, &health, user.as_deref());
+                res.patch
+                    .insert("maintenanceTasks".into(), json!(load_maintenance_rows()));
+                Ok(res)
             }
         }
     }
@@ -3349,12 +3744,86 @@ mod wasm_entry {
                     if !smart_samples.is_empty() {
                         let _ = metrics::publish(&smart_samples);
                     }
+                    cache_smart_reading(&health.disks);
                     match probe_live()? {
                         ProbeOutcome::Ready { view, user } => {
-                            build_view_patch(&view, &health, user.as_deref())
-                                .toast(UiTone::Success, "SMART disk health updated")
+                            let mut res = build_view_patch(&view, &health, user.as_deref());
+                            res.patch.insert(
+                                "maintenanceTasks".into(),
+                                json!(load_maintenance_rows()),
+                            );
+                            res.toast(UiTone::Success, "SMART disk health updated")
                         }
                         _ => load_full_ui()?,
+                    }
+                }
+                "open_schedule" => handle_open_schedule(&payload),
+                "save_schedule" => {
+                    let task_id = str_field(&payload, "activeDevice");
+                    if Maintenance::from_id(task_id).is_none() {
+                        return UiActionResult::new()
+                            .toast(UiTone::Warning, "Unknown maintenance task")
+                            .to_json()
+                            .map_err(|e| Error::Internal(e.to_string()));
+                    }
+                    let every_raw = str_field(&payload, "formLayout");
+                    let every = match every_raw {
+                        "weekly" => Some("weekly"),
+                        "monthly" => Some("monthly"),
+                        _ => None,
+                    };
+                    let at_time = str_field(&payload, "formName").trim();
+                    let day_raw = match every {
+                        Some("weekly") => str_field(&payload, "formatLabel").trim(),
+                        Some("monthly") => str_field(&payload, "mountPoint").trim(),
+                        _ => "",
+                    };
+                    let day: u8 = if every.is_none() {
+                        0
+                    } else {
+                        match day_raw.parse::<u8>() {
+                            Ok(d) => d,
+                            Err(_) => {
+                                return UiActionResult::new()
+                                    .toast(UiTone::Warning, "Invalid day")
+                                    .to_json()
+                                    .map_err(|e| Error::Internal(e.to_string()));
+                            }
+                        }
+                    };
+                    match schedule::set(task_id, every, at_time, day) {
+                        Ok(rows) => patch_from(json!({
+                            "maintenanceTasks": map_maintenance_rows(rows),
+                        }))
+                        .effect(UiEffect::CloseSheet)
+                        .toast(UiTone::Success, "Maintenance schedule saved"),
+                        Err(err) => UiActionResult::new().toast(
+                            UiTone::Danger,
+                            truncate_utf8(&format!("Schedule failed: {}", error_code_string(&err)), 512),
+                        ),
+                    }
+                }
+                "run_maintenance" => {
+                    let task_id = str_field(&payload, "taskId");
+                    let outcome = schedule::run_now(task_id);
+                    let rows = load_maintenance_rows();
+                    match outcome {
+                        Ok(()) => patch_from(json!({
+                            "maintenanceTasks": rows,
+                        }))
+                        .toast(UiTone::Success, "Maintenance task started"),
+                        Err(err) => {
+                            let reason = error_code_string(&err);
+                            let msg = if reason == "sudoNeedsPassword" {
+                                "Unattended run requires root or NOPASSWD sudoers".to_string()
+                            } else {
+                                format!("Maintenance failed: {reason}")
+                            };
+                            patch_from(json!({
+                                "maintenanceTasks": rows,
+                            }))
+                            .toast(UiTone::Warning, truncate_utf8(&msg, 512))
+                        }
                     }
                 }
                 "open_disk" => handle_open_disk(&payload),
@@ -3769,6 +4238,215 @@ mod wasm_entry {
             }
             if !samples.is_empty() {
                 metrics::publish(&samples)?;
+            }
+            Ok(())
+        }
+    }
+
+    impl background::Guest for StoragePlugin {
+        fn spec() -> Result<background::BackgroundSpec, Error> {
+            Ok(background::BackgroundSpec {
+                watches: vec![
+                    background::WatchDef {
+                        id: "arrays-pools".into(),
+                        os: vec!["linux".into()],
+                        interval_secs: 300,
+                        timeout_secs: 30,
+                    },
+                    background::WatchDef {
+                        id: "smart".into(),
+                        os: vec!["linux".into()],
+                        interval_secs: 3600,
+                        timeout_secs: 60,
+                    },
+                ],
+                tasks: vec![
+                    background::TaskDef {
+                        id: Maintenance::Scrub.id().into(),
+                        os: vec!["linux".into()],
+                        label: Maintenance::Scrub.label().into(),
+                        timeout_secs: 300,
+                    },
+                    background::TaskDef {
+                        id: Maintenance::SmartShort.id().into(),
+                        os: vec!["linux".into()],
+                        label: Maintenance::SmartShort.label().into(),
+                        timeout_secs: 120,
+                    },
+                    background::TaskDef {
+                        id: Maintenance::SmartLong.id().into(),
+                        os: vec!["linux".into()],
+                        label: Maintenance::SmartLong.label().into(),
+                        timeout_secs: 120,
+                    },
+                ],
+            })
+        }
+
+        fn run_watch(watch_id: String) -> Result<(), Error> {
+            match watch_id.as_str() {
+                "arrays-pools" => {
+                    let cmd = format!(
+                        "PATH=\"$PATH:/usr/sbin:/sbin\"\n\
+                         echo '### mdstat'; cat /proc/mdstat 2>/dev/null\n\
+                         echo '### zpool'; {} 2>/dev/null\n\
+                         true",
+                        model::ZPOOL_LIST_COMMAND
+                    );
+                    let out = exec_shell(&cmd)?;
+                    let mut mdstat = String::new();
+                    let mut zpool = String::new();
+                    let mut current = "";
+                    for line in out.stdout.lines() {
+                        if let Some(sec) = line.strip_prefix("### ") {
+                            current = sec.trim();
+                            continue;
+                        }
+                        match current {
+                            "mdstat" => {
+                                mdstat.push_str(line);
+                                mdstat.push('\n');
+                            }
+                            "zpool" => {
+                                zpool.push_str(line);
+                                zpool.push('\n');
+                            }
+                            _ => {}
+                        }
+                    }
+                    let arrays = model::parse_mdstat(&mdstat);
+                    let pools = model::parse_zpool_list(&zpool);
+                    let mut state = load_arrays_pools_state();
+                    let notices = evaluate_arrays_pools(&mut state, &arrays, &pools);
+                    merge_pending_notices(&mut state.pending_notices, notices);
+                    flush_pending_notices(&mut state.pending_notices);
+                    save_arrays_pools_state(&state);
+                    Ok(())
+                }
+                "smart" => {
+                    // Snapshot the current sequence watermark BEFORE running
+                    // the live SMART probe so any interactive reading cached
+                    // prior to this live success cannot replay later, while a
+                    // reading cached AFTER this live probe starts stays eligible.
+                    let seq_before_live = read_smart_seq_counter();
+                    let live_disks = match exec_root_shell(model::HEALTH_ROOT_COMMAND) {
+                        Ok(out) if out.code == 0 => {
+                            let parsed = model::parse_health(&out.stdout);
+                            let probe = HealthProbe {
+                                disks: parsed.clone(),
+                                locked: false,
+                            };
+                            let samples = build_smart_metric_samples(&probe);
+                            if !samples.is_empty() {
+                                let _ = metrics::publish(&samples);
+                            }
+                            Some(parsed)
+                        }
+                        _ => None,
+                    };
+                    let mut state = load_smart_state();
+                    let disks = if let Some(live) = live_disks {
+                        state.last_reading_seq = state.last_reading_seq.max(seq_before_live);
+                        Some(live)
+                    } else {
+                        store::get(WATCH_BUCKET, SMART_READING_KEY)
+                            .ok()
+                            .flatten()
+                            .and_then(|b| serde_json::from_slice::<CachedSmartReading>(&b).ok())
+                            .and_then(|reading| {
+                                if reading.seq > state.last_reading_seq {
+                                    state.last_reading_seq = reading.seq;
+                                    Some(reading.disks)
+                                } else {
+                                    None
+                                }
+                            })
+                    };
+                    let has_disks = disks.is_some();
+                    if let Some(disks) = disks {
+                        let notices = evaluate_disks(&mut state, &disks);
+                        merge_pending_notices(&mut state.pending_notices, notices);
+                    }
+                    if !state.pending_notices.is_empty() || has_disks {
+                        flush_pending_notices(&mut state.pending_notices);
+                        save_smart_state(&state);
+                    }
+                    Ok(())
+                }
+                other => Err(Error::NotFound(format!("unknownWatch:{other}"))),
+            }
+        }
+
+        fn run_task(task_id: String) -> Result<(), Error> {
+            let Some(task) = Maintenance::from_id(&task_id) else {
+                return Err(Error::InvalidArgument("invalidTask".into()));
+            };
+            let run_result: Result<(), (Error, String)> = (|| {
+                let disks: Vec<String> = match task {
+                    Maintenance::Scrub => Vec::new(),
+                    Maintenance::SmartShort | Maintenance::SmartLong => {
+                        let out = exec_root_shell(model::HEALTH_ROOT_COMMAND).map_err(|e| {
+                            let code = error_code_string(&e);
+                            (e, code)
+                        })?;
+                        if out.code != 0 {
+                            let reason = stderr_failure_reason(&out.stderr);
+                            let err = if reason == "sudoNeedsPassword" {
+                                Error::PermissionDenied(reason.clone())
+                            } else {
+                                Error::Internal(reason.clone())
+                            };
+                            return Err((err, reason));
+                        }
+                        let health = model::parse_health(&out.stdout);
+                        health
+                            .iter()
+                            .filter(|d| d.supported && d.testing.is_none())
+                            .map(|d| d.device.clone())
+                            .collect()
+                    }
+                };
+                if task != Maintenance::Scrub && disks.is_empty() {
+                    return Ok(());
+                }
+                let script = task.script(&disks).map_err(|e| {
+                    let msg = e.message().to_string();
+                    (Error::InvalidArgument(msg.clone()), msg)
+                })?;
+                let out = exec_root_shell(&script).map_err(|e| {
+                    let code = error_code_string(&e);
+                    (e, code)
+                })?;
+                if out.code == 0 {
+                    return Ok(());
+                }
+                let reason = stderr_failure_reason(&out.stderr);
+                let err = if reason == "sudoNeedsPassword" {
+                    Error::PermissionDenied(reason.clone())
+                } else {
+                    Error::Internal(reason.clone())
+                };
+                Err((err, reason))
+            })();
+
+            if let Err((err, reason)) = run_result {
+                let body = if reason == "sudoNeedsPassword" {
+                    "Unattended execution requires running Monitor as root or a NOPASSWD sudoers rule.".to_string()
+                } else {
+                    reason.clone()
+                };
+                let _ = notify::send(&notify::Notice {
+                    key: format!("maintenance:{task_id}"),
+                    level: notify::Severity::Warning,
+                    subject: format!("Storage maintenance did not run: {}", task.label()),
+                    body,
+                    kind: Some("storage.maintenanceFailed".into()),
+                    params_json: Some(
+                        json!({ "task": task_id, "error": reason }).to_string(),
+                    ),
+                    push: true,
+                });
+                return Err(err);
             }
             Ok(())
         }

@@ -64,6 +64,7 @@ pub const KEPT: &[Kept] = &[
     Kept { table: "mcp_oauth", volatile: &["access_token", "refresh_token", "expires_at", "updated_at"] },
     kept("container_backup_settings"),
     Kept { table: "container_backup_schedule", volatile: &["last_run", "last_error"] },
+    Kept { table: "plugin_task_schedule", volatile: &["last_run", "last_error"] },
     Kept { table: "retention_policies", volatile: &["last_cleanup", "updated_at"] },
 ];
 
@@ -72,8 +73,6 @@ pub const KEPT: &[Kept] = &[
 /// skills), and where backups go. A new table goes in one list or the other
 /// (`every_table_is_kept_or_left_out`).
 pub const LEFT_OUT: &[&str] = &[
-    // TODO: drop legacy table once plugin background schedules (#2162) replace it.
-    "storage_maintenance",
     "system_metrics",
     // The per-device detail behind each sample (migration 044), the same
     // history by another name.

@@ -340,7 +340,7 @@ sealed class PluginBridgeError
       PluginBridgeError_Io;
 }
 
-enum PluginExportKind { api, job, ui, hook, probe }
+enum PluginExportKind { api, job, ui, hook, probe, background }
 
 @freezed
 sealed class PluginHostCall with _$PluginHostCall {

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use sbm_app_runtime::background::{BackgroundSpec, Notice, NoticeSeverity, TaskSchedule};
 use sbm_app_runtime::probes::{ProbeDef, ProbeResult};
 use sbm_app_runtime::runtime::wit::sbm::app::{agent as wit_agent, host as wit_host, http as wit_http};
 use sbm_app_runtime::runtime::{
@@ -58,6 +59,7 @@ pub enum Kind {
     Ui,
     Hook,
     Probe,
+    Background,
 }
 
 impl From<Kind> for ExportKind {
@@ -68,6 +70,7 @@ impl From<Kind> for ExportKind {
             Kind::Ui => Self::Ui,
             Kind::Hook => Self::Hook,
             Kind::Probe => Self::Probe,
+            Kind::Background => Self::Background,
         }
     }
 }
@@ -174,6 +177,68 @@ impl Backend {
             .map_err(Failure::from)
     }
 
+    /// Whether the component exports `sbm:app/background` (`spec`, `run-watch`,
+    /// `run-task`).
+    pub fn has_background(&self) -> bool {
+        self.inner.has_background()
+    }
+
+    /// Queries the component's declared background watches and tasks with a
+    /// zero-capability host.
+    pub async fn background_spec(&self) -> Result<BackgroundSpec, Failure> {
+        let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
+        self.inner
+            .background_spec(Vec::new(), host, None)
+            .await
+            .map_err(Failure::from)
+    }
+
+    /// Runs a declared periodic watch hook (`background.run-watch`).
+    pub async fn background_run_watch(
+        &self,
+        app_id: String,
+        permissions: Vec<String>,
+        state: Arc<AppState>,
+        watch_id: &str,
+        wall: Duration,
+        expected_epoch: u64,
+        cancel: Option<watch::Receiver<bool>>,
+    ) -> Result<(), Failure> {
+        let host: Arc<dyn AppHost> = Arc::new(BackgroundHost {
+            app_id,
+            state,
+            expected_epoch,
+            deadline: Instant::now() + wall,
+        });
+        self.inner
+            .background_run_watch(watch_id, permissions, host, cancel, wall)
+            .await
+            .map_err(Failure::from)
+    }
+
+    /// Runs a declared scheduled task (`background.run-task`) in unattended mode.
+    pub async fn background_run_task(
+        &self,
+        app_id: String,
+        permissions: Vec<String>,
+        state: Arc<AppState>,
+        task_id: &str,
+        wall: Duration,
+        expected_epoch: u64,
+        cancel: Option<watch::Receiver<bool>>,
+    ) -> Result<(), Failure> {
+        let host: Arc<dyn AppHost> = Arc::new(BackgroundHost {
+            app_id,
+            state,
+            expected_epoch,
+            deadline: Instant::now() + wall,
+        });
+        self.inner
+            .background_run_task(task_id, permissions, host, cancel, wall)
+            .await
+            .map_err(Failure::from)
+    }
+
     /// Evicts idle resident Wasmtime Stores older than [max_age] (or all idle
     /// Stores when `max_age` is zero).
     pub fn trim_idle(&self, max_age: Duration) -> usize {
@@ -209,6 +274,7 @@ impl Backend {
             Kind::Job => None,
             Kind::Hook => Some(sbm_app_runtime::runtime::HOOK_WALL),
             Kind::Probe => Some(sbm_app_runtime::runtime::PROBE_WALL),
+            Kind::Background => Some(sbm_app_runtime::runtime::BACKGROUND_SPEC_WALL),
             Kind::Call | Kind::Ui => Some(CALL_WALL),
         };
         self.inner
@@ -367,6 +433,404 @@ impl AppHost for ProbeParseHost {
 
     async fn store_usage(&self) -> Result<sbm_app_runtime::runtime::StoreUsage, AppError> {
         self.state.apps.stores.usage(&self.app_id).await
+    }
+}
+
+/// Dispatches a validated plugin notification to Monitor's Desk feed and,
+/// when `notice.push` is true, to all configured external push channels.
+pub async fn dispatch_plugin_notice(
+    state: &Arc<AppState>,
+    app_id: &str,
+    notice: Notice,
+) -> Result<(), AppError> {
+    if !state.apps.notice_limiter.locked().allow(app_id, Instant::now()) {
+        return Err(AppError::Unavailable("rateLimited".into()));
+    }
+    let level = match notice.level {
+        NoticeSeverity::Info => crate::api::desk::Level::Info,
+        NoticeSeverity::Warning => crate::api::desk::Level::Warning,
+        NoticeSeverity::Critical => crate::api::desk::Level::Critical,
+    };
+    let parsed_params = notice
+        .params_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok());
+    let kind_ref = match (notice.kind.as_deref(), parsed_params.as_ref()) {
+        (Some(k), Some(p)) => Some((k, p)),
+        (Some(k), None) => Some((k, &Value::Null)),
+        _ => None,
+    };
+    state
+        .desk
+        .notify(
+            &state.db,
+            level,
+            crate::api::desk::Source::App(app_id.to_string()),
+            &notice.subject,
+            &notice.body,
+            kind_ref,
+        )
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    if notice.push {
+        let message = if notice.body.is_empty() {
+            notice.subject.clone()
+        } else {
+            format!("{}: {}", notice.subject, notice.body)
+        };
+        let thread = format!("app:{app_id}:{}", notice.key);
+        crate::monitoring::push::push_all(
+            state,
+            crate::monitoring::push::Alert {
+                message: &message,
+                level,
+                thread: &thread,
+            },
+        )
+        .await;
+    }
+    Ok(())
+}
+
+/// Ensures the spawned child's entire Unix process group is terminated with
+/// `SIGKILL` whenever the future is dropped early (outer deadline, app
+/// cancellation, or inner timeout) even if the direct leader already exited.
+#[cfg(unix)]
+struct ProcessGroupGuard {
+    pgid: Option<libc::pid_t>,
+    armed: bool,
+}
+
+#[cfg(unix)]
+impl Drop for ProcessGroupGuard {
+    fn drop(&mut self) {
+        if self.armed
+            && let Some(pgid) = self.pgid
+            && pgid > 0
+        {
+            unsafe {
+                libc::killpg(pgid, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+/// Runs [script] as root without an interactive password prompt: directly as
+/// `/bin/sh` when Monitor already runs as root, or through `sudo -n` when a
+/// NOPASSWD sudoers rule exists. Returns `PermissionDenied("sudoNeedsPassword")`
+/// if `sudo -n` requires a password.
+async fn exec_root_unattended(script: &str, timeout: Duration) -> Result<ExecOutput, AppError> {
+    #[cfg(not(unix))]
+    {
+        let _ = (script, timeout);
+        return Err(AppError::Unavailable("notUnix".into()));
+    }
+    #[cfg(unix)]
+    {
+        use std::process::Stdio;
+        use tokio::io::AsyncReadExt;
+        use tokio::process::Command;
+
+        if timeout.is_zero() {
+            return Err(AppError::DeadlineExceeded);
+        }
+
+        let file = crate::api::machine::PrivateScript::write(script)
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        let path = file.path().to_string_lossy().into_owned();
+        let is_root = unsafe { libc::geteuid() == 0 };
+
+        let mut cmd = if is_root {
+            let mut c = Command::new("/bin/sh");
+            c.arg(&path);
+            c
+        } else {
+            let mut c = Command::new("sudo");
+            c.args(["-n", "--", "/bin/sh", &path])
+                .env("LC_ALL", "")
+                .env("LC_MESSAGES", "C")
+                .env("LANGUAGE", "");
+            c
+        };
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .env("DEBIAN_FRONTEND", "noninteractive")
+            .env("TERM", "dumb")
+            .process_group(0)
+            .kill_on_drop(true);
+
+        let mut child = cmd.spawn().map_err(|e| AppError::Internal(e.to_string()))?;
+        let mut pg_guard = ProcessGroupGuard {
+            pgid: child.id().map(|p| p as libc::pid_t),
+            armed: true,
+        };
+        let mut stdout_pipe = child.stdout.take();
+        let mut stderr_pipe = child.stderr.take();
+
+        // Retain at most MAX_OUTPUT bytes while draining any excess output to
+        // EOF so closing the pipe never causes SIGPIPE/EPIPE in the child.
+        async fn drain_capped<R: tokio::io::AsyncRead + Unpin>(pipe: Option<R>, cap: usize) -> Vec<u8> {
+            let mut out = Vec::new();
+            let Some(mut reader) = pipe else {
+                return out;
+            };
+            let mut chunk = [0u8; 8192];
+            loop {
+                match reader.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let room = cap.saturating_sub(out.len());
+                        if room > 0 {
+                            out.extend_from_slice(&chunk[..n.min(room)]);
+                        }
+                    }
+                }
+            }
+            out
+        }
+
+        let work = async {
+            let (out, err, status) = tokio::join!(
+                drain_capped(stdout_pipe.take(), MAX_OUTPUT),
+                drain_capped(stderr_pipe.take(), MAX_OUTPUT),
+                child.wait()
+            );
+            (out, err, status)
+        };
+
+        let (stdout, stderr, status) = match tokio::time::timeout(timeout, work).await {
+            Ok(res) => {
+                pg_guard.armed = false;
+                res
+            }
+            Err(_) => {
+                drop(pg_guard);
+                let _ = child.kill().await;
+                return Err(AppError::DeadlineExceeded);
+            }
+        };
+
+        let status = status.map_err(|e| AppError::Internal(e.to_string()))?;
+        let code = status.code().unwrap_or(-1);
+        if !is_root && code != 0 {
+            let stderr_text = String::from_utf8_lossy(&stderr);
+            if sbm_parser::script::sudo_password_rejected(&stderr_text) {
+                return Err(AppError::PermissionDenied("sudoNeedsPassword".into()));
+            }
+        }
+        Ok(ExecOutput { status: code, stdout, stderr })
+    }
+}
+
+/// Host backing background `run-watch` and `run-task` invocations:
+/// allows `log`, `status`, `metrics`, `store`, bounded `exec`, unattended
+/// `exec_root` (`root`/`sudo -n`), `notify`, and read-only `schedule.list-tasks`.
+struct BackgroundHost {
+    app_id: String,
+    state: Arc<AppState>,
+    expected_epoch: u64,
+    deadline: Instant,
+}
+
+impl BackgroundHost {
+    fn check_alive(&self) -> Result<(), AppError> {
+        if self.state.apps.probe_app_epoch(&self.app_id) != self.expected_epoch {
+            return Err(AppError::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn remaining_timeout(&self) -> Result<Duration, AppError> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(AppError::DeadlineExceeded);
+        }
+        Ok(left)
+    }
+}
+
+#[async_trait]
+impl AppHost for BackgroundHost {
+    fn resident_key(&self) -> Option<String> {
+        None
+    }
+
+    fn plugin_id(&self) -> Option<&str> {
+        Some(&self.app_id)
+    }
+
+    fn metric_target(&self) -> Option<String> {
+        Some("local".to_string())
+    }
+
+    fn metric_store(&self) -> Option<Arc<sbm_app_runtime::metrics::MetricStore>> {
+        Some(self.state.apps.metrics.clone())
+    }
+
+    async fn on_metrics_published(
+        &self,
+        plugin_id: &str,
+        expected_plugin_epoch: Option<u64>,
+        samples: Vec<sbm_app_runtime::metrics::MetricSample>,
+    ) {
+        if self.check_alive().is_err() {
+            return;
+        }
+        persist_checked(&self.state, plugin_id, expected_plugin_epoch, &samples).await;
+    }
+
+    async fn log(&self, level: wit_host::Level, message: String) {
+        use wit_host::Level;
+        let message: String = message.chars().filter(|c| !c.is_control()).take(MAX_LOG).collect();
+        let app = &self.app_id;
+        match level {
+            Level::Debug => tracing::debug!(app = %app, "bg log: {message}"),
+            Level::Info => tracing::info!(app = %app, "bg log: {message}"),
+            Level::Warn => tracing::warn!(app = %app, "bg log: {message}"),
+            Level::Error => tracing::error!(app = %app, "bg log: {message}"),
+        }
+    }
+
+    async fn exec(&self, script: String, stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
+        self.check_alive()?;
+        let left = self.remaining_timeout()?;
+        let stdin = stdin
+            .map(String::from_utf8)
+            .transpose()
+            .map_err(|_| AppError::InvalidArgument("stdin: UTF-8 text".into()))?;
+        let mut limits = crate::api::machine::at_least(&self.state.remote_access.exec, MAX_OUTPUT);
+        limits.timeout = limits.timeout.min(left);
+        let out = crate::api::exec::run(&script, stdin.as_deref(), None, &limits)
+            .await
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        if out.timed_out {
+            return Err(AppError::DeadlineExceeded);
+        }
+        Ok(ExecOutput {
+            status: out.exit_code.unwrap_or(-1),
+            stdout: out.stdout.into_bytes(),
+            stderr: out.stderr.into_bytes(),
+        })
+    }
+
+    async fn exec_root(&self, script: String) -> Result<ExecOutput, AppError> {
+        self.check_alive()?;
+        // Bounded by the task/watch wall budget (up to MAX_TASK_TIMEOUT_SECS)
+        // rather than the 60s interactive `/exec` default so scheduled
+        // maintenance (scrub/SMART) can complete within its declared timeout.
+        let left = self.remaining_timeout()?;
+        exec_root_unattended(&script, left).await
+    }
+
+    async fn status(&self) -> Result<String, AppError> {
+        self.check_alive()?;
+        let metrics = self.state.current_metrics.read().await;
+        let m = metrics.as_ref().ok_or_else(|| AppError::Unavailable("noSample".into()))?;
+        serde_json::to_string(m).map_err(|e| AppError::Internal(e.to_string()))
+    }
+
+    fn store_read_timeout(&self) -> Duration {
+        self.state.apps.stores.config().read_timeout
+    }
+
+    fn store_write_timeout(&self) -> Duration {
+        self.state.apps.stores.config().write_timeout
+    }
+
+    async fn store_get(&self, bucket: String, key: String) -> Result<Option<Vec<u8>>, AppError> {
+        self.check_alive()?;
+        self.state.apps.stores.get(&self.app_id, &bucket, &key).await
+    }
+
+    async fn store_set(
+        &self,
+        bucket: String,
+        key: String,
+        value: Vec<u8>,
+        ttl_secs: Option<u32>,
+    ) -> Result<(), AppError> {
+        self.check_alive()?;
+        self.state
+            .apps
+            .stores
+            .set(&self.app_id, &bucket, &key, &value, ttl_secs)
+            .await
+    }
+
+    async fn store_delete(&self, bucket: String, key: String) -> Result<(), AppError> {
+        self.check_alive()?;
+        self.state.apps.stores.delete(&self.app_id, &bucket, &key).await
+    }
+
+    async fn store_clear_bucket(&self, bucket: String) -> Result<u64, AppError> {
+        self.check_alive()?;
+        self.state.apps.stores.clear_bucket(&self.app_id, &bucket).await
+    }
+
+    async fn store_list(
+        &self,
+        bucket: String,
+        prefix: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<sbm_app_runtime::runtime::StoreEntry>, AppError> {
+        self.check_alive()?;
+        self.state
+            .apps
+            .stores
+            .list(&self.app_id, &bucket, prefix.as_deref(), limit)
+            .await
+    }
+
+    async fn store_append_series(
+        &self,
+        series: String,
+        labels: Vec<(String, String)>,
+        points: Vec<sbm_app_runtime::metrics::SeriesPoint>,
+    ) -> Result<(), AppError> {
+        self.check_alive()?;
+        self.state
+            .apps
+            .stores
+            .append_series(&self.app_id, &series, &labels, &points)
+            .await
+    }
+
+    async fn store_query_series(
+        &self,
+        series: String,
+        labels: Vec<(String, String)>,
+        from_ms: u64,
+        to_ms: u64,
+        max_points: u32,
+    ) -> Result<Vec<sbm_app_runtime::metrics::SeriesPoint>, AppError> {
+        self.check_alive()?;
+        self.state
+            .apps
+            .stores
+            .query_series(&self.app_id, &series, &labels, from_ms, to_ms, max_points as usize)
+            .await
+    }
+
+    async fn store_delete_series(&self, series: String) -> Result<u64, AppError> {
+        self.check_alive()?;
+        self.state.apps.stores.delete_series(&self.app_id, &series).await
+    }
+
+    async fn store_usage(&self) -> Result<sbm_app_runtime::runtime::StoreUsage, AppError> {
+        self.check_alive()?;
+        self.state.apps.stores.usage(&self.app_id).await
+    }
+
+    async fn notify(&self, notice: Notice) -> Result<(), AppError> {
+        self.check_alive()?;
+        dispatch_plugin_notice(&self.state, &self.app_id, notice).await
+    }
+
+    async fn schedule_list(&self) -> Result<Vec<TaskSchedule>, AppError> {
+        self.check_alive()?;
+        crate::apps::background::list_schedules(&self.state.db, &self.app_id).await
     }
 }
 
@@ -1062,6 +1526,36 @@ impl AppHost for Ctx {
             let _ = contents;
             Err(AppError::Unavailable("notUnix".into()))
         }
+    }
+
+    async fn notify(&self, notice: Notice) -> Result<(), AppError> {
+        dispatch_plugin_notice(&self.grant.state, &self.grant.app, notice).await
+    }
+
+    async fn schedule_list(&self) -> Result<Vec<TaskSchedule>, AppError> {
+        crate::apps::background::list_schedules(&self.grant.state.db, &self.grant.app).await
+    }
+
+    async fn schedule_set(
+        &self,
+        task_id: String,
+        every: Option<String>,
+        at_time: String,
+        day: u8,
+    ) -> Result<Vec<TaskSchedule>, AppError> {
+        crate::apps::background::set_schedule(
+            &self.grant.state,
+            &self.grant.app,
+            &task_id,
+            every.as_deref(),
+            &at_time,
+            day,
+        )
+        .await
+    }
+
+    async fn schedule_run_now(&self, task_id: String) -> Result<(), AppError> {
+        crate::apps::background::run_task_now(&self.grant.state, &self.grant.app, &task_id).await
     }
 }
 

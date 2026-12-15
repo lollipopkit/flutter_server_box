@@ -28,4 +28,5 @@ world storage {
     export api;
     export ui;
     export sbm:app/probes@0.1.0;
+    export sbm:app/background@0.1.0;
 }

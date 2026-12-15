@@ -18,6 +18,10 @@ use wasmtime::component::{ComponentExportIndex, HasSelf, Instance, InstancePre, 
 use wasmtime::{CallHook, Engine, ResourceLimiter, Store, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
+use crate::background::{
+    BackgroundSpec, Notice, NoticeSeverity, TaskSchedule, decode_background_spec_val,
+    valid_identifier, validate_notice, validate_schedule_input,
+};
 use crate::clock::{Clock, Timed};
 use crate::engine::{load_component_cached, shared_engine};
 use crate::metrics::{MetricSample, MetricStore, MetricValue, SeriesPoint};
@@ -42,6 +46,7 @@ pub const MAX_GUEST_TIME: Duration = Duration::from_secs(10);
 pub const CALL_WALL: Duration = Duration::from_secs(60);
 pub const HOOK_WALL: Duration = Duration::from_secs(10);
 pub const PROBE_WALL: Duration = Duration::from_secs(10);
+pub const BACKGROUND_SPEC_WALL: Duration = Duration::from_secs(10);
 pub const STORE_READ_TIMEOUT: Duration = Duration::from_secs(2);
 pub const STORE_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 pub const MAX_LOG: usize = 1024;
@@ -226,6 +231,7 @@ pub enum ExportKind {
     Ui,
     Hook,
     Probe,
+    Background,
 }
 
 /// Exported method metadata surfaced to hosts and developer tools.
@@ -482,6 +488,32 @@ pub trait AppHost: Send + Sync + 'static {
 
     async fn store_usage(&self) -> Result<StoreUsage, AppError> {
         Err(AppError::Unavailable("store".into()))
+    }
+
+    // --- `sbm:app/notify` (structured host notifications; requires `notifications`) ---
+
+    async fn notify(&self, _notice: Notice) -> Result<(), AppError> {
+        Err(AppError::Unavailable("notificationsNotSupported".into()))
+    }
+
+    // --- `sbm:app/schedule` (host-managed task schedules; requires `background`) ---
+
+    async fn schedule_list(&self) -> Result<Vec<TaskSchedule>, AppError> {
+        Err(AppError::Unavailable("schedulesNotSupported".into()))
+    }
+
+    async fn schedule_set(
+        &self,
+        _task_id: String,
+        _every: Option<String>,
+        _at_time: String,
+        _day: u8,
+    ) -> Result<Vec<TaskSchedule>, AppError> {
+        Err(AppError::Unavailable("schedulesNotSupported".into()))
+    }
+
+    async fn schedule_run_now(&self, _task_id: String) -> Result<(), AppError> {
+        Err(AppError::Unavailable("schedulesNotSupported".into()))
     }
 }
 
@@ -978,6 +1010,67 @@ impl wit::sbm::app::store::Host for StoreState {
     }
 }
 
+impl wit::sbm::app::notify::Host for StoreState {
+    async fn send(&mut self, notice: wit::sbm::app::notify::Notice) -> Result<(), AppError> {
+        self.require("notifications")?;
+        let level = match notice.level {
+            wit::sbm::app::notify::Severity::Info => NoticeSeverity::Info,
+            wit::sbm::app::notify::Severity::Warning => NoticeSeverity::Warning,
+            wit::sbm::app::notify::Severity::Critical => NoticeSeverity::Critical,
+        };
+        let validated = validate_notice(Notice {
+            key: notice.key,
+            level,
+            subject: notice.subject,
+            body: notice.body,
+            kind: notice.kind,
+            params_json: notice.params_json,
+            push: notice.push,
+        })?;
+        self.host.notify(validated).await
+    }
+}
+
+fn to_wit_task_schedule(s: TaskSchedule) -> wit::sbm::app::schedule::TaskSchedule {
+    wit::sbm::app::schedule::TaskSchedule {
+        task_id: s.task_id,
+        every: s.every,
+        at_time: s.at_time,
+        day: s.day,
+        last_run: s.last_run,
+        last_error: s.last_error,
+    }
+}
+
+impl wit::sbm::app::schedule::Host for StoreState {
+    async fn list_tasks(&mut self) -> Result<Vec<wit::sbm::app::schedule::TaskSchedule>, AppError> {
+        self.require("background")?;
+        let rows = self.host.schedule_list().await?;
+        Ok(rows.into_iter().map(to_wit_task_schedule).collect())
+    }
+
+    async fn set(
+        &mut self,
+        task_id: String,
+        every: Option<String>,
+        at_time: String,
+        day: u8,
+    ) -> Result<Vec<wit::sbm::app::schedule::TaskSchedule>, AppError> {
+        self.require("background")?;
+        validate_schedule_input(&task_id, every.as_deref(), &at_time, day)?;
+        let rows = self.host.schedule_set(task_id, every, at_time, day).await?;
+        Ok(rows.into_iter().map(to_wit_task_schedule).collect())
+    }
+
+    async fn run_now(&mut self, task_id: String) -> Result<(), AppError> {
+        self.require("background")?;
+        if !valid_identifier(&task_id) {
+            return Err(AppError::InvalidArgument("invalidTask".into()));
+        }
+        self.host.schedule_run_now(task_id).await
+    }
+}
+
 struct MethodEntry {
     index: ComponentExportIndex,
     params: Vec<(String, Type)>,
@@ -1231,6 +1324,7 @@ impl ComponentBackend {
                 Some((_, "ui")) => ExportKind::Ui,
                 Some((_, "hooks")) => ExportKind::Hook,
                 Some(("sbm:app", "probes")) => ExportKind::Probe,
+                Some(("sbm:app", "background")) => ExportKind::Background,
                 _ => continue,
             };
             let ComponentItem::ComponentInstance(instance) = item.ty else {
@@ -1370,6 +1464,91 @@ impl ComponentBackend {
         Ok(())
     }
 
+    /// Whether the component exports `sbm:app/background` (`spec`, `run-watch`,
+    /// `run-task`).
+    pub fn has_background(&self) -> bool {
+        self.methods
+            .get(&(ExportKind::Background, "spec".into()))
+            .is_some_and(|m| m.params.is_empty())
+            && self
+                .methods
+                .get(&(ExportKind::Background, "runWatch".into()))
+                .is_some_and(|m| m.params.len() == 1)
+            && self
+                .methods
+                .get(&(ExportKind::Background, "runTask".into()))
+                .is_some_and(|m| m.params.len() == 1)
+    }
+
+    /// Queries the component's declared background watches and scheduled tasks
+    /// using a zero-capability host.
+    pub async fn background_spec(
+        &self,
+        permissions: Vec<String>,
+        host: Arc<dyn AppHost>,
+        cancel: Option<watch::Receiver<bool>>,
+    ) -> Result<BackgroundSpec, InvokeError> {
+        let answer = self
+            .invoke_raw_vals(
+                ExportKind::Background,
+                "spec",
+                &[],
+                permissions,
+                host,
+                cancel,
+                Some(BACKGROUND_SPEC_WALL),
+            )
+            .await?;
+        match answer {
+            Some(val) => decode_background_spec_val(&val).map_err(InvokeError::Trap),
+            None => Ok(BackgroundSpec::default()),
+        }
+    }
+
+    /// Runs a periodic background watch hook (`background.run-watch`).
+    pub async fn background_run_watch(
+        &self,
+        watch_id: &str,
+        permissions: Vec<String>,
+        host: Arc<dyn AppHost>,
+        cancel: Option<watch::Receiver<bool>>,
+        wall: Duration,
+    ) -> Result<(), InvokeError> {
+        self.invoke_raw_vals(
+            ExportKind::Background,
+            "runWatch",
+            &[Val::String(watch_id.to_string())],
+            permissions,
+            host,
+            cancel,
+            Some(wall),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Runs a scheduled maintenance task (`background.run-task`).
+    pub async fn background_run_task(
+        &self,
+        task_id: &str,
+        permissions: Vec<String>,
+        host: Arc<dyn AppHost>,
+        cancel: Option<watch::Receiver<bool>>,
+        wall: Duration,
+    ) -> Result<(), InvokeError> {
+        self.invoke_raw_vals(
+            ExportKind::Background,
+            "runTask",
+            &[Val::String(task_id.to_string())],
+            permissions,
+            host,
+            cancel,
+            Some(wall),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Invokes an exported method in a fresh sandboxed instance with memory,
     /// guest-CPU, wall-clock, and optional scope-cancellation bounds.
     ///
@@ -1389,6 +1568,7 @@ impl ComponentBackend {
             ExportKind::Job => None,
             ExportKind::Hook => Some(HOOK_WALL),
             ExportKind::Probe => Some(PROBE_WALL),
+            ExportKind::Background => Some(BACKGROUND_SPEC_WALL),
             ExportKind::Api | ExportKind::Ui => Some(CALL_WALL),
         };
         self.invoke_with_timeout(kind, name, args, permissions, host, cancel, wall).await

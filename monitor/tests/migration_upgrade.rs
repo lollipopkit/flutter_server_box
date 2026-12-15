@@ -588,7 +588,6 @@ async fn migration_032_keeps_the_oldest_admin_and_moves_the_others_work_to_it() 
         ("stack", "license_accepted_by"),
         ("desk_app_package", "installed_by"),
         ("container_backup_schedule", "created_by"),
-        ("storage_maintenance", "updated_by"),
     ] {
         let columns: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT name FROM pragma_table_info('{table}')")))
             .fetch_all(&pool)
@@ -596,6 +595,14 @@ async fn migration_032_keeps_the_oldest_admin_and_moves_the_others_work_to_it() 
             .unwrap();
         assert!(!columns.contains(&column.to_string()), "{table}.{column}");
     }
+    // Migration 046 moves `storage_maintenance` into `plugin_task_schedule` and drops the legacy table.
+    let legacy_storage_maint: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'storage_maintenance'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(legacy_storage_maint, 0);
     let roles: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE name = 'roles'")
         .fetch_one(&pool)
         .await
@@ -721,6 +728,7 @@ fn shipped_migrations_keep_their_checksums() {
         (43, "5228911ff9dd6f666f1448846c68e22e2badfc2ce7b8f775ab9ca6de883069e400998b25b0e39788a1fdf7021a9b7fbf"),
         (44, "ed4e3c76599a32b99c3d76ae9a9da16853442302f31ff66e259c0d60c9a0858df6f9b91cd0ee3a1143e985177bbd1fc0"),
         (45, "96c9f1fe5b830f8c381533f59336e303b5bdd98576bad74d40a9803f049333ccb657efeee7c3a4bb6a2f8a6e8bf0063e"),
+        (46, "3b2188b89a8c3c98154c2ccda75daf2286eb968769b5787daae5e904a043384b29fe1dd172893215fddf625c47c8ac20"),
     ];
     let migrator = sqlx::migrate!("./migrations");
     let mut seen = std::collections::BTreeMap::new();

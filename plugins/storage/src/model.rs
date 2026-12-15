@@ -1925,6 +1925,277 @@ pub fn busy_reason_label(code: &str) -> &'static str {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Background maintenance & watch logic (#2162)
+// -----------------------------------------------------------------------------
+
+/// Scheduled maintenance tasks supported by `lk.storage`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Maintenance {
+    /// Every ZFS pool scrubbed and every idle redundant mdadm array checked.
+    Scrub,
+    SmartShort,
+    SmartLong,
+}
+
+impl Maintenance {
+    pub const ALL: [Maintenance; 3] = [Self::Scrub, Self::SmartShort, Self::SmartLong];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Scrub => "scrub",
+            Self::SmartShort => "smartShort",
+            Self::SmartLong => "smartLong",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Scrub => "ZFS scrub & RAID check",
+            Self::SmartShort => "SMART short self-test",
+            Self::SmartLong => "SMART long self-test",
+        }
+    }
+
+    pub fn default_at(self) -> &'static str {
+        match self {
+            Self::Scrub => "03:00",
+            Self::SmartShort => "02:00",
+            Self::SmartLong => "04:00",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.id() == id)
+    }
+
+    /// Generates the root script executed in unattended background mode.
+    pub fn script(self, disks: &[String]) -> Result<String, StorageError> {
+        match self {
+            Self::Scrub => Ok(
+                "PATH=\"$PATH:/usr/sbin:/sbin\"; r=0; \
+                 if command -v zpool >/dev/null 2>&1; then \
+                   if pools=$(zpool list -H -o name); then \
+                     for p in $pools; do \
+                       zpool status \"$p\" 2>/dev/null | grep -q 'scrub in progress' && continue; \
+                       zpool scrub \"$p\" || r=1; \
+                     done; \
+                   else \
+                     r=1; \
+                   fi; \
+                 fi; \
+                 for a in /sys/block/md*/md/sync_action; do \
+                   [ -r \"$a\" ] || continue; \
+                   [ \"$(cat \"$a\")\" = idle ] || continue; \
+                   md=${a#/sys/block/}; md=${md%%/*}; \
+                   mdadm --action=check \"/dev/$md\" || r=1; \
+                 done; \
+                 exit $r"
+                    .to_string(),
+            ),
+            Self::SmartShort | Self::SmartLong => {
+                disks.iter().try_for_each(|d| device_ok(d))?;
+                let kind = if self == Self::SmartLong { "long" } else { "short" };
+                let list: Vec<String> = disks.iter().map(|d| q(d)).collect();
+                Ok(format!(
+                    "PATH=\"$PATH:/usr/sbin:/sbin\"; r=0; \
+                     for d in {}; do smartctl -t {kind} \"$d\" >/dev/null || r=1; done; exit $r",
+                    list.join(" ")
+                ))
+            }
+        }
+    }
+}
+
+pub const MAX_PENDING_WATCH_NOTICES: usize = 32;
+
+/// Persistent baseline for the `arrays-pools` watch hook stored under its own
+/// `sbm:app/store` key so concurrent watches never overwrite each other.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArraysPoolsWatchState {
+    #[serde(default)]
+    pub bad_arrays_pools: HashSet<String>,
+    #[serde(default)]
+    pub pending_notices: Vec<WatchNotice>,
+}
+
+/// Persistent baseline for the `smart` watch hook stored under its own
+/// `sbm:app/store` key.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SmartWatchState {
+    #[serde(default)]
+    pub bad_disks: HashSet<String>,
+    #[serde(default)]
+    pub disk_sectors: BTreeMap<String, i64>,
+    #[serde(default)]
+    pub last_reading_seq: u64,
+    #[serde(default)]
+    pub pending_notices: Vec<WatchNotice>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WatchLevel {
+    Info,
+    Warning,
+    Critical,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchNotice {
+    pub key: String,
+    pub level: WatchLevel,
+    pub subject: String,
+    pub body: String,
+    pub kind: String,
+    pub params: Value,
+    pub push: bool,
+}
+
+/// Merges newly produced notices into [pending], replacing any older pending
+/// notice with the same dedup key and bounding queue size.
+pub fn merge_pending_notices(pending: &mut Vec<WatchNotice>, incoming: Vec<WatchNotice>) {
+    for notice in incoming {
+        pending.retain(|existing| existing.key != notice.key);
+        pending.push(notice);
+    }
+    if pending.len() > MAX_PENDING_WATCH_NOTICES {
+        let drop_n = pending.len() - MAX_PENDING_WATCH_NOTICES;
+        pending.drain(..drop_n);
+    }
+}
+
+/// Evaluates mdadm arrays and ZFS pools against [state], returning transitions
+/// (new degradation -> warning/critical + push; recovery -> info).
+pub fn evaluate_arrays_pools(
+    state: &mut ArraysPoolsWatchState,
+    arrays: &[MdArray],
+    pools: &[Pool],
+) -> Vec<WatchNotice> {
+    let mut out = Vec::new();
+    let mut present = HashSet::new();
+
+    for a in arrays.iter().filter(|a| a.state.starts_with("active")) {
+        let key = format!("md:{}", a.name);
+        present.insert(key.clone());
+        let bad = a.degraded() || a.members.iter().any(|m| m.faulty);
+        if bad && state.bad_arrays_pools.insert(key.clone()) {
+            out.push(WatchNotice {
+                key,
+                level: WatchLevel::Warning,
+                subject: format!("RAID array {} is degraded", a.name),
+                body: "One or more members failed or are missing. Inspect the array and replace any failed disk.".into(),
+                kind: "storage.arrayDegraded".into(),
+                params: serde_json::json!({ "array": a.name }),
+                push: true,
+            });
+        } else if !bad && state.bad_arrays_pools.remove(&key) {
+            out.push(WatchNotice {
+                key,
+                level: WatchLevel::Info,
+                subject: format!("RAID array {} is healthy again", a.name),
+                body: "All array members are active and online.".into(),
+                kind: "storage.arrayBack".into(),
+                params: serde_json::json!({ "array": a.name }),
+                push: false,
+            });
+        }
+    }
+
+    for p in pools {
+        let key = format!("pool:{}", p.name);
+        present.insert(key.clone());
+        let bad = !p.health.eq_ignore_ascii_case("ONLINE");
+        if bad && state.bad_arrays_pools.insert(key.clone()) {
+            let level = if p.health.eq_ignore_ascii_case("FAULTED")
+                || p.health.eq_ignore_ascii_case("UNAVAIL")
+            {
+                WatchLevel::Critical
+            } else {
+                WatchLevel::Warning
+            };
+            out.push(WatchNotice {
+                key,
+                level,
+                subject: format!("ZFS pool {} is {}", p.name, p.health),
+                body: "Inspect pool status and replace any faulted device.".into(),
+                kind: "storage.poolUnhealthy".into(),
+                params: serde_json::json!({ "pool": p.name, "health": p.health }),
+                push: true,
+            });
+        } else if !bad && state.bad_arrays_pools.remove(&key) {
+            out.push(WatchNotice {
+                key,
+                level: WatchLevel::Info,
+                subject: format!("ZFS pool {} is ONLINE again", p.name),
+                body: "Pool health returned to ONLINE.".into(),
+                kind: "storage.poolBack".into(),
+                params: serde_json::json!({ "pool": p.name }),
+                push: false,
+            });
+        }
+    }
+
+    state.bad_arrays_pools.retain(|k| present.contains(k));
+    out
+}
+
+/// Evaluates SMART disk health against [state], notifying once when a disk
+/// turns failing and whenever its bad-sector count grows.
+pub fn evaluate_disks(state: &mut SmartWatchState, disks: &[DiskHealth]) -> Vec<WatchNotice> {
+    let mut out = Vec::new();
+    for d in disks.iter().filter(|d| d.supported) {
+        let key = format!("disk:{}", d.device);
+        let failing = d.failing();
+        if failing && state.bad_disks.insert(key.clone()) {
+            out.push(WatchNotice {
+                key,
+                level: WatchLevel::Critical,
+                subject: format!("{} is failing", d.device),
+                body: "Its SMART check or self-test failed: copy what it holds elsewhere and replace it.".into(),
+                kind: "storage.diskFailing".into(),
+                params: serde_json::json!({ "device": d.device }),
+                push: true,
+            });
+        } else if !failing {
+            state.bad_disks.remove(&key);
+        }
+
+        if let Some(now) = d.bad_sectors {
+            let was = state.disk_sectors.insert(d.device.clone(), now).unwrap_or(0);
+            if now > was {
+                out.push(WatchNotice {
+                    key: format!("sectors:{}", d.device),
+                    level: WatchLevel::Warning,
+                    subject: format!("{} has {now} bad sectors", d.device),
+                    body: format!("It had {was}. A disk losing sectors often fails soon."),
+                    kind: "storage.diskSectors".into(),
+                    params: serde_json::json!({
+                        "device": d.device,
+                        "count": now,
+                        "was": was,
+                    }),
+                    push: true,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Formats a human-readable schedule summary such as `Weekly · Sun 03:00`.
+pub fn format_schedule_summary(every: &str, day: u8, at_time: &str) -> String {
+    match every {
+        "weekly" => {
+            const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+            let d = DAYS.get(usize::from(day)).copied().unwrap_or("Sun");
+            format!("Weekly · {d} {at_time}")
+        }
+        "monthly" => format!("Monthly · Day {} {at_time}", day.clamp(1, 28)),
+        _ => "Off".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2099,5 +2370,80 @@ md127 : inactive sdg[0](S)\n      976630488 blocks super 1.2\n\nunused devices: 
             parse_probe("### os\nDarwin\n### lsblk\n"),
             ProbeOutcome::UnsupportedOs("Darwin".into())
         );
+    }
+
+    #[test]
+    fn watch_detects_degradation_recovery_and_growing_bad_sectors() {
+        let mut ap_state = ArraysPoolsWatchState::default();
+        let mut smart_state = SmartWatchState::default();
+        let degraded = parse_mdstat(
+            "Personalities : [raid1]\nmd0 : active raid1 sdc[1] sdb[0](F)\n      100 blocks [2/1] [U_]\n\nunused devices: <none>\n",
+        );
+        let unhealthy_pools = parse_zpool_list("tank\t100\t10\t90\tDEGRADED\n");
+        let n1 = evaluate_arrays_pools(&mut ap_state, &degraded, &unhealthy_pools);
+        assert_eq!(
+            n1.iter().map(|n| (n.kind.as_str(), n.push)).collect::<Vec<_>>(),
+            vec![("storage.arrayDegraded", true), ("storage.poolUnhealthy", true)]
+        );
+        // Same degraded state does not re-alert.
+        assert!(evaluate_arrays_pools(&mut ap_state, &degraded, &unhealthy_pools).is_empty());
+
+        // Recovery emits info notices without external push.
+        let healthy_md = parse_mdstat(
+            "Personalities : [raid1]\nmd0 : active raid1 sdc[1] sdb[0]\n      100 blocks [2/2] [UU]\n\nunused devices: <none>\n",
+        );
+        let healthy_pools = parse_zpool_list("tank\t100\t10\t90\tONLINE\n");
+        let n2 = evaluate_arrays_pools(&mut ap_state, &healthy_md, &healthy_pools);
+        assert_eq!(
+            n2.iter().map(|n| (n.kind.as_str(), n.push)).collect::<Vec<_>>(),
+            vec![("storage.arrayBack", false), ("storage.poolBack", false)]
+        );
+
+        let disk = |device: &str, supported: bool, passed: bool, bad_sectors: i64| DiskHealth {
+            device: device.into(),
+            supported,
+            asleep: false,
+            passed: Some(passed),
+            temperature: None,
+            power_on_hours: None,
+            bad_sectors: Some(bad_sectors),
+            testing: None,
+            last_test: None,
+            attributes: vec![],
+            tests: vec![],
+            verdict: HealthVerdict::Healthy,
+        };
+        assert!(evaluate_disks(&mut smart_state, &[disk("/dev/sda", true, true, 0)]).is_empty());
+        let d1 = evaluate_disks(&mut smart_state, &[disk("/dev/sda", true, false, 8)]);
+        assert_eq!(
+            d1.iter().map(|n| n.kind.as_str()).collect::<Vec<_>>(),
+            vec!["storage.diskFailing", "storage.diskSectors"]
+        );
+        assert!(evaluate_disks(&mut smart_state, &[disk("/dev/sda", true, false, 8)]).is_empty());
+        let d2 = evaluate_disks(&mut smart_state, &[disk("/dev/sda", true, false, 12)]);
+        assert_eq!(d2.len(), 1);
+        assert_eq!(d2[0].kind, "storage.diskSectors");
+        assert_eq!(d2[0].params["was"], 8);
+        assert!(evaluate_disks(&mut smart_state, &[disk("/dev/sdb", false, false, 10)]).is_empty());
+
+        // Pending notices dedup by key and preserve latest transition.
+        merge_pending_notices(&mut ap_state.pending_notices, n1);
+        merge_pending_notices(&mut ap_state.pending_notices, n2);
+        assert_eq!(ap_state.pending_notices.len(), 2);
+        assert_eq!(ap_state.pending_notices[0].kind, "storage.arrayBack");
+        assert_eq!(ap_state.pending_notices[1].kind, "storage.poolBack");
+    }
+
+    #[test]
+    fn maintenance_scripts_quote_and_validate_devices() {
+        let scrub = Maintenance::Scrub.script(&[]).unwrap();
+        assert!(scrub.contains("command -v zpool"));
+        assert!(scrub.contains("zpool scrub"));
+        assert!(scrub.contains("mdadm --action=check"));
+        let smart = Maintenance::SmartShort
+            .script(&["/dev/sda".into(), "/dev/nvme0n1".into()])
+            .unwrap();
+        assert!(smart.contains("smartctl -t short"));
+        assert!(Maintenance::SmartLong.script(&["/dev/sda; rm -rf /".into()]).is_err());
     }
 }

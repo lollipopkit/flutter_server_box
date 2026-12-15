@@ -14,7 +14,7 @@
   },
   "glyph": "storage",
   "tone": "sky",
-  "permissions": ["process", "root", "status", "metrics"],
+  "permissions": ["process", "root", "status", "metrics", "background", "notifications"],
   "keywords": ["storage", "disk", "disks", "partition", "mount", "fstab", "smart", "raid", "mdadm", "zfs", "zpool", "luks"],
   "os": ["linux", "macos"]
 }

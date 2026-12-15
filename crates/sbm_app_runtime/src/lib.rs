@@ -1,6 +1,7 @@
 //! Shared WebAssembly Component Model plugin runtime for ServerBox App and
 //! ServerBox Monitor.
 
+pub mod background;
 pub mod clock;
 pub mod engine;
 pub mod manager;

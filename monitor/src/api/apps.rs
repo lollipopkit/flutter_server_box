@@ -974,6 +974,10 @@ pub async fn remove(
     if let Err(e) = kept {
         return Ok(super::respond::internal(&e));
     }
+    let schedules = sqlx::query("DELETE FROM plugin_task_schedule WHERE app_id = ?").bind(id.as_str()).execute(&mut *tx).await;
+    if let Err(e) = schedules {
+        return Ok(super::respond::internal(&e));
+    }
     let package = sqlx::query("DELETE FROM desk_app_package WHERE app_id = ?").bind(id.as_str()).execute(&mut *tx).await;
     match (files, package) {
         (Ok(_), Ok(r)) => {

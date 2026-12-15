@@ -188,6 +188,7 @@ async fn handle_serve(matches: &clap::ArgMatches) -> anyhow::Result<()> {
     crate::inference::refresh_providers(&app_state);
     tokio::spawn(crate::container_backups::start(app_state.clone()));
     tokio::spawn(crate::monitor_backup::start(app_state.clone()));
+    tokio::spawn(crate::apps::background::start(app_state.clone()));
     tokio::spawn(crate::api::update::watch(app_state.clone()));
     // TODO: unconditional once LK Cloud ships (`Config::lkc`).
     if app_state.config.lkc {

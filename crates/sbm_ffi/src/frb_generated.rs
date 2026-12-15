@@ -28,12 +28,12 @@
 // Section: imports
 
 use crate::api::bmc::*;
-use crate::api::control_master::*;
 use crate::api::agent_pipe::*;
-use crate::api::virt::*;
-use crate::api::plugin::*;
 use crate::api::mosh::*;
+use crate::api::plugin::*;
 use crate::api::ssh_crypto::*;
+use crate::api::control_master::*;
+use crate::api::virt::*;
 use crate::api::remote_desktop::*;
 use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
@@ -9276,6 +9276,7 @@ return crate::api::plugin::PluginBridgeError::Io{detail: var_detail}; }
 2 => crate::api::plugin::PluginExportKind::Ui,
 3 => crate::api::plugin::PluginExportKind::Hook,
 4 => crate::api::plugin::PluginExportKind::Probe,
+5 => crate::api::plugin::PluginExportKind::Background,
             _ => unreachable!("Invalid variant for PluginExportKind: {}", inner),
         };}
                 }
@@ -14201,6 +14202,7 @@ Self::Job => 1.into_dart(),
 Self::Ui => 2.into_dart(),
 Self::Hook => 3.into_dart(),
 Self::Probe => 4.into_dart(),
+Self::Background => 5.into_dart(),
                     _ => unreachable!(),
                 }
                 }
@@ -19702,6 +19704,7 @@ crate::api::plugin::PluginExportKind::Job => { 1 }
 crate::api::plugin::PluginExportKind::Ui => { 2 }
 crate::api::plugin::PluginExportKind::Hook => { 3 }
 crate::api::plugin::PluginExportKind::Probe => { 4 }
+crate::api::plugin::PluginExportKind::Background => { 5 }
  _ => { unimplemented!(""); }}, serializer);}
                 }
                 
@@ -21447,12 +21450,12 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 // Section: imports
 
 use crate::api::bmc::*;
-use crate::api::control_master::*;
 use crate::api::agent_pipe::*;
-use crate::api::virt::*;
-use crate::api::plugin::*;
 use crate::api::mosh::*;
+use crate::api::plugin::*;
 use crate::api::ssh_crypto::*;
+use crate::api::control_master::*;
+use crate::api::virt::*;
 use crate::api::remote_desktop::*;
 use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
@@ -21658,12 +21661,12 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 // Section: imports
 
 use crate::api::bmc::*;
-use crate::api::control_master::*;
 use crate::api::agent_pipe::*;
-use crate::api::virt::*;
-use crate::api::plugin::*;
 use crate::api::mosh::*;
+use crate::api::plugin::*;
 use crate::api::ssh_crypto::*;
+use crate::api::control_master::*;
+use crate::api::virt::*;
 use crate::api::remote_desktop::*;
 use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};

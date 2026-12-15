@@ -153,6 +153,7 @@ pub enum PluginExportKind {
     Ui,
     Hook,
     Probe,
+    Background,
 }
 
 impl From<ExportKind> for PluginExportKind {
@@ -163,6 +164,7 @@ impl From<ExportKind> for PluginExportKind {
             ExportKind::Ui => Self::Ui,
             ExportKind::Hook => Self::Hook,
             ExportKind::Probe => Self::Probe,
+            ExportKind::Background => Self::Background,
         }
     }
 }
@@ -175,6 +177,7 @@ impl From<PluginExportKind> for ExportKind {
             PluginExportKind::Ui => Self::Ui,
             PluginExportKind::Hook => Self::Hook,
             PluginExportKind::Probe => Self::Probe,
+            PluginExportKind::Background => Self::Background,
         }
     }
 }
