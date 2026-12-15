@@ -244,6 +244,11 @@ void main() {
     // Discarding an unbound candidate must not break health checks or user info.
     await expectLater(backend.ping(), completes);
     expect(backend.connectedUser, 'sbm');
+
+    // Foreground ownership is authoritative: once unbound to null, another live
+    // session must not leak its connectedUser.
+    backend.setForegroundSession(null);
+    expect(backend.connectedUser, isNull);
   });
 
   test('session_gone sets shouldReconnectOnEnd while exit and superseded do not', () async {

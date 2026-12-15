@@ -76,11 +76,12 @@ class MonitorShellBackend implements ShellBackend {
     _foregroundSession = session;
   }
 
-  /// The OS account name reported by the bound (or live) Monitor PTY, if any.
-  String? get connectedUser =>
-      (_hasForegroundOwner ? _foregroundSession : _lastOpenedSession)
-          ?.connectedUser ??
-      _sessions.firstOrNull?.connectedUser;
+  /// The OS account name reported by the bound Monitor PTY (or the latest live
+  /// session when no foreground owner is attached), if any.
+  String? get connectedUser => _hasForegroundOwner
+      ? _foregroundSession?.connectedUser
+      : _lastOpenedSession?.connectedUser ??
+            _sessions.firstOrNull?.connectedUser;
 
   @override
   bool get isClosed => _closed;

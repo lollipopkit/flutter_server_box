@@ -211,6 +211,7 @@ void main() {
         expect(snap1.windows.length, 1);
         expect(snap1.activePane, isNotNull);
         final sessionId = snap1.session.id;
+        final firstWindow = snap1.activeWindow!;
 
         // 2. Drive interactive I/O through control mode.
         shell1.write(utf8.encode('echo sbm-monitor-tmux-e2e\n'));
@@ -220,12 +221,21 @@ void main() {
           because: 'tmux -CC pane output should arrive over Monitor WebSocket',
         );
 
-        // 3. Create a second window and verify snapshot updates.
+        // 3. Create a second window, verify it, then switch back to the first
+        // window before detaching so reattaching with `secondWindowIndex`
+        // proves explicit window selection rather than preserving the prior
+        // active window.
         await client1.newWindow();
         await client1.refreshState(captureActivePane: true);
         final snap2 = client1.snapshot!;
         expect(snap2.windows.length, 2);
         final secondWindowIndex = snap2.activeWindow!.index;
+        expect(secondWindowIndex, isNot(firstWindow.index));
+
+        await client1.selectWindow(firstWindow.id);
+        await client1.refreshState(captureActivePane: true);
+        expect(client1.snapshot!.activeWindow?.id, firstWindow.id);
+        expect(client1.snapshot!.activeWindow?.index, firstWindow.index);
 
         // 4. Close the first -CC attachment without killing the tmux session.
         shell1.close();
