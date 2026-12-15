@@ -60,6 +60,8 @@ class MonitorShellBackend implements ShellBackend {
   RouteMonitorHolder? _execHolder;
   final Set<MonitorShellSession> _sessions = {};
   MonitorShellSession? _foregroundSession;
+  MonitorShellSession? _lastOpenedSession;
+  bool _hasForegroundOwner = false;
   bool _closed = false;
 
   /// Fired when the bound Monitor PTY reports or updates its OS username.
@@ -69,12 +71,15 @@ class MonitorShellBackend implements ShellBackend {
   /// terminal's foreground shell (null while transitioning or unbound), so
   /// [ping] and [connectedUser] never track a discarded candidate session.
   void setForegroundSession(MonitorShellSession? session) {
+    _hasForegroundOwner = true;
     _foregroundSession = session;
   }
 
   /// The OS account name reported by the bound (or live) Monitor PTY, if any.
   String? get connectedUser =>
-      _foregroundSession?.connectedUser ?? _sessions.firstOrNull?.connectedUser;
+      (_hasForegroundOwner ? _foregroundSession : _lastOpenedSession)
+          ?.connectedUser ??
+      _sessions.firstOrNull?.connectedUser;
 
   @override
   bool get isClosed => _closed;
@@ -235,6 +240,7 @@ class MonitorShellBackend implements ShellBackend {
       );
     }
     _preferredNodeId ??= session._pinnedNodeId;
+    _lastOpenedSession = session;
     return session;
   }
 
@@ -255,7 +261,9 @@ class MonitorShellBackend implements ShellBackend {
   @override
   Future<void> ping() async {
     if (_closed) throw StateError('Monitor terminal backend is closed');
-    final session = _foregroundSession;
+    final session = _hasForegroundOwner
+        ? _foregroundSession
+        : _lastOpenedSession;
     if (session != null && session._finished) {
       throw StateError('Monitor terminal session has ended');
     }
@@ -270,6 +278,7 @@ class MonitorShellBackend implements ShellBackend {
     }
     _sessions.clear();
     _foregroundSession = null;
+    _lastOpenedSession = null;
     _execHolder?.release();
     _execHolder = null;
   }
