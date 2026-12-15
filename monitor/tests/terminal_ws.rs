@@ -1098,9 +1098,8 @@ async fn ready_frame_reports_local_user_when_known() {
 
     let ready = next_control(&io, &codec).await;
     assert_eq!(ready["type"], "ready");
-    let expected = std::env::var("USER")
-        .ok()
-        .filter(|u| !u.is_empty())
+    let expected = server_box_monitor::pty::current_account_name()
+        .or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
         .or_else(|| std::env::var("USERNAME").ok().filter(|u| !u.is_empty()))
         .filter(|u| u != "unknown");
     assert_eq!(ready.get("user").and_then(|v| v.as_str()), expected.as_deref());

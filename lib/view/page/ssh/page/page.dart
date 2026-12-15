@@ -662,7 +662,6 @@ class SSHPageState extends ConsumerState<SSHPage>
     // Keep physical and virtual keyboard state in one notifier.
     _terminal.inputHandler = ref.read(virtualKeyboardProvider.notifier);
     _attachAgentHost();
-    _reloadVirtKeys();
     Stores.setting.virtualKeyRows.listenable().addListener(
       _handleVirtKeySettingsChanged,
     );
@@ -691,6 +690,9 @@ class SSHPageState extends ConsumerState<SSHPage>
       viaHop: serverState?.clientViaHop ?? false,
       activeRouteNodeId: serverState?.activeRouteNodeId,
     );
+    // Computed after `_sess.adopt` so adopted backends (SSH/Mosh/Monitor) are
+    // reflected on the first frame without waiting for settings changes.
+    _reloadVirtKeys();
     _sess.onForegroundDone = _foregroundDoneHandler;
     _sess.onSwitched = _followBottom;
     _sess.onMoshWriteError = _onMoshWriteError;

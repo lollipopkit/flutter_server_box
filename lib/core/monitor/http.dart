@@ -84,8 +84,10 @@ class MonitorHttpClient {
   // `/api/v1/exec` enforces its own server-side timeout (60s default, often
   // configured higher), so Dio's 30s default must not cut off valid runs.
   static const _execReceiveTimeout = Duration(minutes: 5);
-  // Uploads stream up to gigabytes; do not cap body send time at 30s, and
-  // allow staging/fsync/rename headroom before the final JSON response.
+  // Uploads stream up to gigabytes; do not cap total send time, instead abort
+  // only when body streaming stalls for this long, and allow staging/fsync/
+  // rename headroom before the final JSON response.
+  static const _fsWriteIdleTimeout = Duration(seconds: 30);
   static const _fsWriteReceiveTimeout = Duration(minutes: 10);
 
   final MonitorNode node;
@@ -793,30 +795,85 @@ class MonitorHttpClient {
     String? ifVersion,
     bool noReplace = false,
     CancelToken? cancel,
+    @visibleForTesting Duration? idleTimeout,
   }) => _authed(() async {
-    final resp = await _session().put<dynamic>(
-      '/api/v1/fs/write',
-      queryParameters: {
-        'path': path,
-        'if_version': ?ifVersion,
-        if (noReplace) 'no_replace': true,
-      },
-      data: open(),
-      cancelToken: cancel,
-      options: Options(
-        sendTimeout: Duration.zero,
-        receiveTimeout: _fsWriteReceiveTimeout,
-        // Dio will not set one for a stream, and the agent needs to know
-        // where the body ends. Null sends it chunked, which the agent reads
-        // to completion either way.
-        headers: {
-          'content-type': 'application/octet-stream',
-          'content-length': ?size,
+    final effectiveIdleTimeout = idleTimeout ?? _fsWriteIdleTimeout;
+    final internalCancel = CancelToken();
+    var stalled = false;
+    var finished = false;
+    Timer? idleTimer;
+    void armIdleTimer() {
+      if (finished || effectiveIdleTimeout <= Duration.zero) return;
+      idleTimer?.cancel();
+      idleTimer = Timer(effectiveIdleTimeout, () {
+        if (finished || internalCancel.isCancelled) return;
+        stalled = true;
+        internalCancel.cancel('Monitor upload stalled');
+      });
+    }
+    void cancelFromCaller() {
+      if (!finished && !internalCancel.isCancelled) {
+        internalCancel.cancel(cancel?.cancelError?.error);
+      }
+    }
+    if (cancel != null) {
+      if (cancel.isCancelled) {
+        cancelFromCaller();
+      } else {
+        unawaited(cancel.whenCancel.then((_) => cancelFromCaller()));
+      }
+    }
+    final trackedStream = open().transform(
+      StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (chunk, sink) {
+          if (chunk.isNotEmpty) armIdleTimer();
+          sink.add(chunk);
+        },
+        handleDone: (sink) {
+          // Body stream handed off; receiveTimeout now bounds server staging.
+          idleTimer?.cancel();
+          idleTimer = null;
+          sink.close();
         },
       ),
     );
-    final answer = resp.data;
-    return answer is Map ? answer['version'] as String? : null;
+    armIdleTimer();
+    try {
+      final resp = await _session().put<dynamic>(
+        '/api/v1/fs/write',
+        queryParameters: {
+          'path': path,
+          'if_version': ?ifVersion,
+          if (noReplace) 'no_replace': true,
+        },
+        data: trackedStream,
+        cancelToken: internalCancel,
+        options: Options(
+          sendTimeout: Duration.zero,
+          receiveTimeout: _fsWriteReceiveTimeout,
+          // Dio will not set one for a stream, and the agent needs to know
+          // where the body ends. Null sends it chunked, which the agent reads
+          // to completion either way.
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': ?size,
+          },
+        ),
+      );
+      final answer = resp.data;
+      return answer is Map ? answer['version'] as String? : null;
+    } on DioException {
+      if (stalled) {
+        throw MonitorHttpErr(
+          type: MonitorHttpErrType.net,
+          message: libL10n.timedOut,
+        );
+      }
+      rethrow;
+    } finally {
+      finished = true;
+      idleTimer?.cancel();
+    }
   });
 
   Future<void> fsMkdir(String path) =>

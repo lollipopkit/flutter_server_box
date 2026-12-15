@@ -60,6 +60,19 @@ fn passwd_account() -> Option<Account> {
     passwd_of(unsafe { libc::getuid() })
 }
 
+/// The account name this process actually runs as from the OS passwd database
+/// (not `$USER`, which can be overridden by the parent environment).
+pub fn current_account_name() -> Option<String> {
+    #[cfg(unix)]
+    {
+        passwd_account().map(|a| a.name).filter(|n| !n.is_empty())
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
 /// [uid]'s passwd entry.
 #[cfg(unix)]
 pub(crate) fn passwd_of(uid: libc::uid_t) -> Option<Account> {

@@ -461,6 +461,10 @@ async fn open_local(
         return Some(not_permitted(why));
     }
 
+    // Container shells run under the container's own account rather than the
+    // host agent's account, so omit `ready.user` for them.
+    let report_host_user = !matches!(target, Some(TerminalTarget::Container { .. }));
+
     // What the audit row calls this session, and what the target contributes
     // to it. Never the command line.
     let (detail, started) = match target {
@@ -619,6 +623,9 @@ async fn open_local(
         INPUT_QUEUE,
     );
     session.since = ctx.since;
+    session.shell_user = report_host_user
+        .then(|| known_user(&user).map(str::to_owned))
+        .flatten();
     session.what = detail.clone();
     session.remote_ip = ctx.remote_ip.clone();
     let inserted = match ctx.state.sessions.insert(session) {
@@ -685,7 +692,7 @@ async fn open_local(
             ServerMsg::Ready {
                 session: &handle,
                 since: 0,
-                user: known_user(&user),
+                user: session.shell_user.as_deref(),
             }
             .frame(),
         )
@@ -748,11 +755,12 @@ async fn no_tmux(ctx: &Rc<WsCallerCtx>, phase: &Rc<RefCell<Phase>>) -> Option<Me
     ))
 }
 
-/// The account an SSH-less shell runs as, for the audit log.
+/// The account an SSH-less shell runs as, resolved from the OS account
+/// database first (matching [`LocalShell`] login setup) and falling back to
+/// environment variables on platforms without passwd entries.
 fn local_user() -> String {
-    std::env::var("USER")
-        .ok()
-        .filter(|u| !u.is_empty())
+    crate::pty::current_account_name()
+        .or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
         .or_else(|| std::env::var("USERNAME").ok().filter(|u| !u.is_empty()))
         .unwrap_or_else(|| "unknown".to_string())
 }
@@ -874,7 +882,7 @@ async fn attach(
             ServerMsg::Ready {
                 session: handle,
                 since: resume_at,
-                user: known_user(&session.user),
+                user: session.shell_user.as_deref(),
             }
             .frame(),
         )

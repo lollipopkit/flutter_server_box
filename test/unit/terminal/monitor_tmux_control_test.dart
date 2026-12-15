@@ -30,6 +30,7 @@ void main() {
   late List<Map<String, dynamic>> controlFramesReceived;
   late Future<Map<String, dynamic>> Function(String cmd) onExec;
   late void Function(WebSocket ws, Map<String, dynamic> openMsg) onWsOpened;
+  late void Function(WebSocket ws, Map<String, dynamic> attachMsg) onWsAttach;
 
   setUp(() async {
     await openTestDb();
@@ -41,6 +42,14 @@ void main() {
         'type': 'ready',
         'session': 'h1',
         'since': 0,
+        'user': 'sbm',
+      }));
+    };
+    onWsAttach = (ws, attachMsg) {
+      ws.add(jsonEncode({
+        'type': 'ready',
+        'session': attachMsg['session'],
+        'since': attachMsg['since'] ?? 0,
         'user': 'sbm',
       }));
     };
@@ -60,11 +69,27 @@ void main() {
             if (msg['type'] == 'open') {
               openedFrames.add(msg);
               onWsOpened(ws, msg);
+            } else if (msg['type'] == 'attach') {
+              onWsAttach(ws, msg);
             } else if (msg['type'] == 'close') {
               unawaited(ws.close());
             }
           }
         });
+        return;
+      }
+
+      if (req.uri.path == '/api/v1/fs/write') {
+        try {
+          await req.drain<void>();
+        } catch (_) {
+          return;
+        }
+        req.response
+          ..statusCode = 200
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({'version': 'v1'}));
+        await req.response.close();
         return;
       }
 
@@ -391,6 +416,176 @@ void main() {
 
     await expectLater(
       client.exec('sleep 1', receiveTimeout: const Duration(milliseconds: 50)),
+      throwsA(
+        isA<MonitorHttpErr>().having((e) => e.type, 'type', MonitorHttpErrType.net),
+      ),
+    );
+  });
+
+  test('runExec rejects truncated output so tmux discovery fails instead of returning partial rows', () async {
+    final spi = seedMonitorServer(
+      id: 'srv-mon-trunc',
+      name: 'mon',
+      url: 'http://127.0.0.1:${server.port}',
+      allowInsecure: true,
+    );
+    onExec = (cmd) async {
+      if (cmd.contains('command -v tmux')) {
+        return {'stdout': '/usr/bin/tmux\n', 'stderr': '', 'exit_code': 0};
+      }
+      return {
+        'stdout': '\$0\tmain\t1\t0\t1\t0\t1\n',
+        'stderr': '',
+        'exit_code': 0,
+        'truncated': true,
+      };
+    };
+
+    final backend = MonitorShellBackend.forServer(spi, supportsTmux: true);
+    addTearDown(backend.close);
+    final discovery = TmuxSession.runner(backend.runExec);
+    addTearDown(discovery.dispose);
+
+    expect(await discovery.isAvailable(), isTrue);
+    expect(await discovery.tryListSessions(), isNull);
+  });
+
+  test('openTmuxControl preserves startup bytes sent immediately after ready until subscribed', () async {
+    final spi = seedMonitorServer(
+      id: 'srv-mon-buf',
+      name: 'mon',
+      url: 'http://127.0.0.1:${server.port}',
+      allowInsecure: true,
+    );
+    onWsOpened = (ws, _) {
+      ws.add(jsonEncode({
+        'type': 'ready',
+        'session': 'h-buf',
+        'since': 0,
+        'user': 'sbm',
+      }));
+      // Sent back-to-back in the same turn before the Dart caller subscribes.
+      ws.add(utf8.encode('\x1bP1000p%begin 1 1 1\n%end 1 1 1\n'));
+    };
+
+    final backend = MonitorShellBackend.forServer(spi, supportsTmux: true);
+    addTearDown(backend.close);
+    final sess = await backend.openTmuxControl(
+      width: 80,
+      height: 24,
+      sessionId: r'$0',
+    );
+    addTearDown(sess.close);
+
+    // Pause briefly to ensure the binary frame arrived before subscribing.
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    final firstChunk = await sess.stdout.first.timeout(const Duration(seconds: 5));
+    expect(
+      utf8.decode(firstChunk),
+      contains('\x1bP1000p%begin 1 1 1\n%end 1 1 1\n'),
+    );
+  });
+
+  test('output_lagged reconnects using existing handle and rendered offset', () async {
+    final spi = seedMonitorServer(
+      id: 'srv-mon-lag',
+      name: 'mon',
+      url: 'http://127.0.0.1:${server.port}',
+      allowInsecure: true,
+    );
+    late WebSocket firstWs;
+    final attachReceived = Completer<Map<String, dynamic>>();
+    onWsOpened = (ws, _) {
+      firstWs = ws;
+      ws.add(jsonEncode({
+        'type': 'ready',
+        'session': 'h-lag',
+        'since': 0,
+        'user': 'sbm',
+      }));
+      ws.add(utf8.encode('hello'));
+    };
+    onWsAttach = (ws, msg) {
+      if (!attachReceived.isCompleted) attachReceived.complete(msg);
+      ws.add(jsonEncode({
+        'type': 'ready',
+        'session': msg['session'],
+        'since': msg['since'] ?? 0,
+        'user': 'sbm',
+      }));
+      ws.add(utf8.encode('world'));
+    };
+
+    final backend = MonitorShellBackend.forServer(spi, supportsTmux: true);
+    addTearDown(backend.close);
+    final sess = await backend.openShell(width: 80, height: 24) as MonitorShellSession;
+    addTearDown(sess.close);
+
+    final received = StringBuffer();
+    final gotHello = Completer<void>();
+    final gotWorld = Completer<void>();
+    final sub = sess.stdout.listen((chunk) {
+      received.write(utf8.decode(chunk));
+      if (!gotHello.isCompleted && received.toString().contains('hello')) {
+        gotHello.complete();
+      }
+      if (!gotWorld.isCompleted && received.toString().contains('world')) {
+        gotWorld.complete();
+      }
+    });
+    addTearDown(sub.cancel);
+
+    await gotHello.future.timeout(const Duration(seconds: 5));
+    firstWs.add(jsonEncode({
+      'type': 'error',
+      'code': 'output_lagged',
+      'message': 'Terminal output fell behind; reconnecting to replay it',
+    }));
+    unawaited(firstWs.close());
+
+    final attach = await attachReceived.future.timeout(const Duration(seconds: 5));
+    expect(attach['session'], 'h-lag');
+    expect(attach['since'], 5);
+    await gotWorld.future.timeout(const Duration(seconds: 5));
+    expect(received.toString(), 'helloworld');
+  });
+
+  test('fsWrite allows continuous uploads past idleTimeout and aborts stalled ones', () async {
+    final client = MonitorHttpClient(
+      monitorNodeAt('http://127.0.0.1:${server.port}'),
+      pwd: 'pw',
+    );
+    addTearDown(client.dispose);
+
+    // Continuously moving upload: 4 chunks x 40ms = 160ms > 90ms idleTimeout.
+    Stream<List<int>> trickling() async* {
+      for (var i = 0; i < 4; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        yield const [1, 2, 3, 4];
+      }
+    }
+
+    final version = await client.fsWrite(
+      '/tmp/trickle.bin',
+      trickling,
+      size: 16,
+      idleTimeout: const Duration(milliseconds: 90),
+    );
+    expect(version, 'v1');
+
+    // Stalled upload: yields one chunk then stops sending past idleTimeout.
+    Stream<List<int>> stalled() async* {
+      yield const [1, 2, 3, 4];
+      await Completer<void>().future;
+    }
+
+    await expectLater(
+      client.fsWrite(
+        '/tmp/stalled.bin',
+        stalled,
+        size: 16,
+        idleTimeout: const Duration(milliseconds: 80),
+      ),
       throwsA(
         isA<MonitorHttpErr>().having((e) => e.type, 'type', MonitorHttpErrType.net),
       ),

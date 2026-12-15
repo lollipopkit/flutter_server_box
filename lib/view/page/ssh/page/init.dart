@@ -342,6 +342,7 @@ extension _Init on SSHPageState {
     _sess.bypassMosh = true;
     _moshFallbackAvailable = false;
     _sess.dropBackend(alive: true);
+    _handleVirtKeySettingsChanged();
     if (_adopted) {
       unawaited(_reconnectCoordinator.onConnectionLossSuspected());
     } else {

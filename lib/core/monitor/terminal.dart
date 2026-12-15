@@ -57,6 +57,7 @@ class MonitorShellBackend implements ShellBackend {
   final bool supportsTmux;
 
   String? _preferredNodeId;
+  String? _lastExecNodeId;
   RouteMonitorHolder? _execHolder;
   final Set<MonitorShellSession> _sessions = {};
   MonitorShellSession? _foregroundSession;
@@ -119,6 +120,7 @@ class MonitorShellBackend implements ShellBackend {
     final future = holder.run(
       (client) => client.exec(command),
       onLease: (lease) {
+        _lastExecNodeId = lease.route.nodeId;
         _preferredNodeId ??= lease.route.nodeId;
       },
     );
@@ -136,6 +138,12 @@ class MonitorShellBackend implements ShellBackend {
       throw TimeoutException(
         'Monitor command timed out',
         timeout,
+      );
+    }
+    if (out.truncated) {
+      throw const MonitorHttpErr(
+        type: MonitorHttpErrType.invalidResponse,
+        message: 'Monitor command output was truncated',
       );
     }
     final output = [
@@ -184,6 +192,9 @@ class MonitorShellBackend implements ShellBackend {
       height: height,
       target: target,
       controlMode: true,
+      // Attaching an existing `$id` must reach the exact Monitor node that
+      // listed it so failover cannot enter an unrelated host's session.
+      onlyNodeId: sessionId != null ? (_onlyNodeId ?? _lastExecNodeId) : null,
       onGapTruncated: onGapTruncated,
     );
   }
@@ -200,6 +211,7 @@ class MonitorShellBackend implements ShellBackend {
     required int height,
     Map<String, dynamic>? target,
     bool controlMode = false,
+    String? onlyNodeId,
     void Function()? onGapTruncated,
   }) async {
     if (_closed) {
@@ -211,7 +223,7 @@ class MonitorShellBackend implements ShellBackend {
     final session = MonitorShellSession._route(
       _spi,
       preferNodeId: () => _preferredNodeId ?? _preferNodeId?.call(),
-      onlyNodeId: _onlyNodeId,
+      onlyNodeId: onlyNodeId ?? _onlyNodeId,
       routeGraph: _routeGraph,
       cols: width,
       rows: height,
@@ -340,7 +352,10 @@ class MonitorShellSession implements ShellSession {
   /// The OS account name this shell runs as, reported in `ready` by newer agents.
   String? get connectedUser => _user;
 
-  final _output = StreamController<Uint8List>.broadcast();
+  // Single-subscription so bytes arriving right after `ready` (such as tmux's
+  // initial `-CC` DCS handshake and `%begin`/`%end` block) are buffered until
+  // the consumer subscribes rather than dropped by an unlistened broadcast.
+  final _output = StreamController<Uint8List>();
   final _done = Completer<void>();
 
   WebSocket? _socket;
@@ -557,6 +572,11 @@ class MonitorShellSession implements ShellSession {
         } else if (!_output.isClosed) {
           _output.add(Uint8List.fromList(_reset));
         }
+      // The agent stopped forwarding live output because this socket's queue
+      // fell behind and expects a reconnect to replay from `_rendered`.
+      case 'output_lagged':
+        unawaited(_socket?.close());
+        _onDisconnect();
       // Another connection took the session over. Reconnecting would take it
       // straight back and the two would trade it forever.
       case 'superseded':
