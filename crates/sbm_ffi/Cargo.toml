@@ -16,7 +16,7 @@ blake3 = "1"
 cbc = "0.2"
 ctr = "0.10"
 ed25519-dalek = "3"
-flarepass = { path = "../../packages/flarepass" }
+sbm_cloudflare = { path = "../sbm_cloudflare" }
 flutter_rust_bridge = "=2.13.0"
 hmac = "0.13"
 # Upstream IronRDP's main with ServerBox's few changes (lollipopkit/IronRDP,

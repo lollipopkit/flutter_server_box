@@ -1,5 +1,5 @@
 //! Flutter Rust Bridge bindings for native Cloudflare Access SSH tunneling
-//! powered by `flarepass`.
+//! powered by `sbm_cloudflare` (vendored from `flarepass`).
 //!
 //! Exposes Access application discovery, cancellable browser login sessions,
 //! JWT expiry inspection, and an opaque async WebSocket tunnel stream handle
@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use flarepass::{App, Auth, Client, Error as FlareError, Login, TunnelStream};
+use sbm_cloudflare::{App, Auth, Client, Error as FlareError, Login, TunnelStream};
 use flutter_rust_bridge::frb;
 use tokio::io::{split, AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::{Mutex, Notify};
@@ -160,7 +160,7 @@ impl From<CloudflareAuth> for Auth {
 /// without verifying its signature.
 #[frb(sync)]
 pub fn cloudflare_token_expires_at(token: String) -> Option<u64> {
-    flarepass::expires_at(&token)
+    sbm_cloudflare::expires_at(&token)
 }
 
 /// Asks Cloudflare which Access application protects `host`, verifying the
@@ -170,7 +170,7 @@ pub fn cloudflare_token_expires_at(token: String) -> Option<u64> {
 pub async fn cloudflare_discover(
     host: String,
 ) -> Result<Option<CloudflareAccessApp>, CloudflareBridgeError> {
-    let url = flarepass::origin(host.trim()).map_err(CloudflareBridgeError::from)?;
+    let url = sbm_cloudflare::origin(host.trim()).map_err(CloudflareBridgeError::from)?;
     let client = Client::new().map_err(CloudflareBridgeError::from)?;
     let app = client
         .discover(&url)
@@ -197,7 +197,7 @@ impl CloudflareLoginSession {
         host: String,
         timeout_secs: u64,
     ) -> Result<Option<CloudflareLoginSession>, CloudflareBridgeError> {
-        let url = flarepass::origin(host.trim()).map_err(CloudflareBridgeError::from)?;
+        let url = sbm_cloudflare::origin(host.trim()).map_err(CloudflareBridgeError::from)?;
         let timeout = Duration::from_secs(if timeout_secs == 0 {
             DEFAULT_LOGIN_TIMEOUT_SECS
         } else {
@@ -263,7 +263,7 @@ impl CloudflareLoginSession {
             res = login.wait() => res,
         };
         let tokens = result.map_err(CloudflareBridgeError::from)?;
-        let expires_at = flarepass::expires_at(&tokens.app_token);
+        let expires_at = sbm_cloudflare::expires_at(&tokens.app_token);
         Ok(CloudflareTokens {
             app_token: tokens.app_token,
             org_token: tokens.org_token,
@@ -291,7 +291,7 @@ impl CloudflareTunnelSession {
         auth: CloudflareAuth,
         timeout_ms: u32,
     ) -> Result<CloudflareTunnelSession, CloudflareBridgeError> {
-        let url = flarepass::origin(host.trim()).map_err(CloudflareBridgeError::from)?;
+        let url = sbm_cloudflare::origin(host.trim()).map_err(CloudflareBridgeError::from)?;
         let client = Client::new().map_err(CloudflareBridgeError::from)?;
         let timeout = Duration::from_millis(u64::from(if timeout_ms == 0 {
             DEFAULT_CONNECT_TIMEOUT_MS

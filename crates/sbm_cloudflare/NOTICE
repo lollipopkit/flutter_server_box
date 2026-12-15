@@ -1,0 +1,10 @@
+flarepass
+Copyright 2026 rock2z
+
+The Access login, metadata verification and WebSocket carrier protocol follow
+the implementation in cloudflared (https://github.com/cloudflare/cloudflared),
+Copyright Cloudflare, Inc., licensed under the Apache License 2.0. No source
+code is copied from it.
+
+This project is not affiliated with or endorsed by Cloudflare. "Cloudflare" is
+a trademark of Cloudflare, Inc.
