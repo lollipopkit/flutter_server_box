@@ -114,3 +114,109 @@ async fn stop(leader: Leader) {
     #[cfg(not(any(unix, windows)))]
     drop(leader);
 }
+
+#[cfg(all(test, unix))]
+pub(crate) mod test_support {
+    use std::fs;
+    use std::io;
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    /// Records the PID of a controlled background descendant process so tests
+    /// verify descendant termination directly instead of inferring from absent
+    /// side effects.
+    pub(crate) struct DescendantProbe {
+        _dir: tempfile::TempDir,
+        pid_file: PathBuf,
+        recorded_pid: Option<libc::pid_t>,
+        terminated: bool,
+    }
+
+    impl DescendantProbe {
+        pub(crate) fn new() -> Self {
+            let dir = tempfile::tempdir().expect("tempdir for descendant probe");
+            let pid_file = dir.path().join("descendant.pid");
+            Self { _dir: dir, pid_file, recorded_pid: None, terminated: false }
+        }
+
+        /// Returns a POSIX shell snippet that launches a long-lived background
+        /// descendant whose own PID is atomically written to `pid_file`.
+        /// When `ignore_sigterm` is true, the descendant ignores SIGTERM so
+        /// only SIGKILL escalation can terminate it.
+        pub(crate) fn spawn_snippet(&self, ignore_sigterm: bool) -> String {
+            let escaped = self.pid_file.display().to_string().replace('\'', "'\\''");
+            let trap = if ignore_sigterm { "trap \"\" TERM; " } else { "" };
+            format!(
+                "sh -c '{trap}printf \"%s\\n\" \"$$\" > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"; exec sleep 30' _ '{escaped}' &"
+            )
+        }
+
+        fn read_pid_from_file(&self) -> Option<libc::pid_t> {
+            let text = fs::read_to_string(&self.pid_file).ok()?;
+            let pid: libc::pid_t = text.trim().parse().ok()?;
+            (pid > 0).then_some(pid)
+        }
+
+        /// Waits until the descendant publishes its PID.
+        pub(crate) async fn wait_for_pid(&mut self, timeout: Duration) -> libc::pid_t {
+            if let Some(pid) = self.recorded_pid {
+                return pid;
+            }
+            let deadline = Instant::now() + timeout;
+            loop {
+                if let Some(pid) = self.read_pid_from_file() {
+                    self.recorded_pid = Some(pid);
+                    return pid;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "descendant did not record its PID within {timeout:?}"
+                );
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+
+        /// Waits until the recorded descendant PID no longer exists (`ESRCH`).
+        pub(crate) async fn assert_terminated(&mut self, timeout: Duration) {
+            let pid = self.wait_for_pid(Duration::from_secs(2)).await;
+            let deadline = Instant::now() + timeout;
+            loop {
+                if !is_alive(pid) {
+                    self.terminated = true;
+                    return;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "descendant pid {pid} was still alive after {timeout:?}"
+                );
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    }
+
+    impl Drop for DescendantProbe {
+        fn drop(&mut self) {
+            if self.terminated {
+                return;
+            }
+            if let Some(pid) = self.recorded_pid.or_else(|| self.read_pid_from_file())
+                && is_alive(pid)
+            {
+                // SAFETY: best-effort cleanup of the test's own descendant if
+                // an assertion panicked before the process group was stopped.
+                unsafe {
+                    libc::kill(pid, libc::SIGKILL);
+                }
+            }
+        }
+    }
+
+    pub(crate) fn is_alive(pid: libc::pid_t) -> bool {
+        // SAFETY: signal 0 probes process existence without delivering a signal.
+        let rc = unsafe { libc::kill(pid, 0) };
+        if rc == 0 {
+            return true;
+        }
+        io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+    }
+}

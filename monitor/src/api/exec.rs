@@ -303,26 +303,46 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_timeout_stops_what_the_shell_started() {
-        let marker = std::env::temp_dir().join(format!("sbm-exec-timeout-{}", std::process::id()));
-        let _ = std::fs::remove_file(&marker);
-        let cmd = format!("(sleep 2; touch {}) & sleep 30", marker.display());
-        let limits = Limits { timeout: std::time::Duration::from_millis(300), max_output_bytes: 1024, max_request_bytes: 1024 };
+        use crate::utils::process_group::test_support::DescendantProbe;
+        use std::time::Duration;
+
+        let mut probe = DescendantProbe::new();
+        let cmd = format!("{} sleep 30", probe.spawn_snippet(false));
+        let limits = Limits { timeout: Duration::from_millis(1200), max_output_bytes: 1024, max_request_bytes: 1024 };
         let resp = run(&cmd, None, None, &limits).await.unwrap();
         assert!(resp.timed_out);
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        assert!(!marker.exists(), "the background child was left running");
+        probe.assert_terminated(Duration::from_secs(2)).await;
     }
 
     #[cfg(unix)]
     #[tokio::test]
     async fn a_timeout_stops_background_child_after_shell_exits() {
-        let marker = std::env::temp_dir().join(format!("sbm-exec-early-exit-{}", std::process::id()));
-        let _ = std::fs::remove_file(&marker);
-        let cmd = format!("(sleep 2; touch {}) &", marker.display());
-        let limits = Limits { timeout: std::time::Duration::from_millis(300), max_output_bytes: 1024, max_request_bytes: 1024 };
+        use crate::utils::process_group::test_support::DescendantProbe;
+        use std::time::Duration;
+
+        let mut probe = DescendantProbe::new();
+        let cmd = probe.spawn_snippet(false);
+        let limits = Limits { timeout: Duration::from_millis(1200), max_output_bytes: 1024, max_request_bytes: 1024 };
         let resp = run(&cmd, None, None, &limits).await.unwrap();
         assert!(resp.timed_out);
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        assert!(!marker.exists(), "the background child survived shell leader exit");
+        probe.assert_terminated(Duration::from_secs(2)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_escalates_to_sigkill_for_sigterm_resistant_descendant() {
+        use crate::utils::process_group::test_support::{DescendantProbe, is_alive};
+        use std::time::Duration;
+
+        let mut probe = DescendantProbe::new();
+        let cmd = format!("{} sleep 30", probe.spawn_snippet(true));
+        let limits = Limits { timeout: Duration::from_millis(1200), max_output_bytes: 1024, max_request_bytes: 1024 };
+        let resp = run(&cmd, None, None, &limits).await.unwrap();
+        assert!(resp.timed_out);
+        let pid = probe.wait_for_pid(Duration::from_secs(2)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(is_alive(pid), "SIGTERM-resistant descendant {pid} died before SIGKILL escalation");
+        // Group::stop waits 3s before escalating to SIGKILL.
+        probe.assert_terminated(Duration::from_secs(6)).await;
     }
 }

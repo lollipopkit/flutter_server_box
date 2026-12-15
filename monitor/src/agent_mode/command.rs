@@ -243,26 +243,63 @@ mod tests {
 
     #[tokio::test]
     async fn a_timeout_stops_the_whole_group() {
-        let marker = std::env::temp_dir().join(format!("sbm-agent-cmd-{}", std::process::id()));
-        let cmd = format!("(sleep 2; touch {}) & sleep 30", marker.display());
-        let (done, _) = collect(&cmd, Duration::from_millis(300), &Cancel::new()).await;
+        use crate::utils::process_group::test_support::DescendantProbe;
+
+        let mut probe = DescendantProbe::new();
+        let cmd = format!("{} sleep 30", probe.spawn_snippet(false));
+        let (done, _) = collect(&cmd, Duration::from_millis(1200), &Cancel::new()).await;
         assert!(done.timed_out);
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        assert!(!marker.exists(), "the background child was left running");
+        probe.assert_terminated(Duration::from_secs(2)).await;
     }
 
-    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_escalates_to_sigkill_for_sigterm_resistant_descendant() {
+        use crate::utils::process_group::test_support::{DescendantProbe, is_alive};
+
+        let mut probe = DescendantProbe::new();
+        let cmd = format!("{} sleep 30", probe.spawn_snippet(true));
+        let (done, _) = collect(&cmd, Duration::from_millis(1200), &Cancel::new()).await;
+        assert!(done.timed_out);
+        let pid = probe.wait_for_pid(Duration::from_secs(2)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(is_alive(pid), "SIGTERM-resistant descendant {pid} died before SIGKILL escalation");
+        // Group::stop waits 3s before escalating to SIGKILL.
+        probe.assert_terminated(Duration::from_secs(6)).await;
+    }
+
     #[tokio::test]
     async fn a_run_dropped_midway_stops_the_whole_group() {
-        let marker = std::env::temp_dir().join(format!("sbm-agent-cmd-drop-{}", std::process::id()));
-        let cmd = format!("(sleep 2; touch {}) & sleep 30", marker.display());
+        use crate::utils::process_group::test_support::{DescendantProbe, is_alive};
+
+        let mut normal = DescendantProbe::new();
+        let mut resistant = DescendantProbe::new();
+        let cmd = format!(
+            "{} {} sleep 30",
+            normal.spawn_snippet(false),
+            resistant.spawn_snippet(true),
+        );
         let (tx, _rx) = mpsc::unbounded_channel();
         let cancel = Cancel::new();
-        // The caller's own bound, as a desk app's call has: the run dropped.
-        let r = tokio::time::timeout(Duration::from_millis(300), run(Spec { command: &cmd, sudo_password: None, timeout: Duration::from_secs(60) }, tx, &cancel)).await;
-        assert!(r.is_err());
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        assert!(!marker.exists(), "the background child was left running");
+        // The caller's own bound, as a desk app's call has: drop the run future
+        // once both descendants are confirmed alive.
+        let resistant_pid = {
+            let fut = run(Spec { command: &cmd, sudo_password: None, timeout: Duration::from_secs(60) }, tx, &cancel);
+            tokio::pin!(fut);
+            let wait_ready = async {
+                normal.wait_for_pid(Duration::from_secs(5)).await;
+                resistant.wait_for_pid(Duration::from_secs(5)).await
+            };
+            tokio::select! {
+                res = &mut fut => panic!("run finished unexpectedly before drop: {res:?}"),
+                pid = wait_ready => pid,
+            }
+        };
+        normal.assert_terminated(Duration::from_secs(2)).await;
+        assert!(
+            is_alive(resistant_pid),
+            "SIGTERM-resistant descendant {resistant_pid} died before SIGKILL escalation"
+        );
+        resistant.assert_terminated(Duration::from_secs(6)).await;
     }
 
     #[tokio::test]

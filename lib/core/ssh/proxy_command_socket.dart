@@ -25,7 +25,6 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
     required this._processGroupId,
     required this._stdoutController,
     required this._sink,
-    required this._stderrSub,
     this._release,
   }) {
     unawaited(
@@ -55,6 +54,9 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
             }
           },
         );
+        // Active stdout reading keeps the stream alive; stop any pre-listen
+        // stderr-triggered poll until stdout finishes or is cancelled.
+        _pauseProcessExitWatch();
       }
       ..onPause = (() => _stdoutSub?.pause())
       ..onResume = (() => _stdoutSub?.resume())
@@ -68,13 +70,43 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
         return sub?.cancel();
       });
 
+    _stderrSub = _process.stderr.listen(
+      (data) {
+        const maxLoggedBytes = 4096;
+        final capped = data.length <= maxLoggedBytes
+            ? data
+            : data.sublist(0, maxLoggedBytes);
+        final message = utf8.decode(capped, allowMalformed: true).trimRight();
+        if (message.isEmpty) return;
+        final suffix = data.length > maxLoggedBytes ? ' [truncated]' : '';
+        Loggers.app.warning('ProxyCommand stderr: $message$suffix');
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        Loggers.app.warning(
+          'ProxyCommand stderr stream error',
+          error,
+          stackTrace,
+        );
+      },
+      onDone: () {
+        // Avoid polling while stdout is actively streamed (many ProxyCommands
+        // redirect or close stderr up front). Only watch here when nobody ever
+        // listened to stdout or stdout is already closed.
+        if (!_ending && (_stdoutSub == null || _stdoutController.isClosed)) {
+          _watchProcessExit();
+        }
+      },
+    );
+
     // The guest stays "in use" — and so cannot be deleted — for exactly as
     // long as the proxy runs.
-    // A command that ends by itself frees its guest; one being ended here is
-    // freed once its tree is gone (close, destroy).
+    // Stdout closing or cancelling completes `done` for `SSHSocket`, but does
+    // not prove the detached process (or its group) has exited; wait until the
+    // process actually terminates before freeing the guest, while `close` and
+    // `destroy` free it once `ProcessTree.terminate` finishes.
     unawaited(
       _doneCompleter.future.whenComplete(() {
-        if (!_ending) _releaseOnce();
+        if (!_ending) _watchProcessExit();
       }).catchError((_) {}),
     );
   }
@@ -84,11 +116,99 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
   final StreamController<Uint8List> _stdoutController;
   final IOSink _sink;
   final Completer<void> _doneCompleter = Completer<void>();
-  final StreamSubscription<List<int>> _stderrSub;
+  late final StreamSubscription<List<int>> _stderrSub;
   final void Function()? _release;
   StreamSubscription<List<int>>? _stdoutSub;
+  Future<void>? _terminateFuture;
   var _released = false;
   var _ending = false;
+  var _exitWatching = false;
+  var _exitWatchToken = 0;
+
+  static int? _cachedSelfUnixPgid;
+
+  static Future<int?> _selfUnixPgid() async {
+    if (_cachedSelfUnixPgid case final cached?) return cached;
+    int? resolved;
+    if (Platform.isLinux || Platform.isAndroid) {
+      resolved = _readProcStat('/proc/self/stat')?.pgrp;
+    } else {
+      try {
+        final result = await Process.run('ps', [
+          '-o',
+          'pgid=',
+          '-p',
+          '$pid',
+        ]).timeout(const Duration(seconds: 2));
+        if (result.exitCode == 0) {
+          resolved = int.tryParse('${result.stdout}'.trim());
+        }
+      } catch (_) {}
+    }
+    if (resolved != null) _cachedSelfUnixPgid = resolved;
+    return resolved;
+  }
+
+  /// Parses `/proc/<pid>/stat` for `(state, pgrp)`.
+  ///
+  /// The executable name in parentheses may contain spaces or `)`, so fields
+  /// are split after the last `)`.
+  static ({String state, int pgrp})? _readProcStat(String path) {
+    try {
+      final text = File(path).readAsStringSync();
+      final close = text.lastIndexOf(')');
+      if (close == -1 || close + 2 >= text.length) return null;
+      final fields = text.substring(close + 2).trimLeft().split(RegExp(r'\s+'));
+      if (fields.length < 3) return null;
+      final pgrp = int.tryParse(fields[2]);
+      if (pgrp == null) return null;
+      return (state: fields[0], pgrp: pgrp);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Resolves the isolated process group ID of a `detachedWithStdio` child.
+  ///
+  /// On macOS, `posix_spawn(POSIX_SPAWN_SETSID)` leaves `pgid == process.pid`.
+  /// On Linux and Android, Dart double-forks after `setsid()`, so the returned
+  /// child's PGID is the intermediate leader's PID (`pgid != process.pid`),
+  /// which `ProcessTree.groupId` rejects. Accepting any `pgid > 1` distinct
+  /// from this app's own PGID covers both while still never targeting the app.
+  static Future<int?> _resolveDetachedGroupId(Process process) async {
+    if (Platform.isWindows) return null;
+    if (Platform.isLinux || Platform.isAndroid) {
+      final childPgid = _readProcStat('/proc/${process.pid}/stat')?.pgrp;
+      final selfPgid = await _selfUnixPgid();
+      if (childPgid != null &&
+          childPgid > 1 &&
+          selfPgid != null &&
+          childPgid != selfPgid) {
+        return childPgid;
+      }
+      return null;
+    }
+    try {
+      final result = await Process.run('ps', [
+        '-o',
+        'pgid=',
+        '-p',
+        '${process.pid}',
+      ]).timeout(const Duration(seconds: 1));
+      if (result.exitCode != 0) return null;
+      final childPgid = int.tryParse('${result.stdout}'.trim());
+      final selfPgid = await _selfUnixPgid();
+      if (childPgid != null &&
+          childPgid > 1 &&
+          selfPgid != null &&
+          childPgid != selfPgid) {
+        return childPgid;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   void _completeDone() {
     if (!_doneCompleter.isCompleted) _doneCompleter.complete();
@@ -115,6 +235,129 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
     _release?.call();
   }
 
+  Future<void> _ensureTerminated() {
+    return _terminateFuture ??= ProcessTree.terminate(_process, _processGroupId);
+  }
+
+  void _watchProcessExit() {
+    if (_exitWatching || _ending || _released || _release == null) return;
+    _exitWatching = true;
+    final token = ++_exitWatchToken;
+    unawaited(_pollProcessExit(token));
+  }
+
+  void _pauseProcessExitWatch() {
+    if (!_exitWatching) return;
+    _exitWatching = false;
+    _exitWatchToken++;
+  }
+
+  Future<void> _pollProcessExit(int token) async {
+    var poll = 0;
+    while (_exitWatchToken == token && !_ending && !_released) {
+      if (!await _isProcessAlive()) {
+        if (_exitWatchToken == token && !_ending) _releaseOnce();
+        return;
+      }
+      final delay = poll < 10
+          ? const Duration(milliseconds: 50)
+          : poll < 25
+          ? const Duration(milliseconds: 200)
+          : const Duration(seconds: 1);
+      poll++;
+      await Future<void>.delayed(delay);
+    }
+  }
+
+  Future<bool> _isProcessAlive() async {
+    if (Platform.isLinux || Platform.isAndroid) {
+      final pgid = _processGroupId;
+      if (pgid != null) {
+        try {
+          await for (final entry in Directory('/proc').list(followLinks: false)) {
+            final name = entry.path.split('/').last;
+            if (int.tryParse(name) == null) continue;
+            final stat = _readProcStat('/proc/$name/stat');
+            if (stat != null &&
+                stat.pgrp == pgid &&
+                !stat.state.startsWith('Z')) {
+              return true;
+            }
+          }
+          return false;
+        } catch (_) {
+          // Fall back to `ps` if `/proc` listing is restricted.
+        }
+      } else {
+        final stat = _readProcStat('/proc/${_process.pid}/stat');
+        return stat != null && !stat.state.startsWith('Z');
+      }
+    }
+    if (!Platform.isWindows) {
+      return _isUnixProcessAliveViaPs();
+    }
+    try {
+      final result = await Process.run('tasklist', [
+        '/FI',
+        'PID eq ${_process.pid}',
+        '/FO',
+        'CSV',
+        '/NH',
+      ]).timeout(const Duration(seconds: 2));
+      if (result.exitCode != 0) return true;
+      final expectedPid = '${_process.pid}';
+      for (final line in '${result.stdout}'.split('\n')) {
+        final trimmed = line.trim();
+        if (!trimmed.startsWith('"')) continue;
+        final cols = trimmed.split('","');
+        if (cols.length >= 2 && cols[1].replaceAll('"', '') == expectedPid) {
+          return true;
+        }
+      }
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Inspects Unix process states via `ps`, ignoring zombies (`Z*`) because
+  /// Dart does not reap `detachedWithStdio` children on macOS.
+  Future<bool> _isUnixProcessAliveViaPs() async {
+    try {
+      final pgid = _processGroupId;
+      if (pgid != null) {
+        final result = await Process.run('ps', [
+          '-eo',
+          'pgid=,stat=',
+        ]).timeout(const Duration(seconds: 2));
+        if (result.exitCode != 0) return true;
+        for (final line in '${result.stdout}'.split('\n')) {
+          final fields = line.trim().split(RegExp(r'\s+'));
+          if (fields.length < 2) continue;
+          if (int.tryParse(fields[0]) == pgid && !fields[1].startsWith('Z')) {
+            return true;
+          }
+        }
+        return false;
+      }
+      final result = await Process.run('ps', [
+        '-o',
+        'stat=',
+        '-p',
+        '${_process.pid}',
+      ]).timeout(const Duration(seconds: 2));
+      if (result.exitCode != 0) {
+        // `ps -p <pid>` exits non-zero with empty stderr when the PID is gone;
+        // non-empty stderr indicates an invocation error, so stay conservative.
+        return '${result.stderr}'.trim().isNotEmpty;
+      }
+      final stat = '${result.stdout}'.trim();
+      return stat.isNotEmpty && !stat.startsWith('Z');
+    } catch (_) {
+      return true;
+    }
+  }
+
   static Future<SSHSocket> connect({
     required String command,
     required String host,
@@ -123,6 +366,7 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
     required String originalHost,
     required String jump,
     Duration? timeout,
+    @visibleForTesting void Function()? onRelease,
   }) async {
     if (command.length > 4096) {
       throw SSHErr(
@@ -170,6 +414,13 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
       'Starting ProxyCommand for ${Redact.host(host)}:$port',
     );
 
+    final void Function()? release = (guest == null && onRelease == null)
+        ? null
+        : () {
+            guest?.release();
+            onRelease?.call();
+          };
+
     final processFuture = Process.start(
       shellCommand.executable,
       shellCommand.arguments,
@@ -193,10 +444,10 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
       unawaited(
         processFuture
             .then<void>((lateProcess) async {
-              final groupId = await ProcessTree.groupId(lateProcess);
+              final groupId = await _resolveDetachedGroupId(lateProcess);
               await ProcessTree.terminate(lateProcess, groupId);
             }, onError: (_, _) {})
-            .whenComplete(() => guest?.release()),
+            .whenComplete(() => release?.call()),
       );
       throw SSHErr(
         type: SSHErrType.connect,
@@ -206,32 +457,13 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
         retryable: true,
       );
     } catch (_) {
-      guest?.release();
+      release?.call();
       rethrow;
     }
-    final processGroupId = await ProcessTree.groupId(process);
+    final processGroupId = await _resolveDetachedGroupId(process);
     // Read only while the SSH side reads: a pause reaches the pipe, so a slow
     // consumer slows the proxy instead of buffering its output here.
     final stdoutController = StreamController<Uint8List>();
-    final stderrSub = process.stderr.listen(
-      (data) {
-        const maxLoggedBytes = 4096;
-        final capped = data.length <= maxLoggedBytes
-            ? data
-            : data.sublist(0, maxLoggedBytes);
-        final message = utf8.decode(capped, allowMalformed: true).trimRight();
-        if (message.isEmpty) return;
-        final suffix = data.length > maxLoggedBytes ? ' [truncated]' : '';
-        Loggers.app.warning('ProxyCommand stderr: $message$suffix');
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        Loggers.app.warning(
-          'ProxyCommand stderr stream error',
-          error,
-          stackTrace,
-        );
-      },
-    );
 
     // The SSH socket's lifecycle is the byte stream, not the helper process.
     // A proxy that keeps its process alive after closing the transport would
@@ -243,8 +475,7 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
       processGroupId: processGroupId,
       stdoutController: stdoutController,
       sink: process.stdin,
-      stderrSub: stderrSub,
-      release: guest?.release,
+      release: release,
     );
   }
 
@@ -316,7 +547,7 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
   Future<void> close() async {
     // Kill first so a child that ignores stdin EOF does not block close().
     _ending = true;
-    final ended = ProcessTree.terminate(_process, _processGroupId);
+    final ended = _ensureTerminated();
     _closeStreams();
     try {
       await _sink.close().timeout(const Duration(seconds: 2));
@@ -324,19 +555,20 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
     try {
       await done.timeout(const Duration(seconds: 2)).catchError((_) {});
     } catch (_) {}
-    // Ensure the process is gone even if the above timed out.
-    try {
-      _process.kill(ProcessSignal.sigkill);
-    } catch (_) {}
-    try {
-      if (!Platform.isWindows && _processGroupId != null) {
-        Process.killPid(-_processGroupId, ProcessSignal.sigkill);
-      }
-    } catch (_) {}
-    // The tree walk, too, before the guest it runs in is let go.
+    // Wait for ProcessTree.terminate (SIGTERM -> grace -> SIGKILL) before
+    // letting the guest go; fall back to direct SIGKILL only if it stalls.
     try {
       await ended.timeout(const Duration(seconds: 10));
-    } catch (_) {}
+    } catch (_) {
+      try {
+        _process.kill(ProcessSignal.sigkill);
+      } catch (_) {}
+      try {
+        if (!Platform.isWindows && _processGroupId != null) {
+          Process.killPid(-_processGroupId, ProcessSignal.sigkill);
+        }
+      } catch (_) {}
+    }
     _releaseOnce();
   }
 
@@ -351,7 +583,7 @@ class ProxyCommandSocket implements HalfClosableSshSocket {
   void destroy() {
     // The guest is free once the tree is gone, not when it is asked to go.
     _ending = true;
-    unawaited(ProcessTree.terminate(_process, _processGroupId).whenComplete(_releaseOnce));
+    unawaited(_ensureTerminated().whenComplete(_releaseOnce));
     // Nothing is read or written from here: a grandchild holding the pipes
     // open must not keep them, or [done], waiting.
     _closeStreams();
