@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/route/node.dart' show NodeKind;
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/virtual_key.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
@@ -100,6 +101,97 @@ void main() {
       final spi = _monitor();
       expect(SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh), isFalse);
       expect(VirtualKey.sudo.worksOn(ServerSource(spi)), isFalse);
+    });
+
+    test('enables tmux when the agent advertises tmux_control', () {
+      final spi = _monitor();
+      final supportsTmux = resolveTerminalTmuxSupport(
+        backend: null,
+        spi: spi,
+        shellUsesAgent: true,
+        agentCapabilities: const MonitorCapabilities(
+          features: {MonitorFeature.tmuxControl},
+        ),
+      );
+      expect(supportsTmux, isTrue);
+      expect(
+        VirtualKey.tmux.worksOn(
+          ServerSource(spi),
+          shellUsesAgent: true,
+          supportsTmux: supportsTmux,
+        ),
+        isTrue,
+      );
+    });
+
+    test('keeps tmux disabled when an older agent lacks tmux_control', () {
+      final spi = _monitor();
+      final supportsTmux = resolveTerminalTmuxSupport(
+        backend: null,
+        spi: spi,
+        shellUsesAgent: true,
+        agentCapabilities: const MonitorCapabilities(features: {'tmux'}),
+      );
+      expect(supportsTmux, isFalse);
+      expect(
+        VirtualKey.tmux.worksOn(
+          ServerSource(spi),
+          shellUsesAgent: true,
+          supportsTmux: supportsTmux,
+        ),
+        isFalse,
+      );
+    });
+
+    test('hides sudo on a dual-transport server when the shell runs on Monitor', () {
+      final spi = seedDualServer(
+        id: 's-dual',
+        name: 'dual',
+        host: '10.0.0.3',
+        user: 'me',
+        monitorUrl: 'https://10.0.0.3:3770',
+      );
+      expect(
+        VirtualKey.sudo.worksOn(ServerSource(spi), shellUsesAgent: true),
+        isFalse,
+      );
+      expect(
+        VirtualKey.sudo.worksOn(ServerSource(spi), shellUsesAgent: false),
+        isTrue,
+      );
+    });
+  });
+
+  group('a server with Mosh enabled', () {
+    test('disables tmux before connect unless Mosh is bypassed', () {
+      final spi = _ssh().copyWith(
+        sshUsage: const SshUsage(moshEnabled: true),
+      );
+      final moshSupport = resolveTerminalTmuxSupport(
+        backend: null,
+        spi: spi,
+        shellUsesAgent: false,
+      );
+      expect(moshSupport, isFalse);
+      expect(
+        VirtualKey.tmux.worksOn(ServerSource(spi), supportsTmux: moshSupport),
+        isFalse,
+      );
+
+      final bypassedSupport = resolveTerminalTmuxSupport(
+        backend: null,
+        spi: spi,
+        shellUsesAgent: false,
+        bypassMosh: true,
+      );
+      expect(bypassedSupport, isNull);
+      expect(
+        VirtualKey.tmux.worksOn(
+          ServerSource(spi),
+          supportsTmux: bypassedSupport,
+        ),
+        isTrue,
+      );
     });
   });
 }

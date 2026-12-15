@@ -31,6 +31,7 @@ import 'package:server_box/data/model/route/route_ids.dart';
 import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/provider/ai/adhoc_ssh.dart';
 import 'package:server_box/data/provider/ai/agent_shell.dart';
 import 'package:server_box/data/provider/ai/agent_target.dart';
@@ -422,7 +423,10 @@ class GlobalAgentToolService {
         timeout: _sftpTimeout,
       ),
       MonitorExec() when SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) =>
-        () async => MonitorFileBackend.forServer(spi),
+        () async => MonitorFileBackend.forServer(
+          spi,
+          permissions: state.status.system != SystemType.windows,
+        ),
       _ => null,
     };
     return (

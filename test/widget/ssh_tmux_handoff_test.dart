@@ -2,11 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:fl_lib/fl_lib.dart' show ContextMenuButton;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/data/model/app/tab.dart';
+import 'package:server_box/data/model/server/monitor/monitor_access.dart';
+import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
@@ -153,6 +157,63 @@ void main() {
     expect(embedded.notFromTab, isFalse);
     expect(embedded.homeTab, AppTab.virt);
   });
+
+  testWidgets(
+    'standalone Monitor overflow menu shows tmux when supported and hides trySudo',
+    (tester) async {
+      final spi = seedMonitorServer(
+        id: 'srv-mon-menu',
+        name: 'mon',
+        url: 'https://10.0.0.9:3770',
+      );
+      final rawShell = _FakeTmuxControlShell();
+      final session = TerminalSession(source: ServerSource(spi))
+        ..adopt(
+          null,
+          granted: MonitorAccess.granted,
+          agentCapabilities: const MonitorCapabilities(
+            features: {MonitorFeature.tmuxControl},
+          ),
+          viaHop: false,
+        )
+        ..bindForeground(rawShell);
+      expect(session.backend, isA<MonitorShellBackend>());
+      expect(session.backend!.supportsTmux, isTrue);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: SSHPage(
+              args: SshPageArgs(
+                source: ServerSource(spi),
+                session: session,
+                notFromTab: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final moreBtn = find.byType(ContextMenuButton);
+      expect(moreBtn, findsOneWidget);
+      await tester.tap(moreBtn);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(find.text('tmux'), findsOneWidget);
+      final ctx = tester.element(find.byType(SSHPage));
+      expect(find.text(ctx.l10n.trySudo), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 50));
+      session.close();
+      rawShell.close();
+    },
+  );
 }
 
 final class _FakeTmuxControlShell implements ShellSession {

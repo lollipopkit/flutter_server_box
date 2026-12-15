@@ -11,11 +11,16 @@ final class TmuxLaunchPlan {
   final TmuxSessionId? sessionId;
   final int? windowIndex;
 
+  /// The Monitor node ID that listed [sessionId], so attaching an existing
+  /// session on an unpinned Monitor backend stays bound to that exact agent.
+  final String? monitorNodeId;
+
   const TmuxLaunchPlan._({
     required this.command,
     required this.sessionName,
     this.sessionId,
     required this.windowIndex,
+    this.monitorNodeId,
   });
 
   const TmuxLaunchPlan.none()
@@ -26,14 +31,27 @@ final class TmuxLaunchPlan {
     required String sessionName,
     TmuxSessionId? sessionId,
     int? windowIndex,
+    String? monitorNodeId,
   }) : this._(
          command: command,
          sessionName: sessionName,
          sessionId: sessionId,
          windowIndex: windowIndex,
+         monitorNodeId: monitorNodeId,
        );
 
   bool get shouldLaunchTmux => command != null && sessionName != null;
+
+  TmuxLaunchPlan withMonitorNodeId(String? nodeId) =>
+      nodeId == null || !shouldLaunchTmux
+      ? this
+      : TmuxLaunchPlan.tmux(
+          command: command!,
+          sessionName: sessionName!,
+          sessionId: sessionId,
+          windowIndex: windowIndex,
+          monitorNodeId: nodeId,
+        );
 }
 
 int? validateRestoredWindowIndex(

@@ -10,6 +10,8 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
+import 'package:server_box/data/terminal/persistent_shell.dart';
+import 'package:server_box/data/terminal/tmux/tmux_session.dart';
 
 /// A shell from a `monitor` agent, with no SSH anywhere in it.
 ///
@@ -44,6 +46,7 @@ class MonitorShellBackend implements ShellBackend {
     this._preferNodeId,
     this._onlyNodeId,
     this._routeGraph,
+    this.supportsTmux = false,
   }) : _spi = spi;
 
   final Spi _spi;
@@ -51,26 +54,111 @@ class MonitorShellBackend implements ShellBackend {
   final String? _onlyNodeId;
   final RouteGraph? _routeGraph;
 
-  MonitorShellSession? _session;
+  @override
+  final bool supportsTmux;
+
+  String? _preferredNodeId;
+  RouteMonitorHolder? _execHolder;
+  final Set<MonitorShellSession> _sessions = {};
+  MonitorShellSession? _foregroundSession;
+  MonitorShellSession? _lastOpenedSession;
+  bool _hasForegroundOwner = false;
   bool _closed = false;
+
+  /// Fired when the bound Monitor PTY reports or updates its OS username.
+  void Function()? onUserChanged;
+
+  /// Tells this backend which [MonitorShellSession] is currently bound as the
+  /// terminal's foreground shell (null while transitioning or unbound), so
+  /// [ping] and [connectedUser] never track a discarded candidate session.
+  void setForegroundSession(MonitorShellSession? session) {
+    _hasForegroundOwner = true;
+    _foregroundSession = session;
+  }
+
+  /// The OS account name reported by the bound Monitor PTY (or the latest live
+  /// session when no foreground owner is attached), if any.
+  String? get connectedUser => _hasForegroundOwner
+      ? _foregroundSession?.connectedUser
+      : _lastOpenedSession?.connectedUser ??
+            _sessions.firstOrNull?.connectedUser;
 
   @override
   bool get isClosed => _closed;
 
-  /// A PTY is one stream. A command written into it would land in the user's
-  /// shell rather than run beside it, so everything built on a second channel
-  /// — tmux, snippets that probe first, the AI helper — must not be offered.
+  /// A PTY is one stream and does not support arbitrary `execute(command)`
+  /// side channels over `/terminal/ws`. Short tmux discovery runs over
+  /// `/api/v1/exec` via [runExec], and `-CC` attaches via [openTmuxControl].
   @override
   bool get supportsExec => false;
 
-  @override
-  bool get supportsTmux => false;
+  /// Runs a short command over the agent's `/api/v1/exec` endpoint.
+  ///
+  /// Enforces [timeout] on the returned future rather than as Dio's
+  /// `receiveTimeout`, so a slow remote command (e.g. a 5s probe against a slow
+  /// `.bashrc`) times out cleanly without evicting the server's healthy shared
+  /// Monitor connection pool.
+  Future<PersistentShellCommandResult> runExec(
+    String command, {
+    Duration? timeout,
+  }) {
+    final holder = _execHolder ??= RouteMonitorHolder(
+      (cancel) => RouteDialService.acquireMonitor(
+        _spi,
+        graph: _routeGraph,
+        preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
+        onlyNodeId: _onlyNodeId,
+        cancel: cancel,
+      ),
+    );
+    return _runExecOnHolder(
+      holder,
+      command,
+      timeout: timeout,
+      onLease: (lease) {
+        _preferredNodeId ??= lease.route.nodeId;
+      },
+    );
+  }
 
-  @override
-  Future<ShellSession> openShell({
-    required int width,
-    required int height,
-    Map<String, String>? environment,
+  /// Creates a per-discovery [TmuxSession] whose commands (`find`,
+  /// `list-sessions`, `list-windows`) stay pinned to the first Monitor node
+  /// that answers, and exposes that [nodeId] so a subsequent [openTmuxControl]
+  /// attach targets the exact agent that listed the session `$id`.
+  ({TmuxSession session, String? Function() nodeId}) createTmuxDiscovery() {
+    String? pinnedNodeId = _onlyNodeId;
+    final holder = RouteMonitorHolder(
+      (cancel) => RouteDialService.acquireMonitor(
+        _spi,
+        graph: _routeGraph,
+        preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
+        onlyNodeId: pinnedNodeId,
+        cancel: cancel,
+      ),
+    );
+    Future<PersistentShellCommandResult> run(
+      String command, {
+      Duration? timeout,
+    }) => _runExecOnHolder(
+      holder,
+      command,
+      timeout: timeout,
+      onLease: (lease) {
+        pinnedNodeId ??= lease.route.nodeId;
+        _preferredNodeId ??= lease.route.nodeId;
+      },
+    );
+    return (
+      session: TmuxSession.runner(run, onDispose: () async => holder.release()),
+      nodeId: () => pinnedNodeId,
+    );
+  }
+
+  Future<PersistentShellCommandResult> _runExecOnHolder(
+    RouteMonitorHolder holder,
+    String command, {
+    Duration? timeout,
+    void Function(RouteMonitorLease lease)? onLease,
   }) async {
     if (_closed) {
       throw const MonitorHttpErr(
@@ -78,22 +166,140 @@ class MonitorShellBackend implements ShellBackend {
         message: 'Monitor terminal backend is closed',
       );
     }
-    _session?.close();
+    final future = holder.run(
+      (client) => client.exec(command),
+      onLease: onLease,
+    );
+    final out = timeout == null
+        ? await future
+        : await future.timeout(
+            timeout,
+            onTimeout: () {
+              // Suppress late completion errors if the caller stopped waiting.
+              unawaited(future.then((_) {}, onError: (_) {}));
+              throw TimeoutException('Monitor command timed out', timeout);
+            },
+          );
+    if (out.timedOut) {
+      throw TimeoutException(
+        'Monitor command timed out',
+        timeout,
+      );
+    }
+    if (out.truncated) {
+      throw const MonitorHttpErr(
+        type: MonitorHttpErrType.invalidResponse,
+        message: 'Monitor command output was truncated',
+      );
+    }
+    final output = [
+      out.stdout.trimRight(),
+      out.stderr.trim(),
+    ].where((part) => part.isNotEmpty).join('\n');
+    return PersistentShellCommandResult(
+      output: output,
+      exitCode: out.exitCode,
+    );
+  }
+
+  /// Opens a `tmux -CC` control-mode PTY on the agent.
+  ///
+  /// Exactly one of [sessionId] (attach existing `$id`) or [newSessionName]
+  /// (create or attach by name) must be provided. When attaching an existing
+  /// [sessionId], pass [onlyNodeId] from the discovery that listed it so
+  /// failover cannot attach to an unrelated host's session.
+  Future<MonitorShellSession> openTmuxControl({
+    required int width,
+    required int height,
+    String? sessionId,
+    int? windowIndex,
+    String? newSessionName,
+    String? onlyNodeId,
+    void Function()? onGapTruncated,
+  }) {
+    final Map<String, dynamic> target;
+    if (sessionId != null) {
+      target = {
+        'kind': 'tmux',
+        'session': sessionId,
+        'control': true,
+        'window': ?windowIndex,
+      };
+    } else if (newSessionName != null) {
+      target = {
+        'kind': 'tmux_new',
+        'name': newSessionName,
+        'control': true,
+      };
+    } else {
+      throw ArgumentError(
+        'Either sessionId or newSessionName must be provided',
+      );
+    }
+    return _openSession(
+      width: width,
+      height: height,
+      target: target,
+      controlMode: true,
+      onlyNodeId: sessionId != null ? (_onlyNodeId ?? onlyNodeId) : null,
+      onGapTruncated: onGapTruncated,
+    );
+  }
+
+  @override
+  Future<ShellSession> openShell({
+    required int width,
+    required int height,
+    Map<String, String>? environment,
+  }) => _openSession(width: width, height: height);
+
+  Future<MonitorShellSession> _openSession({
+    required int width,
+    required int height,
+    Map<String, dynamic>? target,
+    bool controlMode = false,
+    String? onlyNodeId,
+    void Function()? onGapTruncated,
+  }) async {
+    if (_closed) {
+      throw const MonitorHttpErr(
+        type: MonitorHttpErrType.net,
+        message: 'Monitor terminal backend is closed',
+      );
+    }
     final session = MonitorShellSession._route(
       _spi,
-      preferNodeId: _preferNodeId,
-      onlyNodeId: _onlyNodeId,
+      preferNodeId: () => _preferredNodeId ?? _preferNodeId?.call(),
+      onlyNodeId: onlyNodeId ?? _onlyNodeId,
       routeGraph: _routeGraph,
       cols: width,
       rows: height,
+      target: target,
+      controlMode: controlMode,
+      onGapTruncated: onGapTruncated,
     );
-    _session = session;
+    session.onUserChanged = () {
+      if (_foregroundSession == null || identical(_foregroundSession, session)) {
+        onUserChanged?.call();
+      }
+    };
+    _sessions.add(session);
+    unawaited(session.done.whenComplete(() => _sessions.remove(session)));
     try {
       await session._start();
     } catch (_) {
-      if (identical(_session, session)) _session = null;
+      _sessions.remove(session);
       rethrow;
     }
+    if (_closed) {
+      session.close();
+      throw const MonitorHttpErr(
+        type: MonitorHttpErrType.net,
+        message: 'Monitor terminal backend is closed',
+      );
+    }
+    _preferredNodeId ??= session._pinnedNodeId;
+    _lastOpenedSession = session;
     return session;
   }
 
@@ -113,8 +319,10 @@ class MonitorShellBackend implements ShellBackend {
   /// report is one it cannot recover from.
   @override
   Future<void> ping() async {
-    final session = _session;
     if (_closed) throw StateError('Monitor terminal backend is closed');
+    final session = _hasForegroundOwner
+        ? _foregroundSession
+        : _lastOpenedSession;
     if (session != null && session._finished) {
       throw StateError('Monitor terminal session has ended');
     }
@@ -123,8 +331,15 @@ class MonitorShellBackend implements ShellBackend {
   @override
   void close() {
     _closed = true;
-    _session?.close();
-    _session = null;
+    onUserChanged = null;
+    for (final session in [..._sessions]) {
+      session.close();
+    }
+    _sessions.clear();
+    _foregroundSession = null;
+    _lastOpenedSession = null;
+    _execHolder?.release();
+    _execHolder = null;
   }
 }
 
@@ -137,6 +352,9 @@ class MonitorShellSession implements ShellSession {
     RouteGraph? routeGraph,
     required this._cols,
     required this._rows,
+    this._target,
+    this._controlMode = false,
+    this.onGapTruncated,
   }) : _pinnedNodeId = onlyNodeId {
     _routeGraph = routeGraph;
     _holder = RouteMonitorHolder(
@@ -166,8 +384,25 @@ class MonitorShellSession implements ShellSession {
   late final RouteMonitorHolder _holder;
   String? _pinnedNodeId;
   RouteGraph? _routeGraph;
+  final Map<String, dynamic>? _target;
+  final bool _controlMode;
 
-  final _output = StreamController<Uint8List>.broadcast();
+  /// Fired when a control-mode (`tmux -CC`) session encounters `gap_truncated`
+  /// and is closed before any truncated bytes can corrupt `-CC` framing.
+  void Function()? onGapTruncated;
+
+  /// Fired when the agent reports or updates the shell's OS username in `ready`.
+  void Function()? onUserChanged;
+
+  String? _user;
+
+  /// The OS account name this shell runs as, reported in `ready` by newer agents.
+  String? get connectedUser => _user;
+
+  // Single-subscription so bytes arriving right after `ready` (such as tmux's
+  // initial `-CC` DCS handshake and `%begin`/`%end` block) are buffered until
+  // the consumer subscribes rather than dropped by an unlistened broadcast.
+  final _output = StreamController<Uint8List>();
   final _done = Completer<void>();
 
   WebSocket? _socket;
@@ -188,7 +423,14 @@ class MonitorShellSession implements ShellSession {
   int _rows;
 
   bool _finished = false;
+  bool _shouldReconnectOnEnd = false;
   Completer<void>? _ready;
+
+  /// Whether the hosting terminal page should attempt automatic reconnect /
+  /// tmux reattach after this session ends (`session_gone` after idle reap or
+  /// agent restart, or `gap_truncated` in `tmux -CC` control mode). False for
+  /// normal shell exit, explicit [close], and `superseded`.
+  bool get shouldReconnectOnEnd => _shouldReconnectOnEnd;
 
   @override
   Stream<Uint8List> get stdout => _output.stream;
@@ -283,6 +525,7 @@ class MonitorShellSession implements ShellSession {
               // sending a name here would suggest otherwise
               'user': '',
               'auth': {'kind': 'local'},
+              'target': ?_target,
               'cols': _cols,
               'rows': _rows,
               'term': _term,
@@ -328,6 +571,11 @@ class MonitorShellSession implements ShellSession {
         // assigned rather than added to: after a truncated replay it moves
         // forward past output nobody will ever see.
         _rendered = (msg['since'] as num?)?.toInt() ?? 0;
+        final readyUser = msg['user'] as String?;
+        if (readyUser != null && readyUser.isNotEmpty && readyUser != _user) {
+          _user = readyUser;
+          onUserChanged?.call();
+        }
         _attempt = 0;
         _ready?.complete();
         _ready = null;
@@ -351,29 +599,66 @@ class MonitorShellSession implements ShellSession {
     final message = msg['message'] as String? ?? 'Terminal error';
 
     switch (code) {
-      // Not a failure: the session is fine, only the scrollback fell behind.
-      // The screen is reset because what is on it is now a mix of output from
-      // either side of a gap.
+      // Not a failure for plain PTYs: the session is fine, only the scrollback
+      // fell behind, so reset the screen. In `tmux -CC` control mode, dropped
+      // bytes can break `%begin`/`%end` framing and desync the command queue,
+      // so tear down this `-CC` attachment cleanly before any truncated bytes
+      // arrive and let the reconnect coordinator reattach to the surviving
+      // tmux session.
       case 'gap_truncated':
-        if (!_output.isClosed) _output.add(Uint8List.fromList(_reset));
+        if (_controlMode) {
+          _send({'type': 'close'});
+          _watchdog?.cancel();
+          _watchdog = null;
+          unawaited(_socketSub?.cancel());
+          _socketSub = null;
+          unawaited(_socket?.close());
+          _socket = null;
+          onGapTruncated?.call();
+          _finish(shouldReconnect: true);
+        } else if (!_output.isClosed) {
+          _output.add(Uint8List.fromList(_reset));
+        }
+      // The agent stopped forwarding live output because this socket's queue
+      // fell behind and expects a reconnect to replay from `_rendered`.
+      case 'output_lagged':
+        unawaited(_socket?.close());
+        _onDisconnect();
       // Another connection took the session over. Reconnecting would take it
       // straight back and the two would trade it forever.
       case 'superseded':
+        _fail(message, errorType: MonitorHttpErrType.unknown);
+      // The PTY handle expired (idle reap or agent restart): the user did not
+      // exit the shell, and a tmux session on the server may still be alive.
       case 'session_gone':
-        _fail(message);
+        _fail(
+          message,
+          errorType: MonitorHttpErrType.net,
+          shouldReconnect: true,
+        );
+      case 'forbidden':
+        _fail(message, errorType: MonitorHttpErrType.notGranted);
       default:
-        _fail(message);
+        _fail(message, errorType: MonitorHttpErrType.unknown);
     }
   }
 
   /// Writes a message into the terminal itself before ending. There is no
   /// other place a user would see it — the page only learns that [done]
   /// completed.
-  void _fail(String message) {
-    if (!_output.isClosed) {
+  void _fail(
+    String message, {
+    MonitorHttpErrType errorType = MonitorHttpErrType.net,
+    bool shouldReconnect = false,
+  }) {
+    if (!_controlMode && !_output.isClosed) {
       _output.add(Uint8List.fromList(utf8.encode('\r\n$message\r\n')));
     }
-    _finish();
+    _finish(
+      readyError: message,
+      readyErrorType: errorType,
+      shouldReconnect: shouldReconnect,
+    );
   }
 
   void _onDisconnect() {
@@ -472,18 +757,25 @@ class MonitorShellSession implements ShellSession {
     _finish();
   }
 
-  void _finish() {
+  void _finish({
+    String? readyError,
+    MonitorHttpErrType readyErrorType = MonitorHttpErrType.net,
+    bool shouldReconnect = false,
+  }) {
     if (_finished) return;
     _finished = true;
+    _shouldReconnectOnEnd = shouldReconnect;
+    onGapTruncated = null;
+    onUserChanged = null;
     _retry?.cancel();
     _watchdog?.cancel();
     unawaited(_socketSub?.cancel());
     unawaited(_socket?.close());
     _socket = null;
     _ready?.completeError(
-      const MonitorHttpErr(
-        type: MonitorHttpErrType.net,
-        message: 'The monitor terminal ended before it was ready',
+      MonitorHttpErr(
+        type: readyErrorType,
+        message: readyError ?? 'The monitor terminal ended before it was ready',
       ),
     );
     _ready = null;

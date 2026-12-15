@@ -58,6 +58,9 @@ pub const FEATURES: &[&str] = &[
     // `iperf` — an older agent ignores the unknown `target` field and would
     // open a plain host shell.
     "tmux",
+    // Control-mode (`-CC`) attach and optional window targeting on the
+    // terminal's `tmux` / `tmux_new` targets for the app's native tmux UI.
+    "tmux_control",
     "benchmark",
     "system_users",
     "snippets",

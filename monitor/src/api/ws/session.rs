@@ -152,6 +152,10 @@ pub struct Session {
     /// The machine account the shell runs as (the agent's own), for the audit
     /// log.
     pub user: String,
+    /// The OS account reported to terminal clients in `ready.user`, omitted
+    /// when unknown (such as container exec shells running under the
+    /// container's own account).
+    pub shell_user: Option<String>,
     /// What runs in it, as the audit log says it (`shell`, `container <id>`,
     /// `tmux <name>`): listed by `GET /live`.
     pub what: String,
@@ -180,6 +184,7 @@ impl Session {
         let session = Self {
             since: 0,
             user: user.into(),
+            shell_user: None,
             what: "shell".into(),
             remote_ip: None,
             opened_at: chrono::Utc::now().to_rfc3339(),

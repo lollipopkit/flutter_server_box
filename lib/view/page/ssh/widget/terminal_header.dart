@@ -102,7 +102,7 @@ TerminalTitleSignals resolveTerminalTitleSignals(
     oscTitle: oscTitle,
     fallbackShellPath: fallbackShellPath,
   );
-  final userName = session?.connectedSshUser ?? fallbackUser;
+  final userName = session?.connectedUser ?? fallbackUser;
   return (
     workingDir: workingDir,
     userName: userName,

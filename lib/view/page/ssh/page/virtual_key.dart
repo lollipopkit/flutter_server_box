@@ -182,6 +182,13 @@ extension _VirtualKey on SSHPageState {
               server?.agentAccess,
               activeTransport: server?.activeTransport,
             ));
+    final supportsTmux = resolveTerminalTmuxSupport(
+      backend: _sess.backend,
+      spi: spi,
+      shellUsesAgent: shellUsesAgent,
+      bypassMosh: _sess.bypassMosh,
+      agentCapabilities: server?.agentCapabilities,
+    );
     final virtKeys = Stores.setting.virtualKeys()
         .where((key) => !disabled.contains(key.name))
         .toList();
@@ -190,6 +197,7 @@ extension _VirtualKey on SSHPageState {
         (key) => !key.worksOn(
           widget.args.source,
           shellUsesAgent: shellUsesAgent,
+          supportsTmux: supportsTmux,
           connectedSshUser: _sess.connectedSshUser,
         ),
       ),
