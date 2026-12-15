@@ -885,7 +885,7 @@ final class CommandNodeDialer implements NodeDialer {
   }
 }
 
-/// Opens a `CloudflareNode` hop on this device via native `sbm_cloudflare` (vendored from `flarepass`, #2130).
+/// Opens a `CloudflareNode` hop on this device via native `sbm_cloudflare` (#2130).
 ///
 /// Interactive dials (`context.unattended == null`) prompt via browser sign-in
 /// when Access requires authentication and cache the resulting token locally on

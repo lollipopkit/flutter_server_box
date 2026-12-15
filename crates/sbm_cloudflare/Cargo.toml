@@ -3,7 +3,7 @@ name = "sbm_cloudflare"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "Cloudflare Access / Tunnel client vendored from rock2z/flarepass for ServerBox"
+description = "ServerBox Cloudflare Access / Tunnel client: Access app discovery, browser login, and WebSocket tunnel stream"
 
 [dependencies]
 base64 = "0.23"

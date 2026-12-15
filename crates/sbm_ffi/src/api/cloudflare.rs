@@ -1,5 +1,5 @@
 //! Flutter Rust Bridge bindings for native Cloudflare Access SSH tunneling
-//! powered by `sbm_cloudflare` (vendored from `flarepass`).
+//! powered by `sbm_cloudflare`.
 //!
 //! Exposes Access application discovery, cancellable browser login sessions,
 //! JWT expiry inspection, and an opaque async WebSocket tunnel stream handle
@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sbm_cloudflare::{App, Auth, Client, Error as FlareError, Login, TunnelStream};
+use sbm_cloudflare::{App, Auth, Client, Error as CloudflareClientError, Login, TunnelStream};
 use flutter_rust_bridge::frb;
 use tokio::io::{split, AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::{Mutex, Notify};
@@ -47,29 +47,29 @@ pub enum CloudflareBridgeError {
     Closed,
 }
 
-impl From<FlareError> for CloudflareBridgeError {
-    fn from(err: FlareError) -> Self {
+impl From<CloudflareClientError> for CloudflareBridgeError {
+    fn from(err: CloudflareClientError) -> Self {
         match err {
-            FlareError::LoginRequired => Self::LoginRequired,
-            FlareError::Denied => Self::Denied {
+            CloudflareClientError::LoginRequired => Self::LoginRequired,
+            CloudflareClientError::Denied => Self::Denied {
                 message: err.to_string(),
             },
-            FlareError::Upgrade(status) => Self::Upgrade {
+            CloudflareClientError::Upgrade(status) => Self::Upgrade {
                 status,
                 message: err.to_string(),
             },
-            FlareError::LoginTimeout => Self::LoginTimeout,
-            FlareError::Transfer(status) => Self::Transfer {
+            CloudflareClientError::LoginTimeout => Self::LoginTimeout,
+            CloudflareClientError::Transfer(status) => Self::Transfer {
                 status,
                 message: err.to_string(),
             },
-            FlareError::LoginResponse(_) => Self::LoginResponse {
+            CloudflareClientError::LoginResponse(_) => Self::LoginResponse {
                 message: err.to_string(),
             },
-            FlareError::Metadata(_) => Self::Metadata {
+            CloudflareClientError::Metadata(_) => Self::Metadata {
                 message: err.to_string(),
             },
-            FlareError::Url(_) => Self::InvalidUrl {
+            CloudflareClientError::Url(_) => Self::InvalidUrl {
                 message: err.to_string(),
             },
             other => Self::Transport {
@@ -298,8 +298,8 @@ impl CloudflareTunnelSession {
         } else {
             timeout_ms
         }));
-        let flare_auth = Auth::from(auth);
-        let stream = tokio::time::timeout(timeout, client.connect(&url, &flare_auth))
+        let client_auth = Auth::from(auth);
+        let stream = tokio::time::timeout(timeout, client.connect(&url, &client_auth))
             .await
             .map_err(|_| CloudflareBridgeError::Transport {
                 message: format!("timed out connecting to Cloudflare tunnel '{host}'"),
@@ -427,37 +427,37 @@ mod tests {
     }
 
     #[test]
-    fn bridge_error_maps_flarepass_variants() {
+    fn bridge_error_maps_client_error_variants() {
         assert_eq!(
-            CloudflareBridgeError::from(FlareError::LoginRequired),
+            CloudflareBridgeError::from(CloudflareClientError::LoginRequired),
             CloudflareBridgeError::LoginRequired
         );
         assert!(matches!(
-            CloudflareBridgeError::from(FlareError::Denied),
+            CloudflareBridgeError::from(CloudflareClientError::Denied),
             CloudflareBridgeError::Denied { .. }
         ));
         assert!(matches!(
-            CloudflareBridgeError::from(FlareError::Upgrade(502)),
+            CloudflareBridgeError::from(CloudflareClientError::Upgrade(502)),
             CloudflareBridgeError::Upgrade { status: 502, .. }
         ));
         assert_eq!(
-            CloudflareBridgeError::from(FlareError::LoginTimeout),
+            CloudflareBridgeError::from(CloudflareClientError::LoginTimeout),
             CloudflareBridgeError::LoginTimeout
         );
         assert!(matches!(
-            CloudflareBridgeError::from(FlareError::Transfer(503)),
+            CloudflareBridgeError::from(CloudflareClientError::Transfer(503)),
             CloudflareBridgeError::Transfer { status: 503, .. }
         ));
         assert!(matches!(
-            CloudflareBridgeError::from(FlareError::LoginResponse("bad")),
+            CloudflareBridgeError::from(CloudflareClientError::LoginResponse("bad")),
             CloudflareBridgeError::LoginResponse { .. }
         ));
         assert!(matches!(
-            CloudflareBridgeError::from(FlareError::Metadata("bad")),
+            CloudflareBridgeError::from(CloudflareClientError::Metadata("bad")),
             CloudflareBridgeError::Metadata { .. }
         ));
         assert!(matches!(
-            CloudflareBridgeError::from(FlareError::Url("bad")),
+            CloudflareBridgeError::from(CloudflareClientError::Url("bad")),
             CloudflareBridgeError::InvalidUrl { .. }
         ));
     }

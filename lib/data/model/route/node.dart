@@ -948,7 +948,7 @@ final class CommandNode extends Node {
   String toString() => 'CommandNode($id)';
 }
 
-/// Native Cloudflare Access / Tunnel hop on this device (`sbm_cloudflare`, vendored from `flarepass`, #2130).
+/// Native Cloudflare Access / Tunnel hop on this device (`sbm_cloudflare`, #2130).
 ///
 /// [hostname] optionally overrides the carried SSH node's host when connecting
 /// to Cloudflare's edge. [serviceTokenId] and [serviceTokenSecret] are optional

@@ -1,7 +1,6 @@
 //! Connect to services behind a Cloudflare Tunnel without running `cloudflared`.
 //!
-//! Vendored from `rock2z/flarepass` under the Apache-2.0 license; see
-//! `LICENSE` and `NOTICE`.
+//! Licensed under the Apache-2.0 license; see `LICENSE` and `NOTICE`.
 //!
 //! This is the client half of `cloudflared access`: finding the Access
 //! application in front of a hostname, signing a person in through their
