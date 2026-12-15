@@ -5,9 +5,11 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:dio/dio.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_catalog.dart';
 import 'package:server_box/core/plugin/plugin_dev_server.dart';
@@ -16,6 +18,7 @@ import 'package:server_box/core/plugin/plugin_kv.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/plugin/plugin_web_preview.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugin_store.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
@@ -1526,6 +1529,206 @@ void main() {
         svc2.dispose();
       },
     );
+
+    test('mapMonitorScheduleReply translates Monitor HTTP statuses accurately', () {
+      final okList = PluginService.mapMonitorScheduleReply(
+        const MonitorPluginScheduleResponse(
+          statusCode: 200,
+          schedules: [
+            {
+              'taskId': 'scrub',
+              'every': 'weekly',
+              'atTime': '03:00',
+              'day': 6,
+              'lastRun': null,
+              'lastError': null,
+            },
+          ],
+        ),
+      );
+      expect(okList, isA<ffi.PluginHostReply_Text>());
+      expect(
+        jsonDecode((okList as ffi.PluginHostReply_Text).value),
+        hasLength(1),
+      );
+
+      final okRun = PluginService.mapMonitorScheduleReply(
+        const MonitorPluginScheduleResponse(statusCode: 202),
+        unitReply: true,
+      );
+      expect(okRun, isA<ffi.PluginHostReply_Unit>());
+
+      expect(
+        PluginService.mapMonitorScheduleReply(
+          const MonitorPluginScheduleResponse(
+            statusCode: 400,
+            error: 'invalidArgument',
+            message: 'invalidSchedule',
+          ),
+        ),
+        isA<ffi.PluginHostReply_InvalidArgument>().having(
+          (r) => r.detail,
+          'detail',
+          'invalidSchedule',
+        ),
+      );
+
+      expect(
+        PluginService.mapMonitorScheduleReply(
+          const MonitorPluginScheduleResponse(
+            statusCode: 403,
+            error: 'permissionDenied',
+            message: 'background',
+          ),
+        ),
+        isA<ffi.PluginHostReply_PermissionDenied>().having(
+          (r) => r.detail,
+          'detail',
+          'background',
+        ),
+      );
+
+      expect(
+        PluginService.mapMonitorScheduleReply(
+          const MonitorPluginScheduleResponse(statusCode: 404),
+        ),
+        isA<ffi.PluginHostReply_Unavailable>().having(
+          (r) => r.detail,
+          'detail',
+          'schedulesNotSupported',
+        ),
+      );
+
+      expect(
+        PluginService.mapMonitorScheduleReply(
+          const MonitorPluginScheduleResponse(
+            statusCode: 409,
+            error: 'failedPrecondition',
+            message: 'unsupportedOs',
+          ),
+        ),
+        isA<ffi.PluginHostReply_FailedPrecondition>().having(
+          (r) => r.detail,
+          'detail',
+          'unsupportedOs',
+        ),
+      );
+
+      expect(
+        PluginService.mapMonitorScheduleReply(
+          const MonitorPluginScheduleResponse(
+            statusCode: 503,
+            error: 'unavailable',
+            message: 'taskAlreadyRunning',
+          ),
+        ),
+        isA<ffi.PluginHostReply_Unavailable>().having(
+          (r) => r.detail,
+          'detail',
+          'taskAlreadyRunning',
+        ),
+      );
+
+      expect(
+        PluginService.mapMonitorScheduleReply(
+          const MonitorPluginScheduleResponse(statusCode: 499),
+        ),
+        isA<ffi.PluginHostReply_Unavailable>().having(
+          (r) => r.detail,
+          'detail',
+          'cancelled',
+        ),
+      );
+
+      expect(
+        PluginService.mapMonitorScheduleReply(
+          const MonitorPluginScheduleResponse(
+            statusCode: 504,
+            error: 'deadlineExceeded',
+            message: 'timedOut',
+          ),
+        ),
+        isA<ffi.PluginHostReply_Unavailable>().having(
+          (r) => r.detail,
+          'detail',
+          'timedOut',
+        ),
+      );
+    });
+
+    test('parseScheduleResponse rejects malformed 2xx payloads', () {
+      Response<dynamic> makeResp(int status, dynamic data) => Response<dynamic>(
+        requestOptions: RequestOptions(path: '/api/v1/apps/lk.storage/schedules'),
+        statusCode: status,
+        data: data,
+      );
+
+      // HTML or non-object 200 throws invalidResponse.
+      expect(
+        () => MonitorHttpClient.parseScheduleResponse(
+          makeResp(200, '<html>ok</html>'),
+          expectSchedules: true,
+        ),
+        throwsA(
+          isA<MonitorHttpErr>().having(
+            (e) => e.type,
+            'type',
+            MonitorHttpErrType.invalidResponse,
+          ),
+        ),
+      );
+
+      // Missing `schedules` key on GET/PUT throws invalidResponse.
+      expect(
+        () => MonitorHttpClient.parseScheduleResponse(
+          makeResp(200, {'ok': true}),
+          expectSchedules: true,
+        ),
+        throwsA(
+          isA<MonitorHttpErr>().having(
+            (e) => e.type,
+            'type',
+            MonitorHttpErrType.invalidResponse,
+          ),
+        ),
+      );
+
+      // Non-map item in `schedules` throws invalidResponse.
+      expect(
+        () => MonitorHttpClient.parseScheduleResponse(
+          makeResp(200, {'schedules': ['not-a-map']}),
+          expectSchedules: true,
+        ),
+        throwsA(
+          isA<MonitorHttpErr>().having(
+            (e) => e.type,
+            'type',
+            MonitorHttpErrType.invalidResponse,
+          ),
+        ),
+      );
+
+      // POST .../run requires `started == true`.
+      expect(
+        () => MonitorHttpClient.parseScheduleResponse(
+          makeResp(202, {'started': false}),
+          expectSchedules: false,
+        ),
+        throwsA(
+          isA<MonitorHttpErr>().having(
+            (e) => e.type,
+            'type',
+            MonitorHttpErrType.invalidResponse,
+          ),
+        ),
+      );
+
+      final validRun = MonitorHttpClient.parseScheduleResponse(
+        makeResp(202, {'started': true}),
+        expectSchedules: false,
+      );
+      expect(validRun.isOk, isTrue);
+    });
   });
 }
 

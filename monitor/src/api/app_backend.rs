@@ -507,3 +507,102 @@ pub async fn metrics_series(
         "points": points,
     })))
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetScheduleBody {
+    task_id: String,
+    #[serde(default)]
+    every: Option<String>,
+    #[serde(default)]
+    at_time: String,
+    #[serde(default)]
+    day: u8,
+}
+
+async fn require_background_app(state: &AppState, id: &str) -> Result<(), HttpResponse> {
+    let (_, permissions) = match approved(state, id).await {
+        Ok(Some(v)) => v,
+        Ok(None) => return Err(refusal(404, "notFound", "")),
+        Err(e) => return Err(super::respond::internal(&e)),
+    };
+    if !permissions.iter().any(|p| p == "background") {
+        return Err(refusal(403, "permissionDenied", "background"));
+    }
+    Ok(())
+}
+
+fn app_err_response(e: sbm_app_runtime::runtime::AppError) -> HttpResponse {
+    let (status, r) = failure(Failure::App(e));
+    refusal(status, &r.error, r.message)
+}
+
+/// `GET /api/v1/apps/{id}/schedules`: lists persisted background task schedules
+/// for an approved plugin holding the `background` permission.
+pub async fn list_schedules(
+    req: HttpRequest,
+    id: web::types::Path<String>,
+    state: Arc<AppState>,
+) -> Result<HttpResponse, WebError> {
+    require!(authz::acting_caller(&req, &state).await);
+    require!(require_background_app(&state, &id).await);
+    match crate::apps::background::list_schedules(&state.db, &id).await {
+        Ok(schedules) => Ok(HttpResponse::Ok().json(&json!({ "schedules": schedules }))),
+        Err(e) => Ok(app_err_response(e)),
+    }
+}
+
+/// `PUT /api/v1/apps/{id}/schedules`: creates, updates, or disables a plugin
+/// background task schedule on this Monitor.
+pub async fn set_schedule(
+    req: HttpRequest,
+    id: web::types::Path<String>,
+    body: Json<SetScheduleBody, Max<4096>>,
+    state: Arc<AppState>,
+) -> Result<HttpResponse, WebError> {
+    require!(authz::acting_caller(&req, &state).await);
+    require!(require_background_app(&state, &id).await);
+    let body = body.into_inner();
+    match crate::apps::background::set_schedule(
+        &state,
+        &id,
+        &body.task_id,
+        body.every.as_deref(),
+        &body.at_time,
+        body.day,
+    )
+    .await
+    {
+        Ok(schedules) => {
+            record(
+                &req,
+                &state,
+                format!(
+                    "app schedule {} {} {}",
+                    id.as_str(),
+                    body.task_id,
+                    body.every.as_deref().unwrap_or("off")
+                ),
+            )
+            .await;
+            Ok(HttpResponse::Ok().json(&json!({ "schedules": schedules })))
+        }
+        Err(e) => Ok(app_err_response(e)),
+    }
+}
+
+/// `POST /api/v1/apps/{id}/schedules/{task_id}/run`: triggers a declared
+/// background task asynchronously on this Monitor in unattended mode.
+pub async fn run_schedule_now(
+    req: HttpRequest,
+    path: web::types::Path<(String, String)>,
+    state: Arc<AppState>,
+) -> Result<HttpResponse, WebError> {
+    require!(authz::acting_caller(&req, &state).await);
+    let (id, task_id) = path.into_inner();
+    require!(require_background_app(&state, &id).await);
+    match crate::apps::background::run_task_now_with_ip(&state, &id, &task_id, peer_ip(&req)).await {
+        Ok(()) => Ok(HttpResponse::Accepted().json(&json!({ "started": true }))),
+        Err(e) => Ok(app_err_response(e)),
+    }
+}

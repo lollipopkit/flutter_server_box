@@ -1918,7 +1918,7 @@ extension PluginHostCallPatterns on PluginHostCall {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PluginHostCall_Log value)?  log,TResult Function( PluginHostCall_Exec value)?  exec,TResult Function( PluginHostCall_ExecRoot value)?  execRoot,TResult Function( PluginHostCall_JobLine value)?  jobLine,TResult Function( PluginHostCall_JobRun value)?  jobRun,TResult Function( PluginHostCall_JobRunRoot value)?  jobRunRoot,TResult Function( PluginHostCall_Status value)?  status,TResult Function( PluginHostCall_KvGet value)?  kvGet,TResult Function( PluginHostCall_KvSet value)?  kvSet,TResult Function( PluginHostCall_KvRemove value)?  kvRemove,TResult Function( PluginHostCall_HttpFetch value)?  httpFetch,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PluginHostCall_Log value)?  log,TResult Function( PluginHostCall_Exec value)?  exec,TResult Function( PluginHostCall_ExecRoot value)?  execRoot,TResult Function( PluginHostCall_JobLine value)?  jobLine,TResult Function( PluginHostCall_JobRun value)?  jobRun,TResult Function( PluginHostCall_JobRunRoot value)?  jobRunRoot,TResult Function( PluginHostCall_Status value)?  status,TResult Function( PluginHostCall_KvGet value)?  kvGet,TResult Function( PluginHostCall_KvSet value)?  kvSet,TResult Function( PluginHostCall_KvRemove value)?  kvRemove,TResult Function( PluginHostCall_HttpFetch value)?  httpFetch,TResult Function( PluginHostCall_ScheduleList value)?  scheduleList,TResult Function( PluginHostCall_ScheduleSet value)?  scheduleSet,TResult Function( PluginHostCall_ScheduleRunNow value)?  scheduleRunNow,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case PluginHostCall_Log() when log != null:
@@ -1932,7 +1932,10 @@ return status(_that);case PluginHostCall_KvGet() when kvGet != null:
 return kvGet(_that);case PluginHostCall_KvSet() when kvSet != null:
 return kvSet(_that);case PluginHostCall_KvRemove() when kvRemove != null:
 return kvRemove(_that);case PluginHostCall_HttpFetch() when httpFetch != null:
-return httpFetch(_that);case _:
+return httpFetch(_that);case PluginHostCall_ScheduleList() when scheduleList != null:
+return scheduleList(_that);case PluginHostCall_ScheduleSet() when scheduleSet != null:
+return scheduleSet(_that);case PluginHostCall_ScheduleRunNow() when scheduleRunNow != null:
+return scheduleRunNow(_that);case _:
   return orElse();
 
 }
@@ -1950,7 +1953,7 @@ return httpFetch(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PluginHostCall_Log value)  log,required TResult Function( PluginHostCall_Exec value)  exec,required TResult Function( PluginHostCall_ExecRoot value)  execRoot,required TResult Function( PluginHostCall_JobLine value)  jobLine,required TResult Function( PluginHostCall_JobRun value)  jobRun,required TResult Function( PluginHostCall_JobRunRoot value)  jobRunRoot,required TResult Function( PluginHostCall_Status value)  status,required TResult Function( PluginHostCall_KvGet value)  kvGet,required TResult Function( PluginHostCall_KvSet value)  kvSet,required TResult Function( PluginHostCall_KvRemove value)  kvRemove,required TResult Function( PluginHostCall_HttpFetch value)  httpFetch,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PluginHostCall_Log value)  log,required TResult Function( PluginHostCall_Exec value)  exec,required TResult Function( PluginHostCall_ExecRoot value)  execRoot,required TResult Function( PluginHostCall_JobLine value)  jobLine,required TResult Function( PluginHostCall_JobRun value)  jobRun,required TResult Function( PluginHostCall_JobRunRoot value)  jobRunRoot,required TResult Function( PluginHostCall_Status value)  status,required TResult Function( PluginHostCall_KvGet value)  kvGet,required TResult Function( PluginHostCall_KvSet value)  kvSet,required TResult Function( PluginHostCall_KvRemove value)  kvRemove,required TResult Function( PluginHostCall_HttpFetch value)  httpFetch,required TResult Function( PluginHostCall_ScheduleList value)  scheduleList,required TResult Function( PluginHostCall_ScheduleSet value)  scheduleSet,required TResult Function( PluginHostCall_ScheduleRunNow value)  scheduleRunNow,}){
 final _that = this;
 switch (_that) {
 case PluginHostCall_Log():
@@ -1964,7 +1967,10 @@ return status(_that);case PluginHostCall_KvGet():
 return kvGet(_that);case PluginHostCall_KvSet():
 return kvSet(_that);case PluginHostCall_KvRemove():
 return kvRemove(_that);case PluginHostCall_HttpFetch():
-return httpFetch(_that);}
+return httpFetch(_that);case PluginHostCall_ScheduleList():
+return scheduleList(_that);case PluginHostCall_ScheduleSet():
+return scheduleSet(_that);case PluginHostCall_ScheduleRunNow():
+return scheduleRunNow(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -1978,7 +1984,7 @@ return httpFetch(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PluginHostCall_Log value)?  log,TResult? Function( PluginHostCall_Exec value)?  exec,TResult? Function( PluginHostCall_ExecRoot value)?  execRoot,TResult? Function( PluginHostCall_JobLine value)?  jobLine,TResult? Function( PluginHostCall_JobRun value)?  jobRun,TResult? Function( PluginHostCall_JobRunRoot value)?  jobRunRoot,TResult? Function( PluginHostCall_Status value)?  status,TResult? Function( PluginHostCall_KvGet value)?  kvGet,TResult? Function( PluginHostCall_KvSet value)?  kvSet,TResult? Function( PluginHostCall_KvRemove value)?  kvRemove,TResult? Function( PluginHostCall_HttpFetch value)?  httpFetch,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PluginHostCall_Log value)?  log,TResult? Function( PluginHostCall_Exec value)?  exec,TResult? Function( PluginHostCall_ExecRoot value)?  execRoot,TResult? Function( PluginHostCall_JobLine value)?  jobLine,TResult? Function( PluginHostCall_JobRun value)?  jobRun,TResult? Function( PluginHostCall_JobRunRoot value)?  jobRunRoot,TResult? Function( PluginHostCall_Status value)?  status,TResult? Function( PluginHostCall_KvGet value)?  kvGet,TResult? Function( PluginHostCall_KvSet value)?  kvSet,TResult? Function( PluginHostCall_KvRemove value)?  kvRemove,TResult? Function( PluginHostCall_HttpFetch value)?  httpFetch,TResult? Function( PluginHostCall_ScheduleList value)?  scheduleList,TResult? Function( PluginHostCall_ScheduleSet value)?  scheduleSet,TResult? Function( PluginHostCall_ScheduleRunNow value)?  scheduleRunNow,}){
 final _that = this;
 switch (_that) {
 case PluginHostCall_Log() when log != null:
@@ -1992,7 +1998,10 @@ return status(_that);case PluginHostCall_KvGet() when kvGet != null:
 return kvGet(_that);case PluginHostCall_KvSet() when kvSet != null:
 return kvSet(_that);case PluginHostCall_KvRemove() when kvRemove != null:
 return kvRemove(_that);case PluginHostCall_HttpFetch() when httpFetch != null:
-return httpFetch(_that);case _:
+return httpFetch(_that);case PluginHostCall_ScheduleList() when scheduleList != null:
+return scheduleList(_that);case PluginHostCall_ScheduleSet() when scheduleSet != null:
+return scheduleSet(_that);case PluginHostCall_ScheduleRunNow() when scheduleRunNow != null:
+return scheduleRunNow(_that);case _:
   return null;
 
 }
@@ -2009,7 +2018,7 @@ return httpFetch(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( PluginLogLevel level,  String message)?  log,TResult Function( String script,  Uint8List? stdin)?  exec,TResult Function( String script)?  execRoot,TResult Function( String text)?  jobLine,TResult Function( String script)?  jobRun,TResult Function( String script)?  jobRunRoot,TResult Function()?  status,TResult Function( String key)?  kvGet,TResult Function( String key,  String value)?  kvSet,TResult Function( String key)?  kvRemove,TResult Function( String method,  String url,  List<(String, String,)> headers,  Uint8List? body,  int timeoutSecs)?  httpFetch,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( PluginLogLevel level,  String message)?  log,TResult Function( String script,  Uint8List? stdin)?  exec,TResult Function( String script)?  execRoot,TResult Function( String text)?  jobLine,TResult Function( String script)?  jobRun,TResult Function( String script)?  jobRunRoot,TResult Function()?  status,TResult Function( String key)?  kvGet,TResult Function( String key,  String value)?  kvSet,TResult Function( String key)?  kvRemove,TResult Function( String method,  String url,  List<(String, String,)> headers,  Uint8List? body,  int timeoutSecs)?  httpFetch,TResult Function()?  scheduleList,TResult Function( String taskId,  String? every,  String atTime,  int day)?  scheduleSet,TResult Function( String taskId)?  scheduleRunNow,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case PluginHostCall_Log() when log != null:
 return log(_that.level,_that.message);case PluginHostCall_Exec() when exec != null:
@@ -2022,7 +2031,10 @@ return status();case PluginHostCall_KvGet() when kvGet != null:
 return kvGet(_that.key);case PluginHostCall_KvSet() when kvSet != null:
 return kvSet(_that.key,_that.value);case PluginHostCall_KvRemove() when kvRemove != null:
 return kvRemove(_that.key);case PluginHostCall_HttpFetch() when httpFetch != null:
-return httpFetch(_that.method,_that.url,_that.headers,_that.body,_that.timeoutSecs);case _:
+return httpFetch(_that.method,_that.url,_that.headers,_that.body,_that.timeoutSecs);case PluginHostCall_ScheduleList() when scheduleList != null:
+return scheduleList();case PluginHostCall_ScheduleSet() when scheduleSet != null:
+return scheduleSet(_that.taskId,_that.every,_that.atTime,_that.day);case PluginHostCall_ScheduleRunNow() when scheduleRunNow != null:
+return scheduleRunNow(_that.taskId);case _:
   return orElse();
 
 }
@@ -2040,7 +2052,7 @@ return httpFetch(_that.method,_that.url,_that.headers,_that.body,_that.timeoutSe
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( PluginLogLevel level,  String message)  log,required TResult Function( String script,  Uint8List? stdin)  exec,required TResult Function( String script)  execRoot,required TResult Function( String text)  jobLine,required TResult Function( String script)  jobRun,required TResult Function( String script)  jobRunRoot,required TResult Function()  status,required TResult Function( String key)  kvGet,required TResult Function( String key,  String value)  kvSet,required TResult Function( String key)  kvRemove,required TResult Function( String method,  String url,  List<(String, String,)> headers,  Uint8List? body,  int timeoutSecs)  httpFetch,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( PluginLogLevel level,  String message)  log,required TResult Function( String script,  Uint8List? stdin)  exec,required TResult Function( String script)  execRoot,required TResult Function( String text)  jobLine,required TResult Function( String script)  jobRun,required TResult Function( String script)  jobRunRoot,required TResult Function()  status,required TResult Function( String key)  kvGet,required TResult Function( String key,  String value)  kvSet,required TResult Function( String key)  kvRemove,required TResult Function( String method,  String url,  List<(String, String,)> headers,  Uint8List? body,  int timeoutSecs)  httpFetch,required TResult Function()  scheduleList,required TResult Function( String taskId,  String? every,  String atTime,  int day)  scheduleSet,required TResult Function( String taskId)  scheduleRunNow,}) {final _that = this;
 switch (_that) {
 case PluginHostCall_Log():
 return log(_that.level,_that.message);case PluginHostCall_Exec():
@@ -2053,7 +2065,10 @@ return status();case PluginHostCall_KvGet():
 return kvGet(_that.key);case PluginHostCall_KvSet():
 return kvSet(_that.key,_that.value);case PluginHostCall_KvRemove():
 return kvRemove(_that.key);case PluginHostCall_HttpFetch():
-return httpFetch(_that.method,_that.url,_that.headers,_that.body,_that.timeoutSecs);}
+return httpFetch(_that.method,_that.url,_that.headers,_that.body,_that.timeoutSecs);case PluginHostCall_ScheduleList():
+return scheduleList();case PluginHostCall_ScheduleSet():
+return scheduleSet(_that.taskId,_that.every,_that.atTime,_that.day);case PluginHostCall_ScheduleRunNow():
+return scheduleRunNow(_that.taskId);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -2067,7 +2082,7 @@ return httpFetch(_that.method,_that.url,_that.headers,_that.body,_that.timeoutSe
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( PluginLogLevel level,  String message)?  log,TResult? Function( String script,  Uint8List? stdin)?  exec,TResult? Function( String script)?  execRoot,TResult? Function( String text)?  jobLine,TResult? Function( String script)?  jobRun,TResult? Function( String script)?  jobRunRoot,TResult? Function()?  status,TResult? Function( String key)?  kvGet,TResult? Function( String key,  String value)?  kvSet,TResult? Function( String key)?  kvRemove,TResult? Function( String method,  String url,  List<(String, String,)> headers,  Uint8List? body,  int timeoutSecs)?  httpFetch,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( PluginLogLevel level,  String message)?  log,TResult? Function( String script,  Uint8List? stdin)?  exec,TResult? Function( String script)?  execRoot,TResult? Function( String text)?  jobLine,TResult? Function( String script)?  jobRun,TResult? Function( String script)?  jobRunRoot,TResult? Function()?  status,TResult? Function( String key)?  kvGet,TResult? Function( String key,  String value)?  kvSet,TResult? Function( String key)?  kvRemove,TResult? Function( String method,  String url,  List<(String, String,)> headers,  Uint8List? body,  int timeoutSecs)?  httpFetch,TResult? Function()?  scheduleList,TResult? Function( String taskId,  String? every,  String atTime,  int day)?  scheduleSet,TResult? Function( String taskId)?  scheduleRunNow,}) {final _that = this;
 switch (_that) {
 case PluginHostCall_Log() when log != null:
 return log(_that.level,_that.message);case PluginHostCall_Exec() when exec != null:
@@ -2080,7 +2095,10 @@ return status();case PluginHostCall_KvGet() when kvGet != null:
 return kvGet(_that.key);case PluginHostCall_KvSet() when kvSet != null:
 return kvSet(_that.key,_that.value);case PluginHostCall_KvRemove() when kvRemove != null:
 return kvRemove(_that.key);case PluginHostCall_HttpFetch() when httpFetch != null:
-return httpFetch(_that.method,_that.url,_that.headers,_that.body,_that.timeoutSecs);case _:
+return httpFetch(_that.method,_that.url,_that.headers,_that.body,_that.timeoutSecs);case PluginHostCall_ScheduleList() when scheduleList != null:
+return scheduleList();case PluginHostCall_ScheduleSet() when scheduleSet != null:
+return scheduleSet(_that.taskId,_that.every,_that.atTime,_that.day);case PluginHostCall_ScheduleRunNow() when scheduleRunNow != null:
+return scheduleRunNow(_that.taskId);case _:
   return null;
 
 }
@@ -2821,6 +2839,180 @@ as int,
 }
 
 /// @nodoc
+
+
+class PluginHostCall_ScheduleList extends PluginHostCall {
+  const PluginHostCall_ScheduleList(): super._();
+  
+
+
+
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHostCall_ScheduleList);
+}
+
+
+@override
+int get hashCode => runtimeType.hashCode;
+
+@override
+String toString() {
+    return 'PluginHostCall.scheduleList()';
+}
+
+
+}
+
+
+
+
+/// @nodoc
+
+
+class PluginHostCall_ScheduleSet extends PluginHostCall {
+  const PluginHostCall_ScheduleSet({required this.taskId, this.every, required this.atTime, required this.day}): super._();
+  
+
+ final  String taskId;
+ final  String? every;
+ final  String atTime;
+ final  int day;
+
+/// Create a copy of PluginHostCall
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginHostCall_ScheduleSetCopyWith<PluginHostCall_ScheduleSet> get copyWith => _$PluginHostCall_ScheduleSetCopyWithImpl<PluginHostCall_ScheduleSet>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHostCall_ScheduleSet&&(identical(other.taskId, taskId) || other.taskId == taskId)&&(identical(other.every, every) || other.every == every)&&(identical(other.atTime, atTime) || other.atTime == atTime)&&(identical(other.day, day) || other.day == day));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,taskId,every,atTime,day);
+}
+
+@override
+String toString() {
+    return 'PluginHostCall.scheduleSet(taskId: $taskId, every: $every, atTime: $atTime, day: $day)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginHostCall_ScheduleSetCopyWith<$Res> implements $PluginHostCallCopyWith<$Res> {
+  factory $PluginHostCall_ScheduleSetCopyWith(PluginHostCall_ScheduleSet value, $Res Function(PluginHostCall_ScheduleSet) _then) = _$PluginHostCall_ScheduleSetCopyWithImpl;
+@useResult
+$Res call({
+ String taskId, String? every, String atTime, int day
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginHostCall_ScheduleSetCopyWithImpl<$Res>
+    implements $PluginHostCall_ScheduleSetCopyWith<$Res> {
+  _$PluginHostCall_ScheduleSetCopyWithImpl(this._self, this._then);
+
+  final PluginHostCall_ScheduleSet _self;
+  final $Res Function(PluginHostCall_ScheduleSet) _then;
+
+/// Create a copy of PluginHostCall
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? taskId = null,Object? every = freezed,Object? atTime = null,Object? day = null,}) {
+  return _then(PluginHostCall_ScheduleSet(
+taskId: null == taskId ? _self.taskId : taskId // ignore: cast_nullable_to_non_nullable
+as String,every: freezed == every ? _self.every : every // ignore: cast_nullable_to_non_nullable
+as String?,atTime: null == atTime ? _self.atTime : atTime // ignore: cast_nullable_to_non_nullable
+as String,day: null == day ? _self.day : day // ignore: cast_nullable_to_non_nullable
+as int,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginHostCall_ScheduleRunNow extends PluginHostCall {
+  const PluginHostCall_ScheduleRunNow({required this.taskId}): super._();
+  
+
+ final  String taskId;
+
+/// Create a copy of PluginHostCall
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginHostCall_ScheduleRunNowCopyWith<PluginHostCall_ScheduleRunNow> get copyWith => _$PluginHostCall_ScheduleRunNowCopyWithImpl<PluginHostCall_ScheduleRunNow>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHostCall_ScheduleRunNow&&(identical(other.taskId, taskId) || other.taskId == taskId));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,taskId);
+}
+
+@override
+String toString() {
+    return 'PluginHostCall.scheduleRunNow(taskId: $taskId)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginHostCall_ScheduleRunNowCopyWith<$Res> implements $PluginHostCallCopyWith<$Res> {
+  factory $PluginHostCall_ScheduleRunNowCopyWith(PluginHostCall_ScheduleRunNow value, $Res Function(PluginHostCall_ScheduleRunNow) _then) = _$PluginHostCall_ScheduleRunNowCopyWithImpl;
+@useResult
+$Res call({
+ String taskId
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginHostCall_ScheduleRunNowCopyWithImpl<$Res>
+    implements $PluginHostCall_ScheduleRunNowCopyWith<$Res> {
+  _$PluginHostCall_ScheduleRunNowCopyWithImpl(this._self, this._then);
+
+  final PluginHostCall_ScheduleRunNow _self;
+  final $Res Function(PluginHostCall_ScheduleRunNow) _then;
+
+/// Create a copy of PluginHostCall
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? taskId = null,}) {
+  return _then(PluginHostCall_ScheduleRunNow(
+taskId: null == taskId ? _self.taskId : taskId // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
 mixin _$PluginHostReply {
 
 
@@ -2864,7 +3056,7 @@ extension PluginHostReplyPatterns on PluginHostReply {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PluginHostReply_Unit value)?  unit,TResult Function( PluginHostReply_Exec value)?  exec,TResult Function( PluginHostReply_ExitCode value)?  exitCode,TResult Function( PluginHostReply_Text value)?  text,TResult Function( PluginHostReply_OptionalText value)?  optionalText,TResult Function( PluginHostReply_HttpResponse value)?  httpResponse,TResult Function( PluginHostReply_PermissionDenied value)?  permissionDenied,TResult Function( PluginHostReply_Unavailable value)?  unavailable,TResult Function( PluginHostReply_InvalidArgument value)?  invalidArgument,TResult Function( PluginHostReply_Internal value)?  internal,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PluginHostReply_Unit value)?  unit,TResult Function( PluginHostReply_Exec value)?  exec,TResult Function( PluginHostReply_ExitCode value)?  exitCode,TResult Function( PluginHostReply_Text value)?  text,TResult Function( PluginHostReply_OptionalText value)?  optionalText,TResult Function( PluginHostReply_HttpResponse value)?  httpResponse,TResult Function( PluginHostReply_PermissionDenied value)?  permissionDenied,TResult Function( PluginHostReply_FailedPrecondition value)?  failedPrecondition,TResult Function( PluginHostReply_Unavailable value)?  unavailable,TResult Function( PluginHostReply_InvalidArgument value)?  invalidArgument,TResult Function( PluginHostReply_Internal value)?  internal,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case PluginHostReply_Unit() when unit != null:
@@ -2874,7 +3066,8 @@ return exitCode(_that);case PluginHostReply_Text() when text != null:
 return text(_that);case PluginHostReply_OptionalText() when optionalText != null:
 return optionalText(_that);case PluginHostReply_HttpResponse() when httpResponse != null:
 return httpResponse(_that);case PluginHostReply_PermissionDenied() when permissionDenied != null:
-return permissionDenied(_that);case PluginHostReply_Unavailable() when unavailable != null:
+return permissionDenied(_that);case PluginHostReply_FailedPrecondition() when failedPrecondition != null:
+return failedPrecondition(_that);case PluginHostReply_Unavailable() when unavailable != null:
 return unavailable(_that);case PluginHostReply_InvalidArgument() when invalidArgument != null:
 return invalidArgument(_that);case PluginHostReply_Internal() when internal != null:
 return internal(_that);case _:
@@ -2895,7 +3088,7 @@ return internal(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PluginHostReply_Unit value)  unit,required TResult Function( PluginHostReply_Exec value)  exec,required TResult Function( PluginHostReply_ExitCode value)  exitCode,required TResult Function( PluginHostReply_Text value)  text,required TResult Function( PluginHostReply_OptionalText value)  optionalText,required TResult Function( PluginHostReply_HttpResponse value)  httpResponse,required TResult Function( PluginHostReply_PermissionDenied value)  permissionDenied,required TResult Function( PluginHostReply_Unavailable value)  unavailable,required TResult Function( PluginHostReply_InvalidArgument value)  invalidArgument,required TResult Function( PluginHostReply_Internal value)  internal,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PluginHostReply_Unit value)  unit,required TResult Function( PluginHostReply_Exec value)  exec,required TResult Function( PluginHostReply_ExitCode value)  exitCode,required TResult Function( PluginHostReply_Text value)  text,required TResult Function( PluginHostReply_OptionalText value)  optionalText,required TResult Function( PluginHostReply_HttpResponse value)  httpResponse,required TResult Function( PluginHostReply_PermissionDenied value)  permissionDenied,required TResult Function( PluginHostReply_FailedPrecondition value)  failedPrecondition,required TResult Function( PluginHostReply_Unavailable value)  unavailable,required TResult Function( PluginHostReply_InvalidArgument value)  invalidArgument,required TResult Function( PluginHostReply_Internal value)  internal,}){
 final _that = this;
 switch (_that) {
 case PluginHostReply_Unit():
@@ -2905,7 +3098,8 @@ return exitCode(_that);case PluginHostReply_Text():
 return text(_that);case PluginHostReply_OptionalText():
 return optionalText(_that);case PluginHostReply_HttpResponse():
 return httpResponse(_that);case PluginHostReply_PermissionDenied():
-return permissionDenied(_that);case PluginHostReply_Unavailable():
+return permissionDenied(_that);case PluginHostReply_FailedPrecondition():
+return failedPrecondition(_that);case PluginHostReply_Unavailable():
 return unavailable(_that);case PluginHostReply_InvalidArgument():
 return invalidArgument(_that);case PluginHostReply_Internal():
 return internal(_that);}
@@ -2922,7 +3116,7 @@ return internal(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PluginHostReply_Unit value)?  unit,TResult? Function( PluginHostReply_Exec value)?  exec,TResult? Function( PluginHostReply_ExitCode value)?  exitCode,TResult? Function( PluginHostReply_Text value)?  text,TResult? Function( PluginHostReply_OptionalText value)?  optionalText,TResult? Function( PluginHostReply_HttpResponse value)?  httpResponse,TResult? Function( PluginHostReply_PermissionDenied value)?  permissionDenied,TResult? Function( PluginHostReply_Unavailable value)?  unavailable,TResult? Function( PluginHostReply_InvalidArgument value)?  invalidArgument,TResult? Function( PluginHostReply_Internal value)?  internal,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PluginHostReply_Unit value)?  unit,TResult? Function( PluginHostReply_Exec value)?  exec,TResult? Function( PluginHostReply_ExitCode value)?  exitCode,TResult? Function( PluginHostReply_Text value)?  text,TResult? Function( PluginHostReply_OptionalText value)?  optionalText,TResult? Function( PluginHostReply_HttpResponse value)?  httpResponse,TResult? Function( PluginHostReply_PermissionDenied value)?  permissionDenied,TResult? Function( PluginHostReply_FailedPrecondition value)?  failedPrecondition,TResult? Function( PluginHostReply_Unavailable value)?  unavailable,TResult? Function( PluginHostReply_InvalidArgument value)?  invalidArgument,TResult? Function( PluginHostReply_Internal value)?  internal,}){
 final _that = this;
 switch (_that) {
 case PluginHostReply_Unit() when unit != null:
@@ -2932,7 +3126,8 @@ return exitCode(_that);case PluginHostReply_Text() when text != null:
 return text(_that);case PluginHostReply_OptionalText() when optionalText != null:
 return optionalText(_that);case PluginHostReply_HttpResponse() when httpResponse != null:
 return httpResponse(_that);case PluginHostReply_PermissionDenied() when permissionDenied != null:
-return permissionDenied(_that);case PluginHostReply_Unavailable() when unavailable != null:
+return permissionDenied(_that);case PluginHostReply_FailedPrecondition() when failedPrecondition != null:
+return failedPrecondition(_that);case PluginHostReply_Unavailable() when unavailable != null:
 return unavailable(_that);case PluginHostReply_InvalidArgument() when invalidArgument != null:
 return invalidArgument(_that);case PluginHostReply_Internal() when internal != null:
 return internal(_that);case _:
@@ -2952,7 +3147,7 @@ return internal(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  unit,TResult Function( int status,  Uint8List stdout,  Uint8List stderr)?  exec,TResult Function( int status)?  exitCode,TResult Function( String value)?  text,TResult Function( String? value)?  optionalText,TResult Function( int status,  Uint8List body)?  httpResponse,TResult Function( String detail)?  permissionDenied,TResult Function( String detail)?  unavailable,TResult Function( String detail)?  invalidArgument,TResult Function( String detail)?  internal,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  unit,TResult Function( int status,  Uint8List stdout,  Uint8List stderr)?  exec,TResult Function( int status)?  exitCode,TResult Function( String value)?  text,TResult Function( String? value)?  optionalText,TResult Function( int status,  Uint8List body)?  httpResponse,TResult Function( String detail)?  permissionDenied,TResult Function( String detail)?  failedPrecondition,TResult Function( String detail)?  unavailable,TResult Function( String detail)?  invalidArgument,TResult Function( String detail)?  internal,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case PluginHostReply_Unit() when unit != null:
 return unit();case PluginHostReply_Exec() when exec != null:
@@ -2961,7 +3156,8 @@ return exitCode(_that.status);case PluginHostReply_Text() when text != null:
 return text(_that.value);case PluginHostReply_OptionalText() when optionalText != null:
 return optionalText(_that.value);case PluginHostReply_HttpResponse() when httpResponse != null:
 return httpResponse(_that.status,_that.body);case PluginHostReply_PermissionDenied() when permissionDenied != null:
-return permissionDenied(_that.detail);case PluginHostReply_Unavailable() when unavailable != null:
+return permissionDenied(_that.detail);case PluginHostReply_FailedPrecondition() when failedPrecondition != null:
+return failedPrecondition(_that.detail);case PluginHostReply_Unavailable() when unavailable != null:
 return unavailable(_that.detail);case PluginHostReply_InvalidArgument() when invalidArgument != null:
 return invalidArgument(_that.detail);case PluginHostReply_Internal() when internal != null:
 return internal(_that.detail);case _:
@@ -2982,7 +3178,7 @@ return internal(_that.detail);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  unit,required TResult Function( int status,  Uint8List stdout,  Uint8List stderr)  exec,required TResult Function( int status)  exitCode,required TResult Function( String value)  text,required TResult Function( String? value)  optionalText,required TResult Function( int status,  Uint8List body)  httpResponse,required TResult Function( String detail)  permissionDenied,required TResult Function( String detail)  unavailable,required TResult Function( String detail)  invalidArgument,required TResult Function( String detail)  internal,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  unit,required TResult Function( int status,  Uint8List stdout,  Uint8List stderr)  exec,required TResult Function( int status)  exitCode,required TResult Function( String value)  text,required TResult Function( String? value)  optionalText,required TResult Function( int status,  Uint8List body)  httpResponse,required TResult Function( String detail)  permissionDenied,required TResult Function( String detail)  failedPrecondition,required TResult Function( String detail)  unavailable,required TResult Function( String detail)  invalidArgument,required TResult Function( String detail)  internal,}) {final _that = this;
 switch (_that) {
 case PluginHostReply_Unit():
 return unit();case PluginHostReply_Exec():
@@ -2991,7 +3187,8 @@ return exitCode(_that.status);case PluginHostReply_Text():
 return text(_that.value);case PluginHostReply_OptionalText():
 return optionalText(_that.value);case PluginHostReply_HttpResponse():
 return httpResponse(_that.status,_that.body);case PluginHostReply_PermissionDenied():
-return permissionDenied(_that.detail);case PluginHostReply_Unavailable():
+return permissionDenied(_that.detail);case PluginHostReply_FailedPrecondition():
+return failedPrecondition(_that.detail);case PluginHostReply_Unavailable():
 return unavailable(_that.detail);case PluginHostReply_InvalidArgument():
 return invalidArgument(_that.detail);case PluginHostReply_Internal():
 return internal(_that.detail);}
@@ -3008,7 +3205,7 @@ return internal(_that.detail);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  unit,TResult? Function( int status,  Uint8List stdout,  Uint8List stderr)?  exec,TResult? Function( int status)?  exitCode,TResult? Function( String value)?  text,TResult? Function( String? value)?  optionalText,TResult? Function( int status,  Uint8List body)?  httpResponse,TResult? Function( String detail)?  permissionDenied,TResult? Function( String detail)?  unavailable,TResult? Function( String detail)?  invalidArgument,TResult? Function( String detail)?  internal,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  unit,TResult? Function( int status,  Uint8List stdout,  Uint8List stderr)?  exec,TResult? Function( int status)?  exitCode,TResult? Function( String value)?  text,TResult? Function( String? value)?  optionalText,TResult? Function( int status,  Uint8List body)?  httpResponse,TResult? Function( String detail)?  permissionDenied,TResult? Function( String detail)?  failedPrecondition,TResult? Function( String detail)?  unavailable,TResult? Function( String detail)?  invalidArgument,TResult? Function( String detail)?  internal,}) {final _that = this;
 switch (_that) {
 case PluginHostReply_Unit() when unit != null:
 return unit();case PluginHostReply_Exec() when exec != null:
@@ -3017,7 +3214,8 @@ return exitCode(_that.status);case PluginHostReply_Text() when text != null:
 return text(_that.value);case PluginHostReply_OptionalText() when optionalText != null:
 return optionalText(_that.value);case PluginHostReply_HttpResponse() when httpResponse != null:
 return httpResponse(_that.status,_that.body);case PluginHostReply_PermissionDenied() when permissionDenied != null:
-return permissionDenied(_that.detail);case PluginHostReply_Unavailable() when unavailable != null:
+return permissionDenied(_that.detail);case PluginHostReply_FailedPrecondition() when failedPrecondition != null:
+return failedPrecondition(_that.detail);case PluginHostReply_Unavailable() when unavailable != null:
 return unavailable(_that.detail);case PluginHostReply_InvalidArgument() when invalidArgument != null:
 return invalidArgument(_that.detail);case PluginHostReply_Internal() when internal != null:
 return internal(_that.detail);case _:
@@ -3466,6 +3664,74 @@ class _$PluginHostReply_PermissionDeniedCopyWithImpl<$Res>
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') $Res call({Object? detail = null,}) {
   return _then(PluginHostReply_PermissionDenied(
+detail: null == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PluginHostReply_FailedPrecondition extends PluginHostReply {
+  const PluginHostReply_FailedPrecondition({required this.detail}): super._();
+  
+
+ final  String detail;
+
+/// Create a copy of PluginHostReply
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PluginHostReply_FailedPreconditionCopyWith<PluginHostReply_FailedPrecondition> get copyWith => _$PluginHostReply_FailedPreconditionCopyWithImpl<PluginHostReply_FailedPrecondition>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PluginHostReply_FailedPrecondition&&(identical(other.detail, detail) || other.detail == detail));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,detail);
+}
+
+@override
+String toString() {
+    return 'PluginHostReply.failedPrecondition(detail: $detail)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PluginHostReply_FailedPreconditionCopyWith<$Res> implements $PluginHostReplyCopyWith<$Res> {
+  factory $PluginHostReply_FailedPreconditionCopyWith(PluginHostReply_FailedPrecondition value, $Res Function(PluginHostReply_FailedPrecondition) _then) = _$PluginHostReply_FailedPreconditionCopyWithImpl;
+@useResult
+$Res call({
+ String detail
+});
+
+
+
+
+}
+/// @nodoc
+class _$PluginHostReply_FailedPreconditionCopyWithImpl<$Res>
+    implements $PluginHostReply_FailedPreconditionCopyWith<$Res> {
+  _$PluginHostReply_FailedPreconditionCopyWithImpl(this._self, this._then);
+
+  final PluginHostReply_FailedPrecondition _self;
+  final $Res Function(PluginHostReply_FailedPrecondition) _then;
+
+/// Create a copy of PluginHostReply
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? detail = null,}) {
+  return _then(PluginHostReply_FailedPrecondition(
 detail: null == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
 as String,
   ));

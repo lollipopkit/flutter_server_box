@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use flutter_rust_bridge::{frb, DartFnFuture};
+use sbm_app_runtime::background::TaskSchedule;
 use sbm_app_runtime::engine::shared_engine;
 use sbm_app_runtime::manager::{
     InvokeFailure, ManagerError, PackagePreview, PluginEvent, PluginManager, PluginSnapshot,
@@ -401,6 +402,16 @@ pub enum PluginHostCall {
         body: Option<Vec<u8>>,
         timeout_secs: u32,
     },
+    ScheduleList,
+    ScheduleSet {
+        task_id: String,
+        every: Option<String>,
+        at_time: String,
+        day: u8,
+    },
+    ScheduleRunNow {
+        task_id: String,
+    },
 }
 
 /// Typed reply returned by Dart for a [`PluginHostCall`].
@@ -413,6 +424,7 @@ pub enum PluginHostReply {
     OptionalText { value: Option<String> },
     HttpResponse { status: u16, body: Vec<u8> },
     PermissionDenied { detail: String },
+    FailedPrecondition { detail: String },
     Unavailable { detail: String },
     InvalidArgument { detail: String },
     Internal { detail: String },
@@ -445,6 +457,7 @@ struct DartHostBridge {
 fn reply_err(r: PluginHostReply) -> AppError {
     match r {
         PluginHostReply::PermissionDenied { detail } => AppError::PermissionDenied(detail),
+        PluginHostReply::FailedPrecondition { detail } => AppError::FailedPrecondition(detail),
         PluginHostReply::Unavailable { detail } => AppError::Unavailable(detail),
         PluginHostReply::InvalidArgument { detail } => AppError::InvalidArgument(detail),
         PluginHostReply::Internal { detail } => AppError::Internal(detail),
@@ -553,6 +566,42 @@ impl AppHost for DartHostBridge {
 
     async fn job_private_file(&self, _contents: Vec<u8>) -> Result<String, AppError> {
         Err(AppError::Unavailable("privateFileNotSupportedOnApp".into()))
+    }
+
+    async fn schedule_list(&self) -> Result<Vec<TaskSchedule>, AppError> {
+        match (self.callback)(PluginHostCall::ScheduleList).await {
+            PluginHostReply::Text { value } => serde_json::from_str(&value)
+                .map_err(|e| AppError::Internal(format!("invalid schedule payload: {e}"))),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn schedule_set(
+        &self,
+        task_id: String,
+        every: Option<String>,
+        at_time: String,
+        day: u8,
+    ) -> Result<Vec<TaskSchedule>, AppError> {
+        match (self.callback)(PluginHostCall::ScheduleSet {
+            task_id,
+            every,
+            at_time,
+            day,
+        })
+        .await
+        {
+            PluginHostReply::Text { value } => serde_json::from_str(&value)
+                .map_err(|e| AppError::Internal(format!("invalid schedule payload: {e}"))),
+            other => Err(reply_err(other)),
+        }
+    }
+
+    async fn schedule_run_now(&self, task_id: String) -> Result<(), AppError> {
+        match (self.callback)(PluginHostCall::ScheduleRunNow { task_id }).await {
+            PluginHostReply::Unit => Ok(()),
+            other => Err(reply_err(other)),
+        }
     }
 }
 

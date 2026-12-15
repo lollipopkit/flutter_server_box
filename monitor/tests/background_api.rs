@@ -47,7 +47,16 @@ async fn server_and_state() -> (TestServer, Arc<AppState>) {
                     )
                     .service(web::resource("/apps/{id}").route(web::delete().to(apps::remove)))
                     .service(web::resource("/apps/{id}/approval").route(web::put().to(apps::approve)))
-                    .service(web::resource("/apps/{id}/ui").route(web::post().to(app_backend::ui))),
+                    .service(web::resource("/apps/{id}/ui").route(web::post().to(app_backend::ui)))
+                    .service(
+                        web::resource("/apps/{id}/schedules")
+                            .route(web::get().to(app_backend::list_schedules))
+                            .route(web::put().to(app_backend::set_schedule)),
+                    )
+                    .service(
+                        web::resource("/apps/{id}/schedules/{task_id}/run")
+                            .route(web::post().to(app_backend::run_schedule_now)),
+                    ),
             ),
         )
     });
@@ -372,4 +381,116 @@ async fn migration_046_moves_legacy_storage_maintenance_rows() {
         migrated[0].last_run.as_deref(),
         Some("2026-10-11T03:00:00+00:00")
     );
+}
+
+#[ntex::test]
+async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
+    let (srv, state) = server_and_state().await;
+
+    // 1. Uninstalled app returns 404.
+    let (st, _) = api_call(&srv, Method::GET, "/api/v1/apps/lk.storage/schedules", None).await;
+    assert_eq!(st, 404);
+
+    // 2. Install & approve, then strip `background` permission -> 403 permissionDenied.
+    let _sha = install_and_approve_storage(&srv).await;
+    sqlx::query("UPDATE desk_app_package SET approved_permissions = '[\"process\",\"status\"]' WHERE app_id = 'lk.storage'")
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    let (st, body) = api_call(&srv, Method::GET, "/api/v1/apps/lk.storage/schedules", None).await;
+    assert_eq!(st, 403);
+    assert_eq!(body["error"], "permissionDenied");
+
+    // 3. Grant `background` (intentionally omitting `root` so even on a Linux
+    //    test host running as root, the spawned scrub task is refused at the
+    //    Wasmtime permission boundary and never executes host maintenance).
+    sqlx::query("UPDATE desk_app_package SET approved_permissions = '[\"process\",\"status\",\"metrics\",\"background\",\"notifications\"]' WHERE app_id = 'lk.storage'")
+        .execute(&state.db)
+        .await
+        .unwrap();
+
+    // Pre-populate a schedule row to test GET serialization regardless of host OS.
+    background::set_schedule_for_os(&state, "lk.storage", "scrub", Some("weekly"), "03:00", 6, "linux")
+        .await
+        .unwrap();
+    let (st, body) = api_call(&srv, Method::GET, "/api/v1/apps/lk.storage/schedules", None).await;
+    assert_eq!(st, 200, "GET schedules failed: {body}");
+    let schedules = body["schedules"].as_array().unwrap();
+    assert_eq!(schedules.len(), 1);
+    assert_eq!(schedules[0]["taskId"], "scrub");
+    assert_eq!(schedules[0]["every"], "weekly");
+    assert_eq!(schedules[0]["atTime"], "03:00");
+    assert_eq!(schedules[0]["day"], 6);
+
+    // 4. PUT invalid schedule -> 400.
+    let bad = serde_json::to_vec(&json!({
+        "taskId": "scrub",
+        "every": "weekly",
+        "atTime": "99:99",
+        "day": 6,
+    }))
+    .unwrap();
+    let (st, body) = api_call(
+        &srv,
+        Method::PUT,
+        "/api/v1/apps/lk.storage/schedules",
+        Some((bad, "application/json")),
+    )
+    .await;
+    assert_eq!(st, 400);
+    assert_eq!(body["error"], "invalidArgument");
+
+    // 5. PUT disable (`every: null`) works on every OS.
+    let disable = serde_json::to_vec(&json!({
+        "taskId": "scrub",
+        "every": null,
+        "atTime": "",
+        "day": 0,
+    }))
+    .unwrap();
+    let (st, body) = api_call(
+        &srv,
+        Method::PUT,
+        "/api/v1/apps/lk.storage/schedules",
+        Some((disable, "application/json")),
+    )
+    .await;
+    assert_eq!(st, 200, "disable failed: {body}");
+    assert_eq!(body["schedules"].as_array().unwrap().len(), 0);
+
+    let audit_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM access_log WHERE detail = 'app schedule lk.storage scrub off'",
+    )
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(audit_count, 1, "expected PUT disable to record an audit log entry");
+
+    // 6. POST unknown task_id returns 400 invalidTask.
+    let (st, body) = api_call(
+        &srv,
+        Method::POST,
+        "/api/v1/apps/lk.storage/schedules/nonexistent/run",
+        None,
+    )
+    .await;
+    assert_eq!(st, 400, "unknown task should fail with 400: {body}");
+    assert_eq!(body["message"], "invalidTask");
+
+    // 7. POST run on non-Linux returns 409 unsupportedOs; on Linux returns 202.
+    let (st, body) = api_call(
+        &srv,
+        Method::POST,
+        "/api/v1/apps/lk.storage/schedules/scrub/run",
+        None,
+    )
+    .await;
+    if cfg!(target_os = "linux") {
+        assert_eq!(st, 202, "run failed: {body}");
+        assert_eq!(body["started"], true);
+    } else {
+        assert_eq!(st, 409, "expected unsupportedOs on non-linux: {body}");
+        assert_eq!(body["message"], "unsupportedOs");
+    }
 }

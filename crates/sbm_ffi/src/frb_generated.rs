@@ -27,14 +27,14 @@
 
 // Section: imports
 
+use crate::api::mosh::*;
 use crate::api::bmc::*;
 use crate::api::agent_pipe::*;
-use crate::api::mosh::*;
-use crate::api::plugin::*;
-use crate::api::ssh_crypto::*;
 use crate::api::control_master::*;
-use crate::api::virt::*;
+use crate::api::ssh_crypto::*;
+use crate::api::plugin::*;
 use crate::api::remote_desktop::*;
+use crate::api::virt::*;
 use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
@@ -9312,6 +9312,14 @@ let mut var_headers = <Vec<(String,String,)>>::sse_decode(deserializer);
 let mut var_body = <Option<Vec<u8>>>::sse_decode(deserializer);
 let mut var_timeoutSecs = <u32>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostCall::HttpFetch{method: var_method, url: var_url, headers: var_headers, body: var_body, timeout_secs: var_timeoutSecs}; }
+11 => { return crate::api::plugin::PluginHostCall::ScheduleList; }
+12 => { let mut var_taskId = <String>::sse_decode(deserializer);
+let mut var_every = <Option<String>>::sse_decode(deserializer);
+let mut var_atTime = <String>::sse_decode(deserializer);
+let mut var_day = <u8>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostCall::ScheduleSet{task_id: var_taskId, every: var_every, at_time: var_atTime, day: var_day}; }
+13 => { let mut var_taskId = <String>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostCall::ScheduleRunNow{task_id: var_taskId}; }
  _ => { unimplemented!(""); }}}
                 }
                 
@@ -9335,10 +9343,12 @@ return crate::api::plugin::PluginHostReply::HttpResponse{status: var_status, bod
 6 => { let mut var_detail = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostReply::PermissionDenied{detail: var_detail}; }
 7 => { let mut var_detail = <String>::sse_decode(deserializer);
-return crate::api::plugin::PluginHostReply::Unavailable{detail: var_detail}; }
+return crate::api::plugin::PluginHostReply::FailedPrecondition{detail: var_detail}; }
 8 => { let mut var_detail = <String>::sse_decode(deserializer);
-return crate::api::plugin::PluginHostReply::InvalidArgument{detail: var_detail}; }
+return crate::api::plugin::PluginHostReply::Unavailable{detail: var_detail}; }
 9 => { let mut var_detail = <String>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostReply::InvalidArgument{detail: var_detail}; }
+10 => { let mut var_detail = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostReply::Internal{detail: var_detail}; }
  _ => { unimplemented!(""); }}}
                 }
@@ -14244,6 +14254,14 @@ url.into_into_dart().into_dart(),
 headers.into_into_dart().into_dart(),
 body.into_into_dart().into_dart(),
 timeout_secs.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostCall::ScheduleList => { [11.into_dart()].into_dart() }
+crate::api::plugin::PluginHostCall::ScheduleSet{task_id,every,at_time,day} => { [12.into_dart(),
+task_id.into_into_dart().into_dart(),
+every.into_into_dart().into_dart(),
+at_time.into_into_dart().into_dart(),
+day.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostCall::ScheduleRunNow{task_id} => { [13.into_dart(),
+task_id.into_into_dart().into_dart()].into_dart() }
  _ => { unimplemented!(""); }}
                 }
             }
@@ -14272,11 +14290,13 @@ status.into_into_dart().into_dart(),
 body.into_into_dart().into_dart()].into_dart() }
 crate::api::plugin::PluginHostReply::PermissionDenied{detail} => { [6.into_dart(),
 detail.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::Unavailable{detail} => { [7.into_dart(),
+crate::api::plugin::PluginHostReply::FailedPrecondition{detail} => { [7.into_dart(),
 detail.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::InvalidArgument{detail} => { [8.into_dart(),
+crate::api::plugin::PluginHostReply::Unavailable{detail} => { [8.into_dart(),
 detail.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::Internal{detail} => { [9.into_dart(),
+crate::api::plugin::PluginHostReply::InvalidArgument{detail} => { [9.into_dart(),
+detail.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostReply::Internal{detail} => { [10.into_dart(),
 detail.into_into_dart().into_dart()].into_dart() }
  _ => { unimplemented!(""); }}
                 }
@@ -19738,6 +19758,14 @@ crate::api::plugin::PluginHostCall::HttpFetch{method,url,headers,body,timeout_se
 <Option<Vec<u8>>>::sse_encode(body, serializer);
 <u32>::sse_encode(timeout_secs, serializer);
  }
+crate::api::plugin::PluginHostCall::ScheduleList => { <i32>::sse_encode(11, serializer);  }
+crate::api::plugin::PluginHostCall::ScheduleSet{task_id,every,at_time,day} => { <i32>::sse_encode(12, serializer); <String>::sse_encode(task_id, serializer);
+<Option<String>>::sse_encode(every, serializer);
+<String>::sse_encode(at_time, serializer);
+<u8>::sse_encode(day, serializer);
+ }
+crate::api::plugin::PluginHostCall::ScheduleRunNow{task_id} => { <i32>::sse_encode(13, serializer); <String>::sse_encode(task_id, serializer);
+ }
  _ => { unimplemented!(""); }}}
                 }
                 
@@ -19759,11 +19787,13 @@ crate::api::plugin::PluginHostReply::HttpResponse{status,body} => { <i32>::sse_e
  }
 crate::api::plugin::PluginHostReply::PermissionDenied{detail} => { <i32>::sse_encode(6, serializer); <String>::sse_encode(detail, serializer);
  }
-crate::api::plugin::PluginHostReply::Unavailable{detail} => { <i32>::sse_encode(7, serializer); <String>::sse_encode(detail, serializer);
+crate::api::plugin::PluginHostReply::FailedPrecondition{detail} => { <i32>::sse_encode(7, serializer); <String>::sse_encode(detail, serializer);
  }
-crate::api::plugin::PluginHostReply::InvalidArgument{detail} => { <i32>::sse_encode(8, serializer); <String>::sse_encode(detail, serializer);
+crate::api::plugin::PluginHostReply::Unavailable{detail} => { <i32>::sse_encode(8, serializer); <String>::sse_encode(detail, serializer);
  }
-crate::api::plugin::PluginHostReply::Internal{detail} => { <i32>::sse_encode(9, serializer); <String>::sse_encode(detail, serializer);
+crate::api::plugin::PluginHostReply::InvalidArgument{detail} => { <i32>::sse_encode(9, serializer); <String>::sse_encode(detail, serializer);
+ }
+crate::api::plugin::PluginHostReply::Internal{detail} => { <i32>::sse_encode(10, serializer); <String>::sse_encode(detail, serializer);
  }
  _ => { unimplemented!(""); }}}
                 }
@@ -21449,14 +21479,14 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
+use crate::api::mosh::*;
 use crate::api::bmc::*;
 use crate::api::agent_pipe::*;
-use crate::api::mosh::*;
-use crate::api::plugin::*;
-use crate::api::ssh_crypto::*;
 use crate::api::control_master::*;
-use crate::api::virt::*;
+use crate::api::ssh_crypto::*;
+use crate::api::plugin::*;
 use crate::api::remote_desktop::*;
+use crate::api::virt::*;
 use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
@@ -21660,14 +21690,14 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
+use crate::api::mosh::*;
 use crate::api::bmc::*;
 use crate::api::agent_pipe::*;
-use crate::api::mosh::*;
-use crate::api::plugin::*;
-use crate::api::ssh_crypto::*;
 use crate::api::control_master::*;
-use crate::api::virt::*;
+use crate::api::ssh_crypto::*;
+use crate::api::plugin::*;
 use crate::api::remote_desktop::*;
+use crate::api::virt::*;
 use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;

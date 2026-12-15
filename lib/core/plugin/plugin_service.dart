@@ -11,9 +11,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_kv.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/exec.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
@@ -1378,6 +1381,182 @@ final class PluginService {
         :final timeoutSecs,
       ):
         return _handleHttpFetch(method, url, headers, body, timeoutSecs);
+
+      case ffi.PluginHostCall_ScheduleList():
+        return _handleSchedule(
+          container,
+          serverId,
+          pluginId,
+          cancel: cancel,
+          run: (client, cancelToken) =>
+              client.pluginSchedules(pluginId, cancelToken: cancelToken),
+        );
+
+      case ffi.PluginHostCall_ScheduleSet(
+        :final taskId,
+        :final every,
+        :final atTime,
+        :final day,
+      ):
+        return _handleSchedule(
+          container,
+          serverId,
+          pluginId,
+          cancel: cancel,
+          run: (client, cancelToken) => client.setPluginSchedule(
+            pluginId,
+            taskId: taskId,
+            every: every,
+            atTime: atTime,
+            day: day,
+            cancelToken: cancelToken,
+          ),
+        );
+
+      case ffi.PluginHostCall_ScheduleRunNow(:final taskId):
+        return _handleSchedule(
+          container,
+          serverId,
+          pluginId,
+          cancel: cancel,
+          unitReply: true,
+          run: (client, cancelToken) => client.runPluginScheduleNow(
+            pluginId,
+            taskId,
+            cancelToken: cancelToken,
+          ),
+        );
+    }
+  }
+
+  /// Forwards `sbm:monitor/schedule` calls to a target `MonitorNode`'s persistent
+  /// scheduler API (`/api/v1/apps/{id}/schedules*`). Direct SSH targets and the
+  /// local device have no persistent background daemon and return
+  /// `Unavailable("schedulesNotSupported")`.
+  Future<ffi.PluginHostReply> _handleSchedule(
+    ProviderContainer container,
+    String? serverId,
+    String pluginId, {
+    required Future<MonitorPluginScheduleResponse> Function(
+      MonitorHttpClient client,
+      CancelToken cancelToken,
+    )
+    run,
+    PluginCancelHandle? cancel,
+    bool unitReply = false,
+  }) async {
+    if (cancel?.isCancelled ?? false) {
+      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+    }
+    if (serverId == null ||
+        serverId.isEmpty ||
+        serverId == LocalDevice.id) {
+      return const ffi.PluginHostReply.unavailable(
+        detail: 'schedulesNotSupported',
+      );
+    }
+    final spi = container.read(serversProvider).servers[serverId];
+    if (spi == null || SpiRouteQuery.enabledMonitorNodesOf(spi).isEmpty) {
+      return const ffi.PluginHostReply.unavailable(
+        detail: 'schedulesNotSupported',
+      );
+    }
+    final serverState = container.read(serverProvider(spi.id));
+    final preferNodeId =
+        serverState.effectiveTransport == ServerTransport.monitorHttp
+        ? serverState.activeRouteNodeId
+        : null;
+
+    DialCancel? dialCancel = DialCancel();
+    CancelToken? httpCancel = CancelToken();
+    var completed = false;
+    unawaited(
+      cancel?.onCancel.then((_) {
+        if (completed) return;
+        dialCancel?.cancel();
+        final token = httpCancel;
+        if (token != null && !token.isCancelled) {
+          token.cancel('cancelled');
+        }
+      }),
+    );
+    RouteMonitorLease? lease;
+    try {
+      lease = await RouteDialService.acquireMonitor(
+        spi,
+        preferNodeId: preferNodeId,
+        cancel: dialCancel,
+      );
+      if (cancel?.isCancelled ?? false) {
+        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+      }
+      final resp = await run(lease.client, httpCancel);
+      return mapMonitorScheduleReply(resp, unitReply: unitReply);
+    } on DialCancelledException {
+      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+    } on MonitorHttpErr catch (e) {
+      if (e.type == MonitorHttpErrType.cancelled) {
+        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+      }
+      if (RouteDialService.isMonitorTransportError(e)) {
+        lease?.invalidate();
+      }
+      if (e.type == MonitorHttpErrType.auth ||
+          e.type == MonitorHttpErrType.loginFailed ||
+          e.type == MonitorHttpErrType.forbidden ||
+          e.type == MonitorHttpErrType.notGranted) {
+        return ffi.PluginHostReply.permissionDenied(
+          detail: e.message ?? e.type.name,
+        );
+      }
+      return ffi.PluginHostReply.unavailable(detail: e.message ?? e.type.name);
+    } catch (e) {
+      if (RouteDialService.isMonitorTransportError(e)) {
+        lease?.invalidate();
+      }
+      return ffi.PluginHostReply.unavailable(detail: e.toString());
+    } finally {
+      completed = true;
+      dialCancel = null;
+      httpCancel = null;
+      lease?.release();
+    }
+  }
+
+  /// Maps Monitor's `/api/v1/apps/{id}/schedules*` HTTP response into the
+  /// corresponding [`ffi.PluginHostReply`], preserving structured error codes.
+  static ffi.PluginHostReply mapMonitorScheduleReply(
+    MonitorPluginScheduleResponse resp, {
+    bool unitReply = false,
+  }) {
+    if (resp.isOk) {
+      return unitReply
+          ? const ffi.PluginHostReply.unit()
+          : ffi.PluginHostReply.text(value: jsonEncode(resp.schedules));
+    }
+    final detail = (resp.message != null && resp.message!.isNotEmpty)
+        ? resp.message!
+        : (resp.error ?? 'http_${resp.statusCode}');
+    switch (resp.statusCode) {
+      case 400:
+        return ffi.PluginHostReply.invalidArgument(detail: detail);
+      case 403:
+        return ffi.PluginHostReply.permissionDenied(detail: detail);
+      case 404:
+        return const ffi.PluginHostReply.unavailable(
+          detail: 'schedulesNotSupported',
+        );
+      case 409:
+        return ffi.PluginHostReply.failedPrecondition(detail: detail);
+      case 499:
+        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+      case 429:
+      case 502:
+      case 503:
+      case 504:
+        return ffi.PluginHostReply.unavailable(detail: detail);
+      default:
+        return ffi.PluginHostReply.internal(detail: detail);
     }
   }
 

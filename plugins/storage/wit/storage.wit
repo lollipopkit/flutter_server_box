@@ -25,8 +25,9 @@ interface ui {
 
 world storage {
     include sbm:app/imports@0.1.0;
+    include sbm:monitor/imports@0.1.0;
     export api;
     export ui;
     export sbm:app/probes@0.1.0;
-    export sbm:app/background@0.1.0;
+    export sbm:monitor/background@0.1.0;
 }

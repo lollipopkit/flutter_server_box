@@ -30,8 +30,8 @@ use crate::value;
 
 pub mod wit {
     wasmtime::component::bindgen!({
-        path: "wit",
-        world: "sbm:app/imports",
+        path: ["wit", "wit-monitor"],
+        world: "sbm:monitor/host-imports",
         imports: { default: async },
         with: { "sbm:app/http.lines": super::HttpLines },
     });
@@ -490,13 +490,13 @@ pub trait AppHost: Send + Sync + 'static {
         Err(AppError::Unavailable("store".into()))
     }
 
-    // --- `sbm:app/notify` (structured host notifications; requires `notifications`) ---
+    // --- `sbm:monitor/notify` (structured Monitor notifications; requires `notifications`) ---
 
     async fn notify(&self, _notice: Notice) -> Result<(), AppError> {
         Err(AppError::Unavailable("notificationsNotSupported".into()))
     }
 
-    // --- `sbm:app/schedule` (host-managed task schedules; requires `background`) ---
+    // --- `sbm:monitor/schedule` (Monitor-managed task schedules; requires `background`) ---
 
     async fn schedule_list(&self) -> Result<Vec<TaskSchedule>, AppError> {
         Err(AppError::Unavailable("schedulesNotSupported".into()))
@@ -1010,13 +1010,13 @@ impl wit::sbm::app::store::Host for StoreState {
     }
 }
 
-impl wit::sbm::app::notify::Host for StoreState {
-    async fn send(&mut self, notice: wit::sbm::app::notify::Notice) -> Result<(), AppError> {
+impl wit::sbm::monitor::notify::Host for StoreState {
+    async fn send(&mut self, notice: wit::sbm::monitor::notify::Notice) -> Result<(), AppError> {
         self.require("notifications")?;
         let level = match notice.level {
-            wit::sbm::app::notify::Severity::Info => NoticeSeverity::Info,
-            wit::sbm::app::notify::Severity::Warning => NoticeSeverity::Warning,
-            wit::sbm::app::notify::Severity::Critical => NoticeSeverity::Critical,
+            wit::sbm::monitor::notify::Severity::Info => NoticeSeverity::Info,
+            wit::sbm::monitor::notify::Severity::Warning => NoticeSeverity::Warning,
+            wit::sbm::monitor::notify::Severity::Critical => NoticeSeverity::Critical,
         };
         let validated = validate_notice(Notice {
             key: notice.key,
@@ -1031,8 +1031,8 @@ impl wit::sbm::app::notify::Host for StoreState {
     }
 }
 
-fn to_wit_task_schedule(s: TaskSchedule) -> wit::sbm::app::schedule::TaskSchedule {
-    wit::sbm::app::schedule::TaskSchedule {
+fn to_wit_task_schedule(s: TaskSchedule) -> wit::sbm::monitor::schedule::TaskSchedule {
+    wit::sbm::monitor::schedule::TaskSchedule {
         task_id: s.task_id,
         every: s.every,
         at_time: s.at_time,
@@ -1042,8 +1042,8 @@ fn to_wit_task_schedule(s: TaskSchedule) -> wit::sbm::app::schedule::TaskSchedul
     }
 }
 
-impl wit::sbm::app::schedule::Host for StoreState {
-    async fn list_tasks(&mut self) -> Result<Vec<wit::sbm::app::schedule::TaskSchedule>, AppError> {
+impl wit::sbm::monitor::schedule::Host for StoreState {
+    async fn list_tasks(&mut self) -> Result<Vec<wit::sbm::monitor::schedule::TaskSchedule>, AppError> {
         self.require("background")?;
         let rows = self.host.schedule_list().await?;
         Ok(rows.into_iter().map(to_wit_task_schedule).collect())
@@ -1055,7 +1055,7 @@ impl wit::sbm::app::schedule::Host for StoreState {
         every: Option<String>,
         at_time: String,
         day: u8,
-    ) -> Result<Vec<wit::sbm::app::schedule::TaskSchedule>, AppError> {
+    ) -> Result<Vec<wit::sbm::monitor::schedule::TaskSchedule>, AppError> {
         self.require("background")?;
         validate_schedule_input(&task_id, every.as_deref(), &at_time, day)?;
         let rows = self.host.schedule_set(task_id, every, at_time, day).await?;
@@ -1241,7 +1241,8 @@ pub struct ComponentBackend {
 fn build_linker(engine: &Engine) -> Result<Linker<StoreState>, String> {
     let mut linker = Linker::new(engine);
     wasmtime_wasi::p2::add_to_linker_async(&mut linker).map_err(|e| format!("wasi linker: {e}"))?;
-    wit::Imports::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s).map_err(|e| format!("sbm:app linker: {e}"))?;
+    wit::HostImports::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)
+        .map_err(|e| format!("sbm host linker: {e}"))?;
     Ok(linker)
 }
 
@@ -1324,7 +1325,12 @@ impl ComponentBackend {
                 Some((_, "ui")) => ExportKind::Ui,
                 Some((_, "hooks")) => ExportKind::Hook,
                 Some(("sbm:app", "probes")) => ExportKind::Probe,
-                Some(("sbm:app", "background")) => ExportKind::Background,
+                Some(("sbm:app", "background")) => {
+                    return Err(format!(
+                        "unsupported legacy export `{name}`: migrate to `sbm:monitor/background@0.1.0`"
+                    ));
+                }
+                Some(("sbm:monitor", "background")) => ExportKind::Background,
                 _ => continue,
             };
             let ComponentItem::ComponentInstance(instance) = item.ty else {
@@ -1464,7 +1470,7 @@ impl ComponentBackend {
         Ok(())
     }
 
-    /// Whether the component exports `sbm:app/background` (`spec`, `run-watch`,
+    /// Whether the component exports `sbm:monitor/background` (`spec`, `run-watch`,
     /// `run-task`).
     pub fn has_background(&self) -> bool {
         self.methods

@@ -347,6 +347,15 @@ pub fn configure_api(cfg: &mut web::ServiceConfig<Agent>) {
                     .route(web::post().to(crate::api::app_backend::start_job)),
             )
             .service(web::resource("/apps/{id}/jobs/cancel").route(web::post().to(crate::api::app_backend::cancel_job)))
+            .service(
+                web::resource("/apps/{id}/schedules")
+                    .route(web::get().to(crate::api::app_backend::list_schedules))
+                    .route(web::put().to(crate::api::app_backend::set_schedule)),
+            )
+            .service(
+                web::resource("/apps/{id}/schedules/{task_id}/run")
+                    .route(web::post().to(crate::api::app_backend::run_schedule_now)),
+            )
             .service(web::resource("/apps/{id}/ui/{ticket}/{path}*").route(web::get().to(crate::api::apps::ui)))
             .service(
                 web::resource("/container-backups")

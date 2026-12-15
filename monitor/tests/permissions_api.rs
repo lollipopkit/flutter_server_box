@@ -437,6 +437,9 @@ async fn a_plaintext_link_only_reads() {
         (Method::POST, "/api/v1/lkc/sign-in", None),
         (Method::DELETE, "/api/v1/lkc/sign-in", None),
         (Method::PUT, "/api/v1/me/password", Some(json!({ "current_password": common::PASSWORD, "new_password": "a-new-password" }))),
+        (Method::GET, "/api/v1/apps/absent/schedules", None),
+        (Method::PUT, "/api/v1/apps/absent/schedules", Some(json!({ "taskId": "scrub", "every": null, "atTime": "", "day": 0 }))),
+        (Method::POST, "/api/v1/apps/absent/schedules/scrub/run", None),
     ];
     for (method, path, body) in cases {
         let resp = call_service(&app, request(method.clone(), path, body)).await;

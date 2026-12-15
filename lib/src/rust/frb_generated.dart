@@ -21277,6 +21277,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           body: dco_decode_opt_list_prim_u_8_strict(raw[4]),
           timeoutSecs: dco_decode_u_32(raw[5]),
         );
+      case 11:
+        return PluginHostCall_ScheduleList();
+      case 12:
+        return PluginHostCall_ScheduleSet(
+          taskId: dco_decode_String(raw[1]),
+          every: dco_decode_opt_String(raw[2]),
+          atTime: dco_decode_String(raw[3]),
+          day: dco_decode_u_8(raw[4]),
+        );
+      case 13:
+        return PluginHostCall_ScheduleRunNow(taskId: dco_decode_String(raw[1]));
       default:
         throw Exception("unreachable");
     }
@@ -21312,12 +21323,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           detail: dco_decode_String(raw[1]),
         );
       case 7:
-        return PluginHostReply_Unavailable(detail: dco_decode_String(raw[1]));
+        return PluginHostReply_FailedPrecondition(
+          detail: dco_decode_String(raw[1]),
+        );
       case 8:
+        return PluginHostReply_Unavailable(detail: dco_decode_String(raw[1]));
+      case 9:
         return PluginHostReply_InvalidArgument(
           detail: dco_decode_String(raw[1]),
         );
-      case 9:
+      case 10:
         return PluginHostReply_Internal(detail: dco_decode_String(raw[1]));
       default:
         throw Exception("unreachable");
@@ -29229,6 +29244,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           body: var_body,
           timeoutSecs: var_timeoutSecs,
         );
+      case 11:
+        return PluginHostCall_ScheduleList();
+      case 12:
+        var var_taskId = sse_decode_String(deserializer);
+        var var_every = sse_decode_opt_String(deserializer);
+        var var_atTime = sse_decode_String(deserializer);
+        var var_day = sse_decode_u_8(deserializer);
+        return PluginHostCall_ScheduleSet(
+          taskId: var_taskId,
+          every: var_every,
+          atTime: var_atTime,
+          day: var_day,
+        );
+      case 13:
+        var var_taskId = sse_decode_String(deserializer);
+        return PluginHostCall_ScheduleRunNow(taskId: var_taskId);
       default:
         throw UnimplementedError('');
     }
@@ -29269,11 +29300,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return PluginHostReply_PermissionDenied(detail: var_detail);
       case 7:
         var var_detail = sse_decode_String(deserializer);
-        return PluginHostReply_Unavailable(detail: var_detail);
+        return PluginHostReply_FailedPrecondition(detail: var_detail);
       case 8:
         var var_detail = sse_decode_String(deserializer);
-        return PluginHostReply_InvalidArgument(detail: var_detail);
+        return PluginHostReply_Unavailable(detail: var_detail);
       case 9:
+        var var_detail = sse_decode_String(deserializer);
+        return PluginHostReply_InvalidArgument(detail: var_detail);
+      case 10:
         var var_detail = sse_decode_String(deserializer);
         return PluginHostReply_Internal(detail: var_detail);
       default:
@@ -37203,6 +37237,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_list_record_string_string(headers, serializer);
         sse_encode_opt_list_prim_u_8_strict(body, serializer);
         sse_encode_u_32(timeoutSecs, serializer);
+      case PluginHostCall_ScheduleList():
+        sse_encode_i_32(11, serializer);
+      case PluginHostCall_ScheduleSet(
+        taskId: final taskId,
+        every: final every,
+        atTime: final atTime,
+        day: final day,
+      ):
+        sse_encode_i_32(12, serializer);
+        sse_encode_String(taskId, serializer);
+        sse_encode_opt_String(every, serializer);
+        sse_encode_String(atTime, serializer);
+        sse_encode_u_8(day, serializer);
+      case PluginHostCall_ScheduleRunNow(taskId: final taskId):
+        sse_encode_i_32(13, serializer);
+        sse_encode_String(taskId, serializer);
     }
   }
 
@@ -37240,14 +37290,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case PluginHostReply_PermissionDenied(detail: final detail):
         sse_encode_i_32(6, serializer);
         sse_encode_String(detail, serializer);
-      case PluginHostReply_Unavailable(detail: final detail):
+      case PluginHostReply_FailedPrecondition(detail: final detail):
         sse_encode_i_32(7, serializer);
         sse_encode_String(detail, serializer);
-      case PluginHostReply_InvalidArgument(detail: final detail):
+      case PluginHostReply_Unavailable(detail: final detail):
         sse_encode_i_32(8, serializer);
         sse_encode_String(detail, serializer);
-      case PluginHostReply_Internal(detail: final detail):
+      case PluginHostReply_InvalidArgument(detail: final detail):
         sse_encode_i_32(9, serializer);
+        sse_encode_String(detail, serializer);
+      case PluginHostReply_Internal(detail: final detail):
+        sse_encode_i_32(10, serializer);
         sse_encode_String(detail, serializer);
     }
   }

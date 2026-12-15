@@ -32,7 +32,7 @@ pub const MAX_NOTICE_PARAMS_BYTES: usize = 4_096;
 pub const DEFAULT_NOTICE_WINDOW: Duration = Duration::from_secs(600);
 pub const DEFAULT_NOTICE_MAX_PER_WINDOW: usize = 30;
 
-/// Severity of a structured notification dispatched via `sbm:app/notify`.
+/// Severity of a structured notification dispatched via `sbm:monitor/notify`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NoticeSeverity {
@@ -82,7 +82,7 @@ pub struct BackgroundSpec {
     pub tasks: Vec<TaskDef>,
 }
 
-/// Host-persisted calendar schedule row returned via `sbm:app/schedule`.
+/// Monitor-persisted calendar schedule row returned via `sbm:monitor/schedule`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskSchedule {
@@ -114,6 +114,7 @@ pub fn os_matches(declared: &[String], target_os: &str) -> bool {
 
 pub fn valid_identifier(id: &str) -> bool {
     !id.is_empty()
+        && !id.starts_with('.')
         && id.len() <= MAX_ID_BYTES
         && id
             .bytes()
@@ -254,7 +255,7 @@ pub fn validate_notice(notice: Notice) -> Result<Notice, AppError> {
     })
 }
 
-/// Validates schedule arguments passed to `sbm:app/schedule.set`.
+/// Validates schedule arguments passed to `sbm:monitor/schedule.set`.
 pub fn validate_schedule_input(
     task_id: &str,
     every: Option<&str>,
@@ -496,6 +497,11 @@ mod tests {
             tasks: vec![TaskDef { id: "../bad".into(), os: vec![], label: "x".into(), timeout_secs: 30 }],
         };
         assert!(validate_background_spec(&bad).is_err());
+
+        assert!(!valid_identifier("."));
+        assert!(!valid_identifier(".."));
+        assert!(!valid_identifier(".hidden"));
+        assert!(valid_identifier("smart.short-1_a"));
     }
 
     #[test]

@@ -3157,14 +3157,20 @@ mod wasm_entry {
 
     wit_bindgen::generate!({
         world: "lk:storage/storage@0.1.0",
-        path: ["../../crates/sbm_app_runtime/wit", "wit"],
+        path: [
+            "../../crates/sbm_app_runtime/wit",
+            "../../crates/sbm_app_runtime/wit-monitor",
+            "wit",
+        ],
         generate_all,
     });
 
     use exports::lk::storage::{api, ui};
-    use exports::sbm::app::{background, probes};
-    use sbm::app::{host, metrics, notify, schedule, store};
+    use exports::sbm::app::probes;
+    use exports::sbm::monitor::background;
+    use sbm::app::{host, metrics, store};
     use sbm::app::types::Error;
+    use sbm::monitor::{notify, schedule};
 
     const WATCH_BUCKET: &str = "watch";
     const ARRAYS_POOLS_STATE_KEY: &str = "arrays_pools_state";

@@ -11,7 +11,7 @@ part 'plugin.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `fan_out_and_parse`, `get_manager`, `invoke_inner`, `reply_err`, `run_local_probe_cmd`, `shared_metrics`, `slot_lock`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DartHostBridge`, `ProbeParseHost`, `RuntimeSlot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_get`, `kv_remove`, `kv_remove`, `kv_set`, `kv_set`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `status`, `status`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_get`, `kv_remove`, `kv_remove`, `kv_set`, `kv_set`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `schedule_list`, `schedule_run_now`, `schedule_set`, `status`, `status`
 
 /// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
 PluginCancelToken pluginCancelToken() =>
@@ -378,6 +378,15 @@ sealed class PluginHostCall with _$PluginHostCall {
     Uint8List? body,
     required int timeoutSecs,
   }) = PluginHostCall_HttpFetch;
+  const factory PluginHostCall.scheduleList() = PluginHostCall_ScheduleList;
+  const factory PluginHostCall.scheduleSet({
+    required String taskId,
+    String? every,
+    required String atTime,
+    required int day,
+  }) = PluginHostCall_ScheduleSet;
+  const factory PluginHostCall.scheduleRunNow({required String taskId}) =
+      PluginHostCall_ScheduleRunNow;
 }
 
 @freezed
@@ -402,6 +411,8 @@ sealed class PluginHostReply with _$PluginHostReply {
   }) = PluginHostReply_HttpResponse;
   const factory PluginHostReply.permissionDenied({required String detail}) =
       PluginHostReply_PermissionDenied;
+  const factory PluginHostReply.failedPrecondition({required String detail}) =
+      PluginHostReply_FailedPrecondition;
   const factory PluginHostReply.unavailable({required String detail}) =
       PluginHostReply_Unavailable;
   const factory PluginHostReply.invalidArgument({required String detail}) =

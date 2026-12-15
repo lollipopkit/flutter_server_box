@@ -117,7 +117,7 @@ pub struct Apps {
     pub watch_last_run: Mutex<HashMap<(String, String), Instant>>,
     /// In-flight guard preventing overlapping executions of the same watch or task.
     pub background_in_flight: Mutex<HashSet<(String, String)>>,
-    /// Sliding-window rate limiter for `sbm:app/notify`.
+    /// Sliding-window rate limiter for `sbm:monitor/notify`.
     pub notice_limiter: Mutex<sbm_app_runtime::background::NoticeRateLimiter>,
     /// Per-app monotonic epoch bumped on install/upgrade/remove/approval so
     /// in-flight probe/background runs never write orphan state.

@@ -1,14 +1,14 @@
 //! Unified background scheduler for Monitor-installed Wasm plugins (#2162).
 //!
 //! Drives two capabilities for approved plugins holding the `background`
-//! permission and exporting `sbm:app/background@0.1.0`:
+//! permission and exporting `sbm:monitor/background@0.1.0`:
 //! - **Scheduled tasks** (`plugin_task_schedule`): user-configured weekly or
 //!   monthly calendar maintenance runs (e.g. ZFS scrub, mdadm check, SMART
 //!   self-tests) with `last_run` / `last_error` tracking and unattended root
 //!   execution (`root` or `NOPASSWD` sudoers).
 //! - **Periodic watches** (`background.spec().watches`): interval-paced
 //!   background health checks with persistent plugin store state and
-//!   rate-limited Desk + push notification dispatch (`sbm:app/notify`).
+//!   rate-limited Desk + push notification dispatch (`sbm:monitor/notify`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -226,6 +226,20 @@ pub async fn run_task_now(
     app_id: &str,
     task_id: &str,
 ) -> Result<(), AppError> {
+    run_task_now_with_ip(state, app_id, task_id, None).await
+}
+
+/// Same as [`run_task_now`], attaching an optional HTTP caller [remote_ip] to
+/// the machine audit event.
+pub async fn run_task_now_with_ip(
+    state: &Arc<AppState>,
+    app_id: &str,
+    task_id: &str,
+    remote_ip: Option<String>,
+) -> Result<(), AppError> {
+    if !sbm_app_runtime::background::valid_identifier(task_id) {
+        return Err(AppError::InvalidArgument("invalidTask".into()));
+    }
     let ((backend, perms), spec, epoch) = load_approved_background(state, app_id)
         .await
         .ok_or_else(|| AppError::FailedPrecondition("backgroundNotSupported".into()))?;
@@ -248,19 +262,27 @@ pub async fn run_task_now(
     {
         return Err(AppError::Unavailable("taskAlreadyRunning".into()));
     }
+    let guard = InFlightGuard {
+        state: state.clone(),
+        key: flight_key,
+    };
     let Ok(permit) = state.apps.background_slots.clone().try_acquire_owned() else {
-        state.apps.background_in_flight.locked().remove(&flight_key);
         return Err(AppError::Unavailable("backgroundBusy".into()));
     };
 
-    Event::new(AuditKind::Machine, Action::Write, AuditOutcome::Ok)
-        .detail(format!("app background run {app_id} {task_id}"))
-        .record(&state.db)
-        .await;
-
     let cancel_rx = state.apps.background_cancel_rx(app_id);
     if state.apps.probe_app_epoch(app_id) != epoch {
-        state.apps.background_in_flight.locked().remove(&flight_key);
+        return Err(AppError::Cancelled);
+    }
+
+    let mut event = Event::new(AuditKind::Machine, Action::Write, AuditOutcome::Ok)
+        .detail(format!("app background run {app_id} {task_id}"));
+    if let Some(ip) = remote_ip {
+        event = event.remote_ip(Some(ip));
+    }
+    event.record(&state.db).await;
+
+    if state.apps.probe_app_epoch(app_id) != epoch {
         return Err(AppError::Cancelled);
     }
 
@@ -271,10 +293,7 @@ pub async fn run_task_now(
 
     tokio::spawn(async move {
         let _permit = permit;
-        let _guard = InFlightGuard {
-            state: state_c.clone(),
-            key: flight_key,
-        };
+        let _guard = guard;
         if state_c.apps.probe_app_epoch(&app_id_c) != epoch {
             return;
         }

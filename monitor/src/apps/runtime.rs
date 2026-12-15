@@ -177,7 +177,7 @@ impl Backend {
             .map_err(Failure::from)
     }
 
-    /// Whether the component exports `sbm:app/background` (`spec`, `run-watch`,
+    /// Whether the component exports `sbm:monitor/background` (`spec`, `run-watch`,
     /// `run-task`).
     pub fn has_background(&self) -> bool {
         self.inner.has_background()
