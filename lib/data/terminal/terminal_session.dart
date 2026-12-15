@@ -287,6 +287,15 @@ class TerminalSession {
     _ => null,
   };
 
+  /// Live username reported by the active [backend] (SSH/Mosh account or
+  /// Monitor agent OS user), for terminal title formatting.
+  String? get connectedUser =>
+      connectedSshUser ??
+      switch (_backend) {
+        MonitorShellBackend(:final connectedUser) => connectedUser,
+        _ => null,
+      };
+
   ShellSession? _foreground;
 
   /// Moves on with every [close], so a [connect] that was on its way does not
@@ -362,6 +371,7 @@ class TerminalSession {
   void adopt(
     SSHClient? client, {
     MonitorAccess? granted,
+    MonitorCapabilities? agentCapabilities,
     ServerTransport? activeTransport,
     required bool viaHop,
     String? activeRouteNodeId,
@@ -397,7 +407,11 @@ class TerminalSession {
       _ownsBackend = false;
       return;
     }
-    _backend = _grantedBackend(granted, activeTransport: activeTransport);
+    _backend = _grantedBackend(
+      granted,
+      agentCapabilities: agentCapabilities,
+      activeTransport: activeTransport,
+    );
     _ownsBackend = _backend != null;
   }
 
@@ -412,6 +426,7 @@ class TerminalSession {
   /// used when there is no page in front of this session.
   Future<ShellBackend> connect({
     MonitorAccess? granted,
+    MonitorCapabilities? agentCapabilities,
     ServerTransport? activeTransport,
     Set<ServerTransport> excludeTransports = const {},
     BuildContext? context,
@@ -520,11 +535,18 @@ class TerminalSession {
               }
               // The poller's grant stands in for a probe that failed only
               // where the agent is the server's sole way in.
+              final monitorOnly = !SpiRouteQuery.hasEnabledKind(
+                server,
+                NodeKind.ssh,
+              );
               final effectiveGrant =
-                  probeErr != null &&
-                      !SpiRouteQuery.hasEnabledKind(server, NodeKind.ssh)
+                  probeErr != null && monitorOnly
                   ? granted
                   : probe.access;
+              final effectiveCaps =
+                  probeErr != null && monitorOnly
+                  ? agentCapabilities
+                  : probe.caps;
               if (effectiveGrant?.ok == true) {
                 Diag.crumb(
                   SbDiag.terminal,
@@ -539,6 +561,11 @@ class TerminalSession {
                   server,
                   onlyNodeId: probe.nodeId,
                   routeGraph: probe.graph,
+                  supportsTmux:
+                      effectiveCaps?.features.contains(
+                        MonitorFeature.tmuxControl,
+                      ) ??
+                      false,
                 );
               }
               if (probe.err case final err?) throw err;
@@ -658,7 +685,13 @@ class TerminalSession {
   }
 
   Future<
-    ({MonitorAccess? access, String? nodeId, RouteGraph? graph, Object? err})
+    ({
+      MonitorAccess? access,
+      MonitorCapabilities? caps,
+      String? nodeId,
+      RouteGraph? graph,
+      Object? err,
+    })
   >
   _probeMonitorAccess(
     Spi server, {
@@ -673,9 +706,15 @@ class TerminalSession {
             cancel: dialCancel,
           );
       onCapabilities?.call(caps);
-      return (access: caps.access, nodeId: nodeId, graph: graph, err: null);
+      return (
+        access: caps.access,
+        caps: caps,
+        nodeId: nodeId,
+        graph: graph,
+        err: null,
+      );
     } catch (e) {
-      return (access: null, nodeId: null, graph: null, err: e);
+      return (access: null, caps: null, nodeId: null, graph: null, err: e);
     } finally {
       _dialCancels.remove(dialCancel);
     }
@@ -753,6 +792,7 @@ class TerminalSession {
   /// The agent's own shell, when [serverShellUsesAgent] says it is the one.
   ShellBackend? _grantedBackend(
     MonitorAccess? granted, {
+    MonitorCapabilities? agentCapabilities,
     ServerTransport? activeTransport,
   }) {
     final spi = this.spi;
@@ -761,7 +801,12 @@ class TerminalSession {
       return null;
     }
     if (!SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor)) return null;
-    return MonitorShellBackend.forServer(spi);
+    return MonitorShellBackend.forServer(
+      spi,
+      supportsTmux:
+          agentCapabilities?.features.contains(MonitorFeature.tmuxControl) ??
+          false,
+    );
   }
 
   // — Shells ————————————————————————————————————————————————————————
@@ -947,6 +992,15 @@ class TerminalSession {
     status.shell.processExited();
     _clearTitleSignals();
     _detachMoshCallbacks();
+    _detachMonitorCallbacks();
+    if (_backend case final MonitorShellBackend monitor) {
+      final raw = session is TmuxControlShellSession
+          ? session.underlyingSession
+          : session;
+      monitor
+        ..setForegroundSession(raw is MonitorShellSession ? raw : null)
+        ..onUserChanged = _handleMonitorUserChanged;
+    }
     if (session is TmuxControlShellSession) {
       session
         ..onPaneStatus = status.applyPane
@@ -1030,7 +1084,21 @@ class TerminalSession {
     if (session case final MoshShellSession mosh) {
       _syncMoshCursor(mosh);
     }
+    if (connectedUser != null) _titleMeta.bump();
     unawaited(_awaitDone(session));
+  }
+
+  void _handleMonitorUserChanged() {
+    if (!_disposed) _titleMeta.bump();
+  }
+
+  void _detachMonitorCallbacks() {
+    if (_backend case final MonitorShellBackend monitor) {
+      monitor.setForegroundSession(null);
+      if (monitor.onUserChanged == _handleMonitorUserChanged) {
+        monitor.onUserChanged = null;
+      }
+    }
   }
 
   void _syncMoshCursor(MoshShellSession mosh) {
@@ -1059,6 +1127,7 @@ class TerminalSession {
     await session.done;
     if (!identical(_foreground, session)) return;
     _detachMoshCallbacks();
+    _detachMonitorCallbacks();
     terminal.onOutput = null;
     terminal.onResize = null;
     _foreground = null;
@@ -1074,6 +1143,7 @@ class TerminalSession {
   /// is what a reconnect and a tmux switch both want.
   void unbindForeground() {
     _detachMoshCallbacks();
+    _detachMonitorCallbacks();
     terminal.onOutput = null;
     terminal.onResize = null;
     _foreground = null;

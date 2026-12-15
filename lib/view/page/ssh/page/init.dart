@@ -19,6 +19,7 @@ extension _Init on SSHPageState {
     // waited is reflected here instead of re-dialling a dead primary.
     final serverState = spi == null ? null : ref.readPresentServer(spi.id);
     final granted = serverState?.agentAccess;
+    final agentCapabilities = serverState?.agentCapabilities;
     final activeTransport = serverState?.activeTransport;
     if (shared != null) {
       // Only reuse the live SSH client when monitor adoption is suppressed (e.g.
@@ -27,6 +28,7 @@ extension _Init on SSHPageState {
       _sess.adopt(
         shared,
         granted: allowAdoptMonitor ? granted : null,
+        agentCapabilities: allowAdoptMonitor ? agentCapabilities : null,
         activeTransport: allowAdoptMonitor ? activeTransport : ServerTransport.ssh,
         viaHop: serverState?.clientViaHop ?? false,
         activeRouteNodeId: serverState?.activeRouteNodeId,
@@ -35,6 +37,7 @@ extension _Init on SSHPageState {
     }
     return _sess.connect(
       granted: granted,
+      agentCapabilities: agentCapabilities,
       activeTransport: activeTransport,
       excludeTransports: excludeTransports,
       context: mounted ? context : null,
@@ -100,7 +103,14 @@ extension _Init on SSHPageState {
 
   void _onForegroundSessionDone(ShellSession session) {
     final transportClosed = _backend != null && _backend!.isClosed;
-    if (mounted && transportClosed && !_reconnectCoordinator.endRequested) {
+    final raw = session is TmuxControlShellSession
+        ? session.underlyingSession
+        : session;
+    final reconnectMonitor =
+        raw is MonitorShellSession && raw.shouldReconnectOnEnd;
+    if (mounted &&
+        (transportClosed || reconnectMonitor) &&
+        !_reconnectCoordinator.endRequested) {
       unawaited(_reconnectCoordinator.onConnectionLossSuspected());
       return;
     }

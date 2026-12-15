@@ -689,6 +689,63 @@ void main() {
     );
 
     testWidgets(
+      'narrow session dock animates open and closed via Reveal on keyboard toggle',
+      (tester) async {
+        Stores.setting.sshTermHelpShown.put(true);
+        final srv = seedSshServer(
+          id: 'srv-dock-anim',
+          name: 'anim-node',
+          host: '10.3.3.1',
+          user: 'ops',
+        );
+
+        await pump(tester, size: const Size(400, 800));
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(SSHTabPage)),
+        );
+        container.read(terminalRequestsProvider.notifier).add(srv);
+        await settleFrames(tester);
+
+        final dockFinder = find.byKey(const ValueKey('bottom-session-dock'));
+        final revealFinder = find.ancestor(
+          of: dockFinder,
+          matching: find.byType(Reveal),
+        );
+        expect(dockFinder, findsOneWidget);
+        expect(revealFinder, findsOneWidget);
+        final fullHeight = tester.getSize(revealFinder).height;
+        expect(fullHeight, greaterThan(0));
+
+        // Opening the software keyboard folds the dock smoothly rather than
+        // dropping it on the first frame.
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(dockFinder, findsOneWidget);
+        final midHideHeight = tester.getSize(revealFinder).height;
+        expect(midHideHeight, greaterThan(0));
+        expect(midHideHeight, lessThan(fullHeight));
+
+        await settleFrames(tester, 6);
+        expect(dockFinder, findsNothing);
+
+        // Dismissing the keyboard unfolds the dock smoothly back to full height.
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(dockFinder, findsOneWidget);
+        final midShowHeight = tester.getSize(revealFinder).height;
+        expect(midShowHeight, greaterThan(0));
+        expect(midShowHeight, lessThan(fullHeight));
+
+        await settleFrames(tester, 6);
+        expect(tester.getSize(revealFinder).height, closeTo(fullHeight, 0.5));
+
+        await closeAll(tester);
+      },
+    );
+
+    testWidgets(
       'floated narrow session keeps bottom dock visible and hides it on keyboard open',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);
@@ -1271,6 +1328,7 @@ void main() {
               home: TerminalSessionDockScope(
                 dockBuilder: (_, {required safeBottom, required active}) =>
                     const SizedBox(key: ValueKey('injected-standalone-dock')),
+                visible: true,
                 child: SSHPage(
                   args: SshPageArgs(
                     source: ServerSource(srv),

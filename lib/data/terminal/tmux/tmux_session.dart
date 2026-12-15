@@ -41,15 +41,21 @@ final class TmuxAttachSkip extends TmuxAttachChoice {
 
 /// Manages tmux session discovery while a terminal is being opened.
 ///
-/// This is a short-lived `sh` used before the foreground `tmux -CC` client is
-/// attached; live state and switching are handled by [TmuxControlClient].
+/// This is a short-lived discovery handle used before the foreground
+/// `tmux -CC` client is attached; live state and switching are handled by
+/// [TmuxControlClient].
 final class TmuxSession {
-  final PersistentShell _shell;
+  final Future<void> Function()? _onDispose;
   final TmuxSessionScanner _scanner;
 
   TmuxSession(PersistentShell shell)
-    : _shell = shell,
+    : _onDispose = shell.close,
       _scanner = TmuxSessionScanner(shell);
+
+  TmuxSession.runner(
+    TmuxCommandRunner run, {
+    this._onDispose,
+  }) : _scanner = TmuxSessionScanner.runner(run);
 
   TmuxSessionScanner get scanner => _scanner;
 
@@ -64,10 +70,10 @@ final class TmuxSession {
   Future<List<TmuxWindowInfo>?> tryListWindows(String sessionTarget) =>
       _scanner.tryListWindows(sessionTarget);
 
-  /// Close the underlying PersistentShell SSH channel.
+  /// Close the underlying discovery resource, if any.
   Future<void> dispose() async {
     try {
-      await _shell.close();
+      await _onDispose?.call();
     } catch (_) {}
   }
 }

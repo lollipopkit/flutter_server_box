@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/persistent_shell.dart';
@@ -173,7 +174,12 @@ final class TmuxPageController {
     if (plan.shouldLaunchTmux) {
       TmuxControlShellSession? shell;
       try {
-        shell = await openControlSession(plan.command!);
+        shell = await openControlSession(
+          plan.command!,
+          sessionId: plan.sessionId,
+          sessionName: plan.sessionName,
+          windowIndex: plan.windowIndex,
+        );
       } catch (e, st) {
         Loggers.app.warning('Failed to open foreground tmux session', e, st);
         if (_owned) session.tmux.clear();
@@ -207,13 +213,32 @@ final class TmuxPageController {
   /// Starts the foreground `tmux -CC` client and initializes its first state.
   ///
   /// The underlying session must have a PTY: without one tmux exits before
-  /// speaking control mode. [TerminalSession.execute] allocates one.
-  Future<TmuxControlShellSession?> openControlSession(String command) async {
-    final sshSession = await session.execute(command);
-    if (sshSession == null) return null;
+  /// speaking control mode. [TerminalSession.execute] allocates one for SSH /
+  /// local backends, and [MonitorShellBackend.openTmuxControl] opens a
+  /// structured control-mode target on Monitor agents.
+  Future<TmuxControlShellSession?> openControlSession(
+    String command, {
+    TmuxSessionId? sessionId,
+    String? sessionName,
+    int? windowIndex,
+  }) async {
+    final ShellSession? rawSession;
+    final backend = session.backend;
+    if (backend is MonitorShellBackend) {
+      rawSession = await backend.openTmuxControl(
+        width: session.terminal.viewWidth,
+        height: session.terminal.viewHeight,
+        sessionId: sessionId?.value,
+        windowIndex: windowIndex,
+        newSessionName: sessionId == null ? sessionName : null,
+      );
+    } else {
+      rawSession = await session.execute(command);
+    }
+    if (rawSession == null) return null;
 
     final controlClient = TmuxControlClient(
-      sshSession,
+      rawSession,
       maxScrollbackLines: session.terminal.maxLines,
     );
     controlClient.onCommandError = (failedCommand, error) {
@@ -222,7 +247,7 @@ final class TmuxPageController {
     controlClient.onStateError = (error) {
       Loggers.app.warning('tmux control state refresh failed', error);
     };
-    final tmuxShell = TmuxControlShellSession(controlClient, sshSession);
+    final tmuxShell = TmuxControlShellSession(controlClient, rawSession);
     try {
       await controlClient.initialize(captureActivePane: false);
       // Size this CC client's active window before capture so wide desktop
@@ -252,7 +277,12 @@ final class TmuxPageController {
     final oldSession = session.foreground;
     TmuxControlShellSession? tmuxShell;
     try {
-      tmuxShell = await openControlSession(plan.command!);
+      tmuxShell = await openControlSession(
+        plan.command!,
+        sessionId: plan.sessionId,
+        sessionName: plan.sessionName,
+        windowIndex: plan.windowIndex,
+      );
     } catch (e, st) {
       Loggers.app.warning(
         'Failed to replace foreground session with tmux',
@@ -411,7 +441,12 @@ final class TmuxPageController {
 
       final TmuxControlShellSession? tmuxShell;
       try {
-        tmuxShell = await openControlSession(command);
+        tmuxShell = await openControlSession(
+          command,
+          sessionId: restoredSession.id,
+          sessionName: sessionName,
+          windowIndex: windowIndex,
+        );
       } catch (e, st) {
         Loggers.app.warning('tmux control reattach failed', e, st);
         return TmuxReattachResult.failed;
@@ -441,6 +476,10 @@ final class TmuxPageController {
   Future<TmuxSession> _createDiscoverySession() async {
     if (discoverySessionFactory case final factory?) {
       return factory();
+    }
+    final backend = session.backend;
+    if (backend is MonitorShellBackend) {
+      return TmuxSession.runner(backend.runExec);
     }
     final sshClient = session.client;
     return TmuxSession(

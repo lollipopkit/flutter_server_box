@@ -81,6 +81,12 @@ class MonitorHttpClient {
   static const _defaultConnectTimeout = Duration(seconds: 10);
   static const _sendTimeout = Duration(seconds: 30);
   static const _receiveTimeout = Duration(seconds: 30);
+  // `/api/v1/exec` enforces its own server-side timeout (60s default, often
+  // configured higher), so Dio's 30s default must not cut off valid runs.
+  static const _execReceiveTimeout = Duration(minutes: 5);
+  // Uploads stream up to gigabytes; do not cap body send time at 30s, and
+  // allow staging/fsync/rename headroom before the final JSON response.
+  static const _fsWriteReceiveTimeout = Duration(minutes: 10);
 
   final MonitorNode node;
 
@@ -330,6 +336,9 @@ class MonitorHttpClient {
   bool get supportsStreamHalfClose => _supportsStreamHalfClose;
   bool _supportsStreamHalfClose = false;
 
+  bool get supportsTmuxControl => _supportsTmuxControl;
+  bool _supportsTmuxControl = false;
+
   /// [supportsStreamHalfClose] once [capabilities] has answered on this
   /// client, null before: an agent's features do not change under one client.
   bool? get knownStreamHalfClose =>
@@ -390,6 +399,7 @@ class MonitorHttpClient {
       // Re-authentication may follow an agent restart or version change.
       _capabilitiesRead = false;
       _supportsStreamHalfClose = false;
+      _supportsTmuxControl = false;
       _session().options.headers['Authorization'] = 'Bearer $token';
     } on DioException catch (e) {
       if (_disposed) return;
@@ -449,25 +459,33 @@ class MonitorHttpClient {
     Object? put,
     Map<String, dynamic>? query,
     CancelToken? cancelToken,
+    Duration? sendTimeout,
+    Duration? receiveTimeout,
   }) async {
     final dio = _session();
+    final options = sendTimeout != null || receiveTimeout != null
+        ? Options(sendTimeout: sendTimeout, receiveTimeout: receiveTimeout)
+        : null;
     final resp = switch ((post, put)) {
       (final Object post, _) => await dio.post<dynamic>(
         path,
         data: post,
         queryParameters: query,
         cancelToken: cancelToken,
+        options: options,
       ),
       (_, final Object put) => await dio.put<dynamic>(
         path,
         data: put,
         queryParameters: query,
         cancelToken: cancelToken,
+        options: options,
       ),
       _ => await dio.get<dynamic>(
         path,
         queryParameters: query,
         cancelToken: cancelToken,
+        options: options,
       ),
     };
     final data = resp.data;
@@ -602,6 +620,7 @@ class MonitorHttpClient {
     String cmd, {
     String? stdin,
     Map<String, String>? env,
+    Duration? receiveTimeout,
   }) {
     return _authed(() async {
       try {
@@ -613,6 +632,7 @@ class MonitorHttpClient {
               'stdin': ?stdin,
               if (env != null && env.isNotEmpty) 'env': env,
             },
+            receiveTimeout: receiveTimeout ?? _execReceiveTimeout,
           ),
         );
       } on DioException catch (e) {
@@ -784,6 +804,8 @@ class MonitorHttpClient {
       data: open(),
       cancelToken: cancel,
       options: Options(
+        sendTimeout: Duration.zero,
+        receiveTimeout: _fsWriteReceiveTimeout,
         // Dio will not set one for a stream, and the agent needs to know
         // where the body ends. Null sends it chunked, which the agent reads
         // to completion either way.
@@ -1399,6 +1421,8 @@ class MonitorHttpClient {
       );
       _supportsStreamHalfClose =
           caps.features.contains(MonitorFeature.streamHalfClose);
+      _supportsTmuxControl =
+          caps.features.contains(MonitorFeature.tmuxControl);
       _capabilitiesRead = true;
       return caps;
     });

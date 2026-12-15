@@ -498,9 +498,8 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
           body: ValueListenableBuilder<bool>(
             valueListenable: _platformKeyboardOpen,
             builder: (_, platformOpen, child) => TerminalSessionDockScope(
-              dockBuilder: showDock && !(mediaKeyboardOpen || platformOpen)
-                  ? _buildSessionDock
-                  : null,
+              dockBuilder: showDock ? _buildSessionDock : null,
+              visible: !(mediaKeyboardOpen || platformOpen),
               child: child!,
             ),
             child: tabsView,
@@ -1387,13 +1386,21 @@ extension _Actions on _SSHTabPageState {
   }) {
     final args = tab.data.page.args;
     final spi = args.spi;
+    final pageState = tab.data.pageKey.currentState;
     final canMove = tab.data.isReadyForHandOff;
+    final canTmux = pageState?.canTmux ?? false;
     return [
       if (args.canReconnect)
         ContextMenuAction(
           icon: Icons.refresh,
           text: l10n.reconnect,
           onTap: () => tab.data.pageKey.currentState?.reconnect(),
+        ),
+      if (canTmux)
+        ContextMenuAction(
+          icon: Icons.window,
+          text: 'tmux',
+          onTap: () => tab.data.pageKey.currentState?.showTmuxSwitcher(),
         ),
       if (!wide)
         ContextMenuAction(
