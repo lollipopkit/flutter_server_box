@@ -7836,6 +7836,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String get shareOmittedTailscale => 'La vinculación de red de Tailscale.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'El token de servicio de Cloudflare, porque aún no se ha sincronizado con este dispositivo.';
+
+  @override
   String get settingsCredentials => 'Credenciales';
 
   @override
@@ -8547,6 +8551,83 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Toca los campos abajo para añadir';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Anular nombre de host';
+
+  @override
+  String get cloudflareAuthBrowser => 'Iniciar sesión en navegador';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Token de servicio';
+
+  @override
+  String get cloudflareServiceTokenId => 'ID de cliente';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Secreto de cliente';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Se requieren tanto el ID de cliente como el secreto de cliente';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Abrir navegador';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'No se abrió el navegador';
+
+  @override
+  String get cloudflareWaitingLogin => 'Esperando inicio de sesión...';
+
+  @override
+  String get cloudflareSignedIn => 'Sesión iniciada';
+
+  @override
+  String get cloudflareNotSignedIn => 'Sin iniciar sesión';
+
+  @override
+  String get cloudflareSignInRequired =>
+      'Se requiere iniciar sesión en Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access rechazó la solicitud';
+
+  @override
+  String get cloudflareSignOut => 'Cerrar sesión';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'No hay política de Cloudflare Access en este host';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Se agotó el tiempo de inicio de sesión de Cloudflare Access';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'No se pudo verificar la aplicación de Cloudflare Access';
+
+  @override
+  String get cloudflareInvalidHost =>
+      'Nombre de host de Cloudflare Tunnel no válido';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Token de servicio de Cloudflare no válido';
+
+  @override
+  String get cloudflareTunnelFailed => 'Falló la conexión de Cloudflare Tunnel';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access solo puede transportar SSH.';
 
   @override
   String get localShell => 'Shell local';

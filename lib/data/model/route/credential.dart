@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 enum CredentialKind {
   ssh,
   monitor,
-  proxy;
+  proxy,
+  cloudflare;
 
   static CredentialKind? tryFromName(Object? raw) {
     if (raw is! String) return null;
@@ -60,6 +61,7 @@ sealed class Credential {
       CredentialKind.ssh => SshCredential.fromJson(json),
       CredentialKind.monitor => MonitorCredential.fromJson(json),
       CredentialKind.proxy => ProxyCredential.fromJson(json),
+      CredentialKind.cloudflare => CloudflareCredential.fromJson(json),
     };
   }
 }
@@ -363,6 +365,85 @@ final class ProxyCredential extends Credential {
 
   @override
   String toString() => 'ProxyCredential($id)';
+}
+
+/// Cloudflare Access service token: `CF-Access-Client-Id` and
+/// `CF-Access-Client-Secret`.
+final class CloudflareCredential extends Credential {
+  const CloudflareCredential({
+    required super.id,
+    super.name,
+    super.ownerServerId,
+    required this.clientId,
+    required this.clientSecret,
+  });
+
+  final String clientId;
+  final String clientSecret;
+
+  @override
+  CredentialKind get kind => CredentialKind.cloudflare;
+
+  @override
+  String get derivedLabel => clientId;
+
+  CloudflareCredential copyWith({
+    String? id,
+    String? Function()? name,
+    String? Function()? ownerServerId,
+    String? clientId,
+    String? clientSecret,
+  }) => CloudflareCredential(
+    id: id ?? this.id,
+    name: name != null ? name() : this.name,
+    ownerServerId: ownerServerId != null ? ownerServerId() : this.ownerServerId,
+    clientId: clientId ?? this.clientId,
+    clientSecret: clientSecret ?? this.clientSecret,
+  );
+
+  @override
+  CloudflareCredential withOwnership({
+    required String? name,
+    required String? ownerServerId,
+  }) => copyWith(name: () => name, ownerServerId: () => ownerServerId);
+
+  @override
+  CloudflareCredential withId(String id) => copyWith(id: id);
+
+  factory CloudflareCredential.fromJson(Map<String, dynamic> json) =>
+      CloudflareCredential(
+        id: json['id'] as String,
+        name: json['name'] as String?,
+        ownerServerId: json['ownerServerId'] as String?,
+        clientId: json['clientId'] as String,
+        clientSecret: json['clientSecret'] as String,
+      );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'kind': kind.name,
+    if (name != null) 'name': name,
+    if (ownerServerId != null) 'ownerServerId': ownerServerId,
+    'clientId': clientId,
+    'clientSecret': clientSecret,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is CloudflareCredential &&
+      other.id == id &&
+      other.name == name &&
+      other.ownerServerId == ownerServerId &&
+      other.clientId == clientId &&
+      other.clientSecret == clientSecret;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, ownerServerId, clientId, clientSecret);
+
+  @override
+  String toString() => 'CloudflareCredential($id)';
 }
 
 List<String> _stringList(Object? raw) {

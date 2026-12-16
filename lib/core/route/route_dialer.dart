@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dartssh2/dartssh2.dart' show SSHAuthError;
+import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
@@ -307,11 +308,22 @@ final class RouteDialer {
   }
 
   /// Whether [candidate] must NEVER run in parallel during a race (traverses a
-  /// `CommandNode` or an SSH hop requiring user interaction).
+  /// `CommandNode`, an SSH hop requiring user interaction, or an interactive
+  /// `CloudflareNode` with no service token and no cached device token).
   bool _isNeverRace(RouteCandidate candidate, RouteDialContext context) {
-    for (final hop in candidate.hops) {
+    final registry = context.dialers ?? NodeDialerRegistry.shared;
+    for (var i = 0; i < candidate.hops.length; i++) {
+      final hop = candidate.hops[i];
       if (hop is CommandNode) return true;
       if (hop is SshNode && context.sshHopRequiresInteraction(hop)) return true;
+      if (hop is CloudflareNode &&
+          context.allowsInteractiveBrowserAuth &&
+          hop.credentialId == null) {
+        final carried = candidate.chain[i];
+        final carriedHost = carried is SshNode ? carried.host : '';
+        final targetHost = hop.effectiveHostname(carriedHost);
+        if (!registry.hasCloudflareToken(targetHost)) return true;
+      }
     }
     return false;
   }
@@ -321,7 +333,7 @@ final class RouteDialer {
   bool _isSlowStart(RouteCandidate candidate, RouteDialContext context) {
     final registry = context.dialers ?? NodeDialerRegistry.shared;
     for (final hop in candidate.hops) {
-      if (hop is TailcatNode) return true;
+      if (hop is TailcatNode || hop is CloudflareNode) return true;
       if (hop is TailscaleNode) {
         final acc = context.tailscaleAccountsById[hop.accountId];
         if (acc == null || !registry.isTailscaleRunning(acc)) return true;
@@ -459,11 +471,18 @@ final class RouteDialer {
       for (var i = 0; i < raceableRaw.length; i++) raceableRaw[i]: i,
     };
 
+    // A cached Access token may be revoked: a raced route finds out without
+    // opening a browser, and signs in below only if no route won.
+    final raceContext = context.allowsInteractiveBrowserAuth
+        ? context.deferringBrowserSignIn()
+        : context;
+
+    final raceFailureStart = failures.length;
     if (launchOrder.isNotEmpty) {
       final winner = await _executeHappyEyeballs(
         launchOrder,
         routeOrderOf: routeOrderOf,
-        context: context,
+        context: raceContext,
         sshSiblingIds: sshSiblingIds,
         excludedNodes: excludedNodes,
         excludedCredentials: excludedCredentials,
@@ -473,6 +492,41 @@ final class RouteDialer {
             allowImmediateMismatchPrompt && deferredSeq.isEmpty,
       );
       if (winner != null) return winner;
+    }
+
+    if (!identical(raceContext, context)) {
+      final signInRoutes = <String>{};
+      final signInFixedCfNodes = <String>{};
+      for (var i = raceFailureStart; i < failures.length; i++) {
+        final f = failures[i];
+        if (CloudflareAccessErr.loginRequiredIn(f.error) == null) continue;
+        signInRoutes.add(f.route.nodeId);
+        if (f.failingNodeId case final nodeId?) {
+          final node = context.nodesById[nodeId];
+          if (node is CloudflareNode &&
+              node.credentialId == null &&
+              (node.hostname?.trim().isNotEmpty ?? false)) {
+            signInFixedCfNodes.add(nodeId);
+          }
+        }
+      }
+      final signIn = [
+        for (final c in raceableRaw)
+          if (c.hops.any(
+            (h) =>
+                h is CloudflareNode &&
+                h.credentialId == null &&
+                (signInRoutes.contains(c.route.nodeId) ||
+                    signInFixedCfNodes.contains(h.id)),
+          ))
+            c,
+      ];
+      if (signIn.isNotEmpty) {
+        final order = {for (var i = 0; i < candidates.length; i++) candidates[i]: i};
+        deferredSeq
+          ..addAll(signIn)
+          ..sort((a, b) => order[a]!.compareTo(order[b]!));
+      }
     }
 
     if (deferredSeq.isNotEmpty) {
@@ -1116,7 +1170,7 @@ final class RouteDialer {
     final StackTrace innerStack;
     final String? failingCredId;
 
-    final bool excludeFailingNode;
+    final bool? excludeFailingNode;
 
     if (error is NodeDialFailure) {
       failingNodeId = error.nodeId;
@@ -1131,7 +1185,7 @@ final class RouteDialer {
       innerError = error;
       innerStack = stack;
       failingCredId = candidate.destinationOrNull?.credentialId;
-      excludeFailingNode = false;
+      excludeFailingNode = null;
     }
 
     failures.add(
@@ -1144,16 +1198,20 @@ final class RouteDialer {
       ),
     );
 
-    if (excludeFailingNode) {
+    if (excludeFailingNode == true) {
       excludedNodes.add(failingNodeId);
     }
 
     switch (failureClass) {
       case DialFailureClass.userDecision || DialFailureClass.configuration:
         return true;
-      case DialFailureClass.verificationMismatch ||
-          DialFailureClass.proxyDenial:
+      case DialFailureClass.verificationMismatch:
         excludedNodes.add(failingNodeId);
+        return false;
+      case DialFailureClass.proxyDenial:
+        if (excludeFailingNode != false) {
+          excludedNodes.add(failingNodeId);
+        }
         return false;
       case DialFailureClass.authentication:
         if (failingCredId != null) {

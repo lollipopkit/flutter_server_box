@@ -7441,6 +7441,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale ネットワーク紐付け。';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Cloudflare サービストークン（まだこのデバイスに同期されていません）。';
+
+  @override
   String get settingsCredentials => '認証情報';
 
   @override
@@ -8123,6 +8127,76 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => '下の項目をタップして追加';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'ホスト名の上書き';
+
+  @override
+  String get cloudflareAuthBrowser => 'ブラウザでサインイン';
+
+  @override
+  String get cloudflareAuthServiceToken => 'サービストークン';
+
+  @override
+  String get cloudflareServiceTokenId => 'クライアント ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'クライアントシークレット';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'クライアント ID とクライアントシークレットの両方が必要です';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'ブラウザを開く';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'ブラウザを開けませんでした';
+
+  @override
+  String get cloudflareWaitingLogin => 'サインインを待機しています...';
+
+  @override
+  String get cloudflareSignedIn => 'サインイン済み';
+
+  @override
+  String get cloudflareNotSignedIn => '未サインイン';
+
+  @override
+  String get cloudflareSignInRequired => 'Cloudflare Access へのサインインが必要です';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access によりリクエストが拒否されました';
+
+  @override
+  String get cloudflareSignOut => 'サインアウト';
+
+  @override
+  String get cloudflareNoPolicy => 'このホストには Cloudflare Access ポリシーが設定されていません';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare Access のサインインがタイムアウトしました';
+
+  @override
+  String get cloudflareMetadataInvalid => 'Cloudflare Access アプリケーションを検証できません';
+
+  @override
+  String get cloudflareInvalidHost => 'Cloudflare Tunnel のホスト名が無効です';
+
+  @override
+  String get cloudflareInvalidCredential => 'Cloudflare サービストークンが無効です';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel の接続に失敗しました';
+
+  @override
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access は SSH のみに対応しています。';
 
   @override
   String get localShell => 'ローカルシェル';

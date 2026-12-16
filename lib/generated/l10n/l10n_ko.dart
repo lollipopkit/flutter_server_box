@@ -7441,6 +7441,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale 네트워크 연결.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Cloudflare 서비스 토큰(아직 이 기기에 동기화되지 않음).';
+
+  @override
   String get settingsCredentials => '인증 정보';
 
   @override
@@ -8123,6 +8127,77 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => '아래 항목을 눌러 추가';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => '호스트 이름 재정의';
+
+  @override
+  String get cloudflareAuthBrowser => '브라우저 로그인';
+
+  @override
+  String get cloudflareAuthServiceToken => '서비스 토큰';
+
+  @override
+  String get cloudflareServiceTokenId => '클라이언트 ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => '클라이언트 시크릿';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      '클라이언트 ID와 클라이언트 시크릿이 모두 필요합니다';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => '브라우저 열기';
+
+  @override
+  String get cloudflareBrowserNotOpened => '브라우저를 열지 못했습니다';
+
+  @override
+  String get cloudflareWaitingLogin => '로그인 대기 중...';
+
+  @override
+  String get cloudflareSignedIn => '로그인됨';
+
+  @override
+  String get cloudflareNotSignedIn => '로그인되지 않음';
+
+  @override
+  String get cloudflareSignInRequired => 'Cloudflare Access 로그인이 필요합니다';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access가 요청을 거부했습니다';
+
+  @override
+  String get cloudflareSignOut => '로그아웃';
+
+  @override
+  String get cloudflareNoPolicy => '이 호스트에는 Cloudflare Access 정책이 없습니다';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare Access 로그인 시간이 초과되었습니다';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access 애플리케이션을 확인할 수 없습니다';
+
+  @override
+  String get cloudflareInvalidHost => '잘못된 Cloudflare Tunnel 호스트 이름';
+
+  @override
+  String get cloudflareInvalidCredential => '잘못된 Cloudflare 서비스 토큰';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel 연결 실패';
+
+  @override
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access는 SSH만 지원합니다.';
 
   @override
   String get localShell => '로컬 셸';

@@ -7,6 +7,7 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m053_node_alias.dart';
+import 'package:server_box/data/store/migrations/m054_cloudflare_node.dart';
 import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/server.dart';
@@ -56,9 +57,16 @@ void main() {
     await SqliteDb.close();
     SqliteDb.openInMemory();
     await _createV53NodeTable();
-    expect(_nodeColumns().containsKey('alias'), isFalse);
+    final v53 = _nodeColumns();
+    expect(v53.containsKey('alias'), isFalse);
 
     await const NodeAliasMigration().apply();
+    // Only the alias column, in its place: m054 rebuilds the table, so what
+    // m053 added beyond it would not show after.
+    final v54 = {...v53, 'alias': fresh['alias']!};
+    expect(_nodeColumns(), v54);
+    expect(_nodeColumns().keys.toList(), v54.keys.toList());
+    await const CloudflareNodeMigration().apply();
     expect(_nodeColumns(), fresh);
     expect(_nodeColumns().keys.toList(), fresh.keys.toList());
   });
@@ -84,6 +92,7 @@ void main() {
     );
 
     await const NodeAliasMigration().apply();
+    await const CloudflareNodeMigration().apply();
 
     final node = NodeStore().fetchOneRaw('n1')! as SshNode;
     expect(node.alias, isNull);

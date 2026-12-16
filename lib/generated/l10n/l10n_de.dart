@@ -7829,6 +7829,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get shareOmittedTailscale => 'Die Tailscale-Netzwerkzuordnung.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Das Cloudflare-Service-Token, weil es noch nicht mit diesem Gerät synchronisiert wurde.';
+
+  @override
   String get settingsCredentials => 'Zugangsdaten';
 
   @override
@@ -8538,6 +8542,83 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Felder unten zum Hinzufügen antippen';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Hostname überschreiben';
+
+  @override
+  String get cloudflareAuthBrowser => 'Browser-Anmeldung';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Service-Token';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client-ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Client-Secret';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Sowohl Client-ID als auch Client-Secret sind erforderlich';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Browser öffnen';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Der Browser wurde nicht geöffnet';
+
+  @override
+  String get cloudflareWaitingLogin => 'Warte auf Anmeldung...';
+
+  @override
+  String get cloudflareSignedIn => 'Angemeldet';
+
+  @override
+  String get cloudflareNotSignedIn => 'Nicht angemeldet';
+
+  @override
+  String get cloudflareSignInRequired =>
+      'Anmeldung bei Cloudflare Access erforderlich';
+
+  @override
+  String get cloudflareAccessDenied =>
+      'Cloudflare Access hat die Anfrage abgelehnt';
+
+  @override
+  String get cloudflareSignOut => 'Abmelden';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'Keine Cloudflare Access-Richtlinie für diesen Host';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare-Access-Anmeldung abgelaufen';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare-Access-Anwendung konnte nicht überprüft werden';
+
+  @override
+  String get cloudflareInvalidHost => 'Ungültiger Cloudflare-Tunnel-Hostname';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Ungültiges Cloudflare-Service-Token';
+
+  @override
+  String get cloudflareTunnelFailed =>
+      'Cloudflare-Tunnel-Verbindung fehlgeschlagen';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access kann nur SSH übertragen.';
 
   @override
   String get localShell => 'Lokale Shell';

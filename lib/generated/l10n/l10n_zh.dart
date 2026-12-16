@@ -7321,6 +7321,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale 网络绑定。';
 
   @override
+  String get shareOmittedCloudflareToken => 'Cloudflare 服务令牌（尚未同步到本机）。';
+
+  @override
   String get settingsCredentials => '凭据';
 
   @override
@@ -8000,6 +8003,75 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => '点选下方字段添加';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => '主机名覆盖';
+
+  @override
+  String get cloudflareAuthBrowser => '浏览器登录';
+
+  @override
+  String get cloudflareAuthServiceToken => '服务令牌';
+
+  @override
+  String get cloudflareServiceTokenId => '客户端 ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => '客户端密钥';
+
+  @override
+  String get cloudflareServiceTokenIncomplete => '需要同时填写客户端 ID 和客户端密钥';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => '打开浏览器';
+
+  @override
+  String get cloudflareBrowserNotOpened => '浏览器未能打开';
+
+  @override
+  String get cloudflareWaitingLogin => '等待登录完成...';
+
+  @override
+  String get cloudflareSignedIn => '已登录';
+
+  @override
+  String get cloudflareNotSignedIn => '未登录';
+
+  @override
+  String get cloudflareSignInRequired => '需要登录 Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access 拒绝了请求';
+
+  @override
+  String get cloudflareSignOut => '退出登录';
+
+  @override
+  String get cloudflareNoPolicy => '该主机未启用 Cloudflare Access 策略';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare Access 登录超时';
+
+  @override
+  String get cloudflareMetadataInvalid => '无法验证 Cloudflare Access 应用';
+
+  @override
+  String get cloudflareInvalidHost => 'Cloudflare Tunnel 主机名无效';
+
+  @override
+  String get cloudflareInvalidCredential => 'Cloudflare 服务令牌无效';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel 连接失败';
+
+  @override
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access 仅支持承载 SSH。';
 
   @override
   String get localShell => '本机默认 Shell';
@@ -15329,6 +15401,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get shareOmittedTailscale => 'Tailscale 網路綁定。';
 
   @override
+  String get shareOmittedCloudflareToken => 'Cloudflare 服務權杖（尚未同步到本機）。';
+
+  @override
   String get settingsCredentials => '憑證';
 
   @override
@@ -16007,6 +16082,75 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get termTitleEmptyTrack => '點選下方欄位加入';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => '主機名覆蓋';
+
+  @override
+  String get cloudflareAuthBrowser => '瀏覽器登入';
+
+  @override
+  String get cloudflareAuthServiceToken => '服務權杖';
+
+  @override
+  String get cloudflareServiceTokenId => '用戶端 ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => '用戶端密鑰';
+
+  @override
+  String get cloudflareServiceTokenIncomplete => '需要同時填寫用戶端 ID 與用戶端密鑰';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => '開啟瀏覽器';
+
+  @override
+  String get cloudflareBrowserNotOpened => '瀏覽器未能開啟';
+
+  @override
+  String get cloudflareWaitingLogin => '等待登入完成...';
+
+  @override
+  String get cloudflareSignedIn => '已登入';
+
+  @override
+  String get cloudflareNotSignedIn => '未登入';
+
+  @override
+  String get cloudflareSignInRequired => '需要登入 Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access 拒絕了請求';
+
+  @override
+  String get cloudflareSignOut => '登出';
+
+  @override
+  String get cloudflareNoPolicy => '該主機未啟用 Cloudflare Access 原則';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare Access 登入逾時';
+
+  @override
+  String get cloudflareMetadataInvalid => '無法驗證 Cloudflare Access 應用程式';
+
+  @override
+  String get cloudflareInvalidHost => 'Cloudflare Tunnel 主機名稱無效';
+
+  @override
+  String get cloudflareInvalidCredential => 'Cloudflare 服務權杖無效';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel 連線失敗';
+
+  @override
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access 僅支援承載 SSH。';
 
   @override
   String get localShell => '本機預設 Shell';

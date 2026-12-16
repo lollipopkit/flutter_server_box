@@ -21,6 +21,7 @@ import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
+import 'package:server_box/view/widget/cloudflare_node_fields.dart';
 import 'package:server_box/view/widget/route_delete_confirm.dart';
 import 'package:server_box/view/widget/search_pill.dart';
 
@@ -29,6 +30,7 @@ const _editableSharedNodeKinds = [
   NodeKind.monitor,
   NodeKind.proxy,
   NodeKind.tailcat,
+  NodeKind.cloudflare,
   NodeKind.command,
 ];
 
@@ -39,6 +41,7 @@ String nodeKindLabel(NodeKind kind) => switch (kind) {
   NodeKind.tailscale => l10n.tailscaleAccounts,
   NodeKind.tailcat => l10n.sshRouteTailcat,
   NodeKind.command => l10n.sshRouteCommand,
+  NodeKind.cloudflare => l10n.sshRouteCloudflare,
   NodeKind.local => l10n.thisDevice,
 };
 
@@ -49,6 +52,7 @@ IconData nodeKindIcon(NodeKind kind) => switch (kind) {
   NodeKind.tailscale => Icons.hub_outlined,
   NodeKind.tailcat => Icons.qr_code_2,
   NodeKind.command => Icons.code,
+  NodeKind.cloudflare => Icons.cloud_outlined,
   NodeKind.local => Icons.computer,
 };
 
@@ -358,6 +362,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
   final _tailcatAddrCtrl = TextEditingController();
   final _derpCtrl = TextEditingController();
   final _commandCtrl = TextEditingController();
+  final _cfHostnameCtrl = TextEditingController();
 
   ProxyType _proxyType = ProxyType.socks5;
   String? _credentialId;
@@ -398,7 +403,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     _loadedPendingVia = cur == null
         ? null
         : PendingRefs.nodeViaOf(Stores.node.db, cur.id);
-    _loadedPendingCred = cur is ProxyNode
+    _loadedPendingCred = cur != null && cur.kind.credentialOptional
         ? PendingRefs.allNodeCreds(Stores.node.db)[cur.id]
         : null;
     _kind = cur?.kind ?? widget.args?.initialKind ?? NodeKind.ssh;
@@ -452,6 +457,9 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           _derpCtrl.text = derpMapUrl ?? '';
         case CommandNode(:final command):
           _commandCtrl.text = command;
+        case CloudflareNode(:final hostname, :final credentialId):
+          _cfHostnameCtrl.text = hostname ?? '';
+          _credentialId = credentialId;
         case TailscaleNode():
         case LocalNode():
           break;
@@ -472,6 +480,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     _tailcatAddrCtrl.dispose();
     _derpCtrl.dispose();
     _commandCtrl.dispose();
+    _cfHostnameCtrl.dispose();
     super.dispose();
   }
 
@@ -783,6 +792,18 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
             maxLines: 3,
           ),
         ];
+      case NodeKind.cloudflare:
+        return [
+          CloudflareNodeFields(
+            hostCtrl: _cfHostnameCtrl,
+            credentialId: _credentialId,
+            pendingCredentialId: _pendingCredId,
+            onCredentialChanged: (id) => setState(() {
+              _credentialId = id;
+              _credEdited = true;
+            }),
+          ),
+        ];
       case NodeKind.tailscale:
       case NodeKind.local:
         return const [];
@@ -793,86 +814,17 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     List<rc.Credential> sharedCreds,
     rc.CredentialKind kind, {
     required bool required,
-  }) {
-    final pendingCredId =
-        (!_credEdited &&
-            _existing is ProxyNode &&
-            _credentialId == null)
-        ? PendingRefs.allNodeCreds(Stores.node.db)[_existing!.id]
-        : null;
-    final current = _credentialId == null
-        ? null
-        : sharedCreds.firstWhereOrNull((c) => c.id == _credentialId);
-    final subtitleText = current != null
-        ? (current.name ?? current.derivedLabel)
-        : pendingCredId != null
-        ? '?$pendingCredId'
-        : (required ? libL10n.empty : libL10n.none);
-    return ListTile(
-      leading: const Icon(Icons.key_outlined),
-      title: Text(l10n.settingsCredentials),
-      subtitle: Text(
-        subtitleText,
-        style: current == null ? UIs.text12Grey : null,
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Btn.icon(
-            icon: const Icon(Icons.add),
-            text: libL10n.add,
-            onTap: () async {
-              final created = await SharedCredentialEditPage.route.go(
-                context,
-                args: SharedCredentialEditArgs(
-                  initialKind: kind,
-                  lockKind: true,
-                ),
-              );
-              if (created != null && created.kind == kind && mounted) {
-                setState(() {
-                  _credentialId = created.id;
-                  _credEdited = true;
-                });
-              }
-            },
-          ),
-          const Icon(Icons.keyboard_arrow_right),
-        ],
-      ),
-      onTap: () async {
-        if (sharedCreds.isEmpty) {
-          final created = await SharedCredentialEditPage.route.go(
-            context,
-            args: SharedCredentialEditArgs(
-              initialKind: kind,
-              lockKind: true,
-            ),
-          );
-          if (created != null && created.kind == kind && mounted) {
-            setState(() {
-              _credentialId = created.id;
-              _credEdited = true;
-            });
-          }
-          return;
-        }
-        final picked = await context.showPickSheet<rc.Credential>(
-          title: l10n.sharedCredentials,
-          items: sharedCreds,
-          display: (c) => c.name ?? c.derivedLabel,
-          initial: current == null ? const [] : [current],
-          multi: false,
-          clearable: !required,
-        );
-        if (picked == null || !mounted) return;
-        setState(() {
-          _credentialId = picked.firstOrNull?.id;
-          _credEdited = true;
-        });
-      },
-    ).cardx;
-  }
+  }) => SharedCredentialTile(
+    kind: kind,
+    credentials: sharedCreds,
+    selectedId: _credentialId,
+    pendingId: _pendingCredId,
+    required: required,
+    onChanged: (id) => setState(() {
+      _credentialId = id;
+      _credEdited = true;
+    }),
+  );
 
   Widget _buildViaTile({
     required List<Node> allNodes,
@@ -975,7 +927,9 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
             n is! LocalNode &&
             n is! TailscaleNode &&
             (_kind == NodeKind.ssh ||
-                (n is! TailcatNode && n is! CommandNode)) &&
+                (n is! TailcatNode &&
+                    n is! CommandNode &&
+                    n is! CloudflareNode)) &&
             !wouldCycle(n.id))
           n,
     ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
@@ -1056,6 +1010,18 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
 
   void _openServer(Spi spi) {
     ServerEditPage.route.go(context, args: ServerEditArgs(spi));
+  }
+
+  /// An optional credential synced in without its row, while untouched here.
+  String? get _pendingCredId {
+    final existing = _existing;
+    if (_credEdited ||
+        _credentialId != null ||
+        existing == null ||
+        !existing.kind.credentialOptional) {
+      return null;
+    }
+    return PendingRefs.allNodeCreds(Stores.node.db)[existing.id];
   }
 
   Future<void> _onDelete(Node existing) async {
@@ -1221,6 +1187,14 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           return;
         }
         built = CommandNode(id: id, name: name, command: cmd);
+      case NodeKind.cloudflare:
+        final cfHost = _cfHostnameCtrl.text.trim();
+        built = CloudflareNode(
+          id: id,
+          name: name,
+          hostname: cfHost.isEmpty ? null : cfHost,
+          credentialId: _credentialId,
+        );
       case NodeKind.tailscale:
       case NodeKind.local:
         return;
@@ -1236,7 +1210,8 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           Stores.node.db,
           _existing!.id,
         );
-        final latestPendingCred = latestNode is ProxyNode
+        final latestPendingCred =
+            latestNode != null && latestNode.kind.credentialOptional
             ? PendingRefs.allNodeCreds(Stores.node.db)[_existing!.id]
             : null;
         if (latestNode == observedNode &&
@@ -1258,7 +1233,8 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           Stores.node.db,
           _existing!.id,
         );
-        final afterPendingCred = afterNode is ProxyNode
+        final afterPendingCred =
+            afterNode != null && afterNode.kind.credentialOptional
             ? PendingRefs.allNodeCreds(Stores.node.db)[_existing!.id]
             : null;
         if (afterNode == latestNode &&
@@ -1330,7 +1306,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     }
     _loaded = toSave;
     _loadedPendingVia = PendingRefs.nodeViaOf(Stores.node.db, toSave.id);
-    _loadedPendingCred = toSave is ProxyNode
+    _loadedPendingCred = toSave.kind.credentialOptional
         ? PendingRefs.allNodeCreds(Stores.node.db)[toSave.id]
         : null;
     _viaEdited = false;

@@ -195,7 +195,8 @@ List<FirewallAccess> _accessesFor(Spi spi, FirewallProbeResult probe) {
           ProxyNode() ||
           TailscaleNode() ||
           TailcatNode() ||
-          CommandNode():
+          CommandNode() ||
+          CloudflareNode():
         break;
     }
   }

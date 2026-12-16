@@ -137,13 +137,18 @@ final class RouteCanvasLayout {
   /// Whether [node] is a device-local transport that may only attach directly
   /// to "This device" (never downstream of another server or hop) (#2107 UI).
   static bool isDeviceOnlyNode(Node? node) =>
-      node is TailscaleNode || node is TailcatNode || node is CommandNode;
+      node is TailscaleNode ||
+      node is TailcatNode ||
+      node is CommandNode ||
+      node is CloudflareNode;
 
   /// Whether a hop node of [hopKind] can carry a destination of [destKind].
   static bool canHopCarry(NodeKind hopKind, NodeKind destKind) =>
       switch (hopKind) {
         NodeKind.local => false,
-        NodeKind.tailcat || NodeKind.command => destKind == NodeKind.ssh,
+        NodeKind.tailcat ||
+        NodeKind.command ||
+        NodeKind.cloudflare => destKind == NodeKind.ssh,
         NodeKind.ssh ||
         NodeKind.monitor ||
         NodeKind.proxy ||
@@ -268,7 +273,7 @@ final class RouteCanvasLayout {
           );
           break;
         }
-        if (node is ProxyNode &&
+        if (node.kind.credentialOptional &&
             node.credentialId == null &&
             pendingNodeCreds.containsKey(node.id)) {
           rawPendingByNode[curId] = true;

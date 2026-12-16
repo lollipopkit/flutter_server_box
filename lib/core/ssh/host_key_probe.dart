@@ -89,6 +89,7 @@ Future<HostKeyId?> probeHostKey(
     knownHostFingerprints: loadKnownHostFingerprints(),
     hostCertAuthorities: loadHostCertAuthorities(),
     onHostKeyPrompt: (_) async => false,
+    allowBrowserAuth: false,
     timeout: effectiveTimeout,
   );
   final cancel = DialCancel();

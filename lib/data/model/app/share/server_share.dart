@@ -40,6 +40,9 @@ enum ServerShareOmission {
   /// The server names a proxy id that is not in this device's store.
   missingProxy,
 
+  /// A Cloudflare hop's service token has not synced to this device yet.
+  missingCloudflareToken,
+
   /// The server uses a userspace Tailscale account, which shares omit so
   /// device-local tailnet identities and credentials never leave this device.
   tailscale,
@@ -201,6 +204,9 @@ abstract class ServerShare with _$ServerShare {
   })
   _packRoutes(Spi spi) {
     final omissions = <ServerShareOmission>{};
+    ServerShareOmission missingCredential(Node node) => node is CloudflareNode
+        ? ServerShareOmission.missingCloudflareToken
+        : ServerShareOmission.missingProxy;
     final nodesById = {for (final n in Stores.node.fetch()) n.id: n};
     final credsById = {for (final c in Stores.credential.fetch()) c.id: c};
     final pendingVias = PendingRefs.allNodeVias(SqliteDb.instance);
@@ -254,16 +260,16 @@ abstract class ServerShare with _$ServerShare {
           dropRoute = true;
           break;
         }
-        if (node is ProxyNode &&
+        if (node.kind.credentialOptional &&
             node.credentialId == null &&
             pendingCreds.containsKey(node.id)) {
-          omissions.add(ServerShareOmission.missingProxy);
+          omissions.add(missingCredential(node));
           dropRoute = true;
           break;
         }
         if (node.credentialId case final cid?) {
           if (!credsById.containsKey(cid)) {
-            omissions.add(ServerShareOmission.missingProxy);
+            omissions.add(missingCredential(node));
             dropRoute = true;
             break;
           }
@@ -338,6 +344,7 @@ abstract class ServerShare with _$ServerShare {
         route.SshCredential(:final pwd) => pwd,
         route.MonitorCredential(:final pwd) => pwd,
         route.ProxyCredential(:final pwd) => pwd,
+        route.CloudflareCredential(:final clientSecret) => clientSecret,
       };
       if (secret != null && secret.isNotEmpty) return true;
     }

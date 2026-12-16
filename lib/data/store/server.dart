@@ -458,6 +458,9 @@ class ServerStore extends EntityStore<Spi> {
         n,
         strict: strict,
         preservePendingVia: !clearedPendingViaNodeIds.contains(n.id),
+        // A node that drops its optional credential gets a new id, so a
+        // pending one on the same id is still wanted.
+        preservePendingCred: true,
       );
       nodeSync.stamp(n.id, at: at);
     }
@@ -497,7 +500,11 @@ class ServerStore extends EntityStore<Spi> {
       SshNode n => n.copyWith(via: () => mapped),
       MonitorNode n => n.copyWith(via: () => mapped),
       ProxyNode n => n.copyWith(via: () => mapped),
-      TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
+      TailscaleNode() ||
+      TailcatNode() ||
+      CommandNode() ||
+      CloudflareNode() ||
+      LocalNode() => node,
     };
   }
 

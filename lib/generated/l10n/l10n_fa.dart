@@ -7786,6 +7786,10 @@ class AppLocalizationsFa extends AppLocalizations {
   String get shareOmittedTailscale => 'اتصال شبکه Tailscale.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'توکن سرویس Cloudflare، چون هنوز با این دستگاه همگام نشده است.';
+
+  @override
   String get settingsCredentials => 'اعتبارنامه‌ها';
 
   @override
@@ -8481,6 +8485,80 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'برای افزودن روی فیلدهای پایین بزنید';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'جایگزینی نام میزبان';
+
+  @override
+  String get cloudflareAuthBrowser => 'ورود با مرورگر';
+
+  @override
+  String get cloudflareAuthServiceToken => 'توکن سرویس';
+
+  @override
+  String get cloudflareServiceTokenId => 'شناسه کلاینت';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'کلید محرمانه کلاینت';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'هر دو شناسه کلاینت و کلید محرمانه الزامی هستند';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'باز کردن مرورگر';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'مرورگر باز نشد';
+
+  @override
+  String get cloudflareWaitingLogin => 'در انتظار تکمیل ورود...';
+
+  @override
+  String get cloudflareSignedIn => 'وارد شده';
+
+  @override
+  String get cloudflareNotSignedIn => 'وارد نشده';
+
+  @override
+  String get cloudflareSignInRequired => 'ورود به Cloudflare Access لازم است';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access درخواست را رد کرد';
+
+  @override
+  String get cloudflareSignOut => 'خروج';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'هیچ سیاست Cloudflare Access روی این میزبان وجود ندارد';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'زمان ورود به Cloudflare Access به پایان رسید';
+
+  @override
+  String get cloudflareMetadataInvalid => 'برنامه Cloudflare Access تأیید نشد';
+
+  @override
+  String get cloudflareInvalidHost =>
+      'نام میزبان Cloudflare Tunnel نامعتبر است';
+
+  @override
+  String get cloudflareInvalidCredential => 'توکن سرویس Cloudflare نامعتبر است';
+
+  @override
+  String get cloudflareTunnelFailed => 'اتصال Cloudflare Tunnel ناموفق بود';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access فقط از SSH پشتیبانی می‌کند.';
 
   @override
   String get localShell => 'پوسته محلی';

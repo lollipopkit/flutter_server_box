@@ -7801,6 +7801,10 @@ class AppLocalizationsNl extends AppLocalizations {
   String get shareOmittedTailscale => 'De Tailscale-netwerkkoppeling.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Het Cloudflare-servicetoken, omdat het nog niet met dit apparaat is gesynchroniseerd.';
+
+  @override
   String get settingsCredentials => 'Inloggegevens';
 
   @override
@@ -8507,6 +8511,82 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Tik op velden hieronder om toe te voegen';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Hostnaam overschrijven';
+
+  @override
+  String get cloudflareAuthBrowser => 'Browser-aanmelding';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Servicetoken';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client-ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Clientgeheim';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Zowel Client-ID als Clientgeheim zijn vereist';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Browser openen';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'De browser is niet geopend';
+
+  @override
+  String get cloudflareWaitingLogin => 'Wachten op aanmelding...';
+
+  @override
+  String get cloudflareSignedIn => 'Aangemeld';
+
+  @override
+  String get cloudflareNotSignedIn => 'Niet aangemeld';
+
+  @override
+  String get cloudflareSignInRequired =>
+      'Aanmelden bij Cloudflare Access vereist';
+
+  @override
+  String get cloudflareAccessDenied =>
+      'Cloudflare Access heeft het verzoek geweigerd';
+
+  @override
+  String get cloudflareSignOut => 'Afmelden';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'Geen Cloudflare Access-beleid voor deze host';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Aanmelden bij Cloudflare Access is verlopen';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access-toepassing kan niet worden geverifieerd';
+
+  @override
+  String get cloudflareInvalidHost => 'Ongeldige Cloudflare Tunnel-hostnaam';
+
+  @override
+  String get cloudflareInvalidCredential => 'Ongeldig Cloudflare-servicetoken';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel-verbinding mislukt';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access ondersteunt alleen SSH.';
 
   @override
   String get localShell => 'Lokale shell';

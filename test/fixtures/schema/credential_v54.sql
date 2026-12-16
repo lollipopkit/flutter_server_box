@@ -1,0 +1,20 @@
+CREATE TABLE "credential" (
+  "updated_at" INTEGER NOT NULL DEFAULT 0,
+  "rev" INTEGER NOT NULL DEFAULT 0,
+  "id" TEXT NOT NULL,
+  "kind" TEXT NOT NULL,
+  "name" TEXT NULL,
+  "owner_server_id" TEXT NULL REFERENCES server (id) ON DELETE CASCADE,
+  "held" INTEGER NOT NULL DEFAULT 0 CHECK ("held" IN (0, 1)),
+  "user" TEXT NULL,
+  "pwd" TEXT NULL,
+  "identity_agent" TEXT NULL,
+  "forward_agent" INTEGER NOT NULL DEFAULT 0 CHECK ("forward_agent" IN (0, 1)),
+  PRIMARY KEY ("id"),
+  UNIQUE (id, kind),
+  CHECK (kind IN ('ssh', 'monitor', 'proxy')),
+  CHECK ((name IS NULL AND owner_server_id IS NOT NULL) OR (name IS NOT NULL AND owner_server_id IS NULL)),
+  CHECK (kind != 'ssh' OR user IS NOT NULL),
+  CHECK (kind != 'monitor' OR (user IS NULL AND identity_agent IS NULL AND forward_agent = 0)),
+  CHECK (kind != 'proxy' OR (identity_agent IS NULL AND forward_agent = 0))
+) WITHOUT ROWID;

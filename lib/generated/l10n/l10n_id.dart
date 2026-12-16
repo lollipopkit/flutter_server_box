@@ -7734,6 +7734,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get shareOmittedTailscale => 'Ikatan jaringan Tailscale.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Token layanan Cloudflare, karena belum disinkronkan ke perangkat ini.';
+
+  @override
   String get settingsCredentials => 'Kredensial';
 
   @override
@@ -8431,6 +8435,81 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Ketuk bidang di bawah untuk menambah';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Ganti nama host';
+
+  @override
+  String get cloudflareAuthBrowser => 'Masuk via browser';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Token layanan';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Client Secret';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Client ID dan Client Secret keduanya wajib diisi';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Buka browser';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Browser tidak terbuka';
+
+  @override
+  String get cloudflareWaitingLogin => 'Menunggu proses masuk...';
+
+  @override
+  String get cloudflareSignedIn => 'Sudah masuk';
+
+  @override
+  String get cloudflareNotSignedIn => 'Belum masuk';
+
+  @override
+  String get cloudflareSignInRequired =>
+      'Diperlukan masuk ke Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access menolak permintaan';
+
+  @override
+  String get cloudflareSignOut => 'Keluar';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'Tidak ada kebijakan Cloudflare Access pada host ini';
+
+  @override
+  String get cloudflareLoginTimeout => 'Waktu masuk Cloudflare Access habis';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Aplikasi Cloudflare Access tidak dapat diverifikasi';
+
+  @override
+  String get cloudflareInvalidHost => 'Nama host Cloudflare Tunnel tidak valid';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Token layanan Cloudflare tidak valid';
+
+  @override
+  String get cloudflareTunnelFailed => 'Koneksi Cloudflare Tunnel gagal';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access hanya dapat membawa SSH.';
 
   @override
   String get localShell => 'Shell lokal';

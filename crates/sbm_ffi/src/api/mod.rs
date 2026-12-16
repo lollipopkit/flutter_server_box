@@ -3,6 +3,7 @@ pub mod app_mcp;
 pub mod backup;
 pub mod bench;
 pub mod bmc;
+pub mod cloudflare;
 pub mod control_master;
 pub mod container;
 pub mod create;

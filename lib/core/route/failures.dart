@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/ssh/key_unlock.dart' show PrivateKeyChangedException;
 import 'package:server_box/core/ssh/noninteractive.dart';
@@ -123,6 +124,13 @@ final class RouteDialException implements Exception {
         if (f.failureClass == cls) return f;
       }
     }
+    final latestByRoute = <String, RouteAttemptFailure>{};
+    for (final f in failures) {
+      latestByRoute[f.route.nodeId] = f;
+    }
+    for (final f in latestByRoute.values) {
+      if (CloudflareAccessErr.loginRequiredIn(f.error) != null) return f;
+    }
     return failures.last;
   }
 
@@ -151,7 +159,7 @@ final class NodeDialFailure implements Exception {
     required this.error,
     required this.stackTrace,
     this.credentialId,
-    this.excludeNode = false,
+    this.excludeNode,
   });
 
   final String nodeId;
@@ -160,10 +168,23 @@ final class NodeDialFailure implements Exception {
   final StackTrace stackTrace;
   final String? credentialId;
 
-  /// When true (e.g. establishing a hop failed or a Tailscale account is signed
-  /// out), [RouteDialer] excludes every remaining candidate traversing [nodeId]
-  /// in this dial attempt even when [failureClass] is [DialFailureClass.unreachable].
-  final bool excludeNode;
+  /// Explicit node exclusion override for [RouteDialer]:
+  /// - `true`: exclude [nodeId] even when [failureClass] is [DialFailureClass.unreachable].
+  /// - `false`: do not exclude [nodeId] even when [failureClass] is [DialFailureClass.proxyDenial].
+  /// - `null`: follow the default exclusion rule for [failureClass].
+  final bool? excludeNode;
+
+  NodeDialFailure copyWith({
+    String? nodeId,
+    bool? excludeNode,
+  }) => NodeDialFailure(
+    nodeId: nodeId ?? this.nodeId,
+    failureClass: failureClass,
+    error: error,
+    stackTrace: stackTrace,
+    credentialId: credentialId,
+    excludeNode: excludeNode ?? this.excludeNode,
+  );
 
   @override
   String toString() =>
@@ -254,6 +275,23 @@ DialFailureClass classifyDialFailure(
         return DialFailureClass.configuration;
       }
       return DialFailureClass.unreachable;
+    case CloudflareAccessErr(:final type):
+      return switch (type) {
+        CloudflareAccessErrType.invalidHost ||
+        CloudflareAccessErrType.invalidCredential ||
+        CloudflareAccessErrType.noAccessApp ||
+        CloudflareAccessErrType.metadataInvalid =>
+          DialFailureClass.configuration,
+        CloudflareAccessErrType.loginCancelled =>
+          DialFailureClass.userDecision,
+        CloudflareAccessErrType.denied => DialFailureClass.proxyDenial,
+        CloudflareAccessErrType.loginRequired ||
+        CloudflareAccessErrType.loginTimeout ||
+        CloudflareAccessErrType.upgradeFailed ||
+        CloudflareAccessErrType.transport ||
+        CloudflareAccessErrType.notSaved ||
+        CloudflareAccessErrType.closed => DialFailureClass.unreachable,
+      };
     case SocketException() || TimeoutException() || HandshakeException() || HttpException():
       return DialFailureClass.unreachable;
     default:

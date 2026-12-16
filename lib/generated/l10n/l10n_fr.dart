@@ -7849,6 +7849,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get shareOmittedTailscale => 'L’association au réseau Tailscale.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Le jeton de service Cloudflare, car il n\'est pas encore synchronisé sur cet appareil.';
+
+  @override
   String get settingsCredentials => 'Identifiants';
 
   @override
@@ -8563,6 +8567,83 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Appuyez sur un champ ci-dessous';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Nom d\'hôte personnalisé';
+
+  @override
+  String get cloudflareAuthBrowser => 'Connexion navigateur';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Jeton de service';
+
+  @override
+  String get cloudflareServiceTokenId => 'ID client';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Secret client';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'L\'ID client et le secret client sont tous deux requis';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Ouvrir le navigateur';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Le navigateur ne s\'est pas ouvert';
+
+  @override
+  String get cloudflareWaitingLogin => 'En attente de connexion...';
+
+  @override
+  String get cloudflareSignedIn => 'Connecté';
+
+  @override
+  String get cloudflareNotSignedIn => 'Non connecté';
+
+  @override
+  String get cloudflareSignInRequired =>
+      'Connexion à Cloudflare Access requise';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access a refusé la requête';
+
+  @override
+  String get cloudflareSignOut => 'Déconnexion';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'Aucune politique Cloudflare Access sur cet hôte';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Délai de connexion à Cloudflare Access dépassé';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Impossible de vérifier l\'application Cloudflare Access';
+
+  @override
+  String get cloudflareInvalidHost => 'Nom d\'hôte Cloudflare Tunnel invalide';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Jeton de service Cloudflare invalide';
+
+  @override
+  String get cloudflareTunnelFailed =>
+      'Échec de la connexion Cloudflare Tunnel';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access ne peut transporter que SSH.';
 
   @override
   String get localShell => 'Shell local';

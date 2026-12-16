@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:fl_lib/fl_lib.dart' hide Provider;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
 import 'package:server_box/data/model/app/error.dart';
@@ -14,6 +15,7 @@ import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/refresh_scheduler.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
+import 'package:server_box/data/store/cloudflare_token.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
 
@@ -98,7 +100,8 @@ final class ServerConnections {
       final error = serverState.status.err;
       if (error is SSHErr &&
           (error.type == SSHErrType.interactiveAuth ||
-              error.type == SSHErrType.passwordChangeRequired)) {
+              error.type == SSHErrType.passwordChangeRequired) &&
+          !_cloudflareTokenSavedSince(error)) {
         continue;
       }
 
@@ -121,6 +124,16 @@ final class ServerConnections {
     }
 
     await _refreshEach(serversToRefresh.map((e) => e.key).toList());
+  }
+
+  /// Whether [error] waits for a Cloudflare Access sign-in that one made
+  /// since (for another server behind the same app, say): a poll, which
+  /// never opens a browser, may now get through.
+  static bool _cloudflareTokenSavedSince(SSHErr error) {
+    final revision = CloudflareAccessErr.loginRequiredIn(error)?.tokenRevision;
+    return revision != null &&
+        getIt.isRegistered<CloudflareTokenStore>() &&
+        Stores.cloudflareToken.revision != revision;
   }
 
   /// Connects every server, including manually disconnected and non-autoConnect
