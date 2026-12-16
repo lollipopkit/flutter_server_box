@@ -756,7 +756,8 @@ jobs:
           if ! flutter build ios --release --no-codesign -v \
             --build-number="${BUILD_NUMBER}" \
             --build-name="1.0.${BUILD_NUMBER}" > "$log" 2>&1; then
-            tail -n 250 "$log"
+            echo "=== Filtered error lines ==="
+            grep -n -E 'error:|note:|ld:|Undefined|fatal|killed|signal|fl_lib_ffi|CARGO_ENCODED_RUSTFLAGS|SDKROOT' "$log" | grep -v 'was built for newer' | tail -n 150 || true
             exit 1
           fi
           tail -n 40 "$log"
