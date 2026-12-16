@@ -62,11 +62,6 @@ final class TrayIcon: NSObject, NSMenuDelegate {
                     self.keepRunning = value
                 }
                 result(nil)
-            case "quit":
-                result(nil)
-                DispatchQueue.main.async {
-                    NSApp.terminate(nil)
-                }
             default:
                 result(FlutterMethodNotImplemented)
             }

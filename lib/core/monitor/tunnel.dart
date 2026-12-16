@@ -55,6 +55,7 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   Future<void>? _closeWriteFuture;
   bool _localEofSent = false;
   bool _remoteEof = false;
+  bool _remoteExit = false;
 
   /// Completes when the relay channel finishes.
   Future<void> get done => _done.future;
@@ -337,7 +338,25 @@ class MonitorTunnelChannel implements SshTunnelChannel {
         Loggers.app.warning('Monitor stream socket error', e, s);
         _finish(e, s);
       },
-      onDone: _finish,
+      onDone: () {
+        // The agent always sends `exit` (or `eof` in half-close) on a clean
+        // shutdown. A WebSocket ending after `ready` without `exit` (and with
+        // either direction still open) means the link was truncated mid-stream.
+        if (!_finished &&
+            _ready.isCompleted &&
+            !_remoteExit &&
+            (!_remoteEof || !_localEofSent)) {
+          _finish(
+            const MonitorHttpErr(
+              type: MonitorHttpErrType.net,
+              message: 'The Monitor connection ended unexpectedly',
+            ),
+            StackTrace.current,
+          );
+        } else {
+          _finish();
+        }
+      },
       cancelOnError: true,
     );
   }
@@ -389,6 +408,7 @@ class MonitorTunnelChannel implements SshTunnelChannel {
           _finish();
         }
       case 'exit':
+        _remoteExit = true;
         _finish();
       default:
         // `pong` and anything a later agent adds. Unknown control frames are

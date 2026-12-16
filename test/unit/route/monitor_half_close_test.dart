@@ -301,6 +301,53 @@ void main() {
       }, _RealHttp());
     });
 
+    test('abrupt socket close after ready without exit or eof surfaces as stream error', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        server.listen((req) async {
+          final ws = await WebSocketTransformer.upgrade(req);
+          ws.listen((msg) {
+            if (msg is String) {
+              final json = jsonDecode(msg) as Map<String, dynamic>;
+              if (json['type'] == 'dial') {
+                ws.add(jsonEncode({'type': 'ready'}));
+                ws.add(Uint8List.fromList(utf8.encode('truncated')));
+                // Close WebSocket without sending `exit` or `eof` to simulate
+                // a killed agent or dropped intermediate proxy.
+                unawaited(ws.close());
+              }
+            }
+          });
+        });
+
+        final ws = await WebSocket.connect('ws://127.0.0.1:${server.port}');
+        final channel = await MonitorTunnelChannel.attachWebSocket(
+          ws,
+          const {'type': 'dial', 'host': '127.0.0.1', 'port': 22, 'halfClose': true},
+          halfClose: true,
+        );
+        final transport = MonitorTunnelRouteTransport(channel);
+
+        final received = <int>[];
+        Object? streamError;
+        final done = Completer<void>();
+        transport.stream.listen(
+          received.addAll,
+          onError: (Object e) => streamError = e,
+          onDone: () {
+            if (!done.isCompleted) done.complete();
+          },
+        );
+
+        await done.future.timeout(const Duration(seconds: 3));
+        expect(utf8.decode(received), 'truncated');
+        expect(streamError, isA<MonitorHttpErr>());
+        transport.destroy();
+      }, _RealHttp());
+    });
+
     test('concurrent closeWrite calls both await the single half-close completion', () async {
       await HttpOverrides.runWithHttpOverrides(() async {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

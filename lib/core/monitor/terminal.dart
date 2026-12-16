@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/monitor/ws_frames.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -320,8 +321,8 @@ class MonitorShellBackend implements ShellBackend {
   /// The session heals dropped links on its own, so when a shell session is
   /// active the only failure this reports is one it cannot recover from. When
   /// no shell session is attached yet (for example, during reconnect before a
-  /// foreground PTY opens), probes the agent itself so transport-liveness checks
-  /// do not report a dead Monitor link as healthy.
+  /// foreground PTY opens), probes the agent itself without interactive prompts
+  /// so transport-liveness checks do not report a dead Monitor link as healthy.
   @override
   Future<void> ping() async {
     if (_closed) throw StateError('Monitor terminal backend is closed');
@@ -334,13 +335,32 @@ class MonitorShellBackend implements ShellBackend {
       }
       return;
     }
-    final holder = _ensureExecHolder();
-    await holder.run(
-      (client) => client.capabilities(),
-      onLease: (lease) {
+    final warmHolder = _execHolder;
+    if (warmHolder?.currentLease != null) {
+      await warmHolder!.run(
+        (client) => client.capabilities(),
+        onLease: (lease) {
+          _preferredNodeId ??= lease.route.nodeId;
+        },
+      );
+    } else {
+      final lease = await RouteDialService.acquireMonitor(
+        _spi,
+        graph: _routeGraph,
+        preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
+        onlyNodeId: _onlyNodeId,
+        unattended: NonInteractiveSsh(),
+      );
+      try {
         _preferredNodeId ??= lease.route.nodeId;
-      },
-    );
+        await lease.client.capabilities();
+      } catch (e) {
+        if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+        rethrow;
+      } finally {
+        lease.release();
+      }
+    }
     if (_closed) throw StateError('Monitor terminal backend is closed');
   }
 

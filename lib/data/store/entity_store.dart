@@ -622,7 +622,6 @@ abstract class EntityStore<T extends Object> {
               at: at,
               keepNewerBmc: !force,
               recordOwned: !willBeHeld,
-              scheduleNodeCleanup: !willBeHeld,
               stampHostKeys: force,
             );
           }

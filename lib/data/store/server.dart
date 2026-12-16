@@ -663,8 +663,8 @@ class ServerStore extends EntityStore<Spi> {
     bool notify = true,
     Set<String>? appliedIds,
     bool byName = true,
-    Set<String> keepOwnedNodeIds = const {},
-    Set<String> keepOwnedCredentialIds = const {},
+    Set<String> promotedNodeIds = const {},
+    Set<String> promotedCredentialIds = const {},
   }) {
     final incoming = EntityStore.parseTimestamps(
       backupData[EntityStore.lastModKey],
@@ -693,10 +693,9 @@ class ServerStore extends EntityStore<Spi> {
             at: at,
             keepNewerBmc: !force,
             recordOwned: !willBeHeld,
-            scheduleNodeCleanup: !willBeHeld,
             stampHostKeys: force,
-            skipOwnedNodeIds: keepOwnedNodeIds,
-            skipOwnedCredentialIds: keepOwnedCredentialIds,
+            promotedNodeIds: promotedNodeIds,
+            promotedCredentialIds: promotedCredentialIds,
           );
           if (willBeHeld) {
             HeldRows.markHeld(db, table, id);
@@ -1584,9 +1583,9 @@ class ServerStore extends EntityStore<Spi> {
         );
       }
 
+      // Owned SSH/Monitor node cleanup is handled by `dependents.recordDeletion`;
+      // collect only external closure nodes here.
       sshNodeIdsToForget = <String>{
-        for (final n in dependents.ownedNodes)
-          if (n.kind == 'ssh') n.id,
         for (final nid in externalClosureNodes)
           if (db.select(
             "SELECT 1 FROM node WHERE id = ? AND kind = 'ssh';",
@@ -1598,7 +1597,7 @@ class ServerStore extends EntityStore<Spi> {
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
 
-      dependents.recordDeletion(at: at, scheduleNodeCleanup: false);
+      dependents.recordDeletion(at: at);
       if (dependents.bmcTargets.isNotEmpty) {
         db.execute(
           'UPDATE bmc_target SET server_id = NULL WHERE server_id = ?;',
@@ -1658,15 +1657,6 @@ class ServerStore extends EntityStore<Spi> {
         final cleaned = cleanupOrphanedOwned(sid, at: at);
         sshNodeIdsToForget.addAll(cleaned.sshNodes);
         monitorNodesToDrop.addAll(cleaned.monitorNodes);
-      }
-
-      // Collect owned Monitor nodes for post-commit device cleanup (tombstones
-      // and pending refs for owned nodes & credentials were already recorded by
-      // `dependents.recordDeletion`).
-      for (final node in dependents.ownedNodes) {
-        if (node.kind == 'monitor') {
-          monitorNodesToDrop[node.id] = node.url;
-        }
       }
 
       db.execute('DELETE FROM port_forward WHERE server_id = ?;', [id]);

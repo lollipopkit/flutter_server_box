@@ -402,16 +402,18 @@ extension BackupV2Restore on BackupV2 {
       var serversChanged = false;
 
       if (carriesRoutesSection) {
-        final liveRouteNodeIds = {
+        final promotedRouteNodeIds = {
           for (final entry in restored.routeNodes.entries)
             if (!entry.key.startsWith(StoreDefaults.prefixKey) &&
-                entry.value is Map)
+                entry.value is Map &&
+                (entry.value as Map)['ownerServerId'] == null)
               entry.key,
         };
-        final liveRouteCredentialIds = {
+        final promotedRouteCredentialIds = {
           for (final entry in restored.routeCredentials.entries)
             if (!entry.key.startsWith(StoreDefaults.prefixKey) &&
-                entry.value is Map)
+                entry.value is Map &&
+                (entry.value as Map)['ownerServerId'] == null)
               entry.key,
         };
         serversChanged = Stores.server.mergeLegacy(
@@ -420,8 +422,8 @@ extension BackupV2Restore on BackupV2 {
           notify: false,
           appliedIds: appliedServerIds,
           byName: false,
-          keepOwnedNodeIds: liveRouteNodeIds,
-          keepOwnedCredentialIds: liveRouteCredentialIds,
+          promotedNodeIds: promotedRouteNodeIds,
+          promotedCredentialIds: promotedRouteCredentialIds,
         );
         final parkedCreds = _parkSharedRouteNames(
           restored.routeCredentials,

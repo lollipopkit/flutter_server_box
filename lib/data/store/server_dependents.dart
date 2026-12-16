@@ -74,51 +74,46 @@ final class ServerDependents {
   /// Lose their link to the server.
   final List<({String id, int updatedAt})> bmcTargets;
 
-  /// Records the server's deletion on each, for both syncs: a tombstone for
-  /// what goes with it, a stamp for what loses a reference to it. Without
-  /// the tombstones a peer still holding a forward, profile, or owned route
-  /// reads its absence as an addition and puts it back.
-  ///
   /// Whether [nodeId] is currently a live (non-held, non-held-owner) row in `node`.
   ///
   /// Checked inside post-commit cleanup callbacks and queued host-key writes so
   /// a node that was promoted or restored later in the same transaction never
   /// loses its SSH host keys or Monitor device registration.
   static bool isNodeLive(String nodeId) {
-    try {
-      return SqliteDb.instance
-          .select(
-            'SELECT 1 FROM node n '
-            'LEFT JOIN server s ON s.id = n.owner_server_id '
-            'WHERE n.id = ? AND n.held = 0 '
-            '  AND (s.id IS NULL OR s.held = 0) '
-            'LIMIT 1;',
-            [nodeId],
-          )
-          .isNotEmpty;
-    } catch (_) {
-      return false;
-    }
+    if (!SqliteDb.isOpen) return false;
+    return SqliteDb.instance
+        .select(
+          'SELECT 1 FROM node n '
+          'LEFT JOIN server s ON s.id = n.owner_server_id '
+          'WHERE n.id = ? AND n.held = 0 '
+          '  AND (s.id IS NULL OR s.held = 0) '
+          'LIMIT 1;',
+          [nodeId],
+        )
+        .isNotEmpty;
   }
 
+  /// Records the server's deletion on each dependent, for both syncs: a
+  /// tombstone for what goes with it, a stamp for what loses a reference to it,
+  /// and post-commit SSH host-key / Monitor device cleanup for cascade-deleted
+  /// owned nodes. Without the tombstones a peer still holding a forward,
+  /// profile, or owned route reads its absence as an addition and puts it back.
+  ///
   /// [at]: the deletion's time, the clock's when null. [keepNewerBmc]: a BMC
   /// target edited after [at] keeps its own stamp (a merge, where the
   /// deletion is another device's and may be older than an edit here).
   /// [recordOwned]: false when the server row is marked `held` instead of
   /// deleted, so its owned route rows survive until purged.
-  /// [scheduleNodeCleanup]: schedules post-commit host-key and Monitor device
-  /// cleanup for cascade-deleted owned nodes.
-  /// [skipOwnedNodeIds] / [skipOwnedCredentialIds]: owned ids still present as
-  /// live records in the same restore (e.g. promoted to shared on another
-  /// device before the server was deleted).
+  /// [promotedNodeIds] / [promotedCredentialIds]: ids promoted to shared in
+  /// the same restore so their pre-delete local stamps are preserved across the
+  /// server cascade for LWW comparison in the subsequent node/credential merge.
   void recordDeletion({
     int? at,
     bool keepNewerBmc = false,
     bool recordOwned = true,
-    bool scheduleNodeCleanup = true,
     bool stampHostKeys = true,
-    Set<String> skipOwnedNodeIds = const {},
-    Set<String> skipOwnedCredentialIds = const {},
+    Set<String> promotedNodeIds = const {},
+    Set<String> promotedCredentialIds = const {},
   }) {
     const forwards = SyncedTable('port_forward');
     for (final id in portForwards) {
@@ -137,67 +132,67 @@ final class ServerDependents {
       final newer = keepNewerBmc && at != null && bmc.updatedAt > at;
       bmcSync.stamp(bmc.id, at: newer ? bmc.updatedAt : at);
     }
-    if (recordOwned) {
-      const nodeSync = SyncedTable('node');
-      for (final node in ownedNodes) {
-        if (skipOwnedNodeIds.contains(node.id)) {
-          // Preserve this owned node's own pre-delete stamp across the server
-          // cascade so a newer shared promotion still wins LWW in node merge
-          // while an older stale backup record is rejected.
-          if (node.updatedAt > 0) {
-            nodeSync.tombstone(node.id, at: node.updatedAt);
-          }
-          continue;
+    if (!recordOwned) return;
+
+    const nodeSync = SyncedTable('node');
+    for (final node in ownedNodes) {
+      if (promotedNodeIds.contains(node.id)) {
+        // Preserve this owned node's own pre-delete stamp across the server
+        // cascade so a newer shared promotion still wins LWW in node merge
+        // while an older stale backup record is rejected.
+        if (node.updatedAt > 0) {
+          nodeSync.tombstone(node.id, at: node.updatedAt);
         }
-        PendingRefs.clearForNode(_db, node.id);
-        nodeSync.tombstone(node.id, at: at);
+        continue;
       }
-      const credSync = SyncedTable('credential');
-      for (final cred in ownedCredentials) {
-        if (skipOwnedCredentialIds.contains(cred.id)) {
-          if (cred.updatedAt > 0) {
-            credSync.tombstone(cred.id, at: cred.updatedAt);
-          }
-          continue;
+      PendingRefs.clearForNode(_db, node.id);
+      nodeSync.tombstone(node.id, at: at);
+    }
+    const credSync = SyncedTable('credential');
+    for (final cred in ownedCredentials) {
+      if (promotedCredentialIds.contains(cred.id)) {
+        if (cred.updatedAt > 0) {
+          credSync.tombstone(cred.id, at: cred.updatedAt);
         }
-        credSync.tombstone(cred.id, at: at);
+        continue;
       }
+      credSync.tombstone(cred.id, at: at);
     }
-    if (recordOwned && scheduleNodeCleanup && ownedNodes.isNotEmpty) {
-      final sshNodes = <String>[
-        for (final n in ownedNodes)
-          if (n.kind == 'ssh') n.id,
-      ];
-      final monitorNodes = <String, String?>{
-        for (final n in ownedNodes)
-          if (n.kind == 'monitor') n.id: n.url,
-      };
-      if (sshNodes.isNotEmpty || monitorNodes.isNotEmpty) {
-        afterStoreCommit(() {
-          if (sshNodes.isNotEmpty && getIt.isRegistered<SettingStore>()) {
-            for (final nid in sshNodes) {
-              if (isNodeLive(nid)) continue;
-              unawaited(
-                forgetHostKeyFingerprints(
-                  nid,
-                  stamp: stampHostKeys,
-                  onlyIf: () => !isNodeLive(nid),
-                ),
-              );
-            }
-          }
-          for (final entry in monitorNodes.entries) {
-            if (isNodeLive(entry.key)) continue;
-            unawaited(
-              MonitorLoginDevices.dropForNode(
-                entry.key,
-                oldEndpoint: entry.value,
-              ),
-            );
-          }
-        });
+    if (ownedNodes.isEmpty) return;
+
+    final sshNodes = <String>[
+      for (final n in ownedNodes)
+        if (n.kind == 'ssh') n.id,
+    ];
+    final monitorNodes = <String, String?>{
+      for (final n in ownedNodes)
+        if (n.kind == 'monitor') n.id: n.url,
+    };
+    if (sshNodes.isEmpty && monitorNodes.isEmpty) return;
+
+    afterStoreCommit(() {
+      if (sshNodes.isNotEmpty && getIt.isRegistered<SettingStore>()) {
+        for (final nid in sshNodes) {
+          if (isNodeLive(nid)) continue;
+          unawaited(
+            forgetHostKeyFingerprints(
+              nid,
+              stamp: stampHostKeys,
+              onlyIf: () => !isNodeLive(nid),
+            ),
+          );
+        }
       }
-    }
+      for (final entry in monitorNodes.entries) {
+        if (isNodeLive(entry.key)) continue;
+        unawaited(
+          MonitorLoginDevices.dropForNode(
+            entry.key,
+            oldEndpoint: entry.value,
+          ),
+        );
+      }
+    });
   }
 
   static List<String> _ids(Database db, String sql, String serverId) => db
