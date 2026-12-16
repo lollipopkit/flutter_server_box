@@ -22,12 +22,14 @@ String credentialKindLabel(rc.CredentialKind kind) => switch (kind) {
   rc.CredentialKind.ssh => 'SSH',
   rc.CredentialKind.monitor => l10n.monitorAgent,
   rc.CredentialKind.proxy => l10n.sshProxy,
+  rc.CredentialKind.cloudflare => l10n.cloudflareAuthServiceToken,
 };
 
 IconData credentialKindIcon(rc.CredentialKind kind) => switch (kind) {
   rc.CredentialKind.ssh => Icons.terminal,
   rc.CredentialKind.monitor => Icons.monitor_heart_outlined,
   rc.CredentialKind.proxy => Icons.alt_route,
+  rc.CredentialKind.cloudflare => Icons.cloud_outlined,
 };
 
 /// Settings page listing all shared SSH, Monitor, and Proxy credentials
@@ -360,6 +362,9 @@ class _SharedCredentialEditPageState
         case rc.ProxyCredential(:final user, :final pwd):
           _userCtrl.text = user ?? '';
           _pwdCtrl.text = pwd ?? '';
+        case rc.CloudflareCredential(:final clientId, :final clientSecret):
+          _userCtrl.text = clientId;
+          _pwdCtrl.text = clientSecret;
       }
     } else if (_kind == rc.CredentialKind.ssh) {
       _userCtrl.text = 'root';
@@ -427,17 +432,22 @@ class _SharedCredentialEditPageState
                 icon: Icons.label_outline,
                 autoFocus: existing == null && !_embedded,
               ),
-              if (_kind == rc.CredentialKind.ssh ||
-                  _kind == rc.CredentialKind.proxy)
+              if (_kind != rc.CredentialKind.monitor)
                 Input(
                   controller: _userCtrl,
-                  label: libL10n.user,
-                  icon: Icons.person_outline,
+                  label: _kind == rc.CredentialKind.cloudflare
+                      ? l10n.cloudflareServiceTokenId
+                      : libL10n.user,
+                  icon: _kind == rc.CredentialKind.cloudflare
+                      ? Icons.badge_outlined
+                      : Icons.person_outline,
                   hint: _kind == rc.CredentialKind.ssh ? 'root' : null,
                 ),
               Input(
                 controller: _pwdCtrl,
-                label: libL10n.pwd,
+                label: _kind == rc.CredentialKind.cloudflare
+                    ? l10n.cloudflareServiceTokenSecret
+                    : libL10n.pwd,
                 icon: Icons.lock_outline,
                 obscureText: true,
                 onReveal: _hasStoredSecret ? AppAuth.confirm : null,
@@ -528,6 +538,7 @@ class _SharedCredentialEditPageState
     rc.SshCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
     rc.MonitorCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
     rc.ProxyCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
+    rc.CloudflareCredential() => true,
     null => false,
   };
 
@@ -646,6 +657,19 @@ class _SharedCredentialEditPageState
           name: name,
           user: resolvedUser,
           pwd: pwd,
+        );
+      case rc.CredentialKind.cloudflare:
+        final clientId = _userCtrl.text.trim();
+        final clientSecret = _pwdCtrl.text.trim();
+        if (clientId.isEmpty || clientSecret.isEmpty) {
+          Toast.show(l10n.cloudflareServiceTokenIncomplete);
+          return;
+        }
+        built = rc.CloudflareCredential(
+          id: id,
+          name: name,
+          clientId: clientId,
+          clientSecret: clientSecret,
         );
     }
 

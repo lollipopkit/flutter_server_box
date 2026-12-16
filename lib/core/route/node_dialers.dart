@@ -279,6 +279,13 @@ final class RouteDialContext {
     return c is route.MonitorCredential ? c : null;
   }
 
+  route.CloudflareCredential? cloudflareCredentialOf(CloudflareNode node) {
+    final cid = node.credentialId;
+    if (cid == null) return null;
+    final c = credentialsById[cid];
+    return c is route.CloudflareCredential ? c : null;
+  }
+
   route.ProxyCredential? proxyCredentialOf(ProxyNode node) {
     final cid = node.credentialId;
     if (cid == null) return null;
@@ -935,6 +942,13 @@ final class CloudflareNodeDialer implements NodeDialer {
         nodeId: node.id,
       );
     }
+    final cred = context.cloudflareCredentialOf(node);
+    if (node.credentialId != null && cred == null) {
+      throw RouteConfigurationException(
+        'Missing Cloudflare credential ${node.credentialId} for hop ${node.id}',
+        nodeId: node.id,
+      );
+    }
 
     if (SshDialHooks.current case final hooks?) {
       final server = next.hookServer ?? context.spi;
@@ -945,7 +959,7 @@ final class CloudflareNodeDialer implements NodeDialer {
             server: server,
             host: targetHost,
             port: next.port,
-            through: node.serviceTokenId,
+            through: cred?.clientId,
           ),
         );
         if (cancel.isCancelled) {
@@ -964,8 +978,8 @@ final class CloudflareNodeDialer implements NodeDialer {
     try {
       return await CloudflareAccessManager.shared.connect(
         host: targetHost,
-        serviceTokenId: node.serviceTokenId,
-        serviceTokenSecret: node.serviceTokenSecret,
+        serviceTokenId: cred?.clientId,
+        serviceTokenSecret: cred?.clientSecret,
         timeout: dialTimeout,
         cancel: cancel,
         interactive: context.allowsInteractiveBrowserAuth,

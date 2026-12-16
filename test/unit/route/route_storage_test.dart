@@ -15,6 +15,7 @@ import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/data/store/sync_records.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../helpers/test_db.dart';
@@ -1059,6 +1060,35 @@ void main() {
       preview.any((item) => item.id == 'n-hop-h' && item.isMissingOrHeld),
       isTrue,
     );
+  });
+
+  test('a Cloudflare node synced before its service token links once the token arrives', () {
+    const node = CloudflareNode(
+      id: 'cf-pend',
+      name: 'CorpCF',
+      credentialId: 'cf-tok',
+    );
+    Stores.node.db.execute('BEGIN;');
+    Stores.node.write(node);
+    Stores.node.writeLinks(node);
+    Stores.node.db.execute('COMMIT;');
+    Stores.node.invalidate();
+    expect(PendingRefs.allNodeCreds(Stores.node.db)['cf-pend'], 'cf-tok');
+    expect((Stores.node.fetchOneRaw('cf-pend')! as CloudflareNode).credentialId, isNull);
+    expect(Stores.node.toJson(Stores.node.fetchOneRaw('cf-pend')!)['credentialId'], 'cf-tok');
+
+    Stores.credential.put(
+      const CloudflareCredential(
+        id: 'cf-tok',
+        name: 'CorpToken',
+        clientId: 'id.access',
+        clientSecret: 'secret',
+      ),
+    );
+    EntityRecords.resolvePendingRefs();
+    Stores.node.invalidate();
+    expect(PendingRefs.allNodeCreds(Stores.node.db), isNot(contains('cf-pend')));
+    expect(Stores.node.fetchOneRaw('cf-pend'), node);
   });
 
   test('NodeStore.updatePreservingPendingLinks retains proxy pending credential on rename', () {

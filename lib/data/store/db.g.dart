@@ -4196,28 +4196,6 @@ class $NodesTable extends Nodes with TableInfo<$NodesTable, NodeRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _cfServiceTokenIdMeta = const VerificationMeta(
-    'cfServiceTokenId',
-  );
-  @override
-  late final GeneratedColumn<String> cfServiceTokenId = GeneratedColumn<String>(
-    'cf_service_token_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _cfServiceTokenSecretMeta =
-      const VerificationMeta('cfServiceTokenSecret');
-  @override
-  late final GeneratedColumn<String> cfServiceTokenSecret =
-      GeneratedColumn<String>(
-        'cf_service_token_secret',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -4244,8 +4222,6 @@ class $NodesTable extends Nodes with TableInfo<$NodesTable, NodeRow> {
     command,
     alias,
     cfHostname,
-    cfServiceTokenId,
-    cfServiceTokenSecret,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4428,24 +4404,6 @@ class $NodesTable extends Nodes with TableInfo<$NodesTable, NodeRow> {
         cfHostname.isAcceptableOrUnknown(data['cf_hostname']!, _cfHostnameMeta),
       );
     }
-    if (data.containsKey('cf_service_token_id')) {
-      context.handle(
-        _cfServiceTokenIdMeta,
-        cfServiceTokenId.isAcceptableOrUnknown(
-          data['cf_service_token_id']!,
-          _cfServiceTokenIdMeta,
-        ),
-      );
-    }
-    if (data.containsKey('cf_service_token_secret')) {
-      context.handle(
-        _cfServiceTokenSecretMeta,
-        cfServiceTokenSecret.isAcceptableOrUnknown(
-          data['cf_service_token_secret']!,
-          _cfServiceTokenSecretMeta,
-        ),
-      );
-    }
     return context;
   }
 
@@ -4551,14 +4509,6 @@ class $NodesTable extends Nodes with TableInfo<$NodesTable, NodeRow> {
         DriftSqlType.string,
         data['${effectivePrefix}cf_hostname'],
       ),
-      cfServiceTokenId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}cf_service_token_id'],
-      ),
-      cfServiceTokenSecret: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}cf_service_token_secret'],
-      ),
     );
   }
 
@@ -4596,8 +4546,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
   final String? command;
   final String? alias;
   final String? cfHostname;
-  final String? cfServiceTokenId;
-  final String? cfServiceTokenSecret;
   const NodeRow({
     required this.updatedAt,
     required this.rev,
@@ -4623,8 +4571,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
     this.command,
     this.alias,
     this.cfHostname,
-    this.cfServiceTokenId,
-    this.cfServiceTokenSecret,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4687,12 +4633,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
     if (!nullToAbsent || cfHostname != null) {
       map['cf_hostname'] = Variable<String>(cfHostname);
     }
-    if (!nullToAbsent || cfServiceTokenId != null) {
-      map['cf_service_token_id'] = Variable<String>(cfServiceTokenId);
-    }
-    if (!nullToAbsent || cfServiceTokenSecret != null) {
-      map['cf_service_token_secret'] = Variable<String>(cfServiceTokenSecret);
-    }
     return map;
   }
 
@@ -4746,12 +4686,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
       cfHostname: cfHostname == null && nullToAbsent
           ? const Value.absent()
           : Value(cfHostname),
-      cfServiceTokenId: cfServiceTokenId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(cfServiceTokenId),
-      cfServiceTokenSecret: cfServiceTokenSecret == null && nullToAbsent
-          ? const Value.absent()
-          : Value(cfServiceTokenSecret),
     );
   }
 
@@ -4787,10 +4721,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
       command: serializer.fromJson<String?>(json['command']),
       alias: serializer.fromJson<String?>(json['alias']),
       cfHostname: serializer.fromJson<String?>(json['cfHostname']),
-      cfServiceTokenId: serializer.fromJson<String?>(json['cfServiceTokenId']),
-      cfServiceTokenSecret: serializer.fromJson<String?>(
-        json['cfServiceTokenSecret'],
-      ),
     );
   }
   @override
@@ -4821,8 +4751,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
       'command': serializer.toJson<String?>(command),
       'alias': serializer.toJson<String?>(alias),
       'cfHostname': serializer.toJson<String?>(cfHostname),
-      'cfServiceTokenId': serializer.toJson<String?>(cfServiceTokenId),
-      'cfServiceTokenSecret': serializer.toJson<String?>(cfServiceTokenSecret),
     };
   }
 
@@ -4851,8 +4779,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
     Value<String?> command = const Value.absent(),
     Value<String?> alias = const Value.absent(),
     Value<String?> cfHostname = const Value.absent(),
-    Value<String?> cfServiceTokenId = const Value.absent(),
-    Value<String?> cfServiceTokenSecret = const Value.absent(),
   }) => NodeRow(
     updatedAt: updatedAt ?? this.updatedAt,
     rev: rev ?? this.rev,
@@ -4886,12 +4812,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
     command: command.present ? command.value : this.command,
     alias: alias.present ? alias.value : this.alias,
     cfHostname: cfHostname.present ? cfHostname.value : this.cfHostname,
-    cfServiceTokenId: cfServiceTokenId.present
-        ? cfServiceTokenId.value
-        : this.cfServiceTokenId,
-    cfServiceTokenSecret: cfServiceTokenSecret.present
-        ? cfServiceTokenSecret.value
-        : this.cfServiceTokenSecret,
   );
   NodeRow copyWithCompanion(NodesCompanion data) {
     return NodeRow(
@@ -4939,12 +4859,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
       cfHostname: data.cfHostname.present
           ? data.cfHostname.value
           : this.cfHostname,
-      cfServiceTokenId: data.cfServiceTokenId.present
-          ? data.cfServiceTokenId.value
-          : this.cfServiceTokenId,
-      cfServiceTokenSecret: data.cfServiceTokenSecret.present
-          ? data.cfServiceTokenSecret.value
-          : this.cfServiceTokenSecret,
     );
   }
 
@@ -4974,9 +4888,7 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
           ..write('tailcatDerpMapUrl: $tailcatDerpMapUrl, ')
           ..write('command: $command, ')
           ..write('alias: $alias, ')
-          ..write('cfHostname: $cfHostname, ')
-          ..write('cfServiceTokenId: $cfServiceTokenId, ')
-          ..write('cfServiceTokenSecret: $cfServiceTokenSecret')
+          ..write('cfHostname: $cfHostname')
           ..write(')'))
         .toString();
   }
@@ -5007,8 +4919,6 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
     command,
     alias,
     cfHostname,
-    cfServiceTokenId,
-    cfServiceTokenSecret,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -5037,9 +4947,7 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
           other.tailcatDerpMapUrl == this.tailcatDerpMapUrl &&
           other.command == this.command &&
           other.alias == this.alias &&
-          other.cfHostname == this.cfHostname &&
-          other.cfServiceTokenId == this.cfServiceTokenId &&
-          other.cfServiceTokenSecret == this.cfServiceTokenSecret);
+          other.cfHostname == this.cfHostname);
 }
 
 class NodesCompanion extends UpdateCompanion<NodeRow> {
@@ -5067,8 +4975,6 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
   final Value<String?> command;
   final Value<String?> alias;
   final Value<String?> cfHostname;
-  final Value<String?> cfServiceTokenId;
-  final Value<String?> cfServiceTokenSecret;
   const NodesCompanion({
     this.updatedAt = const Value.absent(),
     this.rev = const Value.absent(),
@@ -5094,8 +5000,6 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     this.command = const Value.absent(),
     this.alias = const Value.absent(),
     this.cfHostname = const Value.absent(),
-    this.cfServiceTokenId = const Value.absent(),
-    this.cfServiceTokenSecret = const Value.absent(),
   });
   NodesCompanion.insert({
     this.updatedAt = const Value.absent(),
@@ -5122,8 +5026,6 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     this.command = const Value.absent(),
     this.alias = const Value.absent(),
     this.cfHostname = const Value.absent(),
-    this.cfServiceTokenId = const Value.absent(),
-    this.cfServiceTokenSecret = const Value.absent(),
   }) : id = Value(id),
        kind = Value(kind);
   static Insertable<NodeRow> custom({
@@ -5151,8 +5053,6 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     Expression<String>? command,
     Expression<String>? alias,
     Expression<String>? cfHostname,
-    Expression<String>? cfServiceTokenId,
-    Expression<String>? cfServiceTokenSecret,
   }) {
     return RawValuesInsertable({
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -5179,9 +5079,6 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
       if (command != null) 'command': command,
       if (alias != null) 'alias': alias,
       if (cfHostname != null) 'cf_hostname': cfHostname,
-      if (cfServiceTokenId != null) 'cf_service_token_id': cfServiceTokenId,
-      if (cfServiceTokenSecret != null)
-        'cf_service_token_secret': cfServiceTokenSecret,
     });
   }
 
@@ -5210,8 +5107,6 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     Value<String?>? command,
     Value<String?>? alias,
     Value<String?>? cfHostname,
-    Value<String?>? cfServiceTokenId,
-    Value<String?>? cfServiceTokenSecret,
   }) {
     return NodesCompanion(
       updatedAt: updatedAt ?? this.updatedAt,
@@ -5238,8 +5133,6 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
       command: command ?? this.command,
       alias: alias ?? this.alias,
       cfHostname: cfHostname ?? this.cfHostname,
-      cfServiceTokenId: cfServiceTokenId ?? this.cfServiceTokenId,
-      cfServiceTokenSecret: cfServiceTokenSecret ?? this.cfServiceTokenSecret,
     );
   }
 
@@ -5318,14 +5211,6 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     if (cfHostname.present) {
       map['cf_hostname'] = Variable<String>(cfHostname.value);
     }
-    if (cfServiceTokenId.present) {
-      map['cf_service_token_id'] = Variable<String>(cfServiceTokenId.value);
-    }
-    if (cfServiceTokenSecret.present) {
-      map['cf_service_token_secret'] = Variable<String>(
-        cfServiceTokenSecret.value,
-      );
-    }
     return map;
   }
 
@@ -5355,9 +5240,7 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
           ..write('tailcatDerpMapUrl: $tailcatDerpMapUrl, ')
           ..write('command: $command, ')
           ..write('alias: $alias, ')
-          ..write('cfHostname: $cfHostname, ')
-          ..write('cfServiceTokenId: $cfServiceTokenId, ')
-          ..write('cfServiceTokenSecret: $cfServiceTokenSecret')
+          ..write('cfHostname: $cfHostname')
           ..write(')'))
         .toString();
   }
@@ -17148,8 +17031,6 @@ typedef $$NodesTableCreateCompanionBuilder = NodesCompanion Function({
   Value<String?> command,
   Value<String?> alias,
   Value<String?> cfHostname,
-  Value<String?> cfServiceTokenId,
-  Value<String?> cfServiceTokenSecret,
 });
 typedef $$NodesTableUpdateCompanionBuilder = NodesCompanion Function({
   Value<int> updatedAt,
@@ -17176,8 +17057,6 @@ typedef $$NodesTableUpdateCompanionBuilder = NodesCompanion Function({
   Value<String?> command,
   Value<String?> alias,
   Value<String?> cfHostname,
-  Value<String?> cfServiceTokenId,
-  Value<String?> cfServiceTokenSecret,
 });
 
 final class $$NodesTableReferences
@@ -17322,16 +17201,6 @@ class $$NodesTableFilterComposer extends Composer<_$AppDb, $NodesTable> {
 
   ColumnFilters<String> get cfHostname => $composableBuilder(
     column: $table.cfHostname,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get cfServiceTokenId => $composableBuilder(
-    column: $table.cfServiceTokenId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get cfServiceTokenSecret => $composableBuilder(
-    column: $table.cfServiceTokenSecret,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -17482,16 +17351,6 @@ class $$NodesTableOrderingComposer extends Composer<_$AppDb, $NodesTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get cfServiceTokenId => $composableBuilder(
-    column: $table.cfServiceTokenId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get cfServiceTokenSecret => $composableBuilder(
-    column: $table.cfServiceTokenSecret,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   $$ServersTableOrderingComposer get ownerServerId {
     final $$ServersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -17611,16 +17470,6 @@ class $$NodesTableAnnotationComposer extends Composer<_$AppDb, $NodesTable> {
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get cfServiceTokenId => $composableBuilder(
-    column: $table.cfServiceTokenId,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get cfServiceTokenSecret => $composableBuilder(
-    column: $table.cfServiceTokenSecret,
-    builder: (column) => column,
-  );
-
   $$ServersTableAnnotationComposer get ownerServerId {
     final $$ServersTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -17697,8 +17546,6 @@ class $$NodesTableTableManager
                 Value<String?> command = const Value.absent(),
                 Value<String?> alias = const Value.absent(),
                 Value<String?> cfHostname = const Value.absent(),
-                Value<String?> cfServiceTokenId = const Value.absent(),
-                Value<String?> cfServiceTokenSecret = const Value.absent(),
               }) => NodesCompanion(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -17724,8 +17571,6 @@ class $$NodesTableTableManager
                 command: command,
                 alias: alias,
                 cfHostname: cfHostname,
-                cfServiceTokenId: cfServiceTokenId,
-                cfServiceTokenSecret: cfServiceTokenSecret,
               ),
           createCompanionCallback:
               ({
@@ -17753,8 +17598,6 @@ class $$NodesTableTableManager
                 Value<String?> command = const Value.absent(),
                 Value<String?> alias = const Value.absent(),
                 Value<String?> cfHostname = const Value.absent(),
-                Value<String?> cfServiceTokenId = const Value.absent(),
-                Value<String?> cfServiceTokenSecret = const Value.absent(),
               }) => NodesCompanion.insert(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -17780,8 +17623,6 @@ class $$NodesTableTableManager
                 command: command,
                 alias: alias,
                 cfHostname: cfHostname,
-                cfServiceTokenId: cfServiceTokenId,
-                cfServiceTokenSecret: cfServiceTokenSecret,
               ),
           withReferenceMapper: (p0) => p0
               .map(

@@ -1,11 +1,8 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:server_box/core/cloudflare/errors.dart';
-import 'package:server_box/core/cloudflare/manager.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/server.dart';
-import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/control_master.dart';
@@ -34,6 +31,7 @@ import 'package:server_box/view/page/server/edit/route_canvas.dart';
 import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
+import 'package:server_box/view/widget/cloudflare_node_fields.dart';
 import 'package:server_box/view/widget/route_delete_confirm.dart';
 
 /// Advanced route list editor shown inside `ServerEditPage` when in Advanced
@@ -743,7 +741,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             pwd != null &&
             pwd.isNotEmpty &&
             widget.persistedCredIdsWithPwd.contains(cred.id);
-      case rc.ProxyCredential():
+      case rc.ProxyCredential() || rc.CloudflareCredential():
         break;
     }
   }
@@ -1682,163 +1680,34 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     final hostCtrl = TextEditingController(
       text: existing is CloudflareNode ? (existing.hostname ?? '') : '',
     );
-    final tokenIdCtrl = TextEditingController(
-      text: existing is CloudflareNode ? (existing.serviceTokenId ?? '') : '',
-    );
-    final tokenSecretCtrl = TextEditingController(
-      text:
-          existing is CloudflareNode ? (existing.serviceTokenSecret ?? '') : '',
-    );
-    var useServiceToken =
-        existing is CloudflareNode && existing.hasServiceToken;
-    var signingIn = false;
-    final signInCancel = DialCancel();
+    var credentialId = existing is CloudflareNode ? existing.credentialId : null;
 
-    final ({String? hostname, String? serviceTokenId, String? serviceTokenSecret})?
-        result;
-    try {
-      result =
-          await context.showSheet<
-            ({String? hostname, String? serviceTokenId, String? serviceTokenSecret})
-          >(
-            title: l10n.cloudflareSignInTitle,
-            childBuilder: (sheetCtx) => DisposeWith(
-              notifiers: [hostCtrl, tokenIdCtrl, tokenSecretCtrl],
-              child: StatefulBuilder(
-                builder: (ctx, setSheetState) {
-                  final sessionHost = hostCtrl.text.trim().isNotEmpty
-                      ? hostCtrl.text.trim()
-                      : _hostCtrl.text.trim();
-                  final cached = !useServiceToken && sessionHost.isNotEmpty
-                      ? CloudflareAccessManager.shared.tokenForHost(sessionHost)
-                      : null;
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SegmentedTabs<bool>(
-                        expand: true,
-                        selected: useServiceToken,
-                        onSelected: (v) =>
-                            setSheetState(() => useServiceToken = v),
-                        segments: [
-                          SegmentedTab(
-                            value: false,
-                            label: l10n.cloudflareAuthBrowser,
-                          ),
-                          SegmentedTab(
-                            value: true,
-                            label: l10n.cloudflareAuthServiceToken,
-                          ),
-                        ],
-                      ),
-                      UIs.height7,
-                      Input(
-                        controller: hostCtrl,
-                        label: l10n.cloudflareHostname,
-                        icon: Icons.cloud_outlined,
-                        onChanged: (_) => setSheetState(() {}),
-                      ),
-                      if (useServiceToken) ...[
-                        Input(
-                          controller: tokenIdCtrl,
-                          label: l10n.cloudflareServiceTokenId,
-                          icon: Icons.badge_outlined,
-                        ),
-                        Input(
-                          controller: tokenSecretCtrl,
-                          label: l10n.cloudflareServiceTokenSecret,
-                          icon: Icons.password,
-                          obscureText: true,
-                        ),
-                      ] else if (sessionHost.isNotEmpty)
-                        ListTile(
-                          leading: Icon(
-                            cached != null
-                                ? Icons.verified_user_outlined
-                                : Icons.login,
-                          ),
-                          title: Text(
-                            cached != null
-                                ? l10n.cloudflareSignedIn
-                                : l10n.cloudflareNotSignedIn,
-                          ),
-                          subtitle: cached != null
-                              ? Text(cached.authDomain, style: UIs.text12Grey)
-                              : null,
-                          trailing: cached != null
-                              ? Btn.text(
-                                  text: l10n.cloudflareSignOut,
-                                  onTap: () {
-                                    CloudflareAccessManager.shared.signOut(
-                                      sessionHost,
-                                    );
-                                    setSheetState(() {});
-                                  },
-                                )
-                              : signingIn
-                              ? const SizedLoading(
-                                  18,
-                                  builder: SizedLoading.circularBuilder,
-                                )
-                              : Btn.text(
-                                  text: l10n.tailscaleSignIn,
-                                  onTap: () async {
-                                    if (signingIn) return;
-                                    setSheetState(() => signingIn = true);
-                                    try {
-                                      await CloudflareAccessManager.shared
-                                          .signIn(
-                                            host: sessionHost,
-                                            cancel: signInCancel,
-                                          );
-                                      if (ctx.mounted) setSheetState(() {});
-                                    } on DialCancelledException {
-                                      return;
-                                    } on CloudflareAccessErr catch (e) {
-                                      if (e.type !=
-                                          CloudflareAccessErrType
-                                              .loginCancelled) {
-                                        Toast.error(e.message);
-                                      }
-                                    } finally {
-                                      if (ctx.mounted) {
-                                        setSheetState(() => signingIn = false);
-                                      }
-                                    }
-                                  },
-                                ),
-                        ).cardx,
-                    ],
-                  );
-                },
-              ),
-            ),
-            actions: [
-              Btn.cancel(),
-              Btn.ok(
-                onTap: () {
-                  final cfHost = hostCtrl.text.trim();
-                  final id = useServiceToken ? tokenIdCtrl.text.trim() : '';
-                  final secret = useServiceToken
-                      ? tokenSecretCtrl.text.trim()
-                      : '';
-                  if (useServiceToken && (id.isEmpty || secret.isEmpty)) {
-                    Toast.show(l10n.cloudflareServiceTokenIncomplete);
-                    return;
-                  }
-                  context.popSheet((
-                    hostname: cfHost.isEmpty ? null : cfHost,
-                    serviceTokenId: id.isEmpty ? null : id,
-                    serviceTokenSecret: secret.isEmpty ? null : secret,
-                  ));
-                },
-              ),
-            ],
-          );
-    } finally {
-      signInCancel.cancel();
-    }
+    final result = await context.showSheet<({String? hostname, String? credentialId})>(
+      title: l10n.cloudflareSignInTitle,
+      childBuilder: (sheetCtx) => DisposeWith(
+        notifiers: [hostCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setSheetState) => CloudflareNodeFields(
+            hostCtrl: hostCtrl,
+            credentialId: credentialId,
+            fallbackHost: _hostCtrl.text,
+            onCredentialChanged: (id) => setSheetState(() => credentialId = id),
+          ),
+        ),
+      ),
+      actions: [
+        Btn.cancel(),
+        Btn.ok(
+          onTap: () {
+            final cfHost = hostCtrl.text.trim();
+            context.popSheet((
+              hostname: cfHost.isEmpty ? null : cfHost,
+              credentialId: credentialId,
+            ));
+          },
+        ),
+      ],
+    );
     if (result == null || !mounted) return;
     final nodeId =
         existing is CloudflareNode &&
@@ -1851,8 +1720,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       id: nodeId,
       ownerServerId: widget.serverId,
       hostname: result.hostname,
-      serviceTokenId: result.serviceTokenId,
-      serviceTokenSecret: result.serviceTokenSecret,
+      credentialId: result.credentialId,
     );
     setState(() {
       _draft = _draft.copyWith(

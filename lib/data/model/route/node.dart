@@ -37,8 +37,14 @@ enum NodeKind {
     ssh => CredentialKind.ssh,
     monitor => CredentialKind.monitor,
     proxy => CredentialKind.proxy,
-    tailscale || tailcat || command || cloudflare || local => null,
+    cloudflare => CredentialKind.cloudflare,
+    tailscale || tailcat || command || local => null,
   };
+
+  /// Whether a node of this kind may carry no credential at all: its
+  /// `credential_id` is then written after the credential row, and a missing
+  /// one waits in `PendingRefs`.
+  bool get credentialOptional => this == proxy || this == cloudflare;
 
   static NodeKind? tryFromName(Object? raw) {
     if (raw is! String) return null;
@@ -963,27 +969,16 @@ final class CloudflareNode extends Node {
     super.name,
     super.ownerServerId,
     this.hostname,
-    this.serviceTokenId,
-    this.serviceTokenSecret,
+    this.credentialId,
   });
 
   final String? hostname;
-  final String? serviceTokenId;
-  final String? serviceTokenSecret;
+
+  /// A [CloudflareCredential] (service token); null signs in in a browser.
+  @override
+  final String? credentialId;
 
   static const displayHost = 'cloudflare';
-
-  bool get hasServiceToken =>
-      (serviceTokenId != null && serviceTokenId!.trim().isNotEmpty) &&
-      (serviceTokenSecret != null && serviceTokenSecret!.trim().isNotEmpty);
-
-  /// Whether [id] and [secret] form a valid optional service-token pair:
-  /// either both are absent/empty, or both are non-empty.
-  static bool isValidServiceToken(String? id, String? secret) {
-    final hasId = id != null && id.trim().isNotEmpty;
-    final hasSecret = secret != null && secret.trim().isNotEmpty;
-    return hasId == hasSecret;
-  }
 
   /// The ProxyCommand Cloudflare discovery saved before this node kind
   /// existed: such a `CommandNode` reaches the same tunnel.
@@ -1038,19 +1033,13 @@ final class CloudflareNode extends Node {
     String? Function()? name,
     String? Function()? ownerServerId,
     String? Function()? hostname,
-    String? Function()? serviceTokenId,
-    String? Function()? serviceTokenSecret,
+    String? Function()? credentialId,
   }) => CloudflareNode(
     id: id ?? this.id,
     name: name != null ? name() : this.name,
     ownerServerId: ownerServerId != null ? ownerServerId() : this.ownerServerId,
     hostname: hostname != null ? hostname() : this.hostname,
-    serviceTokenId: serviceTokenId != null
-        ? serviceTokenId()
-        : this.serviceTokenId,
-    serviceTokenSecret: serviceTokenSecret != null
-        ? serviceTokenSecret()
-        : this.serviceTokenSecret,
+    credentialId: credentialId != null ? credentialId() : this.credentialId,
   );
 
   @override
@@ -1067,8 +1056,7 @@ final class CloudflareNode extends Node {
     name: json['name'] as String?,
     ownerServerId: json['ownerServerId'] as String?,
     hostname: json['hostname'] as String?,
-    serviceTokenId: json['serviceTokenId'] as String?,
-    serviceTokenSecret: json['serviceTokenSecret'] as String?,
+    credentialId: json['credentialId'] as String?,
   );
 
   @override
@@ -1078,10 +1066,7 @@ final class CloudflareNode extends Node {
     if (name != null) 'name': name,
     if (ownerServerId != null) 'ownerServerId': ownerServerId,
     if (hostname != null && hostname!.isNotEmpty) 'hostname': hostname,
-    if (serviceTokenId != null && serviceTokenId!.isNotEmpty)
-      'serviceTokenId': serviceTokenId,
-    if (serviceTokenSecret != null && serviceTokenSecret!.isNotEmpty)
-      'serviceTokenSecret': serviceTokenSecret,
+    if (credentialId != null) 'credentialId': credentialId,
   };
 
   @override
@@ -1091,18 +1076,11 @@ final class CloudflareNode extends Node {
       other.name == name &&
       other.ownerServerId == ownerServerId &&
       other.hostname == hostname &&
-      other.serviceTokenId == serviceTokenId &&
-      other.serviceTokenSecret == serviceTokenSecret;
+      other.credentialId == credentialId;
 
   @override
-  int get hashCode => Object.hash(
-    id,
-    name,
-    ownerServerId,
-    hostname,
-    serviceTokenId,
-    serviceTokenSecret,
-  );
+  int get hashCode =>
+      Object.hash(id, name, ownerServerId, hostname, credentialId);
 
   @override
   String toString() => 'CloudflareNode($id)';

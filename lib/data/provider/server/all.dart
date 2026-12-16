@@ -639,8 +639,12 @@ class ServersNotifier extends _$ServersNotifier {
               hopSig = ('tailcat', address, derpMapUrl);
             case CommandNode(:final command):
               hopSig = ('command', command);
-            case CloudflareNode(:final hostname, :final serviceTokenId):
-              hopSig = ('cloudflare', hostname, serviceTokenId);
+            case CloudflareNode(:final hostname, :final credentialId):
+              if (credentialId == null &&
+                  PendingRefs.nodeCredOf(Stores.node.db, hop.id) != null) {
+                return null;
+              }
+              hopSig = ('cloudflare', hostname, credentialId);
             case TailscaleNode(:final accountId):
               hopSig = ('tailscale', accountId);
             case SshNode(:final host, :final port):

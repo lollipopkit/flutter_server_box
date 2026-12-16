@@ -317,7 +317,7 @@ final class RouteDialer {
       if (hop is SshNode && context.sshHopRequiresInteraction(hop)) return true;
       if (hop is CloudflareNode &&
           context.allowsInteractiveBrowserAuth &&
-          !hop.hasServiceToken) {
+          hop.credentialId == null) {
         final carried = candidate.chain[i];
         final carriedHost = carried is SshNode ? carried.host : '';
         final targetHost = hop.effectiveHostname(carriedHost);

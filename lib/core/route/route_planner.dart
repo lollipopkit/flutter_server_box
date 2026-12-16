@@ -177,7 +177,7 @@ final class RoutePlanner {
       }
 
       final pendingCred =
-          current is ProxyNode && current.credentialId == null
+          current.kind.credentialOptional && current.credentialId == null
           ? pendingNodeCreds[current.id]
           : null;
       if (pendingCred != null) {
@@ -468,19 +468,6 @@ final class RoutePlanner {
         );
       }
     }
-
-    if (node is CloudflareNode &&
-        !CloudflareNode.isValidServiceToken(
-          node.serviceTokenId,
-          node.serviceTokenSecret,
-        )) {
-      errors.add(
-        RouteValidationError(
-          kind: RouteValidationErrorKind.incompleteCloudflareServiceToken,
-          nodeId: node.id,
-        ),
-      );
-    }
   }
 
   /// Resolves enabled routes of [spi] into ordered [RouteCandidate] chains.
@@ -561,7 +548,7 @@ final class RoutePlanner {
           }
         }
 
-        if (cur is ProxyNode && cur.credentialId == null) {
+        if (cur.kind.credentialOptional && cur.credentialId == null) {
           if (pendingNodeCreds[cur.id] case final pendingCred?) {
             pendingRef ??= pendingCred;
             break;
@@ -642,7 +629,7 @@ final class RoutePlanner {
     final cloudflareTokens = <String, String>{};
 
     void captureCloudflareToken(CloudflareNode cf, String? carriedHost) {
-      if (cloudflareTokenOf == null || cf.hasServiceToken) return;
+      if (cloudflareTokenOf == null || cf.credentialId != null) return;
       final target = cf.effectiveHostname(carriedHost ?? '');
       if (target.isEmpty) return;
       final norm = CloudflareNode.normalizeHostname(target);
@@ -691,7 +678,7 @@ final class RoutePlanner {
       if (pendingNodeVias[nodeId] case final pendingTarget?) {
         pendingVias[nodeId] = pendingTarget;
       }
-      if (node is ProxyNode && node.credentialId == null) {
+      if (node.kind.credentialOptional && node.credentialId == null) {
         if (pendingNodeCreds[nodeId] case final pendingCred?) {
           pendingCreds[nodeId] = pendingCred;
         }

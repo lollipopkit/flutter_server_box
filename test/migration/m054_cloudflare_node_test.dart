@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
@@ -13,8 +14,10 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../helpers/test_db.dart';
 
-Map<String, (String, bool, Object?)> _nodeColumns() => {
-  for (final row in SqliteDb.instance.select('PRAGMA table_info(node);'))
+Map<String, (String, bool, Object?)> _nodeColumns() => _columns('node');
+
+Map<String, (String, bool, Object?)> _columns(String table) => {
+  for (final row in SqliteDb.instance.select('PRAGMA table_info($table);'))
     row['name'] as String: (
       row['type'] as String,
       (row['notnull'] as int) == 1,
@@ -30,6 +33,7 @@ void main() {
     'v54 -> v55 preserves existing nodes/aliases/routes and matches fresh schema',
     () async {
       final freshCols = _nodeColumns();
+      final freshCredCols = _columns('credential');
       final db = SqliteDb.instance;
 
       // Replace `node` with the exact v53 DDL, then apply m053 so we start at v54.
@@ -37,6 +41,10 @@ void main() {
       db.execute('PRAGMA legacy_alter_table = ON;');
       db.execute('DROP TABLE node;');
       db.execute(File('test/fixtures/schema/node_v53.sql').readAsStringSync());
+      db.execute('DROP TABLE credential;');
+      db.execute(
+        File('test/fixtures/schema/credential_v54.sql').readAsStringSync(),
+      );
       db.execute('PRAGMA legacy_alter_table = OFF;');
       db.execute('PRAGMA foreign_keys = ON;');
 
@@ -62,7 +70,19 @@ void main() {
         "VALUES ('s1', 0, 'n_ssh', 1);",
       );
 
+      db.execute(
+        'INSERT INTO credential (id, kind, name, user, pwd, updated_at, rev) '
+        "VALUES ('c_proxy', 'proxy', 'Corp proxy', 'u', 'p', 100, 1);",
+      );
+
       // v54 rejects `cloudflare` before m054 runs.
+      expect(
+        () => db.execute(
+          'INSERT INTO credential (id, kind, name, user, pwd) '
+          "VALUES ('c_cf', 'cloudflare', 'Corp CF', 'id', 'secret');",
+        ),
+        throwsA(isA<SqliteException>()),
+      );
       expect(
         () => db.execute(
           "INSERT INTO node (id, kind, owner_server_id) VALUES ('n_cf', 'cloudflare', 's1');",
@@ -83,6 +103,7 @@ void main() {
       // Migrated table columns match a fresh v55 Drift database identically.
       expect(_nodeColumns(), freshCols);
       expect(_nodeColumns().keys.toList(), freshCols.keys.toList());
+      expect(_columns('credential'), freshCredCols);
 
       // Existing nodes, aliases, and routes survived intact.
       Stores.node.invalidate();
@@ -91,31 +112,58 @@ void main() {
       expect((existingSsh as SshNode).via, 'n_cmd');
       expect(existingSsh.alias, 'prod-alias');
       expect(Stores.node.fetchOne('n_cmd'), isA<CommandNode>());
+      Stores.credential.invalidate();
+      expect(Stores.credential.fetchOne('c1'), isA<SshCredential>());
+      expect(
+        Stores.credential.fetchOne('c_proxy'),
+        const ProxyCredential(
+          id: 'c_proxy',
+          name: 'Corp proxy',
+          user: 'u',
+          pwd: 'p',
+        ),
+      );
 
       // Can now persist both browser-auth and service-token CloudflareNodes.
       const browserCf = CloudflareNode(
         id: 'n_cf_browser',
         ownerServerId: 's1',
       );
+      const token = CloudflareCredential(
+        id: 'c_cf',
+        name: 'Corp CF',
+        clientId: 'id-123.access',
+        clientSecret: 'secret-456',
+      );
       const serviceCf = CloudflareNode(
         id: 'n_cf_svc',
         name: 'Corp CF',
         hostname: 'ssh.corp.example.com',
-        serviceTokenId: 'id-123.access',
-        serviceTokenSecret: 'secret-456',
+        credentialId: 'c_cf',
       );
+      Stores.credential.put(token);
       Stores.node.put(browserCf);
       Stores.node.put(serviceCf);
       Stores.node.invalidate();
 
       expect(Stores.node.fetchOne('n_cf_browser'), browserCf);
       expect(Stores.node.fetchOne('n_cf_svc'), serviceCf);
+      Stores.credential.invalidate();
+      expect(Stores.credential.fetchOne('c_cf'), token);
 
-      // CHECK constraints reject partial service tokens and `via` on cloudflare.
+      // CHECK constraints reject a token without its secret, another kind of
+      // credential, and `via` on cloudflare.
       expect(
         () => db.execute(
-          'INSERT INTO node (id, kind, owner_server_id, cf_service_token_id) '
-          "VALUES ('bad_partial', 'cloudflare', 's1', 'only-id');",
+          'INSERT INTO credential (id, kind, name, user) '
+          "VALUES ('bad_partial', 'cloudflare', 'Half', 'only-id');",
+        ),
+        throwsA(isA<SqliteException>()),
+      );
+      expect(
+        () => db.execute(
+          'INSERT INTO node (id, kind, owner_server_id, credential_id, credential_kind) '
+          "VALUES ('bad_kind', 'cloudflare', 's1', 'c_proxy', 'proxy');",
         ),
         throwsA(isA<SqliteException>()),
       );

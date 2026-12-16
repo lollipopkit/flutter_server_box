@@ -254,7 +254,7 @@ abstract class ServerShare with _$ServerShare {
           dropRoute = true;
           break;
         }
-        if (node is ProxyNode &&
+        if (node.kind.credentialOptional &&
             node.credentialId == null &&
             pendingCreds.containsKey(node.id)) {
           omissions.add(ServerShareOmission.missingProxy);
@@ -338,15 +338,12 @@ abstract class ServerShare with _$ServerShare {
         route.SshCredential(:final pwd) => pwd,
         route.MonitorCredential(:final pwd) => pwd,
         route.ProxyCredential(:final pwd) => pwd,
+        route.CloudflareCredential(:final clientSecret) => clientSecret,
       };
       if (secret != null && secret.isNotEmpty) return true;
     }
     for (final n in decodedNodes) {
       if (n is TailcatNode && n.address.isNotEmpty) return true;
-      if (n is CloudflareNode &&
-          (n.serviceTokenSecret?.isNotEmpty ?? false)) {
-        return true;
-      }
     }
     return [
       legacySpi?.ssh?.pwd,

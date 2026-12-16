@@ -65,8 +65,6 @@ abstract final class KnownIdentifiers {
         case CloudflareNode():
           _add(out, node.name, '<node-$n>');
           _add(out, node.hostname, '<cf-host-$n>');
-          _add(out, node.serviceTokenId, '<cf-token-id-$n>');
-          _add(out, node.serviceTokenSecret, '<cf-token-secret-$n>');
         case TailscaleNode() || LocalNode():
           _add(out, node.name, '<node-$n>');
       }
@@ -79,6 +77,9 @@ abstract final class KnownIdentifiers {
           _add(out, cred.user, '<user-$n>');
         case route.ProxyCredential():
           _add(out, cred.user, '<proxy-user-$n>');
+        case route.CloudflareCredential():
+          _add(out, cred.clientId, '<cf-token-id-$n>');
+          _add(out, cred.clientSecret, '<cf-token-secret-$n>');
         case route.MonitorCredential():
           break;
       }

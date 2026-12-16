@@ -17,7 +17,6 @@ enum RouteValidationErrorKind {
   tailcatOnlyForSsh,
   commandOnlyForSsh,
   cloudflareOnlyForSsh,
-  incompleteCloudflareServiceToken,
   viaCycle,
   missingNode,
   missingCredential,

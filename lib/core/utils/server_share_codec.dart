@@ -966,6 +966,7 @@ abstract final class ServerShareInstaller {
         id: newId,
         name: () => null,
         ownerServerId: () => ownerServerId,
+        credentialId: () => mappedCred,
       ),
       LocalNode() => rawNode.copyWith(
         id: newId,

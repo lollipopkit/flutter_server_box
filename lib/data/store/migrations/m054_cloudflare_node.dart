@@ -2,12 +2,12 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/store/db.dart';
 import 'package:server_box/data/store/schema.dart';
 
-/// Schema v54 -> v55: extends `node` to support the native `cloudflare`
-/// hop kind (`cf_hostname`, `cf_service_token_id`, `cf_service_token_secret`)
-/// (#2130).
+/// Schema v54 -> v55: the native `cloudflare` hop kind (#2130): `node` gains
+/// `cf_hostname` and may reference a `cloudflare` credential (a service
+/// token, in `credential.user` / `pwd`).
 ///
-/// Rebuilds `node` via the twelve-step create-copy-drop-rename pattern because
-/// SQLite cannot alter table `CHECK` constraints in place. `foreign_keys` is
+/// Rebuilds `credential` and `node` via the twelve-step create-copy-drop-rename
+/// pattern because SQLite cannot alter table `CHECK` constraints in place. `foreign_keys` is
 /// disabled and `legacy_alter_table` enabled outside the transaction so
 /// self-referencing `node.via` and `server_route.node_id` foreign keys remain
 /// intact across the swap.
@@ -47,8 +47,6 @@ class CloudflareNodeMigration extends SchemaMigration {
   "command" TEXT NULL,
   "alias" TEXT NULL,
   "cf_hostname" TEXT NULL,
-  "cf_service_token_id" TEXT NULL,
-  "cf_service_token_secret" TEXT NULL,
   PRIMARY KEY ("id"),
   FOREIGN KEY (via) REFERENCES node (id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (credential_id, credential_kind) REFERENCES credential (id, kind) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
@@ -57,14 +55,41 @@ class CloudflareNodeMigration extends SchemaMigration {
   CHECK ((name IS NULL AND owner_server_id IS NOT NULL) OR (name IS NOT NULL AND owner_server_id IS NULL)),
   CHECK (port IS NULL OR port BETWEEN 1 AND 65535),
   CHECK (proxy_type IS NULL OR proxy_type IN ('socks5', 'http')),
-  CHECK (kind != 'ssh' OR (host IS NOT NULL AND port BETWEEN 1 AND 65535 AND credential_id IS NOT NULL AND credential_kind = 'ssh' AND account_id IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL AND cf_service_token_id IS NULL AND cf_service_token_secret IS NULL)),
-  CHECK (kind != 'monitor' OR (url IS NOT NULL AND credential_id IS NOT NULL AND credential_kind = 'monitor' AND account_id IS NULL AND host IS NULL AND port IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL AND cf_service_token_id IS NULL AND cf_service_token_secret IS NULL)),
-  CHECK (kind != 'proxy' OR (proxy_type IN ('socks5', 'http') AND host IS NOT NULL AND port BETWEEN 1 AND 65535 AND ((credential_id IS NULL AND credential_kind IS NULL) OR (credential_id IS NOT NULL AND credential_kind = 'proxy')) AND account_id IS NULL AND url IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL AND cf_service_token_id IS NULL AND cf_service_token_secret IS NULL)),
-  CHECK (kind != 'tailscale' OR (account_id IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL AND cf_service_token_id IS NULL AND cf_service_token_secret IS NULL)),
-  CHECK (kind != 'tailcat' OR (tailcat_address IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND command IS NULL AND cf_hostname IS NULL AND cf_service_token_id IS NULL AND cf_service_token_secret IS NULL)),
-  CHECK (kind != 'command' OR (command IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND cf_hostname IS NULL AND cf_service_token_id IS NULL AND cf_service_token_secret IS NULL)),
-  CHECK (kind != 'cloudflare' OR (via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND ((cf_service_token_id IS NULL AND cf_service_token_secret IS NULL) OR (cf_service_token_id IS NOT NULL AND cf_service_token_secret IS NOT NULL)))),
-  CHECK (kind != 'local' OR (via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL AND cf_service_token_id IS NULL AND cf_service_token_secret IS NULL))
+  CHECK (kind != 'ssh' OR (host IS NOT NULL AND port BETWEEN 1 AND 65535 AND credential_id IS NOT NULL AND credential_kind = 'ssh' AND account_id IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL)),
+  CHECK (kind != 'monitor' OR (url IS NOT NULL AND credential_id IS NOT NULL AND credential_kind = 'monitor' AND account_id IS NULL AND host IS NULL AND port IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL)),
+  CHECK (kind != 'proxy' OR (proxy_type IN ('socks5', 'http') AND host IS NOT NULL AND port BETWEEN 1 AND 65535 AND ((credential_id IS NULL AND credential_kind IS NULL) OR (credential_id IS NOT NULL AND credential_kind = 'proxy')) AND account_id IS NULL AND url IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL)),
+  CHECK (kind != 'tailscale' OR (account_id IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL)),
+  CHECK (kind != 'tailcat' OR (tailcat_address IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND command IS NULL AND cf_hostname IS NULL)),
+  CHECK (kind != 'command' OR (command IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND cf_hostname IS NULL)),
+  CHECK (kind != 'cloudflare' OR (via IS NULL AND ((credential_id IS NULL AND credential_kind IS NULL) OR (credential_id IS NOT NULL AND credential_kind = 'cloudflare')) AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL)),
+  CHECK (kind != 'local' OR (via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL))
+''';
+
+  static const _credentialV55Cols = '''
+  "updated_at" INTEGER NOT NULL DEFAULT 0,
+  "rev" INTEGER NOT NULL DEFAULT 0,
+  "id" TEXT NOT NULL,
+  "kind" TEXT NOT NULL,
+  "name" TEXT NULL,
+  "owner_server_id" TEXT NULL REFERENCES server (id) ON DELETE CASCADE,
+  "held" INTEGER NOT NULL DEFAULT 0 CHECK ("held" IN (0, 1)),
+  "user" TEXT NULL,
+  "pwd" TEXT NULL,
+  "identity_agent" TEXT NULL,
+  "forward_agent" INTEGER NOT NULL DEFAULT 0 CHECK ("forward_agent" IN (0, 1)),
+  PRIMARY KEY ("id"),
+  UNIQUE (id, kind),
+  CHECK (kind IN ('ssh', 'monitor', 'proxy', 'cloudflare')),
+  CHECK ((name IS NULL AND owner_server_id IS NOT NULL) OR (name IS NOT NULL AND owner_server_id IS NULL)),
+  CHECK (kind != 'ssh' OR user IS NOT NULL),
+  CHECK (kind != 'monitor' OR (user IS NULL AND identity_agent IS NULL AND forward_agent = 0)),
+  CHECK (kind != 'proxy' OR (identity_agent IS NULL AND forward_agent = 0)),
+  CHECK (kind != 'cloudflare' OR (user IS NOT NULL AND pwd IS NOT NULL AND identity_agent IS NULL AND forward_agent = 0))
+''';
+
+  static const _credentialCols = '''
+  updated_at, rev, id, kind, name, owner_server_id, held,
+  user, pwd, identity_agent, forward_agent
 ''';
 
   static const _copiedCols = '''
@@ -89,6 +114,17 @@ class CloudflareNodeMigration extends SchemaMigration {
     try {
       db.execute('BEGIN;');
       try {
+        db.execute('DROP TABLE IF EXISTS credential_m054;');
+        db.execute(
+          'CREATE TABLE credential_m054 ($_credentialV55Cols) WITHOUT ROWID;',
+        );
+        db.execute(
+          'INSERT INTO credential_m054 ($_credentialCols) '
+          'SELECT $_credentialCols FROM credential;',
+        );
+        db.execute('DROP TABLE credential;');
+        db.execute('ALTER TABLE credential_m054 RENAME TO credential;');
+
         db.execute('DROP TABLE IF EXISTS node_m054;');
         db.execute('CREATE TABLE node_m054 ($_nodeV55Cols) WITHOUT ROWID;');
         db.execute(

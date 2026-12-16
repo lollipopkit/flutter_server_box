@@ -91,7 +91,7 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
     final hadPendingVia =
         PendingRefs.nodeViaOf(Stores.node.db, node.id) != null;
     final hadPendingCred =
-        node is ProxyNode &&
+        node.kind.credentialOptional &&
         PendingRefs.allNodeCreds(Stores.node.db).containsKey(node.id);
     final preservePendingVia =
         existing != null &&
@@ -100,7 +100,7 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
         hadPendingVia;
     final preservePendingCred =
         existing != null &&
-        node is ProxyNode &&
+        node.kind.credentialOptional &&
         node.credentialId == null &&
         !clearPendingCred &&
         hadPendingCred;
@@ -186,18 +186,6 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
           );
         }
       }
-    }
-    if (node is CloudflareNode &&
-        !CloudflareNode.isValidServiceToken(
-          node.serviceTokenId,
-          node.serviceTokenSecret,
-        )) {
-      errors.add(
-        RouteValidationError(
-          kind: RouteValidationErrorKind.incompleteCloudflareServiceToken,
-          nodeId: node.id,
-        ),
-      );
     }
     if (node.via case final viaId?) {
       if (node.kind.isDeviceLocalHop) {

@@ -1663,6 +1663,7 @@ extension _Utils on _ServerEditPageState {
             rc.SshCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
             rc.MonitorCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
             rc.ProxyCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
+            rc.CloudflareCredential() => true,
           })
             c.id,
       ]);

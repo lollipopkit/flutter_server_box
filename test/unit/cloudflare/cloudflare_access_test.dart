@@ -147,23 +147,27 @@ void main() {
         id: 'cf1',
         name: 'Work CF',
         hostname: 'ssh.work.example.com',
-        serviceTokenId: 'id-abc.access',
-        serviceTokenSecret: 'top-secret-value',
+        credentialId: 'tok1',
       );
       final decoded = Node.fromJson(node.toJson());
       expect(decoded, node);
-      expect(node.hasServiceToken, isTrue);
+      expect(node.credentialKind, CredentialKind.cloudflare);
       expect(node.effectiveHostname('fallback.example.com'), 'ssh.work.example.com');
       expect(node.derivedLabel(), 'ssh.work.example.com');
-      expect(node.toString(), isNot(contains('top-secret-value')));
+
+      const token = CloudflareCredential(
+        id: 'tok1',
+        name: 'Work token',
+        clientId: 'id-abc.access',
+        clientSecret: 'top-secret-value',
+      );
+      expect(Credential.fromJson(token.toJson()), token);
+      expect(token.toString(), isNot(contains('top-secret-value')));
 
       const minimal = CloudflareNode(id: 'cf2', ownerServerId: 's1');
-      expect(minimal.hasServiceToken, isFalse);
+      expect(minimal.credentialKind, isNull);
       expect(minimal.effectiveHostname('ssh.example.com'), 'ssh.example.com');
       expect(minimal.derivedLabel(), CloudflareNode.displayHost);
-      expect(CloudflareNode.isValidServiceToken(null, null), isTrue);
-      expect(CloudflareNode.isValidServiceToken('id', 'secret'), isTrue);
-      expect(CloudflareNode.isValidServiceToken('id', ''), isFalse);
     });
 
     test('RoutePlanner allows SshNode via CloudflareNode and rejects MonitorNode', () {
@@ -877,12 +881,12 @@ void main() {
       transport.destroy();
     });
 
-    test('RoutePlanner validates incomplete service token and snapshots Cloudflare tokens in memory only', () {
+    test('RoutePlanner checks the service token credential and snapshots Cloudflare tokens in memory only', () {
       const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
       const badCf = CloudflareNode(
         id: 'cf_bad',
         ownerServerId: 's1',
-        serviceTokenId: 'only-id',
+        credentialId: 'c1',
       );
       const badSsh = SshNode(
         id: 'ssh_bad',
@@ -904,7 +908,7 @@ void main() {
       final validation = badPlanner.validate(badSpi);
       expect(
         validation.errors.any(
-          (e) => e.kind == RouteValidationErrorKind.incompleteCloudflareServiceToken,
+          (e) => e.kind == RouteValidationErrorKind.credentialKindMismatch,
         ),
         isTrue,
       );

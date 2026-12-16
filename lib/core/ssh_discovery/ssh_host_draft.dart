@@ -234,8 +234,6 @@ final class SshHostDraft {
             id: RouteIds.cloudflareNode(sid),
             ownerServerId: sid,
             hostname: cf.hostname,
-            serviceTokenId: cf.serviceTokenId,
-            serviceTokenSecret: cf.serviceTokenSecret,
           );
           nodes.add(own);
           add(own.id, altEnabled: false);

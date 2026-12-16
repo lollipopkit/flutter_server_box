@@ -1059,12 +1059,17 @@ void main() {
         },
       );
 
-      test('carriesSecret detects CloudflareNode serviceTokenSecret', () {
+      test('carriesSecret detects a Cloudflare service token', () {
         const cfWithSecret = CloudflareNode(
           id: 'cf_sec',
           ownerServerId: 'srv1',
-          serviceTokenId: 'id.access',
-          serviceTokenSecret: 'secret-value',
+          credentialId: 'cf_tok',
+        );
+        const cfToken = route.CloudflareCredential(
+          id: 'cf_tok',
+          ownerServerId: 'srv1',
+          clientId: 'id.access',
+          clientSecret: 'secret-value',
         );
         const cfBrowserOnly = CloudflareNode(
           id: 'cf_browser',
@@ -1089,7 +1094,7 @@ void main() {
             name: 'cf',
             routes: [ServerRoute(nodeId: 'ssh1')],
           ),
-          credentials: [cred.toJson()],
+          credentials: [cred.toJson(), cfToken.toJson()],
           nodes: [sshNode.toJson(), cfWithSecret.toJson()],
         );
         final withoutSecret = ServerShare(

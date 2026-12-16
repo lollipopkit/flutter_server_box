@@ -374,8 +374,6 @@ String routeValidationErrorMessage(RouteValidationError error) =>
       RouteValidationErrorKind.commandOnlyForSsh => l10n.routeErrCommandOnlySsh,
       RouteValidationErrorKind.cloudflareOnlyForSsh =>
         l10n.routeErrCloudflareOnlySsh,
-      RouteValidationErrorKind.incompleteCloudflareServiceToken =>
-        l10n.cloudflareServiceTokenIncomplete,
       RouteValidationErrorKind.viaCycle => l10n.routeErrViaCycle,
       RouteValidationErrorKind.missingNode => l10n.routeErrMissingNode,
       RouteValidationErrorKind.missingCredential =>
@@ -619,6 +617,8 @@ String _promoteItemLabel(NodePromotePreviewItem item) {
         '${l10n.settingsCredentials} · ${l10n.monitorAgent}',
       route.CredentialKind.proxy =>
         '${l10n.settingsCredentials} · ${l10n.sshProxy}',
+      route.CredentialKind.cloudflare =>
+        '${l10n.settingsCredentials} · ${l10n.cloudflareAuthServiceToken}',
       null => l10n.settingsCredentials,
     };
   }

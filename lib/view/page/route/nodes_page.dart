@@ -1,10 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:server_box/core/cloudflare/errors.dart';
-import 'package:server_box/core/cloudflare/manager.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/control_master.dart';
 import 'package:server_box/core/tailscale/manager.dart';
@@ -24,6 +21,7 @@ import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
+import 'package:server_box/view/widget/cloudflare_node_fields.dart';
 import 'package:server_box/view/widget/route_delete_confirm.dart';
 import 'package:server_box/view/widget/search_pill.dart';
 
@@ -365,13 +363,8 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
   final _derpCtrl = TextEditingController();
   final _commandCtrl = TextEditingController();
   final _cfHostnameCtrl = TextEditingController();
-  final _cfTokenIdCtrl = TextEditingController();
-  final _cfTokenSecretCtrl = TextEditingController();
 
   ProxyType _proxyType = ProxyType.socks5;
-  bool _cfUseServiceToken = false;
-  bool _cfSigningIn = false;
-  DialCancel? _cfSignInCancel;
   String? _credentialId;
   bool _credEdited = false;
   String? _viaNodeId;
@@ -410,7 +403,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     _loadedPendingVia = cur == null
         ? null
         : PendingRefs.nodeViaOf(Stores.node.db, cur.id);
-    _loadedPendingCred = cur is ProxyNode
+    _loadedPendingCred = cur != null && cur.kind.credentialOptional
         ? PendingRefs.allNodeCreds(Stores.node.db)[cur.id]
         : null;
     _kind = cur?.kind ?? widget.args?.initialKind ?? NodeKind.ssh;
@@ -464,17 +457,9 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           _derpCtrl.text = derpMapUrl ?? '';
         case CommandNode(:final command):
           _commandCtrl.text = command;
-        case CloudflareNode(
-          :final hostname,
-          :final serviceTokenId,
-          :final serviceTokenSecret,
-        ):
+        case CloudflareNode(:final hostname, :final credentialId):
           _cfHostnameCtrl.text = hostname ?? '';
-          _cfTokenIdCtrl.text = serviceTokenId ?? '';
-          _cfTokenSecretCtrl.text = serviceTokenSecret ?? '';
-          _cfUseServiceToken =
-              (serviceTokenId != null && serviceTokenId.isNotEmpty) ||
-              (serviceTokenSecret != null && serviceTokenSecret.isNotEmpty);
+          _credentialId = credentialId;
         case TailscaleNode():
         case LocalNode():
           break;
@@ -486,7 +471,6 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
 
   @override
   void dispose() {
-    _cfSignInCancel?.cancel();
     _nameCtrl.dispose();
     _hostCtrl.dispose();
     _portCtrl.dispose();
@@ -497,8 +481,6 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     _derpCtrl.dispose();
     _commandCtrl.dispose();
     _cfHostnameCtrl.dispose();
-    _cfTokenIdCtrl.dispose();
-    _cfTokenSecretCtrl.dispose();
     super.dispose();
   }
 
@@ -811,77 +793,16 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           ),
         ];
       case NodeKind.cloudflare:
-        final hostForSession = _cfHostnameCtrl.text.trim();
-        final cachedToken = !_cfUseServiceToken && hostForSession.isNotEmpty
-            ? CloudflareAccessManager.shared.tokenForHost(hostForSession)
-            : null;
         return [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: SegmentedTabs<bool>(
-              expand: true,
-              selected: _cfUseServiceToken,
-              onSelected: (v) => setState(() => _cfUseServiceToken = v),
-              segments: [
-                SegmentedTab(value: false, label: l10n.cloudflareAuthBrowser),
-                SegmentedTab(
-                  value: true,
-                  label: l10n.cloudflareAuthServiceToken,
-                ),
-              ],
-            ),
+          CloudflareNodeFields(
+            hostCtrl: _cfHostnameCtrl,
+            credentialId: _credentialId,
+            pendingCredentialId: _pendingCredId,
+            onCredentialChanged: (id) => setState(() {
+              _credentialId = id;
+              _credEdited = true;
+            }),
           ),
-          Input(
-            controller: _cfHostnameCtrl,
-            label: l10n.cloudflareHostname,
-            icon: Icons.cloud_outlined,
-            onChanged: (_) => setState(() {}),
-          ),
-          if (_cfUseServiceToken) ...[
-            Input(
-              controller: _cfTokenIdCtrl,
-              label: l10n.cloudflareServiceTokenId,
-              icon: Icons.badge_outlined,
-            ),
-            Input(
-              controller: _cfTokenSecretCtrl,
-              label: l10n.cloudflareServiceTokenSecret,
-              icon: Icons.password,
-              obscureText: true,
-            ),
-          ] else if (hostForSession.isNotEmpty)
-            ListTile(
-              leading: Icon(
-                cachedToken != null
-                    ? Icons.verified_user_outlined
-                    : Icons.login,
-              ),
-              title: Text(
-                cachedToken != null
-                    ? l10n.cloudflareSignedIn
-                    : l10n.cloudflareNotSignedIn,
-              ),
-              subtitle: cachedToken != null
-                  ? Text(cachedToken.authDomain, style: UIs.text12Grey)
-                  : null,
-              trailing: cachedToken != null
-                  ? Btn.text(
-                      text: l10n.cloudflareSignOut,
-                      onTap: () {
-                        CloudflareAccessManager.shared.signOut(hostForSession);
-                        setState(() {});
-                      },
-                    )
-                  : _cfSigningIn
-                  ? const SizedLoading(
-                      18,
-                      builder: SizedLoading.circularBuilder,
-                    )
-                  : Btn.text(
-                      text: l10n.tailscaleSignIn,
-                      onTap: () => _signInCloudflare(hostForSession),
-                    ),
-            ).cardx,
         ];
       case NodeKind.tailscale:
       case NodeKind.local:
@@ -894,12 +815,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     rc.CredentialKind kind, {
     required bool required,
   }) {
-    final pendingCredId =
-        (!_credEdited &&
-            _existing is ProxyNode &&
-            _credentialId == null)
-        ? PendingRefs.allNodeCreds(Stores.node.db)[_existing!.id]
-        : null;
+    final pendingCredId = _pendingCredId;
     final current = _credentialId == null
         ? null
         : sharedCreds.firstWhereOrNull((c) => c.id == _credentialId);
@@ -1160,28 +1076,16 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     ServerEditPage.route.go(context, args: ServerEditArgs(spi));
   }
 
-  Future<void> _signInCloudflare(String host) async {
-    if (_cfSigningIn) return;
-    final cancel = DialCancel();
-    _cfSignInCancel = cancel;
-    setState(() => _cfSigningIn = true);
-    try {
-      await CloudflareAccessManager.shared.signIn(host: host, cancel: cancel);
-      if (mounted) setState(() {});
-    } on DialCancelledException {
-      return;
-    } on CloudflareAccessErr catch (e) {
-      if (e.type != CloudflareAccessErrType.loginCancelled) {
-        Toast.error(e.message);
-      }
-    } finally {
-      if (identical(_cfSignInCancel, cancel)) {
-        _cfSignInCancel = null;
-      }
-      if (mounted) {
-        setState(() => _cfSigningIn = false);
-      }
+  /// An optional credential synced in without its row, while untouched here.
+  String? get _pendingCredId {
+    final existing = _existing;
+    if (_credEdited ||
+        _credentialId != null ||
+        existing == null ||
+        !existing.kind.credentialOptional) {
+      return null;
     }
+    return PendingRefs.allNodeCreds(Stores.node.db)[existing.id];
   }
 
   Future<void> _onDelete(Node existing) async {
@@ -1349,21 +1253,11 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
         built = CommandNode(id: id, name: name, command: cmd);
       case NodeKind.cloudflare:
         final cfHost = _cfHostnameCtrl.text.trim();
-        final tokenId = _cfUseServiceToken ? _cfTokenIdCtrl.text.trim() : '';
-        final tokenSecret = _cfUseServiceToken
-            ? _cfTokenSecretCtrl.text.trim()
-            : '';
-        if (_cfUseServiceToken &&
-            (tokenId.isEmpty || tokenSecret.isEmpty)) {
-          Toast.show(l10n.cloudflareServiceTokenIncomplete);
-          return;
-        }
         built = CloudflareNode(
           id: id,
           name: name,
           hostname: cfHost.isEmpty ? null : cfHost,
-          serviceTokenId: tokenId.isEmpty ? null : tokenId,
-          serviceTokenSecret: tokenSecret.isEmpty ? null : tokenSecret,
+          credentialId: _credentialId,
         );
       case NodeKind.tailscale:
       case NodeKind.local:
@@ -1380,7 +1274,8 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           Stores.node.db,
           _existing!.id,
         );
-        final latestPendingCred = latestNode is ProxyNode
+        final latestPendingCred =
+            latestNode != null && latestNode.kind.credentialOptional
             ? PendingRefs.allNodeCreds(Stores.node.db)[_existing!.id]
             : null;
         if (latestNode == observedNode &&
@@ -1402,7 +1297,8 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
           Stores.node.db,
           _existing!.id,
         );
-        final afterPendingCred = afterNode is ProxyNode
+        final afterPendingCred =
+            afterNode != null && afterNode.kind.credentialOptional
             ? PendingRefs.allNodeCreds(Stores.node.db)[_existing!.id]
             : null;
         if (afterNode == latestNode &&
@@ -1474,7 +1370,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     }
     _loaded = toSave;
     _loadedPendingVia = PendingRefs.nodeViaOf(Stores.node.db, toSave.id);
-    _loadedPendingCred = toSave is ProxyNode
+    _loadedPendingCred = toSave.kind.credentialOptional
         ? PendingRefs.allNodeCreds(Stores.node.db)[toSave.id]
         : null;
     _viaEdited = false;
