@@ -208,35 +208,23 @@ final class RouteDialContext {
   /// propagating it out of `SshHopDialer` / `MonitorHopDialer`:
   /// - Never inherit `excludeNode: true` from another dial's Cloudflare
   ///   `loginRequired` when this dial deferred browser sign-in.
-  /// - Never exclude a shared [CloudflareNode] without a fixed hostname on
-  ///   `loginRequired`, because another route through the same node dials a
-  ///   different Access hostname.
-  NodeDialFailure normalizeHopFailure(NodeDialFailure e) {
-    if (CloudflareAccessErr.loginRequiredIn(e.error) != null) {
-      final cfNode = nodesById[e.nodeId];
-      final sharedWithoutFixedHost =
-          cfNode is CloudflareNode &&
-          (cfNode.hostname?.trim().isEmpty ?? true);
-      if (browserSignInDeferred || sharedWithoutFixedHost) {
-        return e.excludeNode
-            ? NodeDialFailure(
-                nodeId: e.nodeId,
-                failureClass: e.failureClass,
-                error: e.error,
-                stackTrace: e.stackTrace,
-                credentialId: e.credentialId,
-                excludeNode: false,
-              )
-            : e;
-      }
+  /// - When a hostless shared [CloudflareNode] fails under a bastion [hopId],
+  ///   attribute exclusion to [hopId] (whose target host is fixed) rather than
+  ///   excluding the shared [CloudflareNode] for unrelated hostnames.
+  NodeDialFailure normalizeHopFailure(
+    NodeDialFailure e, {
+    required String hopId,
+  }) {
+    if (awaitsSignIn(e)) {
+      return e.excludeNode == false ? e : e.copyWith(excludeNode: false);
     }
-    if (e.excludeNode) return e;
-    return NodeDialFailure(
-      nodeId: e.nodeId,
-      failureClass: e.failureClass,
-      error: e.error,
-      stackTrace: e.stackTrace,
-      credentialId: e.credentialId,
+    if (e.excludeNode == true) return e;
+    final cfNode = nodesById[e.nodeId];
+    final isHostlessCf =
+        cfNode is CloudflareNode &&
+        (cfNode.hostname?.trim().isEmpty ?? true);
+    return e.copyWith(
+      nodeId: isHostlessCf ? hopId : e.nodeId,
       excludeNode: true,
     );
   }
@@ -1007,9 +995,9 @@ final class CloudflareNodeDialer implements NodeDialer {
       );
     }
 
-    if (SshDialHooks.current case final hooks?) {
-      final server = next.hookServer ?? context.spi;
-      try {
+    try {
+      if (SshDialHooks.current case final hooks?) {
+        final server = next.hookServer ?? context.spi;
         final sock = await hooks.open(
           SshDialAttempt(
             via: SshDialVia.cloudflare,
@@ -1024,20 +1012,11 @@ final class CloudflareNodeDialer implements NodeDialer {
           throw const DialCancelledException();
         }
         return SshSocketRouteTransport(sock);
-      } on CloudflareAccessErr catch (e, s) {
-        throw _wrapFailure(
-          node,
-          e,
-          s,
-          signInDeferred: context.browserSignInDeferred,
-        );
       }
-    }
 
-    final dialTimeout = context.timeout < const Duration(seconds: 15)
-        ? const Duration(seconds: 15)
-        : context.timeout;
-    try {
+      final dialTimeout = context.timeout < const Duration(seconds: 15)
+          ? const Duration(seconds: 15)
+          : context.timeout;
       return await CloudflareAccessManager.shared.connect(
         host: targetHost,
         serviceTokenId: cred?.clientId,
@@ -1049,11 +1028,17 @@ final class CloudflareNodeDialer implements NodeDialer {
         promptQueue: context.promptQueue,
       );
     } on CloudflareAccessErr catch (e, s) {
-      if (e.type == CloudflareAccessErrType.loginRequired &&
+      if (node.credentialId == null &&
+          e.type == CloudflareAccessErrType.loginRequired &&
           !context.allowsInteractiveBrowserAuth) {
         context.unattended?.decline();
       }
-      throw _wrapFailure(node, e, s, signInDeferred: context.browserSignInDeferred);
+      throw _wrapFailure(
+        node,
+        e,
+        s,
+        signInDeferred: context.browserSignInDeferred,
+      );
     }
   }
 
@@ -1062,25 +1047,42 @@ final class CloudflareNodeDialer implements NodeDialer {
     CloudflareAccessErr e,
     StackTrace s, {
     bool signInDeferred = false,
-  }) => NodeDialFailure(
-    nodeId: node.id,
-    failureClass: classifyDialFailure(e),
-    error: SSHErr(
-      type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
-      message: e.messageWithDetail,
-      cause: e,
-      retryable: e.isRetryable,
-    ),
-    stackTrace: s,
-    // A deferred sign-in is still to come for this node; a shared Cloudflare
-    // node without a fixed hostname override dials a different Access hostname
-    // per SSH route, so one hostname requiring login must not exclude another.
-    excludeNode:
-        e.isAuthDenial ||
-        (e.type == CloudflareAccessErrType.loginRequired &&
-            !signInDeferred &&
-            (node.hostname?.trim().isNotEmpty ?? false)),
-  );
+  }) {
+    // Keep service-token redirect classification identical across both
+    // production `CloudflareAccessManager` and `SshDialHooks` test paths.
+    final effectiveErr =
+        node.credentialId != null &&
+            e.type == CloudflareAccessErrType.loginRequired
+        ? CloudflareAccessErr(
+            type: CloudflareAccessErrType.denied,
+            detail: e.detail.isNotEmpty
+                ? e.detail
+                : 'Access redirected service-token request to login',
+            host: e.host,
+            cause: e,
+          )
+        : e;
+    final hasFixedHostname = node.hostname?.trim().isNotEmpty ?? false;
+    return NodeDialFailure(
+      nodeId: node.id,
+      failureClass: classifyDialFailure(effectiveErr),
+      error: SSHErr(
+        type: effectiveErr.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
+        message: effectiveErr.messageWithDetail,
+        cause: effectiveErr,
+        retryable: effectiveErr.isRetryable,
+      ),
+      stackTrace: s,
+      // Only exclude the CloudflareNode itself when it fixes the Access
+      // hostname; hostless shared nodes dial a different hostname per route,
+      // and bastion hops above them re-attribute exclusion to the hop itself.
+      excludeNode:
+          hasFixedHostname &&
+          (effectiveErr.isAuthDenial ||
+              (effectiveErr.type == CloudflareAccessErrType.loginRequired &&
+                  !signInDeferred)),
+    );
+  }
 }
 
 /// Opens a `direct-tcpip` channel through an `SshNode` hop (using an external
@@ -1201,7 +1203,7 @@ final class SshHopDialer implements NodeDialer {
     } catch (e, s) {
       if (!dialTookVia) via?.destroy();
       if (e is NodeDialFailure) {
-        throw context.normalizeHopFailure(e);
+        throw context.normalizeHopFailure(e, hopId: node.id);
       }
       throw NodeDialFailure(
         nodeId: node.id,
@@ -1318,7 +1320,7 @@ final class MonitorHopDialer implements NodeDialer {
     } catch (e, s) {
       via?.destroy();
       if (e is NodeDialFailure) {
-        throw context.normalizeHopFailure(e);
+        throw context.normalizeHopFailure(e, hopId: node.id);
       }
       throw NodeDialFailure(
         nodeId: node.id,

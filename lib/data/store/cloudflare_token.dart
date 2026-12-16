@@ -1,6 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:meta/meta.dart';
 import 'package:server_box/data/model/route/node.dart' show CloudflareNode;
+import 'package:sqlite3/sqlite3.dart';
 
 /// Cached Cloudflare Access session token stored locally on this device.
 ///
@@ -199,7 +200,7 @@ class CloudflareTokenStore extends SqliteStore {
       });
     } on _NotWritten {
       return false;
-    } catch (e, s) {
+    } on SqliteException catch (e, s) {
       Loggers.app.warning('Failed to persist Cloudflare token for $appKey', e, s);
       return false;
     }

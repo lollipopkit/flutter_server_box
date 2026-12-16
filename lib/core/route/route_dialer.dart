@@ -477,6 +477,7 @@ final class RouteDialer {
         ? context.deferringBrowserSignIn()
         : context;
 
+    final raceFailureStart = failures.length;
     if (launchOrder.isNotEmpty) {
       final winner = await _executeHappyEyeballs(
         launchOrder,
@@ -494,15 +495,30 @@ final class RouteDialer {
     }
 
     if (!identical(raceContext, context)) {
-      final signInRoutes = {
-        for (final f in failures)
-          if (CloudflareAccessErr.loginRequiredIn(f.error) != null)
-            f.route.nodeId,
-      };
+      final signInRoutes = <String>{};
+      final signInFixedCfNodes = <String>{};
+      for (var i = raceFailureStart; i < failures.length; i++) {
+        final f = failures[i];
+        if (CloudflareAccessErr.loginRequiredIn(f.error) == null) continue;
+        signInRoutes.add(f.route.nodeId);
+        if (f.failingNodeId case final nodeId?) {
+          final node = context.nodesById[nodeId];
+          if (node is CloudflareNode &&
+              node.credentialId == null &&
+              (node.hostname?.trim().isNotEmpty ?? false)) {
+            signInFixedCfNodes.add(nodeId);
+          }
+        }
+      }
       final signIn = [
         for (final c in raceableRaw)
-          if (signInRoutes.contains(c.route.nodeId) &&
-              c.hops.any((h) => h is CloudflareNode && h.credentialId == null))
+          if (c.hops.any(
+            (h) =>
+                h is CloudflareNode &&
+                h.credentialId == null &&
+                (signInRoutes.contains(c.route.nodeId) ||
+                    signInFixedCfNodes.contains(h.id)),
+          ))
             c,
       ];
       if (signIn.isNotEmpty) {
@@ -1154,7 +1170,7 @@ final class RouteDialer {
     final StackTrace innerStack;
     final String? failingCredId;
 
-    final bool excludeFailingNode;
+    final bool? excludeFailingNode;
 
     if (error is NodeDialFailure) {
       failingNodeId = error.nodeId;
@@ -1169,7 +1185,7 @@ final class RouteDialer {
       innerError = error;
       innerStack = stack;
       failingCredId = candidate.destinationOrNull?.credentialId;
-      excludeFailingNode = false;
+      excludeFailingNode = null;
     }
 
     failures.add(
@@ -1182,16 +1198,20 @@ final class RouteDialer {
       ),
     );
 
-    if (excludeFailingNode) {
+    if (excludeFailingNode == true) {
       excludedNodes.add(failingNodeId);
     }
 
     switch (failureClass) {
       case DialFailureClass.userDecision || DialFailureClass.configuration:
         return true;
-      case DialFailureClass.verificationMismatch ||
-          DialFailureClass.proxyDenial:
+      case DialFailureClass.verificationMismatch:
         excludedNodes.add(failingNodeId);
+        return false;
+      case DialFailureClass.proxyDenial:
+        if (excludeFailingNode != false) {
+          excludedNodes.add(failingNodeId);
+        }
         return false;
       case DialFailureClass.authentication:
         if (failingCredId != null) {

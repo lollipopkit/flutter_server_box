@@ -14,6 +14,7 @@ import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/route/route_dialer.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
 import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
@@ -1145,7 +1146,7 @@ void main() {
       expect(retried.primaryError, same(timeoutErr));
     });
 
-    test('normalizeHopFailure clears inherited exclusion for deferred sign-in and hostless shared CloudflareNode', () {
+    test('normalizeHopFailure clears inherited exclusion for deferred sign-in and attributes hostless Cloudflare failures to the bastion hop', () {
       const cfFixed = CloudflareNode(
         id: 'cf_fixed',
         name: 'CF Fixed',
@@ -1173,7 +1174,12 @@ void main() {
         credentialsById: const {},
         browserSignInDeferred: true,
       );
-      expect(raceCtx.normalizeHopFailure(inherited).excludeNode, isFalse);
+      final normalizedRace = raceCtx.normalizeHopFailure(
+        inherited,
+        hopId: 'bastion1',
+      );
+      expect(normalizedRace.nodeId, 'cf_fixed');
+      expect(normalizedRace.excludeNode, isFalse);
 
       final bgCtx = RouteDialContext(
         spi: const Spi(id: 's1', name: 'S1'),
@@ -1186,8 +1192,263 @@ void main() {
         error: loginErr,
         stackTrace: StackTrace.empty,
       );
-      expect(bgCtx.normalizeHopFailure(hostlessFail).excludeNode, isFalse);
-      expect(bgCtx.normalizeHopFailure(inherited).excludeNode, isTrue);
+      final normalizedHostless = bgCtx.normalizeHopFailure(
+        hostlessFail,
+        hopId: 'bastion1',
+      );
+      // Bastion hop is excluded (its J.host is fixed), not the shared hostless CloudflareNode.
+      expect(normalizedHostless.nodeId, 'bastion1');
+      expect(normalizedHostless.excludeNode, isTrue);
+
+      final normalizedFixed = bgCtx.normalizeHopFailure(
+        inherited,
+        hopId: 'bastion1',
+      );
+      expect(normalizedFixed.nodeId, 'cf_fixed');
+      expect(normalizedFixed.excludeNode, isTrue);
+    });
+
+    test('hostless service-token denial via SshDialHooks does not exclude another hostname on the same CloudflareNode', () async {
+      const cfCred = CloudflareCredential(
+        id: 'cf_cred',
+        name: 'Svc',
+        clientId: 'id.access',
+        clientSecret: 'secret',
+      );
+      const cfShared = CloudflareNode(
+        id: 'cf_shared',
+        name: 'CF Shared',
+        credentialId: 'cf_cred',
+      );
+      const cfFixed = CloudflareNode(
+        id: 'cf_fixed',
+        name: 'CF Fixed',
+        hostname: 'fixed.example.com',
+        credentialId: 'cf_cred',
+      );
+      final ctx = RouteDialContext(
+        spi: const Spi(id: 's1', name: 'S1'),
+        nodesById: const {'cf_shared': cfShared, 'cf_fixed': cfFixed},
+        credentialsById: const {'cf_cred': cfCred},
+      );
+      final prevHooks = SshDialHooks.current;
+      SshDialHooks.current = _ThrowingDialHooks(
+        const CloudflareAccessErr(
+          type: CloudflareAccessErrType.loginRequired,
+          host: 'a.example.com',
+        ),
+      );
+      try {
+        const dialer = CloudflareNodeDialer();
+        // Hostless shared CloudflareNode: loginRequired converts to denied
+        // with excludeNode == false so sibling hostnames can still be tried.
+        await expectLater(
+          dialer.open(
+            cfShared,
+            next: const DialTarget(host: 'a.example.com', port: 22),
+            context: ctx,
+            cancel: DialCancel(),
+          ),
+          throwsA(
+            isA<NodeDialFailure>()
+                .having((f) => f.failureClass, 'class', DialFailureClass.proxyDenial)
+                .having((f) => f.excludeNode, 'excludeNode', isFalse),
+          ),
+        );
+        // Fixed-hostname CloudflareNode: denied excludes the node itself.
+        await expectLater(
+          dialer.open(
+            cfFixed,
+            next: const DialTarget(host: 'a.example.com', port: 22),
+            context: ctx,
+            cancel: DialCancel(),
+          ),
+          throwsA(
+            isA<NodeDialFailure>()
+                .having((f) => f.failureClass, 'class', DialFailureClass.proxyDenial)
+                .having((f) => f.excludeNode, 'excludeNode', isTrue),
+          ),
+        );
+      } finally {
+        SshDialHooks.current = prevHooks;
+      }
+
+      // End-to-end RouteDialer check: proxyDenial with excludeNode == false
+      // on a hostless shared CloudflareNode still tries ssh_b; with
+      // excludeNode == true on a fixed-hostname CloudflareNode skips ssh_b.
+      const sshCred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const sshA = SshNode(
+        id: 'ssh_a',
+        ownerServerId: 's1',
+        host: 'a.example.com',
+        credentialId: 'c1',
+        via: 'cf_shared',
+      );
+      const sshB = SshNode(
+        id: 'ssh_b',
+        ownerServerId: 's1',
+        host: 'b.example.com',
+        credentialId: 'c1',
+        via: 'cf_shared',
+      );
+      const spi = Spi(
+        id: 's1',
+        name: 'S1',
+        routes: [ServerRoute(nodeId: 'ssh_a'), ServerRoute(nodeId: 'ssh_b')],
+      );
+      final planner = RoutePlanner(
+        nodesById: const {'cf_shared': cfShared, 'ssh_a': sshA, 'ssh_b': sshB},
+        credentialsById: const {'c1': sshCred, 'cf_cred': cfCred},
+        tailscaleAccountsById: const {},
+      );
+      final attempted = <String>[];
+      final routeDialer = RouteDialer(
+        verifySsh: (candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          attempted.add(candidate.route.nodeId);
+          if (candidate.route.nodeId == 'ssh_a') {
+            throw NodeDialFailure(
+              nodeId: 'cf_shared',
+              failureClass: DialFailureClass.proxyDenial,
+              error: const CloudflareAccessErr(
+                type: CloudflareAccessErrType.denied,
+                host: 'a.example.com',
+              ),
+              stackTrace: StackTrace.current,
+              excludeNode: false,
+            );
+          }
+          return VerifiedSshHandle(
+            client: _FakeSshClient(),
+            transport: _NoopTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, verified, {required cancel}) async =>
+            SshConnection(
+              route: candidate.route,
+              destination: candidate.destination as SshNode,
+              client: verified.client,
+            ),
+      );
+      final res = await routeDialer.dial(
+        planner.candidates(spi),
+        context: RouteDialContext(
+          spi: spi,
+          nodesById: planner.nodesById,
+          credentialsById: planner.credentialsById,
+        ),
+        mode: DialMode.sequential,
+      );
+      expect(res.connection.route.nodeId, 'ssh_b');
+      expect(attempted, ['ssh_a', 'ssh_b']);
+    });
+
+    test('RouteDialer requeues sibling routes for a fixed-hostname CloudflareNode after sign-in', () async {
+      const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const cfFixed = CloudflareNode(
+        id: 'cf_fixed',
+        name: 'CF Fixed',
+        hostname: 'fixed.example.com',
+      );
+      const ssh1 = SshNode(
+        id: 'ssh_1',
+        ownerServerId: 's1',
+        host: '10.0.0.1',
+        credentialId: 'c1',
+        via: 'cf_fixed',
+      );
+      const ssh2 = SshNode(
+        id: 'ssh_2',
+        ownerServerId: 's1',
+        host: '10.0.0.2',
+        credentialId: 'c1',
+        via: 'cf_fixed',
+      );
+      const spi = Spi(
+        id: 's1',
+        name: 'S1',
+        routes: [
+          ServerRoute(nodeId: 'ssh_1'),
+          ServerRoute(nodeId: 'ssh_2'),
+        ],
+      );
+      final planner = RoutePlanner(
+        nodesById: {'cf_fixed': cfFixed, 'ssh_1': ssh1, 'ssh_2': ssh2},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+      );
+      final candidates = planner.candidates(spi);
+
+      final interactiveAttempts = <String>[];
+      final dialer = RouteDialer(
+        raceStagger: const Duration(milliseconds: 5),
+        verifySsh: (candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          final id = candidate.route.nodeId;
+          if (!context.allowsInteractiveBrowserAuth) {
+            if (id == 'ssh_1') {
+              throw NodeDialFailure(
+                nodeId: 'cf_fixed',
+                failureClass: DialFailureClass.unreachable,
+                error: SSHErr(
+                  type: SSHErrType.connect,
+                  message: 'sign in',
+                  cause: const CloudflareAccessErr(
+                    type: CloudflareAccessErrType.loginRequired,
+                    host: 'fixed.example.com',
+                  ),
+                ),
+                stackTrace: StackTrace.current,
+              );
+            }
+            throw NodeDialFailure(
+              nodeId: 'ssh_2',
+              failureClass: DialFailureClass.unreachable,
+              error: Exception('timeout'),
+              stackTrace: StackTrace.current,
+            );
+          }
+          interactiveAttempts.add(id);
+          if (id == 'ssh_1') {
+            throw NodeDialFailure(
+              nodeId: 'ssh_1',
+              failureClass: DialFailureClass.unreachable,
+              error: Exception('ssh_1 down after login'),
+              stackTrace: StackTrace.current,
+            );
+          }
+          return VerifiedSshHandle(
+            client: _FakeSshClient(),
+            transport: _NoopTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, verified, {required cancel}) async =>
+            SshConnection(
+              route: candidate.route,
+              destination: candidate.destination as SshNode,
+              client: verified.client,
+            ),
+      );
+
+      final context = RouteDialContext(
+        spi: spi,
+        nodesById: planner.nodesById,
+        credentialsById: planner.credentialsById,
+        dialers: NodeDialerRegistry(hasCloudflareToken: (_) => true),
+      );
+      final res = await dialer.dial(candidates, context: context, mode: DialMode.race);
+      expect(res.connection.route.nodeId, 'ssh_2');
+      expect(interactiveAttempts, ['ssh_1', 'ssh_2']);
     });
 
     test('RouteDialer requeues only the route that received loginRequired on a shared hostless CloudflareNode', () async {
@@ -1934,6 +2195,21 @@ final class _GatedPromptQueue extends PromptQueue {
     }
     return value;
   }
+}
+
+final class _ThrowingDialHooks implements SshDialHooks {
+  const _ThrowingDialHooks(this.error);
+
+  final Object error;
+
+  @override
+  Future<SSHSocket> open(SshDialAttempt attempt) => Future<SSHSocket>.error(error);
+
+  @override
+  Future<SSHSocket?> master(SshDialAttempt attempt) async => null;
+
+  @override
+  Future<SSHClient> client(SshClientAttempt attempt) => throw UnimplementedError();
 }
 
 final class _FakeSshClient implements SSHClient {
