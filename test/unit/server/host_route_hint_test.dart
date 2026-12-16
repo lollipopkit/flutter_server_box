@@ -82,7 +82,7 @@ void main() {
         ),
         (
           'ProxyCommand cloudflared access tcp --url https://db.example.com/ws',
-          'db.example.com',
+          null,
         ),
         (
           'ProxyCommand="cloudflared access ssh --hostname quoted.example.com"',
@@ -91,6 +91,18 @@ void main() {
         (
           'ssh -o ProxyCommand="cloudflared access ssh --hostname jump.example.com" root@jump',
           'jump.example.com',
+        ),
+        (
+          'ssh -o ProxyCommand="cloudflared access ssh --hostname %h" admin@ssh.example.com',
+          'ssh.example.com',
+        ),
+        (
+          'ssh -p 2222 -o ProxyCommand="cloudflared access ssh --hostname %h" ssh://admin@bastion.example.com:22',
+          'bastion.example.com',
+        ),
+        (
+          'ssh -o ProxyCommand="cloudflared access ssh --hostname %h" root@jump',
+          null,
         ),
         (
           'cloudflared access tcp --url 127.0.0.1:9210 --hostname tcp.example.com',
@@ -121,6 +133,7 @@ void main() {
         'ssh cloudflared',
         'brew install cloudflared',
         'sudo cloudflared',
+        'cloudflared tunnel --url https://origin.example.com:8443',
       ]) {
         expect(parseCloudflaredCommand(nonCmd), isNull, reason: nonCmd);
         expect(detectSshHostHint(nonCmd), isNull, reason: nonCmd);

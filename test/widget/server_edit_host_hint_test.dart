@@ -199,6 +199,35 @@ void main() {
     );
 
     testWidgets(
+      'strips brackets from bracketed Tailscale IPv6 host on hint conversion',
+      (tester) async {
+        Stores.tailscaleAccount.put(
+          const TailscaleAccount(id: 'ts-v6', name: 'V6Net'),
+        );
+        await pumpEditor(tester);
+
+        await enterTextVisible(tester, libL10n.host, '[fd7a:115c:a1e0::ab12]');
+        await tester.pumpAndSettle();
+
+        final useBtn = app_locale.l10n.hostHintUseHop(
+          app_locale.l10n.tailscaleAccounts,
+        );
+        await tapVisible(tester, find.text(useBtn));
+        await tester.pumpAndSettle();
+
+        await saveServer(tester, 'TsV6Server');
+        final saved = Stores.server
+            .fetch()
+            .where((s) => s.name == 'TsV6Server')
+            .single;
+        final ssh = Stores.node.fetchOneRaw(saved.routes.single.nodeId)! as SshNode;
+        expect(ssh.host, 'fd7a:115c:a1e0::ab12');
+        final via = Stores.node.fetchOneRaw(ssh.via!)! as TailscaleNode;
+        expect(via.accountId, 'ts-v6');
+      },
+    );
+
+    testWidgets(
       'detects Tailscale Monitor URL without scheme and attaches Tailscale hop to MonitorNode',
       (tester) async {
         Stores.tailscaleAccount.put(

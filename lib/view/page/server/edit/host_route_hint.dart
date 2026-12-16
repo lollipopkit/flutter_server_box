@@ -108,11 +108,11 @@ const _localDomainSuffixes = [
   '.localdomain',
 ];
 
-/// Parses a pasted `cloudflared` access/tunnel command and extracts any
-/// concrete `--hostname` or `--url` target (ignoring placeholders such as
-/// `%h` or `<host>`).
+/// Parses a pasted `cloudflared` access command and extracts any concrete
+/// `--hostname` target (resolving `%h` from an outer `ssh` destination when
+/// unambiguous, and ignoring `--url` listener/origin flags).
 ///
-/// Returns `null` when [raw] does not look like a `cloudflared` tunnel command.
+/// Returns `null` when [raw] does not look like a `cloudflared` access command.
 ({String? host})? parseCloudflaredCommand(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty || !_whitespaceRe.hasMatch(trimmed)) return null;
@@ -125,7 +125,7 @@ const _localDomainSuffixes = [
 
   // Handle nested quoted commands such as:
   // `ProxyCommand="cloudflared access ssh --hostname ssh.example.com"` or
-  // `ssh -o ProxyCommand="cloudflared access ssh --hostname ssh.example.com" ...`
+  // `ssh -o ProxyCommand="cloudflared access ssh --hostname %h" admin@ssh.example.com`
   for (final token in topTokens) {
     final lower = token.toLowerCase();
     final inner = lower.startsWith('proxycommand=')
@@ -133,9 +133,51 @@ const _localDomainSuffixes = [
         : token;
     if (!_whitespaceRe.hasMatch(inner)) continue;
     final nested = _parseCloudflaredTokens(_splitCommandTokens(inner));
-    if (nested != null) return nested;
+    if (nested == null) continue;
+    if (nested.host != null) return nested;
+    return (host: _resolveOuterSshDestination(topTokens));
   }
   return null;
+}
+
+const _sshArgOptions = {
+  'b', 'B', 'c', 'D', 'E', 'e', 'F', 'I', 'i', 'J', 'L', 'l',
+  'm', 'O', 'o', 'p', 'P', 'Q', 'R', 'S', 'W', 'w',
+};
+
+/// Extracts an unambiguous public hostname from an outer `ssh ... [user@]host`
+/// invocation when a nested `ProxyCommand` uses `%h`.
+String? _resolveOuterSshDestination(List<String> tokens) {
+  if (tokens.length < 2) return null;
+  final cmd = _commandBasename(tokens.first).toLowerCase();
+  if (cmd != 'ssh' && cmd != 'ssh.exe') return null;
+
+  String? dest;
+  for (var i = 1; i < tokens.length; i++) {
+    final token = tokens[i];
+    if (token == '--') {
+      if (i + 1 < tokens.length) dest = tokens[i + 1];
+      break;
+    }
+    if (token.startsWith('-') && token.length >= 2) {
+      final opt = token[1];
+      if (_sshArgOptions.contains(opt) && token.length == 2) {
+        i++;
+      }
+      continue;
+    }
+    dest = token;
+    break;
+  }
+  if (dest == null || dest.isEmpty) return null;
+  if (dest.toLowerCase().startsWith('ssh://')) {
+    final uri = Uri.tryParse(dest);
+    if (uri == null || uri.host.isEmpty) return null;
+    return _extractConcreteHost(uri.host);
+  }
+  final atIdx = dest.lastIndexOf('@');
+  final rawHost = atIdx >= 0 ? dest.substring(atIdx + 1) : dest;
+  return _extractConcreteHost(rawHost);
 }
 
 ({String? host})? _parseCloudflaredTokens(List<String> tokens) {
@@ -151,55 +193,36 @@ const _localDomainSuffixes = [
   }
   if (cfIdx < 0 || cfIdx + 1 >= tokens.length) return null;
 
-  var sawAccessOrTargetFlag = false;
+  var sawAccessOrHostnameFlag = false;
   String? hostnameHost;
-  String? urlHost;
   for (var i = cfIdx + 1; i < tokens.length; i++) {
     final token = tokens[i];
     final lower = token.toLowerCase();
     if (lower == 'access') {
-      sawAccessOrTargetFlag = true;
+      sawAccessOrHostnameFlag = true;
       continue;
     }
     String? rawValue;
-    var isHostnameFlag = false;
     if (lower == '--hostname' || lower == '-hostname') {
-      sawAccessOrTargetFlag = true;
-      isHostnameFlag = true;
-      if (i + 1 < tokens.length) {
-        rawValue = tokens[++i];
-      }
-    } else if (lower == '--url' || lower == '-url') {
-      sawAccessOrTargetFlag = true;
+      sawAccessOrHostnameFlag = true;
       if (i + 1 < tokens.length) {
         rawValue = tokens[++i];
       }
     } else if (lower.startsWith('--hostname=')) {
-      sawAccessOrTargetFlag = true;
-      isHostnameFlag = true;
+      sawAccessOrHostnameFlag = true;
       rawValue = token.substring('--hostname='.length);
     } else if (lower.startsWith('-hostname=')) {
-      sawAccessOrTargetFlag = true;
-      isHostnameFlag = true;
+      sawAccessOrHostnameFlag = true;
       rawValue = token.substring('-hostname='.length);
-    } else if (lower.startsWith('--url=')) {
-      sawAccessOrTargetFlag = true;
-      rawValue = token.substring('--url='.length);
-    } else if (lower.startsWith('-url=')) {
-      sawAccessOrTargetFlag = true;
-      rawValue = token.substring('-url='.length);
     }
     if (rawValue == null) continue;
     final clean = _extractConcreteHost(rawValue);
-    if (clean == null) continue;
-    if (isHostnameFlag) {
+    if (clean != null) {
       hostnameHost ??= clean;
-    } else {
-      urlHost ??= clean;
     }
   }
-  if (!sawAccessOrTargetFlag) return null;
-  return (host: hostnameHost ?? urlHost);
+  if (!sawAccessOrHostnameFlag) return null;
+  return (host: hostnameHost);
 }
 
 /// Whether [raw] matches a known Cloudflare Tunnel / Access hostname suffix

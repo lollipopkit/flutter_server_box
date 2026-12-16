@@ -307,14 +307,14 @@ extension _Discovery on _ServerEditPageState {
       controlPath: viaNodeId == null ? controlPath : null,
       alias: ssh.node.alias,
     );
-    _routeDraft.value = baseDraft.copyWith(
-      routes: [...baseDraft.routes, ServerRoute(nodeId: nodeId)],
-      ownedNodes: ownedNodes,
-      ownedCredentials: ownedCreds,
-      pendingTailscaleNodes: pendingTs,
+    _commitAdvancedDraft(
+      baseDraft.copyWith(
+        routes: [...baseDraft.routes, ServerRoute(nodeId: nodeId)],
+        ownedNodes: ownedNodes,
+        ownedCredentials: ownedCreds,
+        pendingTailscaleNodes: pendingTs,
+      ),
     );
-    _cancelSimpleCloudflareProbe();
-    _advancedMode.value = true;
     if (_nameController.text.isEmpty) {
       _nameController.text = found.server.name;
     }
@@ -544,10 +544,7 @@ extension _Actions on _ServerEditPageState {
 
     if (toAdvanced) {
       if (!_validateSimpleBeforeAdvanced()) return;
-      _cancelSimpleCloudflareProbe();
-      final draft = _materializeSimpleDraftLenient();
-      _routeDraft.value = draft;
-      _advancedMode.value = true;
+      _commitAdvancedDraft(_materializeSimpleDraftLenient());
       return;
     }
 
@@ -688,6 +685,19 @@ extension _Actions on _ServerEditPageState {
     }
   }
 
+  /// Commits a materialized Simple -> Advanced [draft] and only then clears any
+  /// pasted Tailcat capability token from `_ipController`, so aborted callers
+  /// (such as a failing SSH discovery jump save) never lose the pasted token.
+  void _commitAdvancedDraft(RouteDraftState draft) {
+    _cancelSimpleCloudflareProbe();
+    if (_verifiedTailcatAddress(_ipController.text) != null &&
+        draft.ownedNodes.values.any((n) => n is TailcatNode)) {
+      _ipController.text = TailcatNode.displayHost;
+    }
+    _routeDraft.value = draft;
+    _advancedMode.value = true;
+  }
+
   Future<void> _applySimpleHostHint(
     SimpleHostHint hint, {
     required bool forMonitor,
@@ -700,10 +710,12 @@ extension _Actions on _ServerEditPageState {
       case SimpleHostHintKind.tailscale:
         final accounts = ref.read(tailscaleAccountProvider).accounts;
         if (accounts.isEmpty) {
-          if (forMonitor) _ensureMonitorUrlScheme();
-          _cancelSimpleCloudflareProbe();
-          _routeDraft.value = _materializeSimpleDraftLenient();
-          _advancedMode.value = true;
+          if (forMonitor) {
+            _ensureMonitorUrlScheme();
+          } else {
+            _ipController.text = SshProxy.stripBrackets(_ipController.text);
+          }
+          _commitAdvancedDraft(_materializeSimpleDraftLenient());
           return;
         }
         final TailscaleAccount selected;
@@ -720,14 +732,17 @@ extension _Actions on _ServerEditPageState {
           if (picked == null || picked.isEmpty || !mounted) return;
           selected = picked.first;
         }
-        if (forMonitor) _ensureMonitorUrlScheme();
+        if (forMonitor) {
+          _ensureMonitorUrlScheme();
+        } else {
+          _ipController.text = SshProxy.stripBrackets(_ipController.text);
+        }
         final pendingTs = <String, TailscaleNode>{};
         final viaId = _stageTailscaleHop(
           selected.id,
           accountName: selected.name,
           pendingTs: pendingTs,
         );
-        _cancelSimpleCloudflareProbe();
         final base = _materializeSimpleDraftLenient();
         final ownedNodes = Map<String, Node>.from(base.ownedNodes);
         final targetId = forMonitor ? _simpleMonitorNodeId : _simpleSshNodeId;
@@ -736,17 +751,21 @@ extension _Actions on _ServerEditPageState {
           if (forMonitor && current is MonitorNode) {
             ownedNodes[targetId] = current.copyWith(via: () => viaId);
           } else if (!forMonitor && current is SshNode) {
-            ownedNodes[targetId] = current.copyWith(via: () => viaId);
+            ownedNodes[targetId] = current.copyWith(
+              host: SshProxy.stripBrackets(current.host),
+              via: () => viaId,
+            );
           }
         }
-        _routeDraft.value = base.copyWith(
-          ownedNodes: ownedNodes,
-          pendingTailscaleNodes: {
-            ...base.pendingTailscaleNodes,
-            ...pendingTs,
-          },
+        _commitAdvancedDraft(
+          base.copyWith(
+            ownedNodes: ownedNodes,
+            pendingTailscaleNodes: {
+              ...base.pendingTailscaleNodes,
+              ...pendingTs,
+            },
+          ),
         );
-        _advancedMode.value = true;
 
       case SimpleHostHintKind.cloudflare:
         final cleanHost = hint.isCommand
@@ -794,19 +813,18 @@ extension _Actions on _ServerEditPageState {
             routes.add(sshRoute);
           }
         }
-        _routeDraft.value = base.copyWith(
-          routes: routes,
-          ownedNodes: ownedNodes,
-          ownedCredentials: ownedCreds,
+        _commitAdvancedDraft(
+          base.copyWith(
+            routes: routes,
+            ownedNodes: ownedNodes,
+            ownedCredentials: ownedCreds,
+          ),
         );
-        _advancedMode.value = true;
 
       case SimpleHostHintKind.tailcat:
         final tcAddr = hint.tailcatAddress;
         if (tcAddr == null || tcAddr.isEmpty) return;
-        _cancelSimpleCloudflareProbe();
-        _routeDraft.value = _materializeSimpleDraftLenient();
-        _advancedMode.value = true;
+        _commitAdvancedDraft(_materializeSimpleDraftLenient());
     }
   }
 
@@ -864,8 +882,6 @@ extension _Actions on _ServerEditPageState {
             );
             viaId = tcId;
             effectiveHost = TailcatNode.displayHost;
-            // Keep the secret capability token out of the plain host controller.
-            _ipController.text = TailcatNode.displayHost;
           }
           ownedNodes[nid] = SshNode(
             id: nid,
