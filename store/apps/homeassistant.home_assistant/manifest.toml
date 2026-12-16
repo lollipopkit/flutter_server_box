@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/monitor-app.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/monitor-app.schema.json
 # Home Assistant, as the Monitor's Home app: deployed with Docker Compose from the
 # compose file beside this one, shown in a desk window through the agent.
 

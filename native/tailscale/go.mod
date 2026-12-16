@@ -1,4 +1,4 @@
-module github.com/lollipopkit/flutter_server_box/native/tailscale
+module github.com/lollipopkit/ServerBox/native/tailscale
 
 go 1.27.4
 

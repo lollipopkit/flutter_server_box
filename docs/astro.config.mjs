@@ -31,7 +31,7 @@ export default defineConfig({
 				src: './src/assets/app_icon.png',
 			},
 			social: [
-				{ icon: 'github', label: 'GitHub', href: 'https://github.com/lollipopkit/flutter_server_box' },
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/lollipopkit/ServerBox' },
 			],
 			sidebar: [
 				{

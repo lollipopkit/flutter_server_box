@@ -35,7 +35,7 @@ SSH 终端有自己的调色板，与[应用主题包](/docs/zh/advanced/theme-p
 ## ServerBox 调色板格式
 
 文件为 JSON。JSON Schema 位于
-[`docs/schemas/serverbox-terminal-palette.schema.json`](https://github.com/lollipopkit/flutter_server_box/blob/main/docs/schemas/serverbox-terminal-palette.schema.json)。
+[`docs/schemas/serverbox-terminal-palette.schema.json`](https://github.com/lollipopkit/ServerBox/blob/main/docs/schemas/serverbox-terminal-palette.schema.json)。
 
 - `format` 必须是 `serverbox-terminal-palette`。
 - `version` 必须为 `1`。其他版本会被拒绝。

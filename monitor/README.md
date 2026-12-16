@@ -3,7 +3,7 @@ English | [简体中文](README_zh.md)
 # ServerBox Monitor
 
 ServerBox Monitor is the server-side component for
-[ServerBox](https://github.com/lollipopkit/flutter_server_box). It records
+[ServerBox](https://github.com/lollipopkit/ServerBox). It records
 server metrics, serves the Monitor HTTP API, and can host the web panel.
 The configuration format may change between releases, so review
 `config.example.toml` after upgrading.
@@ -39,17 +39,17 @@ The configuration format may change between releases, so review
 
 ```sh
 # systemd: a `systemctl --user` service, running as your own account
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sh -s -- install
 
 # OpenRC (Alpine): needs root to write /etc/init.d, but still runs the Monitor
 # as the account you sudo'd from
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sudo sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sudo sh -s -- install
 
 # Either init system, as root
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sudo sh -s -- install --system
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sudo sh -s -- install --system
 
 # Without a published release to fetch — offline, or an unreleased build
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | SBM_INSTALL_PKG=/path/to/server-box-monitor sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | SBM_INSTALL_PKG=/path/to/server-box-monitor sh -s -- install
 ```
 
 Everything after `sh -s --` is passed to the script, so `uninstall` and

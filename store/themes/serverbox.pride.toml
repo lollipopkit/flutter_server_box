@@ -1,6 +1,6 @@
 id = "serverbox.pride"
 name = "Pride"
-homepage = "https://github.com/lollipopkit/flutter_server_box/tree/main/store/themes/serverbox.pride"
+homepage = "https://github.com/lollipopkit/ServerBox/tree/main/store/themes/serverbox.pride"
 license = "MIT"
 
 [description]
@@ -15,6 +15,6 @@ zh-TW = "一個主題包含三面旗幟：跨性別、非二元與六色彩虹�
 version = "1.0.0"
 schema_min = 3
 schema_max = 3
-url = "https://github.com/lollipopkit/flutter_server_box/releases/download/themes/serverbox.pride-1.0.0.fsbt"
+url = "https://github.com/lollipopkit/ServerBox/releases/download/themes/serverbox.pride-1.0.0.fsbt"
 sha256 = "46fcfdf2d963459fb3802647f4a3de9a796749f0ed99c5b983c7fae5a8f56421"
 size = 33824

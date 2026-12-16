@@ -14,6 +14,8 @@
 使用 Flutter+Rust 开发的 Linux, Unix, Windows 服务器工具箱，提供服务器状态图表和管理工具。
 <br>
 用户指南、架构说明和开发文档请参阅<a href="https://serverbox.lollipopkit.com/docs/">文档站</a>。
+<br>
+<sub>原仓库名为 <code>lollipopkit/flutter_server_box</code>（旧链接会自动重定向）。</sub>
 </p>
 
 
@@ -178,11 +180,11 @@
 
 | 平台 | 下载 |
 | --- | --- |
-| iOS | [AppStore](https://apps.apple.com/app/id1586449703) / [GitHub](https://github.com/lollipopkit/flutter_server_box/releases)（`_NoSign.ipa`，未签名，需自行签名后安装） |
-| macOS | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases)（按架构分别提供 `.dmg`） / `brew install --cask server-box` |
-| Android | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) / [F-Droid](https://f-droid.org/packages/tech.lolli.toolbox) / [OpenAPK](https://www.openapk.net/serverbox/tech.lolli.toolbox/) |
-| Windows | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases)（`.exe` 安装程序与便携版 `.zip`） / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
-| Linux | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases)（`.deb`、`.rpm`、`.AppImage` 与便携版 `.tar.gz`） |
+| iOS | [AppStore](https://apps.apple.com/app/id1586449703) / [GitHub](https://github.com/lollipopkit/ServerBox/releases)（`_NoSign.ipa`，未签名，需自行签名后安装） |
+| macOS | [GitHub](https://github.com/lollipopkit/ServerBox/releases)（按架构分别提供 `.dmg`） / `brew install --cask server-box` |
+| Android | [GitHub](https://github.com/lollipopkit/ServerBox/releases) / [F-Droid](https://f-droid.org/packages/tech.lolli.toolbox) / [OpenAPK](https://www.openapk.net/serverbox/tech.lolli.toolbox/) |
+| Windows | [GitHub](https://github.com/lollipopkit/ServerBox/releases)（`.exe` 安装程序与便携版 `.zip`） / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
+| Linux | [GitHub](https://github.com/lollipopkit/ServerBox/releases)（`.deb`、`.rpm`、`.AppImage` 与便携版 `.tar.gz`） |
 
 请只从可信来源下载。
 
@@ -224,11 +226,11 @@
 
 ## 帮助
 
-- [ServerBox Monitor](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor) 是安装在你服务器上的服务端组件。不打开 ServerBox app 时仍需工作的功能都依赖它 —— **推送通知**、**桌面小部件** 和 **手表 app**；它同时也是添加服务器的第二种方式：app 可以经 HTTP 而不是 SSH 访问它，适用于不便暴露 SSH 端口的主机，并且图表在 app 首次连接前就已有历史数据。Monitor 还提供网页面板。
+- [ServerBox Monitor](https://github.com/lollipopkit/ServerBox/tree/main/monitor) 是安装在你服务器上的服务端组件。不打开 ServerBox app 时仍需工作的功能都依赖它 —— **推送通知**、**桌面小部件** 和 **手表 app**；它同时也是添加服务器的第二种方式：app 可以经 HTTP 而不是 SSH 访问它，适用于不便暴露 SSH 端口的主机，并且图表在 app 首次连接前就已有历史数据。Monitor 还提供网页面板。
 - **Agent skills：** 本仓库包含四份供 AI agent 使用的 skill。使用下面的命令添加：
 
   ```sh
-  npx skills add lollipopkit/flutter_server_box
+  npx skills add lollipopkit/ServerBox
   ```
 
   - [`serverbox-help`](.claude/skills/serverbox-help)：使用 App，以及部署和配置 Monitor，例如添加服务器、某台服务器缺少某个功能的原因、权限、告警、小部件和备份。App 内置的 Agent 自带这份 skill。

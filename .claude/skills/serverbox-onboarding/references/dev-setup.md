@@ -35,8 +35,8 @@ cargo install flutter_rust_bridge_codegen --version 2.13.0-beta.6
 ## Bootstrap
 
 ```sh
-git clone https://github.com/lollipopkit/flutter_server_box
-cd flutter_server_box
+git clone https://github.com/lollipopkit/ServerBox
+cd ServerBox
 git submodule update --init --recursive   # packages/* are path dependencies
 make deps                                 # flutter pub get
 make run                                  # flutter run

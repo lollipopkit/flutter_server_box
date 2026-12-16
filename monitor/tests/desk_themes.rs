@@ -245,7 +245,7 @@ async fn the_store_installs_only_what_its_catalog_offers_and_checks_the_digest()
     let broken = "id = \"serverbox.broken\"\nname = \"Broken\"\n[[version]]\nversion = \"1.0.0\"\nschema_min = 3\nschema_max = 3\nurl = \"https://example.org/broken.fsbt\"\nsha256 = \"".to_string()
         + &"0".repeat(64)
         + "\"\n";
-    let release_url = "https://github.com/lollipopkit/flutter_server_box/releases/download/themes/serverbox.piggy-1.0.0.fsbt";
+    let release_url = "https://github.com/lollipopkit/ServerBox/releases/download/themes/serverbox.piggy-1.0.0.fsbt";
     let memory = Arc::new(Memory {
         files: HashMap::from([
             (

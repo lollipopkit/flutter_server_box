@@ -121,6 +121,6 @@ SELECT name FROM sqlite_master;
 
 If these steps do not resolve the issue:
 
-1. Search [GitHub Issues](https://github.com/lollipopkit/flutter_server_box/issues).
+1. Search [GitHub Issues](https://github.com/lollipopkit/ServerBox/issues).
 2. Open an Issue with the App version, platform, relevant logs, and steps to reproduce the problem.
 3. For Monitor problems, include its version and relevant configuration. Remove passwords, tokens, and other secrets first.

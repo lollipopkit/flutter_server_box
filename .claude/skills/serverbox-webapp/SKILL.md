@@ -129,7 +129,7 @@ otherwise look broken. `docker compose … down` when done.
 
 ### 6. Propose it
 
-Open a pull request against `lollipopkit/flutter_server_box` adding the
+Open a pull request against `lollipopkit/ServerBox` adding the
 folder. Say in the description which release it pins, where each file came
 from, and that you deployed it (step 5). An update to a new upstream release
 changes `version`, the pinned images and whatever the release's compose file

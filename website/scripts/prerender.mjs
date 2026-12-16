@@ -117,7 +117,7 @@ try {
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
       author: { '@type': 'Person', name: 'lollipopkit', url: 'https://github.com/lollipopkit' },
       sameAs: [
-        'https://github.com/lollipopkit/flutter_server_box',
+        'https://github.com/lollipopkit/ServerBox',
         'https://apps.apple.com/app/id1586449703',
         'https://f-droid.org/packages/tech.lolli.toolbox',
       ],
@@ -169,7 +169,7 @@ try {
         description: meta.description,
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
         author: { '@type': 'Person', name: 'lollipopkit', url: 'https://github.com/lollipopkit' },
-        sameAs: ['https://github.com/lollipopkit/flutter_server_box/tree/main/monitor'],
+        sameAs: ['https://github.com/lollipopkit/ServerBox/tree/main/monitor'],
       },
     })
     fs.writeFileSync(

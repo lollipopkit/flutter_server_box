@@ -196,7 +196,7 @@
       <a href="/monitor/">{$LL.nav.monitor()}</a>
       <a href="/themes/">{$LL.nav.themes()}</a>
       <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
-      <a href="https://github.com/lollipopkit/flutter_server_box">GitHub</a>
+      <a href="https://github.com/lollipopkit/ServerBox">GitHub</a>
     </div>
   </footer>
 </main>

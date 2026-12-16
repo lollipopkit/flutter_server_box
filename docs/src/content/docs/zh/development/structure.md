@@ -8,7 +8,7 @@ description: 了解 ServerBox 的代码库组织结构
 ## Monorepo 目录结构
 
 ```text
-flutter_server_box/
+ServerBox/
 ├── lib/               # Flutter 客户端源码
 ├── crates/
 │   ├── sbm_parser/    # 客户端与 Monitor 共用的状态解析库

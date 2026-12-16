@@ -16,7 +16,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 TEMPLATE_DIR="$REPO_ROOT/.github/winget"
 PACKAGE_ID=lollipopkit.serverbox
 UPSTREAM=microsoft/winget-pkgs
-REPO=lollipopkit/flutter_server_box
+REPO=lollipopkit/ServerBox
 INSTALLER_PREFIX=ServerBox
 # winget-pkgs refuses a deprecated ManifestVersion. The templates and this
 # move together.

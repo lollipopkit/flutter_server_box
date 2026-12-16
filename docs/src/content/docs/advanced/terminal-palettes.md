@@ -64,7 +64,7 @@ imported again. A light or dark slot that selected it falls back to ServerBox.
 ## ServerBox palette format
 
 The file is JSON. A JSON Schema lives at
-[`docs/schemas/serverbox-terminal-palette.schema.json`](https://github.com/lollipopkit/flutter_server_box/blob/main/docs/schemas/serverbox-terminal-palette.schema.json).
+[`docs/schemas/serverbox-terminal-palette.schema.json`](https://github.com/lollipopkit/ServerBox/blob/main/docs/schemas/serverbox-terminal-palette.schema.json).
 
 ```json
 {

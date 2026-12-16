@@ -4,7 +4,7 @@
 > **具有法律效力的是英文原文；两者不一致时，以英文原文为准。**
 
 **项目：** Flutter Server Box (ServerBox)
-**仓库：** <https://github.com/lollipopkit/flutter_server_box>
+**仓库：** <https://github.com/lollipopkit/ServerBox>
 **维护者：** lollipopkit (`10864310+lollipopkit@users.noreply.github.com`)
 
 感谢你有兴趣为 ServerBox 做贡献。

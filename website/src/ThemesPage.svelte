@@ -547,8 +547,8 @@
       <a href={homeHref(locale)}>ServerBox</a>
       <a href={compareHref(locale)}>{$LL.footer.compare()}</a>
       <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
-      <a href="https://github.com/lollipopkit/flutter_server_box">GitHub</a>
-      <a href="https://github.com/lollipopkit/flutter_server_box/tree/main/store">store/</a>
+      <a href="https://github.com/lollipopkit/ServerBox">GitHub</a>
+      <a href="https://github.com/lollipopkit/ServerBox/tree/main/store">store/</a>
     </div>
   </footer>
 </main>

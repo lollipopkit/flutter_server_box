@@ -13,18 +13,18 @@ void main() {
   test('a blob URL becomes the raw one', () {
     expect(
       resolveLogoUrl(
-        'https://github.com/lollipopkit/flutter_server_box/blob/main/assets/logo.png',
+        'https://github.com/lollipopkit/ServerBox/blob/main/assets/logo.png',
       ),
-      'https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/assets/logo.png',
+      'https://raw.githubusercontent.com/lollipopkit/ServerBox/main/assets/logo.png',
     );
   });
 
   test('and so does a tree URL', () {
     expect(
       resolveLogoUrl(
-        'https://github.com/lollipopkit/flutter_server_box/tree/6db223ec/assets/linux/x.png',
+        'https://github.com/lollipopkit/ServerBox/tree/6db223ec/assets/linux/x.png',
       ),
-      'https://raw.githubusercontent.com/lollipopkit/flutter_server_box/6db223ec/assets/linux/x.png',
+      'https://raw.githubusercontent.com/lollipopkit/ServerBox/6db223ec/assets/linux/x.png',
     );
   });
 
@@ -54,9 +54,9 @@ void main() {
 
   test('and a GitHub URL that names no file', () {
     for (final url in const [
-      'https://github.com/lollipopkit/flutter_server_box',
-      'https://github.com/lollipopkit/flutter_server_box/releases',
-      'https://github.com/lollipopkit/flutter_server_box/blob/main',
+      'https://github.com/lollipopkit/ServerBox',
+      'https://github.com/lollipopkit/ServerBox/releases',
+      'https://github.com/lollipopkit/ServerBox/blob/main',
     ]) {
       expect(resolveLogoUrl(url), url, reason: '$url names no file');
     }
