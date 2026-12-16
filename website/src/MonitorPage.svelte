@@ -7,6 +7,7 @@
   import LL, { setLocale } from './i18n/i18n-svelte'
   import { loadLocale } from './i18n/i18n-util.sync'
   import {
+    compareHref,
     docsHref,
     getInitialLocale,
     homeHref,
@@ -204,6 +205,7 @@
     <span>© 2026 lollipopkit</span>
     <div class="footer-links">
       <a href={homeHref(locale)}>ServerBox</a>
+      <a href={compareHref(locale)}>{$LL.footer.compare()}</a>
       <a href="https://github.com/lollipopkit/flutter_server_box/tree/main/monitor">monitor/</a>
       <a href={releases}>{$LL.footer.releases()}</a>
     </div>

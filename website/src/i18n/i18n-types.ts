@@ -872,6 +872,342 @@ type RootTranslation = {
 			action: string
 		}
 	}
+	compare: {
+		/**
+		 * S​e​r​v​e​r​B​o​x​ ​v​s​ ​T​e​r​m​i​u​s​,​ ​S​e​r​v​e​r​C​a​t​ ​&​ ​J​u​i​c​e​S​S​H
+		 */
+		metaTitle: string
+		/**
+		 * C​o​m​p​a​r​e​ ​S​e​r​v​e​r​B​o​x​ ​w​i​t​h​ ​T​e​r​m​i​u​s​,​ ​S​e​r​v​e​r​C​a​t​ ​a​n​d​ ​J​u​i​c​e​S​S​H​ ​a​c​r​o​s​s​ ​o​p​e​n​-​s​o​u​r​c​e​ ​l​i​c​e​n​s​i​n​g​,​ ​p​r​i​c​i​n​g​,​ ​p​l​a​t​f​o​r​m​s​,​ ​S​S​H​/​M​o​s​h​ ​t​e​r​m​i​n​a​l​,​ ​S​F​T​P​,​ ​l​i​v​e​ ​m​o​n​i​t​o​r​i​n​g​,​ ​a​n​d​ ​D​o​c​k​e​r​ ​m​a​n​a​g​e​m​e​n​t​.
+		 */
+		metaDescription: string
+		/**
+		 * S​e​r​v​e​r​B​o​x​ ​v​s​ ​T​e​r​m​i​u​s​,​ ​S​e​r​v​e​r​C​a​t​ ​&​ ​J​u​i​c​e​S​S​H
+		 */
+		title: string
+		/**
+		 * A​n​ ​o​b​j​e​c​t​i​v​e​ ​c​o​m​p​a​r​i​s​o​n​ ​a​c​r​o​s​s​ ​l​i​c​e​n​s​i​n​g​,​ ​p​l​a​t​f​o​r​m​s​,​ ​t​e​r​m​i​n​a​l​,​ ​S​F​T​P​,​ ​l​i​v​e​ ​t​e​l​e​m​e​t​r​y​,​ ​D​o​c​k​e​r​,​ ​a​n​d​ ​s​e​l​f​-​h​o​s​t​e​d​ ​o​p​e​r​a​t​i​o​n​s​.
+		 */
+		subtitle: string
+		/**
+		 * C​a​p​a​b​i​l​i​t​y
+		 */
+		capability: string
+		rows: {
+			license: {
+				/**
+				 * L​i​c​e​n​s​e
+				 */
+				label: string
+				/**
+				 * O​p​e​n​ ​s​o​u​r​c​e​ ​(​A​G​P​L​-​3​.​0​)
+				 */
+				serverbox: string
+				/**
+				 * P​r​o​p​r​i​e​t​a​r​y
+				 */
+				termius: string
+				/**
+				 * P​r​o​p​r​i​e​t​a​r​y
+				 */
+				servercat: string
+				/**
+				 * P​r​o​p​r​i​e​t​a​r​y
+				 */
+				juicessh: string
+			}
+			pricing: {
+				/**
+				 * C​o​r​e​ ​p​r​i​c​i​n​g
+				 */
+				label: string
+				/**
+				 * F​r​e​e
+				 */
+				serverbox: string
+				/**
+				 * F​r​e​e​m​i​u​m​ ​(​s​u​b​s​c​r​i​p​t​i​o​n​ ​f​o​r​ ​s​y​n​c​,​ ​p​o​r​t​ ​f​o​r​w​a​r​d​i​n​g​,​ ​t​e​a​m​s​)
+				 */
+				termius: string
+				/**
+				 * F​r​e​e​m​i​u​m​ ​(​m​o​n​i​t​o​r​i​n​g​ ​f​r​e​e​;​ ​s​u​b​s​c​r​i​p​t​i​o​n​ ​o​r​ ​l​i​f​e​t​i​m​e​ ​P​r​o​)
+				 */
+				servercat: string
+				/**
+				 * F​r​e​e​m​i​u​m​ ​(​o​n​e​-​t​i​m​e​ ​P​r​o​ ​u​n​l​o​c​k​)
+				 */
+				juicessh: string
+			}
+			platforms: {
+				/**
+				 * P​l​a​t​f​o​r​m​s
+				 */
+				label: string
+				/**
+				 * i​O​S​,​ ​A​n​d​r​o​i​d​,​ ​m​a​c​O​S​,​ ​W​i​n​d​o​w​s​,​ ​L​i​n​u​x
+				 */
+				serverbox: string
+				/**
+				 * i​O​S​,​ ​A​n​d​r​o​i​d​,​ ​m​a​c​O​S​,​ ​W​i​n​d​o​w​s​,​ ​L​i​n​u​x
+				 */
+				termius: string
+				/**
+				 * i​O​S​,​ ​i​P​a​d​O​S​,​ ​m​a​c​O​S
+				 */
+				servercat: string
+				/**
+				 * A​n​d​r​o​i​d​ ​o​n​l​y
+				 */
+				juicessh: string
+			}
+			terminal: {
+				/**
+				 * S​S​H​ ​&​ ​M​o​s​h​ ​t​e​r​m​i​n​a​l
+				 */
+				label: string
+				/**
+				 * Y​e​s
+				 */
+				serverbox: string
+				/**
+				 * Y​e​s
+				 */
+				termius: string
+				/**
+				 * S​S​H​ ​(​P​r​o​)​;​ ​n​o​ ​M​o​s​h
+				 */
+				servercat: string
+				/**
+				 * Y​e​s
+				 */
+				juicessh: string
+			}
+			sftp: {
+				/**
+				 * B​u​i​l​t​-​i​n​ ​S​F​T​P​ ​&​ ​e​d​i​t​o​r
+				 */
+				label: string
+				/**
+				 * Y​e​s​ ​(​i​n​c​l​u​d​e​d​)
+				 */
+				serverbox: string
+				/**
+				 * Y​e​s​ ​(​i​n​c​l​u​d​e​d​ ​i​n​ ​S​t​a​r​t​e​r​)
+				 */
+				termius: string
+				/**
+				 * S​F​T​P​ ​(​P​r​o​)
+				 */
+				servercat: string
+				/**
+				 * V​i​a​ ​p​l​u​g​i​n​s​ ​/​ ​l​i​m​i​t​e​d
+				 */
+				juicessh: string
+			}
+			monitoring: {
+				/**
+				 * L​i​v​e​ ​s​e​r​v​e​r​ ​m​o​n​i​t​o​r​i​n​g
+				 */
+				label: string
+				/**
+				 * Y​e​s​ ​(​C​P​U​,​ ​R​A​M​,​ ​d​i​s​k​,​ ​n​e​t​,​ ​G​P​U​,​ ​t​e​m​p​,​ ​S​.​M​.​A​.​R​.​T​.​)
+				 */
+				serverbox: string
+				/**
+				 * N​o
+				 */
+				termius: string
+				/**
+				 * Y​e​s​ ​(​C​P​U​,​ ​R​A​M​,​ ​d​i​s​k​,​ ​n​e​t​,​ ​G​P​U​)
+				 */
+				servercat: string
+				/**
+				 * N​o
+				 */
+				juicessh: string
+			}
+			containers: {
+				/**
+				 * D​o​c​k​e​r​ ​&​ ​P​o​d​m​a​n
+				 */
+				label: string
+				/**
+				 * Y​e​s
+				 */
+				serverbox: string
+				/**
+				 * N​o
+				 */
+				termius: string
+				/**
+				 * D​o​c​k​e​r​ ​(​v​i​e​w​ ​f​r​e​e​,​ ​m​a​n​a​g​e​ ​P​r​o​)
+				 */
+				servercat: string
+				/**
+				 * N​o
+				 */
+				juicessh: string
+			}
+			hostOps: {
+				/**
+				 * s​y​s​t​e​m​d​,​ ​p​r​o​c​e​s​s​e​s​,​ ​f​i​r​e​w​a​l​l​ ​&​ ​c​r​o​n
+				 */
+				label: string
+				/**
+				 * Y​e​s
+				 */
+				serverbox: string
+				/**
+				 * N​o
+				 */
+				termius: string
+				/**
+				 * B​a​s​i​c​ ​h​o​s​t​ ​&​ ​p​r​o​c​e​s​s​ ​v​i​e​w​s
+				 */
+				servercat: string
+				/**
+				 * N​o
+				 */
+				juicessh: string
+			}
+			virt: {
+				/**
+				 * P​r​o​x​m​o​x​ ​V​E​ ​/​ ​l​i​b​v​i​r​t​ ​&​ ​B​M​C
+				 */
+				label: string
+				/**
+				 * Y​e​s
+				 */
+				serverbox: string
+				/**
+				 * N​o
+				 */
+				termius: string
+				/**
+				 * N​o
+				 */
+				servercat: string
+				/**
+				 * N​o
+				 */
+				juicessh: string
+			}
+			webDesktop: {
+				/**
+				 * S​e​l​f​-​h​o​s​t​e​d​ ​M​o​n​i​t​o​r​ ​&​ ​w​e​b​ ​d​e​s​k​t​o​p
+				 */
+				label: string
+				/**
+				 * Y​e​s​ ​(​S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​)
+				 */
+				serverbox: string
+				/**
+				 * N​o
+				 */
+				termius: string
+				/**
+				 * N​o
+				 */
+				servercat: string
+				/**
+				 * N​o
+				 */
+				juicessh: string
+			}
+			sync: {
+				/**
+				 * E​n​c​r​y​p​t​e​d​ ​c​r​o​s​s​-​d​e​v​i​c​e​ ​s​y​n​c
+				 */
+				label: string
+				/**
+				 * Y​e​s​ ​(​W​e​b​D​A​V​ ​/​ ​i​C​l​o​u​d​,​ ​E​2​E​)
+				 */
+				serverbox: string
+				/**
+				 * C​l​o​u​d​ ​s​u​b​s​c​r​i​p​t​i​o​n
+				 */
+				termius: string
+				/**
+				 * i​C​l​o​u​d​ ​(​P​r​o​,​ ​A​p​p​l​e​ ​o​n​l​y​)
+				 */
+				servercat: string
+				/**
+				 * C​l​o​u​d​ ​s​y​n​c​ ​(​P​r​o​)
+				 */
+				juicessh: string
+			}
+			widgets: {
+				/**
+				 * H​o​m​e​ ​s​c​r​e​e​n​ ​w​i​d​g​e​t​s
+				 */
+				label: string
+				/**
+				 * Y​e​s​ ​(​i​O​S​,​ ​A​n​d​r​o​i​d​,​ ​m​a​c​O​S​)
+				 */
+				serverbox: string
+				/**
+				 * N​o
+				 */
+				termius: string
+				/**
+				 * Y​e​s​ ​(​i​O​S​,​ ​m​a​c​O​S​)
+				 */
+				servercat: string
+				/**
+				 * N​o
+				 */
+				juicessh: string
+			}
+		}
+		/**
+		 * W​h​e​n​ ​S​e​r​v​e​r​B​o​x​ ​f​i​t​s​ ​b​e​s​t
+		 */
+		fitServerboxTitle: string
+		/**
+		 * O​n​e​ ​n​a​t​i​v​e​ ​a​p​p​ ​a​c​r​o​s​s​ ​i​O​S​,​ ​A​n​d​r​o​i​d​,​ ​m​a​c​O​S​,​ ​W​i​n​d​o​w​s​,​ ​a​n​d​ ​L​i​n​u​x​ ​f​o​r​ ​l​i​v​e​ ​t​e​l​e​m​e​t​r​y​,​ ​S​S​H​/​M​o​s​h​,​ ​S​F​T​P​,​ ​D​o​c​k​e​r​/​P​o​d​m​a​n​,​ ​s​y​s​t​e​m​d​,​ ​S​.​M​.​A​.​R​.​T​.​,​ ​a​n​d​ ​P​r​o​x​m​o​x​ ​V​E​ ​w​i​t​h​o​u​t​ ​a​ ​r​e​c​u​r​r​i​n​g​ ​s​u​b​s​c​r​i​p​t​i​o​n​.
+		 */
+		fitServerbox1: string
+		/**
+		 * O​p​e​n​-​s​o​u​r​c​e​ ​s​o​f​t​w​a​r​e​ ​u​n​d​e​r​ ​A​G​P​L​-​3​.​0​ ​w​h​e​r​e​ ​c​r​e​d​e​n​t​i​a​l​s​ ​a​n​d​ ​e​n​d​-​t​o​-​e​n​d​ ​e​n​c​r​y​p​t​e​d​ ​b​a​c​k​u​p​s​ ​s​t​a​y​ ​u​n​d​e​r​ ​y​o​u​r​ ​c​o​n​t​r​o​l​ ​o​n​ ​W​e​b​D​A​V​ ​o​r​ ​i​C​l​o​u​d​.
+		 */
+		fitServerbox2: string
+		/**
+		 * O​p​t​i​o​n​a​l​ ​s​e​l​f​-​h​o​s​t​e​d​ ​S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​ ​f​o​r​ ​a​ ​b​r​o​w​s​e​r​ ​d​e​s​k​t​o​p​,​ ​o​n​e​-​c​l​i​c​k​ ​D​o​c​k​e​r​ ​s​t​a​c​k​s​,​ ​h​i​s​t​o​r​i​c​a​l​ ​m​e​t​r​i​c​s​,​ ​a​n​d​ ​a​l​e​r​t​s​.
+		 */
+		fitServerbox3: string
+		/**
+		 * W​h​e​n​ ​a​n​o​t​h​e​r​ ​t​o​o​l​ ​m​a​y​ ​f​i​t
+		 */
+		fitOthersTitle: string
+		/**
+		 * T​e​r​m​i​u​s​ ​f​i​t​s​ ​t​e​a​m​s​ ​t​h​a​t​ ​n​e​e​d​ ​m​a​n​a​g​e​d​ ​c​o​m​m​e​r​c​i​a​l​ ​v​a​u​l​t​s​,​ ​S​S​O​/​S​C​I​M​ ​a​d​m​i​n​i​s​t​r​a​t​i​o​n​,​ ​a​n​d​ ​p​a​i​d​ ​S​a​a​S​ ​s​u​p​p​o​r​t​.
+		 */
+		fitTermius: string
+		/**
+		 * S​e​r​v​e​r​C​a​t​ ​f​i​t​s​ ​A​p​p​l​e​-​o​n​l​y​ ​u​s​e​r​s​ ​(​i​P​h​o​n​e​,​ ​i​P​a​d​,​ ​M​a​c​)​ ​w​h​o​ ​w​a​n​t​ ​a​ ​n​a​t​i​v​e​ ​A​p​p​l​e​ ​m​o​n​i​t​o​r​i​n​g​ ​a​n​d​ ​D​o​c​k​e​r​ ​a​p​p​ ​w​i​t​h​o​u​t​ ​A​n​d​r​o​i​d​,​ ​W​i​n​d​o​w​s​,​ ​L​i​n​u​x​,​ ​P​o​d​m​a​n​,​ ​o​r​ ​P​r​o​x​m​o​x​ ​V​E​.
+		 */
+		fitServerCat: string
+		/**
+		 * J​u​i​c​e​S​S​H​ ​f​i​t​s​ ​A​n​d​r​o​i​d​-​o​n​l​y​ ​u​s​e​r​s​ ​w​h​o​ ​o​n​l​y​ ​n​e​e​d​ ​a​ ​l​i​g​h​t​w​e​i​g​h​t​ ​S​S​H​ ​t​e​r​m​i​n​a​l​ ​w​i​t​h​o​u​t​ ​d​e​s​k​t​o​p​ ​o​r​ ​i​O​S​ ​s​y​n​c​.
+		 */
+		fitJuiceSSH: string
+		/**
+		 * T​r​y​ ​S​e​r​v​e​r​B​o​x​ ​o​n​ ​y​o​u​r​ ​d​e​v​i​c​e​s​.
+		 */
+		ctaTitle: string
+		/**
+		 * F​r​e​e​ ​a​n​d​ ​o​p​e​n​ ​s​o​u​r​c​e​ ​u​n​d​e​r​ ​A​G​P​L​-​3​.​0​.​ ​D​o​w​n​l​o​a​d​ ​t​h​e​ ​a​p​p​ ​o​r​ ​e​x​p​l​o​r​e​ ​t​h​e​ ​d​o​c​u​m​e​n​t​a​t​i​o​n​.
+		 */
+		ctaSubtitle: string
+		/**
+		 * D​o​w​n​l​o​a​d​ ​S​e​r​v​e​r​B​o​x
+		 */
+		ctaDownload: string
+		/**
+		 * E​x​p​l​o​r​e​ ​M​o​n​i​t​o​r
+		 */
+		ctaMonitor: string
+	}
 	footer: {
 		/**
 		 * F​e​a​t​u​r​e​s
@@ -881,6 +1217,10 @@ type RootTranslation = {
 		 * C​a​p​a​b​i​l​i​t​i​e​s
 		 */
 		capabilities: string
+		/**
+		 * C​o​m​p​a​r​e
+		 */
+		compare: string
 		/**
 		 * R​e​l​e​a​s​e​s
 		 */
@@ -1741,6 +2081,342 @@ export type TranslationFunctions = {
 			action: () => LocalizedString
 		}
 	}
+	compare: {
+		/**
+		 * ServerBox vs Termius, ServerCat & JuiceSSH
+		 */
+		metaTitle: () => LocalizedString
+		/**
+		 * Compare ServerBox with Termius, ServerCat and JuiceSSH across open-source licensing, pricing, platforms, SSH/Mosh terminal, SFTP, live monitoring, and Docker management.
+		 */
+		metaDescription: () => LocalizedString
+		/**
+		 * ServerBox vs Termius, ServerCat & JuiceSSH
+		 */
+		title: () => LocalizedString
+		/**
+		 * An objective comparison across licensing, platforms, terminal, SFTP, live telemetry, Docker, and self-hosted operations.
+		 */
+		subtitle: () => LocalizedString
+		/**
+		 * Capability
+		 */
+		capability: () => LocalizedString
+		rows: {
+			license: {
+				/**
+				 * License
+				 */
+				label: () => LocalizedString
+				/**
+				 * Open source (AGPL-3.0)
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * Proprietary
+				 */
+				termius: () => LocalizedString
+				/**
+				 * Proprietary
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * Proprietary
+				 */
+				juicessh: () => LocalizedString
+			}
+			pricing: {
+				/**
+				 * Core pricing
+				 */
+				label: () => LocalizedString
+				/**
+				 * Free
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * Freemium (subscription for sync, port forwarding, teams)
+				 */
+				termius: () => LocalizedString
+				/**
+				 * Freemium (monitoring free; subscription or lifetime Pro)
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * Freemium (one-time Pro unlock)
+				 */
+				juicessh: () => LocalizedString
+			}
+			platforms: {
+				/**
+				 * Platforms
+				 */
+				label: () => LocalizedString
+				/**
+				 * iOS, Android, macOS, Windows, Linux
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * iOS, Android, macOS, Windows, Linux
+				 */
+				termius: () => LocalizedString
+				/**
+				 * iOS, iPadOS, macOS
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * Android only
+				 */
+				juicessh: () => LocalizedString
+			}
+			terminal: {
+				/**
+				 * SSH & Mosh terminal
+				 */
+				label: () => LocalizedString
+				/**
+				 * Yes
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * Yes
+				 */
+				termius: () => LocalizedString
+				/**
+				 * SSH (Pro); no Mosh
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * Yes
+				 */
+				juicessh: () => LocalizedString
+			}
+			sftp: {
+				/**
+				 * Built-in SFTP & editor
+				 */
+				label: () => LocalizedString
+				/**
+				 * Yes (included)
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * Yes (included in Starter)
+				 */
+				termius: () => LocalizedString
+				/**
+				 * SFTP (Pro)
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * Via plugins / limited
+				 */
+				juicessh: () => LocalizedString
+			}
+			monitoring: {
+				/**
+				 * Live server monitoring
+				 */
+				label: () => LocalizedString
+				/**
+				 * Yes (CPU, RAM, disk, net, GPU, temp, S.M.A.R.T.)
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * No
+				 */
+				termius: () => LocalizedString
+				/**
+				 * Yes (CPU, RAM, disk, net, GPU)
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * No
+				 */
+				juicessh: () => LocalizedString
+			}
+			containers: {
+				/**
+				 * Docker & Podman
+				 */
+				label: () => LocalizedString
+				/**
+				 * Yes
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * No
+				 */
+				termius: () => LocalizedString
+				/**
+				 * Docker (view free, manage Pro)
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * No
+				 */
+				juicessh: () => LocalizedString
+			}
+			hostOps: {
+				/**
+				 * systemd, processes, firewall & cron
+				 */
+				label: () => LocalizedString
+				/**
+				 * Yes
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * No
+				 */
+				termius: () => LocalizedString
+				/**
+				 * Basic host & process views
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * No
+				 */
+				juicessh: () => LocalizedString
+			}
+			virt: {
+				/**
+				 * Proxmox VE / libvirt & BMC
+				 */
+				label: () => LocalizedString
+				/**
+				 * Yes
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * No
+				 */
+				termius: () => LocalizedString
+				/**
+				 * No
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * No
+				 */
+				juicessh: () => LocalizedString
+			}
+			webDesktop: {
+				/**
+				 * Self-hosted Monitor & web desktop
+				 */
+				label: () => LocalizedString
+				/**
+				 * Yes (ServerBox Monitor)
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * No
+				 */
+				termius: () => LocalizedString
+				/**
+				 * No
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * No
+				 */
+				juicessh: () => LocalizedString
+			}
+			sync: {
+				/**
+				 * Encrypted cross-device sync
+				 */
+				label: () => LocalizedString
+				/**
+				 * Yes (WebDAV / iCloud, E2E)
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * Cloud subscription
+				 */
+				termius: () => LocalizedString
+				/**
+				 * iCloud (Pro, Apple only)
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * Cloud sync (Pro)
+				 */
+				juicessh: () => LocalizedString
+			}
+			widgets: {
+				/**
+				 * Home screen widgets
+				 */
+				label: () => LocalizedString
+				/**
+				 * Yes (iOS, Android, macOS)
+				 */
+				serverbox: () => LocalizedString
+				/**
+				 * No
+				 */
+				termius: () => LocalizedString
+				/**
+				 * Yes (iOS, macOS)
+				 */
+				servercat: () => LocalizedString
+				/**
+				 * No
+				 */
+				juicessh: () => LocalizedString
+			}
+		}
+		/**
+		 * When ServerBox fits best
+		 */
+		fitServerboxTitle: () => LocalizedString
+		/**
+		 * One native app across iOS, Android, macOS, Windows, and Linux for live telemetry, SSH/Mosh, SFTP, Docker/Podman, systemd, S.M.A.R.T., and Proxmox VE without a recurring subscription.
+		 */
+		fitServerbox1: () => LocalizedString
+		/**
+		 * Open-source software under AGPL-3.0 where credentials and end-to-end encrypted backups stay under your control on WebDAV or iCloud.
+		 */
+		fitServerbox2: () => LocalizedString
+		/**
+		 * Optional self-hosted ServerBox Monitor for a browser desktop, one-click Docker stacks, historical metrics, and alerts.
+		 */
+		fitServerbox3: () => LocalizedString
+		/**
+		 * When another tool may fit
+		 */
+		fitOthersTitle: () => LocalizedString
+		/**
+		 * Termius fits teams that need managed commercial vaults, SSO/SCIM administration, and paid SaaS support.
+		 */
+		fitTermius: () => LocalizedString
+		/**
+		 * ServerCat fits Apple-only users (iPhone, iPad, Mac) who want a native Apple monitoring and Docker app without Android, Windows, Linux, Podman, or Proxmox VE.
+		 */
+		fitServerCat: () => LocalizedString
+		/**
+		 * JuiceSSH fits Android-only users who only need a lightweight SSH terminal without desktop or iOS sync.
+		 */
+		fitJuiceSSH: () => LocalizedString
+		/**
+		 * Try ServerBox on your devices.
+		 */
+		ctaTitle: () => LocalizedString
+		/**
+		 * Free and open source under AGPL-3.0. Download the app or explore the documentation.
+		 */
+		ctaSubtitle: () => LocalizedString
+		/**
+		 * Download ServerBox
+		 */
+		ctaDownload: () => LocalizedString
+		/**
+		 * Explore Monitor
+		 */
+		ctaMonitor: () => LocalizedString
+	}
 	footer: {
 		/**
 		 * Features
@@ -1750,6 +2426,10 @@ export type TranslationFunctions = {
 		 * Capabilities
 		 */
 		capabilities: () => LocalizedString
+		/**
+		 * Compare
+		 */
+		compare: () => LocalizedString
 		/**
 		 * Releases
 		 */

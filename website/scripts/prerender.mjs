@@ -2,10 +2,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  getCompareMeta,
   getHomeMeta,
   getMonitorMeta,
   getThemesMeta,
   locales,
+  renderCompare,
   renderHome,
   renderMonitor,
   renderThemes,
@@ -34,21 +36,29 @@ function safeJsonLd(obj) {
   return JSON.stringify(obj).replaceAll('<', '\\u003c')
 }
 
-function buildHreflangTags() {
+function buildHreflangTags(subpath = '') {
+  const suffix = subpath ? `${subpath.replace(/^\/+|\/+$/g, '')}/` : ''
   const tags = locales.map((item) => {
-    const href = item.slug ? `${SITE_ORIGIN}/${item.slug}/` : `${SITE_ORIGIN}/`
+    const href = item.slug ? `${SITE_ORIGIN}/${item.slug}/${suffix}` : `${SITE_ORIGIN}/${suffix}`
     return `    <link rel="alternate" hreflang="${escapeAttr(item.hreflang)}" href="${escapeAttr(href)}" />`
   })
-  tags.push(`    <link rel="alternate" hreflang="x-default" href="${SITE_ORIGIN}/" />`)
+  tags.push(`    <link rel="alternate" hreflang="x-default" href="${SITE_ORIGIN}/${suffix}" />`)
   return tags.join('\n')
 }
 
-function buildSeoHead({ canonical, title, description, ogLocale = 'en_US', includeHreflangs = false, jsonLd }) {
+function buildSeoHead({
+  canonical,
+  title,
+  description,
+  ogLocale = 'en_US',
+  hreflangSubpath = null,
+  jsonLd,
+}) {
   const lines = [
     `    <link rel="canonical" href="${escapeAttr(canonical)}" />`,
   ]
-  if (includeHreflangs) {
-    lines.push(buildHreflangTags())
+  if (hreflangSubpath !== null) {
+    lines.push(buildHreflangTags(hreflangSubpath))
   }
   lines.push(
     `    <meta property="og:type" content="website" />`,
@@ -117,7 +127,7 @@ try {
       title: meta.title,
       description: meta.description,
       ogLocale: item.ogLocale,
-      includeHreflangs: true,
+      hreflangSubpath: '',
       jsonLd,
     })
     const html = injectPage(homeTemplate, {
@@ -212,7 +222,45 @@ try {
     )
   }
 
-  console.log(`Prerendered ${locales.length} localized homepages + /monitor/ + /themes/.`)
+  // Prerender localized /compare/ pages
+  const compareTemplate = fs.readFileSync(path.join(distDir, 'compare', 'index.html'), 'utf8')
+  for (const item of locales) {
+    const meta = getCompareMeta(item.code)
+    const canonical = item.slug ? `${SITE_ORIGIN}/${item.slug}/compare/` : `${SITE_ORIGIN}/compare/`
+    const { head, body } = renderCompare(item.code)
+    const seoHead = buildSeoHead({
+      canonical,
+      title: meta.title,
+      description: meta.description,
+      ogLocale: item.ogLocale,
+      hreflangSubpath: 'compare',
+      jsonLd: {
+        '@context': 'https://schema.org',
+        '@type': 'WebPage',
+        name: meta.title,
+        inLanguage: item.hreflang,
+        url: canonical,
+        image: OG_IMAGE,
+        description: meta.description,
+        isPartOf: { '@type': 'WebSite', name: 'ServerBox', url: `${SITE_ORIGIN}/` },
+      },
+    })
+    const html = injectPage(compareTemplate, {
+      lang: item.hreflang,
+      title: meta.title,
+      description: meta.description,
+      seoHead,
+      svelteHead: head,
+      body,
+    })
+    const outPath = item.slug
+      ? path.join(distDir, item.slug, 'compare', 'index.html')
+      : path.join(distDir, 'compare', 'index.html')
+    fs.mkdirSync(path.dirname(outPath), { recursive: true })
+    fs.writeFileSync(outPath, html, 'utf8')
+  }
+
+  console.log(`Prerendered ${locales.length} homepages + ${locales.length} compare pages + /monitor/ + /themes/.`)
 } finally {
   fs.rmSync(ssrDir, { recursive: true, force: true })
 }

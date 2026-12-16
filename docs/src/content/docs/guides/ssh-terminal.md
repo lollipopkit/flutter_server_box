@@ -28,4 +28,4 @@ Beyond remote hosts, ServerBox also opens a [local terminal](/docs/advanced/loca
 
 - [Install ServerBox](/docs/installation/) on iOS, Android, macOS, Windows, or Linux
 - [Quick Start guide](/docs/quick-start/) to add your first SSH host
-- [ServerBox vs Termius, ServerCat and JuiceSSH](/docs/guides/serverbox-vs-termius-servercat-juicessh/)
+- [ServerBox vs Termius, ServerCat and JuiceSSH](/compare/)

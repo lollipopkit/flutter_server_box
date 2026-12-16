@@ -50,6 +50,11 @@ export function homeHref(locale: Locales | undefined, hash = ''): string {
   return hash ? `${base}#${hash.replace(/^#/, '')}` : base
 }
 
+export function compareHref(locale: Locales | undefined): string {
+  const slug = localeSlug(locale)
+  return slug ? `/${slug}/compare/` : '/compare/'
+}
+
 // New key so old auto-written `serverbox.website.locale` entries do not override
 // browser/Cloudflare language detection when the user never manually chose one.
 export const localeStorageKey = 'serverbox.website.user_locale'

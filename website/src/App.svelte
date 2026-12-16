@@ -10,13 +10,14 @@
   import LL, { setLocale } from './i18n/i18n-svelte'
   import { loadLocale } from './i18n/i18n-util.sync'
   import {
+    compareHref,
     docsHref,
+    getInitialLocale,
     getLocaleFromPath,
     homeHref,
     locales,
     normalizeLocale,
     persistUserLocale,
-    readStoredLocale,
     rememberSessionLocale,
     stripLangQuery,
   } from './lib/i18n'
@@ -421,13 +422,11 @@
     if (pathLocale) {
       rememberSessionLocale(pathLocale)
     } else {
-      // If the user explicitly saved a language earlier and landed on `/`,
-      // honour their choice without overriding explicit localized paths.
-      const stored = readStoredLocale()
-      if (stored && stored !== locale) {
-        applyLocale(stored)
+      const resolved = getInitialLocale()
+      if (resolved !== locale) {
+        applyLocale(resolved)
       }
-      rememberSessionLocale(stored ?? locale)
+      rememberSessionLocale(resolved)
     }
   })
 
@@ -939,6 +938,7 @@
         <a href="#features" onclick={(event) => scrollToSection(event, 'features')}>{$LL.footer.features()}</a>
         <a href="/monitor/">{$LL.nav.monitor()}</a>
         <a href="#themes" onclick={(event) => scrollToSection(event, 'themes')}>{$LL.nav.themes()}</a>
+        <a href={compareHref(locale)}>{$LL.footer.compare()}</a>
         <a href="#other-apps" onclick={(event) => scrollToSection(event, 'other-apps')}>{$LL.nav.otherApps()}</a>
         <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
         <a href="https://github.com/lollipopkit/flutter_server_box">GitHub</a>

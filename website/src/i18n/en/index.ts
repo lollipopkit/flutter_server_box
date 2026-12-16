@@ -341,9 +341,124 @@ const en: BaseTranslation = {
       action: 'mfuse.lollipopkit.com',
     },
   },
+  compare: {
+    metaTitle: 'ServerBox vs Termius, ServerCat & JuiceSSH',
+    metaDescription:
+      'Compare ServerBox with Termius, ServerCat and JuiceSSH across open-source licensing, pricing, platforms, SSH/Mosh terminal, SFTP, live monitoring, and Docker management.',
+    title: 'ServerBox vs Termius, ServerCat & JuiceSSH',
+    subtitle:
+      'An objective comparison across licensing, platforms, terminal, SFTP, live telemetry, Docker, and self-hosted operations.',
+    capability: 'Capability',
+    rows: {
+      license: {
+        label: 'License',
+        serverbox: 'Open source (AGPL-3.0)',
+        termius: 'Proprietary',
+        servercat: 'Proprietary',
+        juicessh: 'Proprietary',
+      },
+      pricing: {
+        label: 'Core pricing',
+        serverbox: 'Free',
+        termius: 'Freemium (subscription for sync, port forwarding, teams)',
+        servercat: 'Freemium (monitoring free; subscription or lifetime Pro)',
+        juicessh: 'Freemium (one-time Pro unlock)',
+      },
+      platforms: {
+        label: 'Platforms',
+        serverbox: 'iOS, Android, macOS, Windows, Linux',
+        termius: 'iOS, Android, macOS, Windows, Linux',
+        servercat: 'iOS, iPadOS, macOS',
+        juicessh: 'Android only',
+      },
+      terminal: {
+        label: 'SSH & Mosh terminal',
+        serverbox: 'Yes',
+        termius: 'Yes',
+        servercat: 'SSH (Pro); no Mosh',
+        juicessh: 'Yes',
+      },
+      sftp: {
+        label: 'Built-in SFTP & editor',
+        serverbox: 'Yes (included)',
+        termius: 'Yes (included in Starter)',
+        servercat: 'SFTP (Pro)',
+        juicessh: 'Via plugins / limited',
+      },
+      monitoring: {
+        label: 'Live server monitoring',
+        serverbox: 'Yes (CPU, RAM, disk, net, GPU, temp, S.M.A.R.T.)',
+        termius: 'No',
+        servercat: 'Yes (CPU, RAM, disk, net, GPU)',
+        juicessh: 'No',
+      },
+      containers: {
+        label: 'Docker & Podman',
+        serverbox: 'Yes',
+        termius: 'No',
+        servercat: 'Docker (view free, manage Pro)',
+        juicessh: 'No',
+      },
+      hostOps: {
+        label: 'systemd, processes, firewall & cron',
+        serverbox: 'Yes',
+        termius: 'No',
+        servercat: 'Basic host & process views',
+        juicessh: 'No',
+      },
+      virt: {
+        label: 'Proxmox VE / libvirt & BMC',
+        serverbox: 'Yes',
+        termius: 'No',
+        servercat: 'No',
+        juicessh: 'No',
+      },
+      webDesktop: {
+        label: 'Self-hosted Monitor & web desktop',
+        serverbox: 'Yes (ServerBox Monitor)',
+        termius: 'No',
+        servercat: 'No',
+        juicessh: 'No',
+      },
+      sync: {
+        label: 'Encrypted cross-device sync',
+        serverbox: 'Yes (WebDAV / iCloud, E2E)',
+        termius: 'Cloud subscription',
+        servercat: 'iCloud (Pro, Apple only)',
+        juicessh: 'Cloud sync (Pro)',
+      },
+      widgets: {
+        label: 'Home screen widgets',
+        serverbox: 'Yes (iOS, Android, macOS)',
+        termius: 'No',
+        servercat: 'Yes (iOS, macOS)',
+        juicessh: 'No',
+      },
+    },
+    fitServerboxTitle: 'When ServerBox fits best',
+    fitServerbox1:
+      'One native app across iOS, Android, macOS, Windows, and Linux for live telemetry, SSH/Mosh, SFTP, Docker/Podman, systemd, S.M.A.R.T., and Proxmox VE without a recurring subscription.',
+    fitServerbox2:
+      'Open-source software under AGPL-3.0 where credentials and end-to-end encrypted backups stay under your control on WebDAV or iCloud.',
+    fitServerbox3:
+      'Optional self-hosted ServerBox Monitor for a browser desktop, one-click Docker stacks, historical metrics, and alerts.',
+    fitOthersTitle: 'When another tool may fit',
+    fitTermius:
+      'Termius fits teams that need managed commercial vaults, SSO/SCIM administration, and paid SaaS support.',
+    fitServerCat:
+      'ServerCat fits Apple-only users (iPhone, iPad, Mac) who want a native Apple monitoring and Docker app without Android, Windows, Linux, Podman, or Proxmox VE.',
+    fitJuiceSSH:
+      'JuiceSSH fits Android-only users who only need a lightweight SSH terminal without desktop or iOS sync.',
+    ctaTitle: 'Try ServerBox on your devices.',
+    ctaSubtitle:
+      'Free and open source under AGPL-3.0. Download the app or explore the documentation.',
+    ctaDownload: 'Download ServerBox',
+    ctaMonitor: 'Explore Monitor',
+  },
   footer: {
     features: 'Features',
     capabilities: 'Capabilities',
+    compare: 'Compare',
     releases: 'Releases',
   },
 }

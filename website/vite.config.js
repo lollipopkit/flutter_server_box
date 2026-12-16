@@ -8,6 +8,7 @@ import { storeData } from './store-data.js'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const localizedHomePaths = new Set(['/zh', '/ja', '/ko', '/kr', '/fr', '/it', '/es'])
+const localizedComparePaths = new Set(['/zh/compare', '/ja/compare', '/ko/compare', '/kr/compare', '/fr/compare', '/it/compare', '/es/compare'])
 
 function devLocaleFallback() {
   return {
@@ -18,6 +19,8 @@ function devLocaleFallback() {
           const clean = req.url.split('?')[0].replace(/\/+$/, '')
           if (localizedHomePaths.has(clean)) {
             req.url = '/index.html'
+          } else if (localizedComparePaths.has(clean)) {
+            req.url = '/compare/index.html'
           }
         }
         next()
@@ -35,6 +38,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),
+        compare: path.resolve(__dirname, 'compare/index.html'),
         themes: path.resolve(__dirname, 'themes/index.html'),
         monitor: path.resolve(__dirname, 'monitor/index.html'),
       },

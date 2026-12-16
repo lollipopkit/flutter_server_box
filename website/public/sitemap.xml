@@ -79,6 +79,83 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://serverbox.lollipopkit.com/" />
   </url>
   <url>
+    <loc>https://serverbox.lollipopkit.com/compare/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://serverbox.lollipopkit.com/compare/" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://serverbox.lollipopkit.com/zh/compare/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://serverbox.lollipopkit.com/ja/compare/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://serverbox.lollipopkit.com/ko/compare/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://serverbox.lollipopkit.com/fr/compare/" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://serverbox.lollipopkit.com/it/compare/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://serverbox.lollipopkit.com/es/compare/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://serverbox.lollipopkit.com/compare/" />
+  </url>
+  <url>
+    <loc>https://serverbox.lollipopkit.com/zh/compare/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://serverbox.lollipopkit.com/compare/" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://serverbox.lollipopkit.com/zh/compare/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://serverbox.lollipopkit.com/ja/compare/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://serverbox.lollipopkit.com/ko/compare/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://serverbox.lollipopkit.com/fr/compare/" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://serverbox.lollipopkit.com/it/compare/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://serverbox.lollipopkit.com/es/compare/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://serverbox.lollipopkit.com/compare/" />
+  </url>
+  <url>
+    <loc>https://serverbox.lollipopkit.com/ja/compare/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://serverbox.lollipopkit.com/compare/" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://serverbox.lollipopkit.com/zh/compare/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://serverbox.lollipopkit.com/ja/compare/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://serverbox.lollipopkit.com/ko/compare/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://serverbox.lollipopkit.com/fr/compare/" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://serverbox.lollipopkit.com/it/compare/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://serverbox.lollipopkit.com/es/compare/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://serverbox.lollipopkit.com/compare/" />
+  </url>
+  <url>
+    <loc>https://serverbox.lollipopkit.com/ko/compare/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://serverbox.lollipopkit.com/compare/" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://serverbox.lollipopkit.com/zh/compare/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://serverbox.lollipopkit.com/ja/compare/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://serverbox.lollipopkit.com/ko/compare/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://serverbox.lollipopkit.com/fr/compare/" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://serverbox.lollipopkit.com/it/compare/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://serverbox.lollipopkit.com/es/compare/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://serverbox.lollipopkit.com/compare/" />
+  </url>
+  <url>
+    <loc>https://serverbox.lollipopkit.com/fr/compare/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://serverbox.lollipopkit.com/compare/" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://serverbox.lollipopkit.com/zh/compare/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://serverbox.lollipopkit.com/ja/compare/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://serverbox.lollipopkit.com/ko/compare/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://serverbox.lollipopkit.com/fr/compare/" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://serverbox.lollipopkit.com/it/compare/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://serverbox.lollipopkit.com/es/compare/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://serverbox.lollipopkit.com/compare/" />
+  </url>
+  <url>
+    <loc>https://serverbox.lollipopkit.com/it/compare/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://serverbox.lollipopkit.com/compare/" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://serverbox.lollipopkit.com/zh/compare/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://serverbox.lollipopkit.com/ja/compare/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://serverbox.lollipopkit.com/ko/compare/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://serverbox.lollipopkit.com/fr/compare/" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://serverbox.lollipopkit.com/it/compare/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://serverbox.lollipopkit.com/es/compare/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://serverbox.lollipopkit.com/compare/" />
+  </url>
+  <url>
+    <loc>https://serverbox.lollipopkit.com/es/compare/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://serverbox.lollipopkit.com/compare/" />
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://serverbox.lollipopkit.com/zh/compare/" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://serverbox.lollipopkit.com/ja/compare/" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://serverbox.lollipopkit.com/ko/compare/" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://serverbox.lollipopkit.com/fr/compare/" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://serverbox.lollipopkit.com/it/compare/" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://serverbox.lollipopkit.com/es/compare/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://serverbox.lollipopkit.com/compare/" />
+  </url>
+  <url>
     <loc>https://serverbox.lollipopkit.com/monitor/</loc>
   </url>
   <url>

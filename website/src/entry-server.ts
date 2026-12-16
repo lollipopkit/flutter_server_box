@@ -1,5 +1,6 @@
 import { render } from 'svelte/server'
 import App from './App.svelte'
+import ComparePage from './ComparePage.svelte'
 import MonitorPage from './MonitorPage.svelte'
 import ThemesPage from './ThemesPage.svelte'
 import { loadLocale } from './i18n/i18n-util.sync'
@@ -40,10 +41,26 @@ export function getThemesMeta(locale: Locales = 'en') {
   }
 }
 
+export function getCompareMeta(locale: Locales) {
+  loadLocale(locale)
+  const L = i18nObject(locale)
+  return {
+    lang: L.meta.lang(),
+    title: L.compare.metaTitle(),
+    description: L.compare.metaDescription(),
+  }
+}
+
 export function renderHome(locale: Locales) {
   loadLocale(locale)
   setLocale(locale)
   return render(App, { props: { ssrLocale: locale } })
+}
+
+export function renderCompare(locale: Locales) {
+  loadLocale(locale)
+  setLocale(locale)
+  return render(ComparePage, { props: { ssrLocale: locale } })
 }
 
 export function renderMonitor(locale: Locales = 'en') {

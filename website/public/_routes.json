@@ -2,8 +2,12 @@
   "version": 1,
   "include": [
     "/",
+    "/compare",
+    "/compare/",
     "/kr",
     "/kr/",
+    "/kr/compare",
+    "/kr/compare/",
     "/monitor",
     "/monitor/",
     "/os",

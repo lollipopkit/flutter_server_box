@@ -64,7 +64,6 @@ export default defineConfig({
 						{ label: 'Docker & Podman', translations: { 'zh-CN': 'Docker 与 Podman' }, slug: 'guides/docker-management' },
 						{ label: 'Proxmox VE & libvirt', translations: { 'zh-CN': 'Proxmox VE 与 libvirt' }, slug: 'guides/proxmox-ve' },
 						{ label: 'Disk Health & S.M.A.R.T.', translations: { 'zh-CN': '硬盘健康与 S.M.A.R.T.' }, slug: 'guides/smart-disk-health' },
-						{ label: 'ServerBox vs Termius, ServerCat & JuiceSSH', translations: { 'zh-CN': 'ServerBox 对比 Termius、ServerCat 与 JuiceSSH' }, slug: 'guides/serverbox-vs-termius-servercat-juicessh' },
 					],
 				},
 				{

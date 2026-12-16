@@ -83,9 +83,14 @@ export default {
       return Response.redirect(target.toString(), 301)
     }
 
-    // Normalize legacy /kr/ Korean path to standard ISO /ko/.
+    // Normalize legacy /kr/ Korean paths to standard ISO /ko/.
     if (url.pathname === '/kr' || url.pathname === '/kr/') {
       const target = new URL('/ko/', url.origin)
+      target.search = url.search
+      return Response.redirect(target.toString(), 301)
+    }
+    if (url.pathname === '/kr/compare' || url.pathname === '/kr/compare/') {
+      const target = new URL('/ko/compare/', url.origin)
       target.search = url.search
       return Response.redirect(target.toString(), 301)
     }

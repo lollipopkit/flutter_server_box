@@ -28,4 +28,4 @@ ServerBox 内置面向触屏手机与桌面键盘共同设计的原生 SSH / Mos
 
 - [安装 ServerBox](/docs/zh/installation/)（iOS / Android / macOS / Windows / Linux）
 - [快速开始](/docs/zh/quick-start/)：添加第一台 SSH 服务器
-- [ServerBox 对比 Termius、ServerCat 与 JuiceSSH](/docs/zh/guides/serverbox-vs-termius-servercat-juicessh/)
+- [ServerBox 对比 Termius、ServerCat 与 JuiceSSH](/zh/compare/)
