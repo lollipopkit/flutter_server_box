@@ -471,6 +471,100 @@ void _dualTransportTmuxFailoverTests() {
       coordinator.dispose();
       session.dispose();
     });
+
+    test('shell-open failover reattaches tmux on the alternate transport without opening a raw shell', () async {
+      final spi = seedDualTransportServer();
+      final primary = _FakeBackend(supportsTmux: false)..openShellError = StateError('pty dead');
+      final secondary = _FakeBackend(supportsTmux: true);
+      final session = _TestTerminalSession(
+        source: ServerSource(spi),
+        backend: primary,
+        transport: ServerTransport.monitorHttp,
+      );
+      session.tmux.saveState(sessionName: 'work', windowIndex: 2);
+
+      final reattachCalls = <String>[];
+      final events = <TerminalReconnectEvent>[];
+      final coordinator = TerminalReconnectCoordinator(
+        session: session,
+        isAdopted: false,
+        connectBackend: () async {
+          session.installBackend(primary, transport: ServerTransport.monitorHttp);
+          return primary;
+        },
+        connectBackendExcluding: (_) async {
+          session.installBackend(secondary, transport: ServerTransport.ssh);
+          return secondary;
+        },
+        reattachTmux: (name, {required isCurrent}) async {
+          reattachCalls.add(name);
+          return TmuxReattachResult.attached;
+        },
+        canReconnect: () => true,
+        isOpeningTerminal: () => false,
+        isInitialConnectionReady: () => true,
+        isMoshFallbackAvailable: () => false,
+        confirmUserReconnect: () async => true,
+        onEvent: events.add,
+        maxReconnectAttempts: 1,
+        reconnectBaseInterval: const Duration(milliseconds: 1),
+      );
+
+      await coordinator.onConnectionLossSuspected();
+
+      expect(coordinator.phase, ReconnectPhase.idle);
+      expect(reattachCalls, ['work']);
+      final restored = events.whereType<ReconnectRestored>().single;
+      expect(restored.rawShell, isNull);
+
+      coordinator.dispose();
+      session.dispose();
+    });
+
+    test('shell-open failover with failed tmux reattach keeps saved tmux target and enters askingLeave', () async {
+      final spi = seedDualTransportServer();
+      final primary = _FakeBackend(supportsTmux: false)..openShellError = StateError('pty dead');
+      final secondary = _FakeBackend(supportsTmux: true);
+      final session = _TestTerminalSession(
+        source: ServerSource(spi),
+        backend: primary,
+        transport: ServerTransport.monitorHttp,
+      );
+      session.tmux.saveState(sessionName: 'work', windowIndex: 2);
+
+      final events = <TerminalReconnectEvent>[];
+      final coordinator = TerminalReconnectCoordinator(
+        session: session,
+        isAdopted: false,
+        connectBackend: () async {
+          session.installBackend(primary, transport: ServerTransport.monitorHttp);
+          return primary;
+        },
+        connectBackendExcluding: (_) async {
+          session.installBackend(secondary, transport: ServerTransport.ssh);
+          return secondary;
+        },
+        reattachTmux: (_, {required isCurrent}) async => TmuxReattachResult.failed,
+        canReconnect: () => true,
+        isOpeningTerminal: () => false,
+        isInitialConnectionReady: () => true,
+        isMoshFallbackAvailable: () => false,
+        confirmUserReconnect: () async => false,
+        onEvent: events.add,
+        maxReconnectAttempts: 1,
+        reconnectBaseInterval: const Duration(milliseconds: 1),
+      );
+
+      await coordinator.onConnectionLossSuspected();
+
+      expect(coordinator.phase, ReconnectPhase.askingLeave);
+      expect(events.whereType<ReconnectAskLeave>(), hasLength(1));
+      expect(events.whereType<ReconnectRestored>(), isEmpty);
+      expect(session.tmux.restoreState.sessionName, 'work');
+
+      coordinator.dispose();
+      session.dispose();
+    });
   });
 }
 

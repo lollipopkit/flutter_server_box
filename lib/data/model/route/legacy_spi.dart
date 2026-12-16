@@ -436,6 +436,39 @@ abstract final class LegacySpi {
         altCredAdded = true;
       }
 
+      void addAltSshNode({
+        required String? altVia,
+        required bool altEnabled,
+        String? pendingAltViaTarget,
+      }) {
+        if (parsedAlter == null) return;
+        ensureAltCred();
+        final altKeyVia = pendingAltViaTarget ?? altVia;
+        final altNodeId = RouteIds.sshNodeAlt(serverId, via: altKeyVia);
+        nodes.add(
+          SshNode(
+            id: altNodeId,
+            ownerServerId: serverId,
+            host: parsedAlter.host,
+            port: parsedAlter.port,
+            credentialId: altCredId,
+            via: altVia,
+            legacyAlgorithms: ssh.allowLegacyAlgorithms,
+            controlPath: ssh.controlPath,
+          ),
+        );
+        ownSshNodeIds.add(altNodeId);
+        sshRoutes.add(ServerRoute(nodeId: altNodeId, enabled: altEnabled));
+        if (pendingAltViaTarget != null) {
+          pendingViaRefs.add(
+            PendingViaRef(
+              nodeId: altNodeId,
+              targetNodeId: pendingAltViaTarget,
+            ),
+          );
+        }
+      }
+
       void addSshPair({
         required String primaryHost,
         required int primaryPort,
@@ -475,32 +508,12 @@ abstract final class LegacySpi {
           );
         }
 
-        if (includeAlt && parsedAlter != null) {
-          ensureAltCred();
-          final altKeyVia = pendingAltViaTarget ?? altVia;
-          final altNodeId = RouteIds.sshNodeAlt(serverId, via: altKeyVia);
-          nodes.add(
-            SshNode(
-              id: altNodeId,
-              ownerServerId: serverId,
-              host: parsedAlter.host,
-              port: parsedAlter.port,
-              credentialId: altCredId,
-              via: altVia,
-              legacyAlgorithms: ssh.allowLegacyAlgorithms,
-              controlPath: ssh.controlPath,
-            ),
+        if (includeAlt) {
+          addAltSshNode(
+            altVia: altVia,
+            altEnabled: altEnabled,
+            pendingAltViaTarget: pendingAltViaTarget,
           );
-          ownSshNodeIds.add(altNodeId);
-          sshRoutes.add(ServerRoute(nodeId: altNodeId, enabled: altEnabled));
-          if (pendingAltViaTarget != null) {
-            pendingViaRefs.add(
-              PendingViaRef(
-                nodeId: altNodeId,
-                targetNodeId: pendingAltViaTarget,
-              ),
-            );
-          }
         }
       }
 
@@ -650,7 +663,15 @@ abstract final class LegacySpi {
             primaryEnabled: sshRouteEnabled,
             altEnabled: sshRouteEnabled,
           );
+        } else if (parsedAlter != null) {
+          addAltSshNode(altVia: null, altEnabled: sshRouteEnabled);
         }
+      }
+
+      // Preserve saved SSH credentials even when no primary SSH node was
+      // emitted (for example a disabled legacy SSH config with an empty IP).
+      if (!primaryCredAdded) {
+        ensurePrimaryCred();
       }
     }
 

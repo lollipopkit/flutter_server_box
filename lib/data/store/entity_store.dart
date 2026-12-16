@@ -466,6 +466,7 @@ abstract class EntityStore<T extends Object> {
 
   void deleteById(String id, {bool notify = true}) {
     runStoreTransaction(() {
+      onStoreRollback(_clearCache);
       // Children go with it: every child table declares ON DELETE CASCADE, so
       // this is one statement rather than the six the old code hand-wrote —
       // and the four it forgot.
@@ -484,6 +485,7 @@ abstract class EntityStore<T extends Object> {
   /// throw, so this only ever answers true.
   Future<bool> clear() async {
     runStoreTransaction(() {
+      onStoreRollback(_clearCache);
       for (final id in keys()) {
         synced.tombstone(id);
       }
@@ -591,6 +593,7 @@ abstract class EntityStore<T extends Object> {
 
     var changed = false;
     runStoreTransaction(() {
+      onStoreRollback(_clearCache);
       final written = <T>[];
       for (final id in {...records, ...current.keys}) {
         final bakTs = incoming[id];
@@ -727,6 +730,7 @@ abstract class EntityStore<T extends Object> {
     bool fromSync = false,
   }) {
     runStoreTransaction(() {
+      onStoreRollback(_clearCache);
       for (final id in keys()) {
         synced.tombstone(id);
       }

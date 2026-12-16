@@ -960,6 +960,20 @@ extension BackupV2Restore on BackupV2 {
     );
   }
 
+  /// Matches [EntityStore.merge]'s LWW rule: forced restores always win; an
+  /// unseen local id always wins; otherwise the incoming timestamp must be
+  /// strictly greater than the local timestamp.
+  static bool _lwwWins(
+    bool force,
+    Map<String, int>? incomingTs,
+    Map<String, int> currentTs,
+    String id,
+  ) {
+    if (force) return true;
+    if (!currentTs.containsKey(id)) return true;
+    return (incomingTs?[id] ?? 0) > (currentTs[id] ?? 0);
+  }
+
   static Map<String, Object?> _routeCredentialsWithRestoredIds(
     Map<String, Object?> raw, {
     required Map<String, String> serverIds,
@@ -974,11 +988,7 @@ extension BackupV2Restore on BackupV2 {
       raw[StoreDefaults.defaultLastUpdateTsKey],
     );
     final currentTs = Stores.credential.timestamps;
-    bool wins(String id) {
-      if (force) return true;
-      if (!currentTs.containsKey(id)) return true;
-      return (incomingTs[id] ?? 0) > (currentTs[id] ?? 0);
-    }
+    bool wins(String id) => _lwwWins(force, incomingTs, currentTs, id);
 
     final incomingIds = {
       for (final e in raw.entries)
@@ -1057,11 +1067,7 @@ extension BackupV2Restore on BackupV2 {
       raw[StoreDefaults.defaultLastUpdateTsKey],
     );
     final currentTs = Stores.node.timestamps;
-    bool wins(String id) {
-      if (force) return true;
-      if (!currentTs.containsKey(id)) return true;
-      return (incomingTs[id] ?? 0) > (currentTs[id] ?? 0);
-    }
+    bool wins(String id) => _lwwWins(force, incomingTs, currentTs, id);
 
     final incomingIds = {
       for (final e in raw.entries)
@@ -1149,9 +1155,7 @@ extension BackupV2Restore on BackupV2 {
       final m = entry.value as Map;
       if (m['ownerServerId'] != null || m['name'] is! String) continue;
       final id = entry.key;
-      final bakTs = incomingTs[id];
-      final localTs = storeTs[id];
-      if (!force && localTs != null && (bakTs ?? 0) <= localTs) continue;
+      if (!_lwwWins(force, incomingTs, storeTs, id)) continue;
       winningIds.add(id);
       final scope = scopedByKind ? m['kind'] as String? : null;
       claimedNames.add((scope, m['name'] as String));
@@ -1172,7 +1176,7 @@ extension BackupV2Restore on BackupV2 {
       final isDeleted =
           !incoming.containsKey(id) &&
           incomingTs.containsKey(id) &&
-          (force || (incomingTs[id]! > (storeTs[id] ?? 0)));
+          _lwwWins(force, incomingTs, storeTs, id);
       if (!winningIds.contains(id) && !isDeleted) continue;
       final tmp = '$tmpPrefix${ShortId.generate()}';
       db.execute('UPDATE $table SET name = ? WHERE id = ?;', [tmp, id]);
@@ -1577,12 +1581,7 @@ extension BackupV2Restore on BackupV2 {
     // insertion for both forced and non-forced restores.
     {
       final currentTs = store.timestamps;
-      bool wins(String id) {
-        if (force) return true;
-        final bakTs = remappedTimestamps?[id];
-        if (!currentTs.containsKey(id)) return true;
-        return (bakTs ?? 0) > (currentTs[id] ?? 0);
-      }
+      bool wins(String id) => _lwwWins(force, remappedTimestamps, currentTs, id);
 
       final localById = {for (final local in store.fetch()) idOf(local): local};
       final occupiedNames = <String>{};
@@ -1713,12 +1712,7 @@ extension BackupV2Restore on BackupV2 {
       incoming[StoreDefaults.defaultLastUpdateTsKey],
     );
 
-    bool wins(String id) {
-      if (force) return true;
-      final bakTs = incomingTs[id];
-      if (!currentTs.containsKey(id)) return true;
-      return (bakTs ?? 0) > (currentTs[id] ?? 0);
-    }
+    bool wins(String id) => _lwwWins(force, incomingTs, currentTs, id);
 
     final winningDecoded = <String, T>{};
     for (final entry in incoming.entries) {

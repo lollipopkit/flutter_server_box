@@ -625,21 +625,41 @@ async fn closing_while_opening_leaves_no_live_relay() {
 
     let (host, port) = target.rsplit_once(':').unwrap();
     send_text(&io, &codec, &format!(r#"{{"type":"open","host":"{host}","port":{port}}}"#)).await;
-    // Let the server frame handler process `open` and park on `ctx.caller().await`.
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Wait with a bounded timeout until `open()` subscribes to `password_changed`
+    // and parks on `ctx.caller().await`.
+    let enter_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while state.password_changed.receiver_count() < 1 {
+        assert!(
+            tokio::time::Instant::now() < enter_deadline,
+            "timed out waiting for open() to enter blocked caller lookup"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 
-    // Close the WebSocket while `open` is parked; the server processes Close
-    // (setting `phase = Phase::Done`) and closes the socket.
+    // Close the WebSocket while `open` is parked; dropping `io` closes the TCP
+    // connection so `sink.on_disconnect()` transitions `phase` to `Phase::Done`.
     let _ = io.send(ws::Message::Close(None), &codec).await;
-    let _ = timeout(Duration::from_secs(2), io.recv(&codec)).await;
+    io.close();
     drop(io);
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    // Give the server's I/O loop a chance to observe EOF before releasing the DB
+    // connection while `open` is still parked (`receiver_count() == 1`).
+    let settle_deadline = tokio::time::Instant::now() + Duration::from_millis(50);
+    while tokio::time::Instant::now() < settle_deadline {
+        assert_eq!(state.password_changed.receiver_count(), 1);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 
     // Release the DB connection so the parked `open` future resumes and runs to
-    // completion, then verify it neither registered a live relay nor audited a
-    // connect.
+    // completion, then wait until its `password_changed` subscription drops.
     drop(held_conn);
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    let exit_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while state.password_changed.receiver_count() > 0 {
+        assert!(
+            tokio::time::Instant::now() < exit_deadline,
+            "timed out waiting for resumed open() handler to finish"
+        );
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 
     assert!(
         state.live.list().is_empty(),
