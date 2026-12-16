@@ -5,6 +5,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE};
 use crypto_box::aead::Aead;
 use crypto_box::{PublicKey, SalsaBox, SecretKey};
+use reqwest::header::HeaderMap;
 use serde::Deserialize;
 use tokio::time::{Instant, sleep, timeout_at};
 use url::Url;
@@ -21,20 +22,16 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
 const MAX_CONSECUTIVE_TRANSIENT_5XX: u32 = 5;
 const MAX_TRANSFER_BODY: usize = 256 * 1024;
 
-/// What a login yields. Both are secrets.
+/// What a login yields: a secret.
 #[derive(Clone, Deserialize)]
 pub struct Tokens {
     /// For [`crate::Auth::Token`].
     pub app_token: String,
-    /// The team-wide session.
-    #[serde(default)]
-    pub org_token: String,
 }
 
 impl Drop for Tokens {
     fn drop(&mut self) {
         self.app_token.zeroize();
-        self.org_token.zeroize();
     }
 }
 
@@ -74,7 +71,6 @@ impl Client {
         login
             .query_pairs_mut()
             .append_pair("redirect_url", base.as_str())
-            .append_pair("send_org_token", "true")
             .append_pair("edge_token_transfer", "true")
             .append_pair("close_interstitial", "true");
 
@@ -235,7 +231,7 @@ fn next_backoff(current: Duration) -> Duration {
     current.saturating_mul(2).min(MAX_BACKOFF)
 }
 
-fn retry_after_delay(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
+fn retry_after_delay(headers: &HeaderMap) -> Option<Duration> {
     let secs: u64 = headers.get("retry-after")?.to_str().ok()?.trim().parse().ok()?;
     Some(Duration::from_secs(secs).clamp(POLL_PAUSE, MAX_RETRY_AFTER))
 }

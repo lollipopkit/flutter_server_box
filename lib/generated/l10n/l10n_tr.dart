@@ -8431,10 +8431,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get cloudflareHostname => 'Ana bilgisayar adını geçersiz kıl';
 
   @override
-  String get cloudflareHostnameHint =>
-      'İsteğe bağlı; varsayılan olarak SSH ana bilgisayarı';
-
-  @override
   String get cloudflareAuthBrowser => 'Tarayıcı oturumu';
 
   @override
@@ -8475,11 +8471,27 @@ class AppLocalizationsTr extends AppLocalizations {
   String get cloudflareSignOut => 'Oturumu kapat';
 
   @override
-  String get cloudflareSessionCleared => 'Cloudflare Access oturumu kapatıldı';
-
-  @override
   String get cloudflareNoPolicy =>
       'Bu ana bilgisayarda Cloudflare Access ilkesi yok';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Cloudflare Access oturum açma zaman aşımına uğradı';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access uygulaması doğrulanamadı';
+
+  @override
+  String get cloudflareInvalidHost =>
+      'Geçersiz Cloudflare Tunnel ana bilgisayar adı';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Geçersiz Cloudflare hizmet belirteci';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel bağlantısı başarısız';
 
   @override
   String get routeErrCloudflareOnlySsh =>

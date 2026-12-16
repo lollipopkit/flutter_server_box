@@ -189,6 +189,19 @@ final class RouteDialContext {
   bool get allowsInteractiveBrowserAuth =>
       allowBrowserAuth ?? (unattended == null);
 
+  /// Whether this dial may prompt yet not open a browser for a
+  /// [CloudflareNode] on [hop]'s `via` chain.
+  bool declinesBrowserSignInFor(Node hop) {
+    if (unattended != null || allowsInteractiveBrowserAuth) return false;
+    final visited = <String>{};
+    Node? cur = hop;
+    while (cur != null && visited.add(cur.id)) {
+      if (cur is CloudflareNode) return true;
+      cur = cur.via == null ? null : nodesById[cur.via!];
+    }
+    return false;
+  }
+
   final PromptQueue promptQueue;
   final HopPool<SSHClient> sshHopPool;
   final HopPool<MonitorHttpClient> monitorHopPool;
@@ -1038,8 +1051,8 @@ final class SshHopDialer implements NodeDialer {
       privateKeyOf: context.storedKeyMaterial,
       identityFileOf: (sshNode, path) =>
           identityFiles[route.SshCredential.identityFileRef(path, sshNode.id)],
-      unattended:
-          context.unattended != null || !context.allowsInteractiveBrowserAuth,
+      unattended: context.unattended != null,
+      noBrowser: context.declinesBrowserSignInFor(node),
     );
 
     bool clientAlive(SSHClient c) => !c.isClosed;
@@ -1209,8 +1222,8 @@ final class MonitorHopDialer implements NodeDialer {
       privateKeyOf: context.storedKeyMaterial,
       identityFileOf: (sshNode, path) =>
           identityFiles[route.SshCredential.identityFileRef(path, sshNode.id)],
-      unattended:
-          context.unattended != null || !context.allowsInteractiveBrowserAuth,
+      unattended: context.unattended != null,
+      noBrowser: context.declinesBrowserSignInFor(node),
     );
 
     final HopLease<MonitorHttpClient> lease;

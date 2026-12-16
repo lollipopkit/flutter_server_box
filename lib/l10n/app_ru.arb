@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Нажмите на поля ниже, чтобы добавить",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Переопределить имя хоста",
-  "cloudflareHostnameHint": "Необязательно; по умолчанию хост SSH",
   "cloudflareAuthBrowser": "Вход через браузер",
   "cloudflareAuthServiceToken": "Сервисный токен",
   "cloudflareServiceTokenId": "Client ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Требуется вход в Cloudflare Access",
   "cloudflareAccessDenied": "Cloudflare Access отклонил запрос",
   "cloudflareSignOut": "Выйти",
-  "cloudflareSessionCleared": "Выполнен выход из Cloudflare Access",
   "cloudflareNoPolicy": "На этом хосте нет политики Cloudflare Access",
+  "cloudflareLoginTimeout": "Время входа в Cloudflare Access истекло",
+  "cloudflareMetadataInvalid": "Не удалось проверить приложение Cloudflare Access",
+  "cloudflareInvalidHost": "Недопустимое имя хоста Cloudflare Tunnel",
+  "cloudflareInvalidCredential": "Недопустимый сервисный токен Cloudflare",
+  "cloudflareTunnelFailed": "Не удалось подключиться к Cloudflare Tunnel",
   "routeErrCloudflareOnlySsh": "Cloudflare Access поддерживает только SSH."
 }

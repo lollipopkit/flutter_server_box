@@ -10208,7 +10208,6 @@
   },
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Hostname override",
-  "cloudflareHostnameHint": "Optional; defaults to SSH host",
   "cloudflareAuthBrowser": "Browser sign-in",
   "cloudflareAuthServiceToken": "Service token",
   "cloudflareServiceTokenId": "Client ID",
@@ -10222,7 +10221,11 @@
   "cloudflareSignInRequired": "Cloudflare Access sign-in required",
   "cloudflareAccessDenied": "Cloudflare Access denied the request",
   "cloudflareSignOut": "Sign out",
-  "cloudflareSessionCleared": "Signed out of Cloudflare Access",
   "cloudflareNoPolicy": "No Cloudflare Access policy on this host",
+  "cloudflareLoginTimeout": "Cloudflare Access sign-in timed out",
+  "cloudflareMetadataInvalid": "Cloudflare Access application could not be verified",
+  "cloudflareInvalidHost": "Invalid Cloudflare Tunnel hostname",
+  "cloudflareInvalidCredential": "Invalid Cloudflare service token",
+  "cloudflareTunnelFailed": "Cloudflare Tunnel connection failed",
   "routeErrCloudflareOnlySsh": "Cloudflare Access can only carry SSH."
 }

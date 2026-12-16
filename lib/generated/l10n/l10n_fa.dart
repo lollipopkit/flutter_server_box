@@ -8489,9 +8489,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get cloudflareHostname => 'جایگزینی نام میزبان';
 
   @override
-  String get cloudflareHostnameHint => 'اختیاری؛ به‌طور پیش‌فرض میزبان SSH';
-
-  @override
   String get cloudflareAuthBrowser => 'ورود با مرورگر';
 
   @override
@@ -8532,11 +8529,25 @@ class AppLocalizationsFa extends AppLocalizations {
   String get cloudflareSignOut => 'خروج';
 
   @override
-  String get cloudflareSessionCleared => 'از Cloudflare Access خارج شدید';
-
-  @override
   String get cloudflareNoPolicy =>
       'هیچ سیاست Cloudflare Access روی این میزبان وجود ندارد';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'زمان ورود به Cloudflare Access به پایان رسید';
+
+  @override
+  String get cloudflareMetadataInvalid => 'برنامه Cloudflare Access تأیید نشد';
+
+  @override
+  String get cloudflareInvalidHost =>
+      'نام میزبان Cloudflare Tunnel نامعتبر است';
+
+  @override
+  String get cloudflareInvalidCredential => 'توکن سرویس Cloudflare نامعتبر است';
+
+  @override
+  String get cloudflareTunnelFailed => 'اتصال Cloudflare Tunnel ناموفق بود';
 
   @override
   String get routeErrCloudflareOnlySsh =>

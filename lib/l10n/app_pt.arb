@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Toque nos campos abaixo para adicionar",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Substituir hostname",
-  "cloudflareHostnameHint": "Opcional; usa o host SSH por padrão",
   "cloudflareAuthBrowser": "Login no navegador",
   "cloudflareAuthServiceToken": "Token de serviço",
   "cloudflareServiceTokenId": "ID do cliente",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Login no Cloudflare Access necessário",
   "cloudflareAccessDenied": "Cloudflare Access negou a solicitação",
   "cloudflareSignOut": "Sair",
-  "cloudflareSessionCleared": "Desconectado do Cloudflare Access",
   "cloudflareNoPolicy": "Nenhuma política do Cloudflare Access neste host",
+  "cloudflareLoginTimeout": "O login no Cloudflare Access expirou",
+  "cloudflareMetadataInvalid": "Não foi possível verificar o aplicativo Cloudflare Access",
+  "cloudflareInvalidHost": "Nome de host do Cloudflare Tunnel inválido",
+  "cloudflareInvalidCredential": "Token de serviço do Cloudflare inválido",
+  "cloudflareTunnelFailed": "Falha na conexão do Cloudflare Tunnel",
   "routeErrCloudflareOnlySsh": "Cloudflare Access só pode transportar SSH."
 }

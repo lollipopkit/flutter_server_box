@@ -8515,9 +8515,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String get cloudflareHostname => 'Hostnaam overschrijven';
 
   @override
-  String get cloudflareHostnameHint => 'Optioneel; standaard de SSH-host';
-
-  @override
   String get cloudflareAuthBrowser => 'Browser-aanmelding';
 
   @override
@@ -8560,11 +8557,25 @@ class AppLocalizationsNl extends AppLocalizations {
   String get cloudflareSignOut => 'Afmelden';
 
   @override
-  String get cloudflareSessionCleared => 'Afgemeld bij Cloudflare Access';
-
-  @override
   String get cloudflareNoPolicy =>
       'Geen Cloudflare Access-beleid voor deze host';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Aanmelden bij Cloudflare Access is verlopen';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access-toepassing kan niet worden geverifieerd';
+
+  @override
+  String get cloudflareInvalidHost => 'Ongeldige Cloudflare Tunnel-hostnaam';
+
+  @override
+  String get cloudflareInvalidCredential => 'Ongeldig Cloudflare-servicetoken';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel-verbinding mislukt';
 
   @override
   String get routeErrCloudflareOnlySsh =>

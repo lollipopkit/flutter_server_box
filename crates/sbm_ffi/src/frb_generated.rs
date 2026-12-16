@@ -28,14 +28,14 @@
 // Section: imports
 
 use crate::api::virt::*;
-use crate::api::mosh::*;
-use crate::api::remote_desktop::*;
-use crate::api::control_master::*;
-use crate::api::agent_pipe::*;
-use crate::api::ssh_crypto::*;
 use crate::api::pve::*;
+use crate::api::agent_pipe::*;
+use crate::api::mosh::*;
 use crate::api::cloudflare::*;
-use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::control_master::*;
+use crate::api::bmc::*;
+use crate::api::remote_desktop::*;
+use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -8105,32 +8105,33 @@ return crate::api::cloudflare::CloudflareAuth::Service{id: var_id, secret: var_s
             match tag_ {0 => { return crate::api::cloudflare::CloudflareBridgeError::LoginRequired; }
 1 => { let mut var_message = <String>::sse_decode(deserializer);
 return crate::api::cloudflare::CloudflareBridgeError::Denied{message: var_message}; }
-2 => { let mut var_status = <u16>::sse_decode(deserializer);
+2 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::cloudflare::CloudflareBridgeError::InvalidCredential{message: var_message}; }
+3 => { let mut var_status = <u16>::sse_decode(deserializer);
 let mut var_message = <String>::sse_decode(deserializer);
 return crate::api::cloudflare::CloudflareBridgeError::Upgrade{status: var_status, message: var_message}; }
-3 => { return crate::api::cloudflare::CloudflareBridgeError::LoginTimeout; }
-4 => { let mut var_status = <u16>::sse_decode(deserializer);
+4 => { return crate::api::cloudflare::CloudflareBridgeError::LoginTimeout; }
+5 => { let mut var_status = <u16>::sse_decode(deserializer);
 let mut var_message = <String>::sse_decode(deserializer);
 return crate::api::cloudflare::CloudflareBridgeError::Transfer{status: var_status, message: var_message}; }
-5 => { let mut var_message = <String>::sse_decode(deserializer);
-return crate::api::cloudflare::CloudflareBridgeError::LoginResponse{message: var_message}; }
 6 => { let mut var_message = <String>::sse_decode(deserializer);
-return crate::api::cloudflare::CloudflareBridgeError::Metadata{message: var_message}; }
+return crate::api::cloudflare::CloudflareBridgeError::LoginResponse{message: var_message}; }
 7 => { let mut var_message = <String>::sse_decode(deserializer);
-return crate::api::cloudflare::CloudflareBridgeError::InvalidUrl{message: var_message}; }
+return crate::api::cloudflare::CloudflareBridgeError::Metadata{message: var_message}; }
 8 => { let mut var_message = <String>::sse_decode(deserializer);
+return crate::api::cloudflare::CloudflareBridgeError::InvalidUrl{message: var_message}; }
+9 => { let mut var_message = <String>::sse_decode(deserializer);
 return crate::api::cloudflare::CloudflareBridgeError::Transport{message: var_message}; }
-9 => { return crate::api::cloudflare::CloudflareBridgeError::Cancelled; }
-10 => { return crate::api::cloudflare::CloudflareBridgeError::Closed; }
+10 => { return crate::api::cloudflare::CloudflareBridgeError::Cancelled; }
+11 => { return crate::api::cloudflare::CloudflareBridgeError::Closed; }
  _ => { unimplemented!(""); }}}
                 }
                 
                 impl SseDecode for crate::api::cloudflare::CloudflareTokens {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_appToken = <String>::sse_decode(deserializer);
-let mut var_orgToken = <String>::sse_decode(deserializer);
 let mut var_expiresAt = <Option<u64>>::sse_decode(deserializer);
-return crate::api::cloudflare::CloudflareTokens{app_token: var_appToken, org_token: var_orgToken, expires_at: var_expiresAt};}
+return crate::api::cloudflare::CloudflareTokens{app_token: var_appToken, expires_at: var_expiresAt};}
                 }
                 
                 impl SseDecode for crate::api::parser::CommandSpec {
@@ -15617,23 +15618,25 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::cloudflare::CloudflareAuth> f
                     match self {crate::api::cloudflare::CloudflareBridgeError::LoginRequired => { [0.into_dart()].into_dart() }
 crate::api::cloudflare::CloudflareBridgeError::Denied{message} => { [1.into_dart(),
 message.into_into_dart().into_dart()].into_dart() }
-crate::api::cloudflare::CloudflareBridgeError::Upgrade{status,message} => { [2.into_dart(),
+crate::api::cloudflare::CloudflareBridgeError::InvalidCredential{message} => { [2.into_dart(),
+message.into_into_dart().into_dart()].into_dart() }
+crate::api::cloudflare::CloudflareBridgeError::Upgrade{status,message} => { [3.into_dart(),
 status.into_into_dart().into_dart(),
 message.into_into_dart().into_dart()].into_dart() }
-crate::api::cloudflare::CloudflareBridgeError::LoginTimeout => { [3.into_dart()].into_dart() }
-crate::api::cloudflare::CloudflareBridgeError::Transfer{status,message} => { [4.into_dart(),
+crate::api::cloudflare::CloudflareBridgeError::LoginTimeout => { [4.into_dart()].into_dart() }
+crate::api::cloudflare::CloudflareBridgeError::Transfer{status,message} => { [5.into_dart(),
 status.into_into_dart().into_dart(),
 message.into_into_dart().into_dart()].into_dart() }
-crate::api::cloudflare::CloudflareBridgeError::LoginResponse{message} => { [5.into_dart(),
+crate::api::cloudflare::CloudflareBridgeError::LoginResponse{message} => { [6.into_dart(),
 message.into_into_dart().into_dart()].into_dart() }
-crate::api::cloudflare::CloudflareBridgeError::Metadata{message} => { [6.into_dart(),
+crate::api::cloudflare::CloudflareBridgeError::Metadata{message} => { [7.into_dart(),
 message.into_into_dart().into_dart()].into_dart() }
-crate::api::cloudflare::CloudflareBridgeError::InvalidUrl{message} => { [7.into_dart(),
+crate::api::cloudflare::CloudflareBridgeError::InvalidUrl{message} => { [8.into_dart(),
 message.into_into_dart().into_dart()].into_dart() }
-crate::api::cloudflare::CloudflareBridgeError::Transport{message} => { [8.into_dart(),
+crate::api::cloudflare::CloudflareBridgeError::Transport{message} => { [9.into_dart(),
 message.into_into_dart().into_dart()].into_dart() }
-crate::api::cloudflare::CloudflareBridgeError::Cancelled => { [9.into_dart()].into_dart() }
-crate::api::cloudflare::CloudflareBridgeError::Closed => { [10.into_dart()].into_dart() }
+crate::api::cloudflare::CloudflareBridgeError::Cancelled => { [10.into_dart()].into_dart() }
+crate::api::cloudflare::CloudflareBridgeError::Closed => { [11.into_dart()].into_dart() }
  _ => { unimplemented!(""); }}
                 }
             }
@@ -15648,7 +15651,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::cloudflare::CloudflareBridgeE
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     [
                     self.app_token.into_into_dart().into_dart(),
-self.org_token.into_into_dart().into_dart(),
 self.expires_at.into_into_dart().into_dart()
                 ].into_dart()
                 }
@@ -22511,30 +22513,31 @@ crate::api::cloudflare::CloudflareAuth::Service{id,secret} => { <i32>::sse_encod
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {match self {crate::api::cloudflare::CloudflareBridgeError::LoginRequired => { <i32>::sse_encode(0, serializer);  }
 crate::api::cloudflare::CloudflareBridgeError::Denied{message} => { <i32>::sse_encode(1, serializer); <String>::sse_encode(message, serializer);
  }
-crate::api::cloudflare::CloudflareBridgeError::Upgrade{status,message} => { <i32>::sse_encode(2, serializer); <u16>::sse_encode(status, serializer);
+crate::api::cloudflare::CloudflareBridgeError::InvalidCredential{message} => { <i32>::sse_encode(2, serializer); <String>::sse_encode(message, serializer);
+ }
+crate::api::cloudflare::CloudflareBridgeError::Upgrade{status,message} => { <i32>::sse_encode(3, serializer); <u16>::sse_encode(status, serializer);
 <String>::sse_encode(message, serializer);
  }
-crate::api::cloudflare::CloudflareBridgeError::LoginTimeout => { <i32>::sse_encode(3, serializer);  }
-crate::api::cloudflare::CloudflareBridgeError::Transfer{status,message} => { <i32>::sse_encode(4, serializer); <u16>::sse_encode(status, serializer);
+crate::api::cloudflare::CloudflareBridgeError::LoginTimeout => { <i32>::sse_encode(4, serializer);  }
+crate::api::cloudflare::CloudflareBridgeError::Transfer{status,message} => { <i32>::sse_encode(5, serializer); <u16>::sse_encode(status, serializer);
 <String>::sse_encode(message, serializer);
  }
-crate::api::cloudflare::CloudflareBridgeError::LoginResponse{message} => { <i32>::sse_encode(5, serializer); <String>::sse_encode(message, serializer);
+crate::api::cloudflare::CloudflareBridgeError::LoginResponse{message} => { <i32>::sse_encode(6, serializer); <String>::sse_encode(message, serializer);
  }
-crate::api::cloudflare::CloudflareBridgeError::Metadata{message} => { <i32>::sse_encode(6, serializer); <String>::sse_encode(message, serializer);
+crate::api::cloudflare::CloudflareBridgeError::Metadata{message} => { <i32>::sse_encode(7, serializer); <String>::sse_encode(message, serializer);
  }
-crate::api::cloudflare::CloudflareBridgeError::InvalidUrl{message} => { <i32>::sse_encode(7, serializer); <String>::sse_encode(message, serializer);
+crate::api::cloudflare::CloudflareBridgeError::InvalidUrl{message} => { <i32>::sse_encode(8, serializer); <String>::sse_encode(message, serializer);
  }
-crate::api::cloudflare::CloudflareBridgeError::Transport{message} => { <i32>::sse_encode(8, serializer); <String>::sse_encode(message, serializer);
+crate::api::cloudflare::CloudflareBridgeError::Transport{message} => { <i32>::sse_encode(9, serializer); <String>::sse_encode(message, serializer);
  }
-crate::api::cloudflare::CloudflareBridgeError::Cancelled => { <i32>::sse_encode(9, serializer);  }
-crate::api::cloudflare::CloudflareBridgeError::Closed => { <i32>::sse_encode(10, serializer);  }
+crate::api::cloudflare::CloudflareBridgeError::Cancelled => { <i32>::sse_encode(10, serializer);  }
+crate::api::cloudflare::CloudflareBridgeError::Closed => { <i32>::sse_encode(11, serializer);  }
  _ => { unimplemented!(""); }}}
                 }
                 
                 impl SseEncode for crate::api::cloudflare::CloudflareTokens {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.app_token, serializer);
-<String>::sse_encode(self.org_token, serializer);
 <Option<u64>>::sse_encode(self.expires_at, serializer);}
                 }
                 
@@ -27635,14 +27638,14 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 // Section: imports
 
 use crate::api::virt::*;
-use crate::api::mosh::*;
-use crate::api::remote_desktop::*;
-use crate::api::control_master::*;
-use crate::api::agent_pipe::*;
-use crate::api::ssh_crypto::*;
 use crate::api::pve::*;
+use crate::api::agent_pipe::*;
+use crate::api::mosh::*;
 use crate::api::cloudflare::*;
-use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::control_master::*;
+use crate::api::bmc::*;
+use crate::api::remote_desktop::*;
+use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -27834,14 +27837,14 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 // Section: imports
 
 use crate::api::virt::*;
-use crate::api::mosh::*;
-use crate::api::remote_desktop::*;
-use crate::api::control_master::*;
-use crate::api::agent_pipe::*;
-use crate::api::ssh_crypto::*;
 use crate::api::pve::*;
+use crate::api::agent_pipe::*;
+use crate::api::mosh::*;
 use crate::api::cloudflare::*;
-use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::control_master::*;
+use crate::api::bmc::*;
+use crate::api::remote_desktop::*;
+use crate::api::ssh_crypto::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

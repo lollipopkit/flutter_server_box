@@ -2388,7 +2388,6 @@
   "termTitleEmptyTrack": "برای افزودن روی فیلدهای پایین بزنید",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "جایگزینی نام میزبان",
-  "cloudflareHostnameHint": "اختیاری؛ به‌طور پیش‌فرض میزبان SSH",
   "cloudflareAuthBrowser": "ورود با مرورگر",
   "cloudflareAuthServiceToken": "توکن سرویس",
   "cloudflareServiceTokenId": "شناسه کلاینت",
@@ -2402,7 +2401,11 @@
   "cloudflareSignInRequired": "ورود به Cloudflare Access لازم است",
   "cloudflareAccessDenied": "Cloudflare Access درخواست را رد کرد",
   "cloudflareSignOut": "خروج",
-  "cloudflareSessionCleared": "از Cloudflare Access خارج شدید",
   "cloudflareNoPolicy": "هیچ سیاست Cloudflare Access روی این میزبان وجود ندارد",
+  "cloudflareLoginTimeout": "زمان ورود به Cloudflare Access به پایان رسید",
+  "cloudflareMetadataInvalid": "برنامه Cloudflare Access تأیید نشد",
+  "cloudflareInvalidHost": "نام میزبان Cloudflare Tunnel نامعتبر است",
+  "cloudflareInvalidCredential": "توکن سرویس Cloudflare نامعتبر است",
+  "cloudflareTunnelFailed": "اتصال Cloudflare Tunnel ناموفق بود",
   "routeErrCloudflareOnlySsh": "Cloudflare Access فقط از SSH پشتیبانی می‌کند."
 }

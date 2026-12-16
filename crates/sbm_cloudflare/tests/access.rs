@@ -324,12 +324,11 @@ async fn signs_in_and_carries_bytes_both_ways() {
     assert_eq!(page.path(), "/cdn-cgi/access/cli");
     let query: std::collections::HashMap<_, _> = page.query_pairs().collect();
     assert_eq!(query["aud"], "abc");
-    assert_eq!(query["send_org_token"], "true");
+    assert!(!query.contains_key("send_org_token"));
     assert_eq!(query["edge_token_transfer"], "true");
     assert!(query["redirect_url"].contains(query["token"].trim_end_matches('=')));
 
     let tokens = login.wait().await.unwrap();
-    assert_eq!(tokens.org_token, "org");
     assert_eq!(format!("{tokens:?}"), "Tokens(..)");
 
     let mut stream = client
@@ -361,6 +360,10 @@ async fn service_token() {
     assert!(matches!(
         client.connect(&url, &auth("wrong")).await,
         Err(Error::Denied)
+    ));
+    assert!(matches!(
+        client.connect(&url, &auth("sec\nret")).await,
+        Err(Error::InvalidCredential)
     ));
 }
 

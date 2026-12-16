@@ -8439,9 +8439,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get cloudflareHostname => 'Ganti nama host';
 
   @override
-  String get cloudflareHostnameHint => 'Opsional; default ke host SSH';
-
-  @override
   String get cloudflareAuthBrowser => 'Masuk via browser';
 
   @override
@@ -8483,11 +8480,25 @@ class AppLocalizationsId extends AppLocalizations {
   String get cloudflareSignOut => 'Keluar';
 
   @override
-  String get cloudflareSessionCleared => 'Keluar dari Cloudflare Access';
-
-  @override
   String get cloudflareNoPolicy =>
       'Tidak ada kebijakan Cloudflare Access pada host ini';
+
+  @override
+  String get cloudflareLoginTimeout => 'Waktu masuk Cloudflare Access habis';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Aplikasi Cloudflare Access tidak dapat diverifikasi';
+
+  @override
+  String get cloudflareInvalidHost => 'Nama host Cloudflare Tunnel tidak valid';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Token layanan Cloudflare tidak valid';
+
+  @override
+  String get cloudflareTunnelFailed => 'Koneksi Cloudflare Tunnel gagal';
 
   @override
   String get routeErrCloudflareOnlySsh =>

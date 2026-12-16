@@ -108,7 +108,6 @@ final class CloudflareTunnelTransport implements RouteTransport {
       return Future<void>.error(
         CloudflareAccessErr(
           type: CloudflareAccessErrType.closed,
-          message: 'Cloudflare tunnel closed',
           host: host,
         ),
       );

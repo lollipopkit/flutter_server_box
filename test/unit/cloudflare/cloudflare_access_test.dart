@@ -19,7 +19,9 @@ import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
+import 'package:server_box/core/route/hop_pool.dart';
 import 'package:server_box/data/file/prompt_queue.dart';
+import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
@@ -450,7 +452,6 @@ void main() {
           handle.completer.complete(
             CloudflareTokens(
               appToken: 'fresh-jwt',
-              orgToken: 'org-jwt',
               expiresAt: futureExp,
             ),
           );
@@ -666,7 +667,7 @@ void main() {
           if (candidate.destination.id == 'ssh_direct') {
             throw const CloudflareAccessErr(
               type: CloudflareAccessErrType.transport,
-              message: 'direct down',
+              detail: 'direct down',
             );
           }
           return VerifiedSshHandle(
@@ -742,7 +743,6 @@ void main() {
       handle.completer.complete(
         const CloudflareTokens(
           appToken: 'shared-token',
-          orgToken: 'org',
           expiresAt: null,
         ),
       );
@@ -838,7 +838,6 @@ void main() {
       handles[1].completer.complete(
         const CloudflareTokens(
           appToken: 'second-token',
-          orgToken: 'org',
           expiresAt: null,
         ),
       );
@@ -942,7 +941,7 @@ void main() {
         isTransportFailoverBlocked(
           const CloudflareAccessErr(
             type: CloudflareAccessErrType.loginCancelled,
-            message: 'cancelled',
+            detail: 'cancelled',
           ),
         ),
         isTrue,
@@ -995,6 +994,274 @@ void main() {
         ),
         isNull,
       );
+    });
+
+    test('SshDiscovery treats a legacy cloudflared ProxyCommand hop as added', () {
+      final cfDraft = SshHostDraft(
+        name: 'box',
+        host: 'ssh.example.com',
+        cloudflare: true,
+      );
+      final legacyDraft = SshHostDraft(
+        name: 'box',
+        host: 'ssh.example.com',
+        proxyCommand: CloudflareNode.legacyProxyCommand,
+      );
+      expect(DiscoveredSshHost.sameDraftWay(cfDraft, legacyDraft), isTrue);
+
+      const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const cmdHop = CommandNode(
+        id: 'cmd1',
+        ownerServerId: 's1',
+        command: CloudflareNode.legacyProxyCommand,
+      );
+      const sshNode = SshNode(
+        id: 'n1',
+        ownerServerId: 's1',
+        host: 'ssh.example.com',
+        credentialId: 'c1',
+        via: 'cmd1',
+      );
+      const spi = Spi(
+        id: 's1',
+        name: 'box',
+        routes: [ServerRoute(nodeId: 'n1')],
+      );
+      expect(
+        DiscoveredSshHost.matchingRouteNodeId(
+          cfDraft,
+          spi,
+          user: false,
+          nodesById: const {'cmd1': cmdHop, 'n1': sshNode},
+          credentialsById: const {'c1': cred},
+        ),
+        'n1',
+      );
+    });
+
+    test('hop pool splits dials that may prompt but not open a browser only behind Cloudflare', () {
+      const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const cfHop = CloudflareNode(id: 'cf1', ownerServerId: 's1');
+      const jumpBehindCf = SshNode(
+        id: 'j1',
+        ownerServerId: 's1',
+        host: 'jump.example.com',
+        credentialId: 'c1',
+        via: 'cf1',
+      );
+      const plainJump = SshNode(
+        id: 'j2',
+        ownerServerId: 's1',
+        host: 'jump2.example.com',
+        credentialId: 'c1',
+      );
+      final nodes = <String, Node>{
+        'cf1': cfHop,
+        'j1': jumpBehindCf,
+        'j2': plainJump,
+      };
+      RouteDialContext ctx({bool? allowBrowserAuth, bool unattended = false}) =>
+          RouteDialContext(
+            spi: const Spi(id: 's1', name: 'box'),
+            nodesById: nodes,
+            credentialsById: const {'c1': cred},
+            allowBrowserAuth: allowBrowserAuth,
+            unattended: unattended ? NonInteractiveSsh() : null,
+          );
+
+      expect(ctx().declinesBrowserSignInFor(jumpBehindCf), isFalse);
+      expect(
+        ctx(allowBrowserAuth: false).declinesBrowserSignInFor(jumpBehindCf),
+        isTrue,
+      );
+      expect(
+        ctx(allowBrowserAuth: false).declinesBrowserSignInFor(plainJump),
+        isFalse,
+      );
+      expect(
+        ctx(unattended: true).declinesBrowserSignInFor(jumpBehindCf),
+        isFalse,
+      );
+
+      HopPoolKey key(Node hop, RouteDialContext c) => HopPoolKey.forNode(
+        hop,
+        nodesById: nodes,
+        credentialsById: const {'c1': cred},
+        tailscaleAccountsById: const {},
+        unattended: c.unattended != null,
+        noBrowser: c.declinesBrowserSignInFor(hop),
+      );
+      // A prompting dial without a browser still joins an interactive one
+      // when no Cloudflare hop is on the chain.
+      expect(
+        key(plainJump, ctx(allowBrowserAuth: false)),
+        key(plainJump, ctx()),
+      );
+      expect(
+        key(plainJump, ctx(unattended: true)),
+        isNot(key(plainJump, ctx(allowBrowserAuth: false))),
+      );
+      expect(
+        key(jumpBehindCf, ctx(allowBrowserAuth: false)),
+        isNot(key(jumpBehindCf, ctx())),
+      );
+    });
+
+    test('incomplete service token is a credential error, not a host error', () async {
+      final mgr = CloudflareAccessManager(backend: _FakeAccessBackend());
+      await expectLater(
+        mgr.connect(
+          host: 'ssh.example.com',
+          serviceTokenId: 'id.access',
+          cancel: DialCancel(),
+          interactive: false,
+        ),
+        throwsA(
+          isA<CloudflareAccessErr>()
+              .having((e) => e.type, 'type', CloudflareAccessErrType.invalidCredential)
+              .having((e) => e.message, 'message', AppLocalizationsEn().cloudflareInvalidCredential),
+        ),
+      );
+    });
+
+    test('a wildcard token refused for another app is kept for its siblings', () async {
+      final store = Stores.cloudflareToken;
+      final exp = BigInt.from(
+        DateTime.now().toUtc().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000,
+      );
+      store.saveToken(
+        appHostname: '*.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud-wild',
+        appToken: 'wild-token',
+        expiresAtSec: exp.toInt(),
+        forHost: 'a.example.com',
+      );
+      final backend = _FakeAccessBackend()
+        ..onConnect = (host, auth) async {
+          final token = switch (auth) {
+            CloudflareAuth_Token(:final token) => token,
+            _ => null,
+          };
+          if (host == 'ssh2.example.com' && token == 'ssh2-token') {
+            return _FakeStreamBackend();
+          }
+          if (host != 'ssh2.example.com' && token == 'wild-token') {
+            return _FakeStreamBackend();
+          }
+          throw const CloudflareBridgeError.loginRequired();
+        }
+        ..onStartLogin = (host) async {
+          final handle = _FakeLoginHandle(
+            loginUrl: 'https://$host/cdn-cgi/access/cli',
+            app: const CloudflareAccessApp(
+              authDomain: 'team.cloudflareaccess.com',
+              aud: 'aud-ssh2',
+              hostname: 'ssh2.example.com',
+            ),
+          );
+          handle.completer.complete(
+            CloudflareTokens(appToken: 'ssh2-token', expiresAt: exp),
+          );
+          return handle;
+        };
+      final mgr = CloudflareAccessManager(
+        backend: backend,
+        promptQueue: PromptQueue(),
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) => waitForTokens(),
+      );
+
+      await expectLater(
+        mgr.connect(
+          host: 'ssh2.example.com',
+          cancel: DialCancel(),
+          interactive: false,
+          tokenStore: store,
+        ),
+        throwsA(isA<CloudflareAccessErr>()),
+      );
+      expect(store.tokenForHost('b.example.com')?.appToken, 'wild-token');
+
+      final t = await mgr.connect(
+        host: 'ssh2.example.com',
+        cancel: DialCancel(),
+        interactive: true,
+        tokenStore: store,
+      );
+      t.destroy();
+      expect(backend.startLoginCalls, ['ssh2.example.com']);
+      expect(store.tokenForHost('ssh2.example.com')?.appToken, 'ssh2-token');
+      expect(store.tokenForHost('b.example.com')?.appToken, 'wild-token');
+    });
+
+    test('sign-in never hands back the token Access just refused for the same app', () async {
+      final store = Stores.cloudflareToken;
+      final exp = BigInt.from(
+        DateTime.now().toUtc().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000,
+      );
+      // Cached for a sibling only, so the host's dial reuses it as a guess.
+      store.saveToken(
+        appHostname: '*.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud-wild',
+        appToken: 'revoked',
+        expiresAtSec: exp.toInt(),
+        forHost: 'a.example.com',
+      );
+      final backend = _FakeAccessBackend()
+        ..onConnect = (host, auth) async {
+          if (auth case CloudflareAuth_Token(:final token) when token == 'fresh') {
+            return _FakeStreamBackend();
+          }
+          throw const CloudflareBridgeError.loginRequired();
+        }
+        ..onStartLogin = (host) async {
+          final handle = _FakeLoginHandle(
+            loginUrl: 'https://$host/cdn-cgi/access/cli',
+            app: const CloudflareAccessApp(
+              authDomain: 'team.cloudflareaccess.com',
+              aud: 'aud-wild',
+              hostname: '*.example.com',
+            ),
+          );
+          handle.completer.complete(
+            CloudflareTokens(appToken: 'fresh', expiresAt: exp),
+          );
+          return handle;
+        };
+      var prompts = 0;
+      final mgr = CloudflareAccessManager(
+        backend: backend,
+        promptQueue: PromptQueue(),
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) {
+          prompts++;
+          return waitForTokens();
+        },
+      );
+
+      final t = await mgr.connect(
+        host: 'b.example.com',
+        cancel: DialCancel(),
+        interactive: true,
+        tokenStore: store,
+      );
+      t.destroy();
+      expect(prompts, 1);
+      expect(store.tokenForHost('a.example.com')?.appToken, 'fresh');
     });
   });
 }

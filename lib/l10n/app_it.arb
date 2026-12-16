@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Tocca i campi sotto per aggiungere",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Sostituzione hostname",
-  "cloudflareHostnameHint": "Opzionale; usa l'host SSH predefinito",
   "cloudflareAuthBrowser": "Accesso browser",
   "cloudflareAuthServiceToken": "Token di servizio",
   "cloudflareServiceTokenId": "ID client",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Accesso a Cloudflare Access richiesto",
   "cloudflareAccessDenied": "Cloudflare Access ha rifiutato la richiesta",
   "cloudflareSignOut": "Disconnetti",
-  "cloudflareSessionCleared": "Disconnesso da Cloudflare Access",
   "cloudflareNoPolicy": "Nessun criterio Cloudflare Access su questo host",
+  "cloudflareLoginTimeout": "Accesso a Cloudflare Access scaduto",
+  "cloudflareMetadataInvalid": "Impossibile verificare l'applicazione Cloudflare Access",
+  "cloudflareInvalidHost": "Nome host Cloudflare Tunnel non valido",
+  "cloudflareInvalidCredential": "Token di servizio Cloudflare non valido",
+  "cloudflareTunnelFailed": "Connessione Cloudflare Tunnel non riuscita",
   "routeErrCloudflareOnlySsh": "Cloudflare Access può trasportare solo SSH."
 }

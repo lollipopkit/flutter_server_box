@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "點選下方欄位加入",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "主機名覆蓋",
-  "cloudflareHostnameHint": "可選，預設使用 SSH 主機",
   "cloudflareAuthBrowser": "瀏覽器登入",
   "cloudflareAuthServiceToken": "服務權杖",
   "cloudflareServiceTokenId": "用戶端 ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "需要登入 Cloudflare Access",
   "cloudflareAccessDenied": "Cloudflare Access 拒絕了請求",
   "cloudflareSignOut": "登出",
-  "cloudflareSessionCleared": "已登出 Cloudflare Access",
   "cloudflareNoPolicy": "該主機未啟用 Cloudflare Access 原則",
+  "cloudflareLoginTimeout": "Cloudflare Access 登入逾時",
+  "cloudflareMetadataInvalid": "無法驗證 Cloudflare Access 應用程式",
+  "cloudflareInvalidHost": "Cloudflare Tunnel 主機名稱無效",
+  "cloudflareInvalidCredential": "Cloudflare 服務權杖無效",
+  "cloudflareTunnelFailed": "Cloudflare Tunnel 連線失敗",
   "routeErrCloudflareOnlySsh": "Cloudflare Access 僅支援承載 SSH。"
 }

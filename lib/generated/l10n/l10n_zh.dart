@@ -8008,9 +8008,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cloudflareHostname => '主机名覆盖';
 
   @override
-  String get cloudflareHostnameHint => '可选，默认使用 SSH 主机';
-
-  @override
   String get cloudflareAuthBrowser => '浏览器登录';
 
   @override
@@ -8050,10 +8047,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cloudflareSignOut => '退出登录';
 
   @override
-  String get cloudflareSessionCleared => '已退出 Cloudflare Access';
+  String get cloudflareNoPolicy => '该主机未启用 Cloudflare Access 策略';
 
   @override
-  String get cloudflareNoPolicy => '该主机未启用 Cloudflare Access 策略';
+  String get cloudflareLoginTimeout => 'Cloudflare Access 登录超时';
+
+  @override
+  String get cloudflareMetadataInvalid => '无法验证 Cloudflare Access 应用';
+
+  @override
+  String get cloudflareInvalidHost => 'Cloudflare Tunnel 主机名无效';
+
+  @override
+  String get cloudflareInvalidCredential => 'Cloudflare 服务令牌无效';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel 连接失败';
 
   @override
   String get routeErrCloudflareOnlySsh => 'Cloudflare Access 仅支持承载 SSH。';
@@ -16066,9 +16075,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get cloudflareHostname => '主機名覆蓋';
 
   @override
-  String get cloudflareHostnameHint => '可選，預設使用 SSH 主機';
-
-  @override
   String get cloudflareAuthBrowser => '瀏覽器登入';
 
   @override
@@ -16108,10 +16114,22 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get cloudflareSignOut => '登出';
 
   @override
-  String get cloudflareSessionCleared => '已登出 Cloudflare Access';
+  String get cloudflareNoPolicy => '該主機未啟用 Cloudflare Access 原則';
 
   @override
-  String get cloudflareNoPolicy => '該主機未啟用 Cloudflare Access 原則';
+  String get cloudflareLoginTimeout => 'Cloudflare Access 登入逾時';
+
+  @override
+  String get cloudflareMetadataInvalid => '無法驗證 Cloudflare Access 應用程式';
+
+  @override
+  String get cloudflareInvalidHost => 'Cloudflare Tunnel 主機名稱無效';
+
+  @override
+  String get cloudflareInvalidCredential => 'Cloudflare 服務權杖無效';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel 連線失敗';
 
   @override
   String get routeErrCloudflareOnlySsh => 'Cloudflare Access 僅支援承載 SSH。';

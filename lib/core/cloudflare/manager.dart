@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/cloudflare/login_sheet.dart';
 import 'package:server_box/core/cloudflare/socket.dart';
-import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/data/file/prompt_queue.dart';
@@ -209,10 +208,7 @@ class CloudflareAccessManager {
     cancel.throwIfCancelled();
     final trimmedHost = host.trim();
     if (trimmedHost.isEmpty) {
-      throw const CloudflareAccessErr(
-        type: CloudflareAccessErrType.invalidHost,
-        message: 'Empty Cloudflare Tunnel hostname',
-      );
+      throw const CloudflareAccessErr(type: CloudflareAccessErrType.invalidHost);
     }
 
     final svcId = serviceTokenId?.trim();
@@ -221,8 +217,8 @@ class CloudflareAccessManager {
     final hasSvcSecret = svcSecret != null && svcSecret.isNotEmpty;
     if (hasSvcId != hasSvcSecret) {
       throw CloudflareAccessErr(
-        type: CloudflareAccessErrType.invalidHost,
-        message: l10n.cloudflareServiceTokenIncomplete,
+        type: CloudflareAccessErrType.invalidCredential,
+        detail: 'Service token needs both a client id and a secret',
         host: trimmedHost,
       );
     }
@@ -254,10 +250,12 @@ class CloudflareAccessManager {
       return CloudflareTunnelTransport(stream, host: trimmedHost);
     } on CloudflareAccessErr catch (e) {
       if (e.type != CloudflareAccessErrType.loginRequired) rethrow;
-      if (cached != null) {
-        final current = store?.tokenForHost(trimmedHost);
+      // A wildcard token only guessed for this host may belong to another
+      // app: dropping it would sign every sibling host out.
+      if (cached != null && store!.isBoundTo(trimmedHost, cached)) {
+        final current = store.tokenForHost(trimmedHost);
         if (current != null && current.appToken == cached.appToken) {
-          store?.forgetApp(cached.appHostname);
+          store.forgetApp(cached.appHostname);
         }
       }
       if (!interactive) rethrow;
@@ -269,6 +267,7 @@ class CloudflareAccessManager {
       tokenStore: store,
       loginPrompt: loginPrompt,
       promptQueue: promptQueue,
+      refusedToken: cached?.appToken,
     );
     cancel.throwIfCancelled();
 
@@ -305,21 +304,22 @@ class CloudflareAccessManager {
 
   /// Runs an explicit interactive browser sign-in for [host] and persists the
   /// resulting token in the device-local [CloudflareTokenStore].
+  ///
+  /// [refusedToken] is a cached token Access just refused for [host]: it is
+  /// never reused, and dropped once [host]'s app is known to be its app.
   Future<CloudflareAccessTokenRecord> signIn({
     required String host,
     DialCancel? cancel,
     CloudflareTokenStore? tokenStore,
     CloudflareLoginPromptCallback? loginPrompt,
     PromptQueue? promptQueue,
+    String? refusedToken,
   }) async {
     final effectiveCancel = cancel ?? DialCancel();
     effectiveCancel.throwIfCancelled();
     final trimmedHost = host.trim();
     if (trimmedHost.isEmpty) {
-      throw const CloudflareAccessErr(
-        type: CloudflareAccessErrType.invalidHost,
-        message: 'Empty Cloudflare Tunnel hostname',
-      );
+      throw const CloudflareAccessErr(type: CloudflareAccessErrType.invalidHost);
     }
     final normKey = CloudflareTokenStore.normalizeHost(trimmedHost);
     var flight = _inFlightLogins[normKey];
@@ -331,6 +331,7 @@ class CloudflareAccessManager {
         tokenStore: _resolveTokenStore(tokenStore),
         loginPrompt: loginPrompt ?? _loginPrompt,
         promptQueue: promptQueue ?? _promptQueue,
+        refusedToken: refusedToken,
       );
       final created = _InFlightLogin(
         flightCancel: flightCancel,
@@ -378,6 +379,7 @@ class CloudflareAccessManager {
     required CloudflareTokenStore? tokenStore,
     required CloudflareLoginPromptCallback loginPrompt,
     required PromptQueue promptQueue,
+    String? refusedToken,
   }) async {
     cancel.throwIfCancelled();
     final CloudflareLoginHandle? rawHandle;
@@ -392,8 +394,7 @@ class CloudflareAccessManager {
     }
     if (rawHandle == null) {
       throw CloudflareAccessErr(
-        type: CloudflareAccessErrType.metadataInvalid,
-        message: l10n.cloudflareNoPolicy,
+        type: CloudflareAccessErrType.noAccessApp,
         host: host,
       );
     }
@@ -408,11 +409,17 @@ class CloudflareAccessManager {
         () async {
           cancel.throwIfCancelled();
           // Another sign-in (for example on a wildcard sibling subdomain) may
-          // have already cached a valid token while waiting in PromptQueue.
+          // have already cached a valid token for this app while waiting in
+          // PromptQueue.
           final cached = tokenStore?.tokenForHost(host);
-          if (cached != null) {
-            handle.cancel();
-            return cached;
+          if (cached != null && cached.aud == app.aud.trim()) {
+            if (cached.appToken == refusedToken) {
+              tokenStore!.forgetApp(cached.appHostname);
+            } else {
+              handle.cancel();
+              tokenStore!.bindHost(host, cached.appHostname);
+              return cached;
+            }
           }
           final tokens = await loginPrompt(
             host: host,
@@ -428,7 +435,6 @@ class CloudflareAccessManager {
             authDomain: app.authDomain,
             aud: app.aud,
             appToken: tokens.appToken,
-            orgToken: tokens.orgToken,
             expiresAtSec: expiresAtSec,
             forHost: host,
           );
@@ -437,7 +443,6 @@ class CloudflareAccessManager {
             authDomain: app.authDomain.trim().toLowerCase(),
             aud: app.aud.trim(),
             appToken: tokens.appToken,
-            orgToken: tokens.orgToken,
             expiresAtSec: expiresAtSec,
             savedAtMs: DateTime.now().millisecondsSinceEpoch,
           );

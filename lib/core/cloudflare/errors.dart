@@ -1,3 +1,4 @@
+import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/src/rust/api/cloudflare.dart';
 
@@ -8,7 +9,7 @@ enum CloudflareAccessErrType {
   /// Access redirected to login: no cached token, or token expired/revoked.
   loginRequired,
 
-  /// Access refused credentials (HTTP 401/403 or invalid service token).
+  /// Access refused credentials (HTTP 401/403).
   denied,
 
   /// WebSocket upgrade returned an unexpected HTTP status.
@@ -23,8 +24,15 @@ enum CloudflareAccessErrType {
   /// Signed Access application metadata failed verification.
   metadataInvalid,
 
+  /// The host asks for a sign-in but publishes no Access application.
+  noAccessApp,
+
   /// Hostname or URL is invalid or not HTTPS.
   invalidHost,
+
+  /// A service token is half filled in, or a credential holds characters an
+  /// HTTP header cannot carry; nothing was sent.
+  invalidCredential,
 
   /// Network, TLS, HTTP, transfer, or WebSocket transport failure.
   transport,
@@ -34,26 +42,48 @@ enum CloudflareAccessErrType {
 }
 
 /// Typed exception raised by `CloudflareAccessManager` / `CloudflareNodeDialer`.
+///
+/// [message] is localized from [type]; [detail] carries the untranslated
+/// diagnostic for logs.
 final class CloudflareAccessErr implements Exception {
   const CloudflareAccessErr({
     required this.type,
-    required this.message,
+    this.detail = '',
     this.host,
     this.status,
     this.cause,
   });
 
   final CloudflareAccessErrType type;
-  final String message;
+  final String detail;
   final String? host;
   final int? status;
   final Object? cause;
 
+  String get message => switch (type) {
+    CloudflareAccessErrType.loginRequired => l10n.cloudflareSignInRequired,
+    CloudflareAccessErrType.denied => l10n.cloudflareAccessDenied,
+    CloudflareAccessErrType.loginTimeout => l10n.cloudflareLoginTimeout,
+    CloudflareAccessErrType.loginCancelled => libL10n.cancelled,
+    CloudflareAccessErrType.metadataInvalid => l10n.cloudflareMetadataInvalid,
+    CloudflareAccessErrType.noAccessApp => l10n.cloudflareNoPolicy,
+    CloudflareAccessErrType.invalidHost => l10n.cloudflareInvalidHost,
+    CloudflareAccessErrType.invalidCredential =>
+      l10n.cloudflareInvalidCredential,
+    CloudflareAccessErrType.upgradeFailed ||
+    CloudflareAccessErrType.transport ||
+    CloudflareAccessErrType.closed => l10n.cloudflareTunnelFailed,
+  };
+
   bool get isAuthDenial => type == CloudflareAccessErrType.denied;
 
-  bool get isConfiguration =>
-      type == CloudflareAccessErrType.invalidHost ||
-      type == CloudflareAccessErrType.metadataInvalid;
+  bool get isConfiguration => switch (type) {
+    CloudflareAccessErrType.invalidHost ||
+    CloudflareAccessErrType.invalidCredential ||
+    CloudflareAccessErrType.metadataInvalid ||
+    CloudflareAccessErrType.noAccessApp => true,
+    _ => false,
+  };
 
   bool get isUserDecision => type == CloudflareAccessErrType.loginCancelled;
 
@@ -66,85 +96,88 @@ final class CloudflareAccessErr implements Exception {
     CloudflareAccessErrType.denied ||
     CloudflareAccessErrType.loginCancelled ||
     CloudflareAccessErrType.metadataInvalid ||
-    CloudflareAccessErrType.invalidHost => false,
+    CloudflareAccessErrType.noAccessApp ||
+    CloudflareAccessErrType.invalidHost ||
+    CloudflareAccessErrType.invalidCredential => false,
   };
 
   factory CloudflareAccessErr.fromBridge(
     CloudflareBridgeError error, {
     String? host,
-  }) => switch (error) {
-    CloudflareBridgeError_LoginRequired() => CloudflareAccessErr(
-      type: CloudflareAccessErrType.loginRequired,
-      message: l10n.cloudflareSignInRequired,
-      host: host,
-      cause: error,
-    ),
-    CloudflareBridgeError_Denied(:final message) => CloudflareAccessErr(
-      type: CloudflareAccessErrType.denied,
-      message: message.isEmpty ? l10n.cloudflareAccessDenied : message,
-      host: host,
-      cause: error,
-    ),
-    CloudflareBridgeError_Upgrade(:final status, :final message) =>
-      CloudflareAccessErr(
-        type: CloudflareAccessErrType.upgradeFailed,
-        message: message,
-        host: host,
-        status: status,
-        cause: error,
+  }) {
+    final (type, detail, status) = switch (error) {
+      CloudflareBridgeError_LoginRequired() => (
+        CloudflareAccessErrType.loginRequired,
+        '',
+        null,
       ),
-    CloudflareBridgeError_LoginTimeout() => CloudflareAccessErr(
-      type: CloudflareAccessErrType.loginTimeout,
-      message: 'Cloudflare Access login timed out',
-      host: host,
-      cause: error,
-    ),
-    CloudflareBridgeError_Transfer(:final status, :final message) =>
-      CloudflareAccessErr(
-        type: CloudflareAccessErrType.transport,
-        message: message,
-        host: host,
-        status: status,
-        cause: error,
+      CloudflareBridgeError_Denied(:final message) => (
+        CloudflareAccessErrType.denied,
+        message,
+        null,
       ),
-    CloudflareBridgeError_LoginResponse(:final message) => CloudflareAccessErr(
-      type: CloudflareAccessErrType.transport,
-      message: message,
+      CloudflareBridgeError_InvalidCredential(:final message) => (
+        CloudflareAccessErrType.invalidCredential,
+        message,
+        null,
+      ),
+      CloudflareBridgeError_Upgrade(:final status, :final message) => (
+        CloudflareAccessErrType.upgradeFailed,
+        message,
+        status,
+      ),
+      CloudflareBridgeError_LoginTimeout() => (
+        CloudflareAccessErrType.loginTimeout,
+        '',
+        null,
+      ),
+      CloudflareBridgeError_Transfer(:final status, :final message) => (
+        CloudflareAccessErrType.transport,
+        message,
+        status,
+      ),
+      CloudflareBridgeError_LoginResponse(:final message) => (
+        CloudflareAccessErrType.transport,
+        message,
+        null,
+      ),
+      CloudflareBridgeError_Metadata(:final message) => (
+        CloudflareAccessErrType.metadataInvalid,
+        message,
+        null,
+      ),
+      CloudflareBridgeError_InvalidUrl(:final message) => (
+        CloudflareAccessErrType.invalidHost,
+        message,
+        null,
+      ),
+      CloudflareBridgeError_Transport(:final message) => (
+        CloudflareAccessErrType.transport,
+        message,
+        null,
+      ),
+      CloudflareBridgeError_Cancelled() => (
+        CloudflareAccessErrType.loginCancelled,
+        '',
+        null,
+      ),
+      CloudflareBridgeError_Closed() => (
+        CloudflareAccessErrType.closed,
+        '',
+        null,
+      ),
+    };
+    return CloudflareAccessErr(
+      type: type,
+      detail: detail,
       host: host,
+      status: status,
       cause: error,
-    ),
-    CloudflareBridgeError_Metadata(:final message) => CloudflareAccessErr(
-      type: CloudflareAccessErrType.metadataInvalid,
-      message: message,
-      host: host,
-      cause: error,
-    ),
-    CloudflareBridgeError_InvalidUrl(:final message) => CloudflareAccessErr(
-      type: CloudflareAccessErrType.invalidHost,
-      message: message,
-      host: host,
-      cause: error,
-    ),
-    CloudflareBridgeError_Transport(:final message) => CloudflareAccessErr(
-      type: CloudflareAccessErrType.transport,
-      message: message,
-      host: host,
-      cause: error,
-    ),
-    CloudflareBridgeError_Cancelled() => CloudflareAccessErr(
-      type: CloudflareAccessErrType.loginCancelled,
-      message: 'Cloudflare Access sign-in cancelled',
-      host: host,
-      cause: error,
-    ),
-    CloudflareBridgeError_Closed() => CloudflareAccessErr(
-      type: CloudflareAccessErrType.closed,
-      message: 'Cloudflare tunnel closed',
-      host: host,
-      cause: error,
-    ),
-  };
+    );
+  }
 
   @override
-  String toString() => 'CloudflareAccessErr(${type.name}): $message';
+  String toString() => detail.isEmpty
+      ? 'CloudflareAccessErr(${type.name})'
+      : 'CloudflareAccessErr(${type.name}): $detail';
 }

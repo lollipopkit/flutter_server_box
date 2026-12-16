@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Əlavə etmək üçün aşağıdakı sahələrə toxunun",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Host adını əvəz et",
-  "cloudflareHostnameHint": "İstəyə bağlı; defolt olaraq SSH hostu",
   "cloudflareAuthBrowser": "Brauzerlə giriş",
   "cloudflareAuthServiceToken": "Xidmət tokeni",
   "cloudflareServiceTokenId": "Client ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Cloudflare Access girişi tələb olunur",
   "cloudflareAccessDenied": "Cloudflare Access sorğunu rədd etdi",
   "cloudflareSignOut": "Çıxış",
-  "cloudflareSessionCleared": "Cloudflare Access hesabından çıxıldı",
   "cloudflareNoPolicy": "Bu hostda Cloudflare Access siyasəti yoxdur",
+  "cloudflareLoginTimeout": "Cloudflare Access girişinin vaxtı bitdi",
+  "cloudflareMetadataInvalid": "Cloudflare Access tətbiqi yoxlanıla bilmədi",
+  "cloudflareInvalidHost": "Yanlış Cloudflare Tunnel host adı",
+  "cloudflareInvalidCredential": "Yanlış Cloudflare xidmət tokeni",
+  "cloudflareTunnelFailed": "Cloudflare Tunnel bağlantısı uğursuz oldu",
   "routeErrCloudflareOnlySsh": "Cloudflare Access yalnız SSH daşıya bilər."
 }

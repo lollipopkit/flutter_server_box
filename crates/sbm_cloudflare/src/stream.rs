@@ -140,7 +140,7 @@ impl Client {
             }
         }
         for (name, value, sensitive) in headers {
-            let mut value = HeaderValue::from_str(value).map_err(|_| Error::Denied)?;
+            let mut value = HeaderValue::from_str(value).map_err(|_| Error::InvalidCredential)?;
             if sensitive {
                 value.set_sensitive(true);
             }

@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "点选下方字段添加",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "主机名覆盖",
-  "cloudflareHostnameHint": "可选，默认使用 SSH 主机",
   "cloudflareAuthBrowser": "浏览器登录",
   "cloudflareAuthServiceToken": "服务令牌",
   "cloudflareServiceTokenId": "客户端 ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "需要登录 Cloudflare Access",
   "cloudflareAccessDenied": "Cloudflare Access 拒绝了请求",
   "cloudflareSignOut": "退出登录",
-  "cloudflareSessionCleared": "已退出 Cloudflare Access",
   "cloudflareNoPolicy": "该主机未启用 Cloudflare Access 策略",
+  "cloudflareLoginTimeout": "Cloudflare Access 登录超时",
+  "cloudflareMetadataInvalid": "无法验证 Cloudflare Access 应用",
+  "cloudflareInvalidHost": "Cloudflare Tunnel 主机名无效",
+  "cloudflareInvalidCredential": "Cloudflare 服务令牌无效",
+  "cloudflareTunnelFailed": "Cloudflare Tunnel 连接失败",
   "routeErrCloudflareOnlySsh": "Cloudflare Access 仅支持承载 SSH。"
 }

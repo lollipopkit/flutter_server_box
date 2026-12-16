@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Ketuk bidang di bawah untuk menambah",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Ganti nama host",
-  "cloudflareHostnameHint": "Opsional; default ke host SSH",
   "cloudflareAuthBrowser": "Masuk via browser",
   "cloudflareAuthServiceToken": "Token layanan",
   "cloudflareServiceTokenId": "Client ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Diperlukan masuk ke Cloudflare Access",
   "cloudflareAccessDenied": "Cloudflare Access menolak permintaan",
   "cloudflareSignOut": "Keluar",
-  "cloudflareSessionCleared": "Keluar dari Cloudflare Access",
   "cloudflareNoPolicy": "Tidak ada kebijakan Cloudflare Access pada host ini",
+  "cloudflareLoginTimeout": "Waktu masuk Cloudflare Access habis",
+  "cloudflareMetadataInvalid": "Aplikasi Cloudflare Access tidak dapat diverifikasi",
+  "cloudflareInvalidHost": "Nama host Cloudflare Tunnel tidak valid",
+  "cloudflareInvalidCredential": "Token layanan Cloudflare tidak valid",
+  "cloudflareTunnelFailed": "Koneksi Cloudflare Tunnel gagal",
   "routeErrCloudflareOnlySsh": "Cloudflare Access hanya dapat membawa SSH."
 }

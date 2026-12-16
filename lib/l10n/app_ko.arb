@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "아래 항목을 눌러 추가",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "호스트 이름 재정의",
-  "cloudflareHostnameHint": "선택 사항(기본값: SSH 호스트)",
   "cloudflareAuthBrowser": "브라우저 로그인",
   "cloudflareAuthServiceToken": "서비스 토큰",
   "cloudflareServiceTokenId": "클라이언트 ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Cloudflare Access 로그인이 필요합니다",
   "cloudflareAccessDenied": "Cloudflare Access가 요청을 거부했습니다",
   "cloudflareSignOut": "로그아웃",
-  "cloudflareSessionCleared": "Cloudflare Access에서 로그아웃되었습니다",
   "cloudflareNoPolicy": "이 호스트에는 Cloudflare Access 정책이 없습니다",
+  "cloudflareLoginTimeout": "Cloudflare Access 로그인 시간이 초과되었습니다",
+  "cloudflareMetadataInvalid": "Cloudflare Access 애플리케이션을 확인할 수 없습니다",
+  "cloudflareInvalidHost": "잘못된 Cloudflare Tunnel 호스트 이름",
+  "cloudflareInvalidCredential": "잘못된 Cloudflare 서비스 토큰",
+  "cloudflareTunnelFailed": "Cloudflare Tunnel 연결 실패",
   "routeErrCloudflareOnlySsh": "Cloudflare Access는 SSH만 지원합니다."
 }

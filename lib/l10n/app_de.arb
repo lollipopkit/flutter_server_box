@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Felder unten zum Hinzufügen antippen",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Hostname überschreiben",
-  "cloudflareHostnameHint": "Optional; standardmäßig der SSH-Host",
   "cloudflareAuthBrowser": "Browser-Anmeldung",
   "cloudflareAuthServiceToken": "Service-Token",
   "cloudflareServiceTokenId": "Client-ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Anmeldung bei Cloudflare Access erforderlich",
   "cloudflareAccessDenied": "Cloudflare Access hat die Anfrage abgelehnt",
   "cloudflareSignOut": "Abmelden",
-  "cloudflareSessionCleared": "Von Cloudflare Access abgemeldet",
   "cloudflareNoPolicy": "Keine Cloudflare Access-Richtlinie für diesen Host",
+  "cloudflareLoginTimeout": "Cloudflare-Access-Anmeldung abgelaufen",
+  "cloudflareMetadataInvalid": "Cloudflare-Access-Anwendung konnte nicht überprüft werden",
+  "cloudflareInvalidHost": "Ungültiger Cloudflare-Tunnel-Hostname",
+  "cloudflareInvalidCredential": "Ungültiges Cloudflare-Service-Token",
+  "cloudflareTunnelFailed": "Cloudflare-Tunnel-Verbindung fehlgeschlagen",
   "routeErrCloudflareOnlySsh": "Cloudflare Access kann nur SSH übertragen."
 }

@@ -12,6 +12,7 @@ use std::time::Duration;
 use flutter_rust_bridge::frb;
 use sbm_cloudflare::{App, Auth, Client, Error as CloudflareClientError, Login, TunnelStream};
 use tokio::io::{split, AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
+use tokio::runtime::Handle;
 use tokio::sync::{watch, Mutex};
 
 const READ_BUF_SIZE: usize = 32 * 1024;
@@ -35,8 +36,10 @@ fn shared_client() -> Result<&'static Client, CloudflareBridgeError> {
 pub enum CloudflareBridgeError {
     /// Cloudflare Access redirected to login: missing, expired, or revoked token.
     LoginRequired,
-    /// Access denied the request (HTTP 401/403 or invalid auth header).
+    /// Access denied the request (HTTP 401/403).
     Denied { message: String },
+    /// A credential holds characters an HTTP header cannot carry; nothing was sent.
+    InvalidCredential { message: String },
     /// WebSocket upgrade returned an unexpected HTTP status.
     Upgrade { status: u16, message: String },
     /// Browser login did not complete before the deadline.
@@ -62,6 +65,9 @@ impl From<CloudflareClientError> for CloudflareBridgeError {
         match err {
             CloudflareClientError::LoginRequired => Self::LoginRequired,
             CloudflareClientError::Denied => Self::Denied {
+                message: err.to_string(),
+            },
+            CloudflareClientError::InvalidCredential => Self::InvalidCredential {
                 message: err.to_string(),
             },
             CloudflareClientError::Upgrade(status) => Self::Upgrade {
@@ -115,8 +121,6 @@ impl From<&App> for CloudflareAccessApp {
 pub struct CloudflareTokens {
     /// Application token (`CF-Access-Token`).
     pub app_token: String,
-    /// Organization-wide session token (empty if omitted).
-    pub org_token: String,
     /// Unix epoch seconds when `app_token` expires, if parseable from JWT claims.
     pub expires_at: Option<u64>,
 }
@@ -125,7 +129,6 @@ impl fmt::Debug for CloudflareTokens {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CloudflareTokens")
             .field("app_token", &"[REDACTED]")
-            .field("org_token", &"[REDACTED]")
             .field("expires_at", &self.expires_at)
             .finish()
     }
@@ -268,11 +271,9 @@ impl CloudflareLoginSession {
         };
         let mut tokens = result.map_err(CloudflareBridgeError::from)?;
         let app_token = std::mem::take(&mut tokens.app_token);
-        let org_token = std::mem::take(&mut tokens.org_token);
         let expires_at = sbm_cloudflare::expires_at(&app_token);
         Ok(CloudflareTokens {
             app_token,
-            org_token,
             expires_at,
         })
     }
@@ -281,7 +282,7 @@ impl CloudflareLoginSession {
 /// Opaque handle for an open Cloudflare Tunnel WebSocket byte stream.
 #[frb(opaque)]
 pub struct CloudflareTunnelSession {
-    runtime: tokio::runtime::Handle,
+    runtime: Handle,
     reader: Arc<Mutex<Option<ReadHalf<TunnelStream>>>>,
     writer: Arc<Mutex<Option<WriteHalf<TunnelStream>>>>,
     close_tx: watch::Sender<bool>,
@@ -318,7 +319,7 @@ impl CloudflareTunnelSession {
         let (reader, writer) = split(stream);
         let (close_tx, _close_rx) = watch::channel(false);
         Self {
-            runtime: tokio::runtime::Handle::current(),
+            runtime: Handle::current(),
             reader: Arc::new(Mutex::new(Some(reader))),
             writer: Arc::new(Mutex::new(Some(writer))),
             close_tx,
@@ -462,6 +463,10 @@ mod tests {
             CloudflareBridgeError::Denied { .. }
         ));
         assert!(matches!(
+            CloudflareBridgeError::from(CloudflareClientError::InvalidCredential),
+            CloudflareBridgeError::InvalidCredential { .. }
+        ));
+        assert!(matches!(
             CloudflareBridgeError::from(CloudflareClientError::Upgrade(502)),
             CloudflareBridgeError::Upgrade { status: 502, .. }
         ));
@@ -491,7 +496,6 @@ mod tests {
     fn debug_redacts_secrets() {
         let tokens = CloudflareTokens {
             app_token: "super-secret-app-token".to_string(),
-            org_token: "super-secret-org-token".to_string(),
             expires_at: Some(12345),
         };
         let tokens_dbg = format!("{tokens:?}");

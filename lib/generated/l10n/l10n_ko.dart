@@ -8131,9 +8131,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get cloudflareHostname => '호스트 이름 재정의';
 
   @override
-  String get cloudflareHostnameHint => '선택 사항(기본값: SSH 호스트)';
-
-  @override
   String get cloudflareAuthBrowser => '브라우저 로그인';
 
   @override
@@ -8174,10 +8171,23 @@ class AppLocalizationsKo extends AppLocalizations {
   String get cloudflareSignOut => '로그아웃';
 
   @override
-  String get cloudflareSessionCleared => 'Cloudflare Access에서 로그아웃되었습니다';
+  String get cloudflareNoPolicy => '이 호스트에는 Cloudflare Access 정책이 없습니다';
 
   @override
-  String get cloudflareNoPolicy => '이 호스트에는 Cloudflare Access 정책이 없습니다';
+  String get cloudflareLoginTimeout => 'Cloudflare Access 로그인 시간이 초과되었습니다';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access 애플리케이션을 확인할 수 없습니다';
+
+  @override
+  String get cloudflareInvalidHost => '잘못된 Cloudflare Tunnel 호스트 이름';
+
+  @override
+  String get cloudflareInvalidCredential => '잘못된 Cloudflare 서비스 토큰';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel 연결 실패';
 
   @override
   String get routeErrCloudflareOnlySsh => 'Cloudflare Access는 SSH만 지원합니다.';

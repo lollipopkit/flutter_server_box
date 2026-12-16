@@ -8529,9 +8529,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get cloudflareHostname => 'Sostituzione hostname';
 
   @override
-  String get cloudflareHostnameHint => 'Opzionale; usa l\'host SSH predefinito';
-
-  @override
   String get cloudflareAuthBrowser => 'Accesso browser';
 
   @override
@@ -8574,11 +8571,26 @@ class AppLocalizationsIt extends AppLocalizations {
   String get cloudflareSignOut => 'Disconnetti';
 
   @override
-  String get cloudflareSessionCleared => 'Disconnesso da Cloudflare Access';
-
-  @override
   String get cloudflareNoPolicy =>
       'Nessun criterio Cloudflare Access su questo host';
+
+  @override
+  String get cloudflareLoginTimeout => 'Accesso a Cloudflare Access scaduto';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Impossibile verificare l\'applicazione Cloudflare Access';
+
+  @override
+  String get cloudflareInvalidHost => 'Nome host Cloudflare Tunnel non valido';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Token di servizio Cloudflare non valido';
+
+  @override
+  String get cloudflareTunnelFailed =>
+      'Connessione Cloudflare Tunnel non riuscita';
 
   @override
   String get routeErrCloudflareOnlySsh =>

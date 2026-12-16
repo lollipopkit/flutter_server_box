@@ -9,6 +9,9 @@ pub enum Error {
     /// Access refused the credentials, usually a service token.
     #[error("Cloudflare Access denied the request")]
     Denied,
+    /// A credential holds characters an HTTP header cannot carry; nothing was sent.
+    #[error("credential is not a valid header value")]
+    InvalidCredential,
     /// The server answered the WebSocket upgrade with something else.
     #[error("WebSocket upgrade failed with HTTP status {0}")]
     Upgrade(u16),

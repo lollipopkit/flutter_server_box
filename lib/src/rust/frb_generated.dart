@@ -21800,36 +21800,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 1:
         return CloudflareBridgeError_Denied(message: dco_decode_String(raw[1]));
       case 2:
+        return CloudflareBridgeError_InvalidCredential(
+          message: dco_decode_String(raw[1]),
+        );
+      case 3:
         return CloudflareBridgeError_Upgrade(
           status: dco_decode_u_16(raw[1]),
           message: dco_decode_String(raw[2]),
         );
-      case 3:
-        return CloudflareBridgeError_LoginTimeout();
       case 4:
+        return CloudflareBridgeError_LoginTimeout();
+      case 5:
         return CloudflareBridgeError_Transfer(
           status: dco_decode_u_16(raw[1]),
           message: dco_decode_String(raw[2]),
         );
-      case 5:
+      case 6:
         return CloudflareBridgeError_LoginResponse(
           message: dco_decode_String(raw[1]),
         );
-      case 6:
+      case 7:
         return CloudflareBridgeError_Metadata(
           message: dco_decode_String(raw[1]),
         );
-      case 7:
+      case 8:
         return CloudflareBridgeError_InvalidUrl(
           message: dco_decode_String(raw[1]),
         );
-      case 8:
+      case 9:
         return CloudflareBridgeError_Transport(
           message: dco_decode_String(raw[1]),
         );
-      case 9:
-        return CloudflareBridgeError_Cancelled();
       case 10:
+        return CloudflareBridgeError_Cancelled();
+      case 11:
         return CloudflareBridgeError_Closed();
       default:
         throw Exception("unreachable");
@@ -21840,12 +21844,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CloudflareTokens dco_decode_cloudflare_tokens(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
     return CloudflareTokens(
       appToken: dco_decode_String(arr[0]),
-      orgToken: dco_decode_String(arr[1]),
-      expiresAt: dco_decode_opt_box_autoadd_u_64(arr[2]),
+      expiresAt: dco_decode_opt_box_autoadd_u_64(arr[1]),
     );
   }
 
@@ -30584,36 +30587,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_message = sse_decode_String(deserializer);
         return CloudflareBridgeError_Denied(message: var_message);
       case 2:
+        var var_message = sse_decode_String(deserializer);
+        return CloudflareBridgeError_InvalidCredential(message: var_message);
+      case 3:
         var var_status = sse_decode_u_16(deserializer);
         var var_message = sse_decode_String(deserializer);
         return CloudflareBridgeError_Upgrade(
           status: var_status,
           message: var_message,
         );
-      case 3:
-        return CloudflareBridgeError_LoginTimeout();
       case 4:
+        return CloudflareBridgeError_LoginTimeout();
+      case 5:
         var var_status = sse_decode_u_16(deserializer);
         var var_message = sse_decode_String(deserializer);
         return CloudflareBridgeError_Transfer(
           status: var_status,
           message: var_message,
         );
-      case 5:
-        var var_message = sse_decode_String(deserializer);
-        return CloudflareBridgeError_LoginResponse(message: var_message);
       case 6:
         var var_message = sse_decode_String(deserializer);
-        return CloudflareBridgeError_Metadata(message: var_message);
+        return CloudflareBridgeError_LoginResponse(message: var_message);
       case 7:
         var var_message = sse_decode_String(deserializer);
-        return CloudflareBridgeError_InvalidUrl(message: var_message);
+        return CloudflareBridgeError_Metadata(message: var_message);
       case 8:
         var var_message = sse_decode_String(deserializer);
-        return CloudflareBridgeError_Transport(message: var_message);
+        return CloudflareBridgeError_InvalidUrl(message: var_message);
       case 9:
-        return CloudflareBridgeError_Cancelled();
+        var var_message = sse_decode_String(deserializer);
+        return CloudflareBridgeError_Transport(message: var_message);
       case 10:
+        return CloudflareBridgeError_Cancelled();
+      case 11:
         return CloudflareBridgeError_Closed();
       default:
         throw UnimplementedError('');
@@ -30624,13 +30630,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   CloudflareTokens sse_decode_cloudflare_tokens(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_appToken = sse_decode_String(deserializer);
-    var var_orgToken = sse_decode_String(deserializer);
     var var_expiresAt = sse_decode_opt_box_autoadd_u_64(deserializer);
-    return CloudflareTokens(
-      appToken: var_appToken,
-      orgToken: var_orgToken,
-      expiresAt: var_expiresAt,
-    );
+    return CloudflareTokens(appToken: var_appToken, expiresAt: var_expiresAt);
   }
 
   @protected
@@ -41631,38 +41632,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case CloudflareBridgeError_Denied(message: final message):
         sse_encode_i_32(1, serializer);
         sse_encode_String(message, serializer);
+      case CloudflareBridgeError_InvalidCredential(message: final message):
+        sse_encode_i_32(2, serializer);
+        sse_encode_String(message, serializer);
       case CloudflareBridgeError_Upgrade(
         status: final status,
         message: final message,
       ):
-        sse_encode_i_32(2, serializer);
+        sse_encode_i_32(3, serializer);
         sse_encode_u_16(status, serializer);
         sse_encode_String(message, serializer);
       case CloudflareBridgeError_LoginTimeout():
-        sse_encode_i_32(3, serializer);
+        sse_encode_i_32(4, serializer);
       case CloudflareBridgeError_Transfer(
         status: final status,
         message: final message,
       ):
-        sse_encode_i_32(4, serializer);
+        sse_encode_i_32(5, serializer);
         sse_encode_u_16(status, serializer);
         sse_encode_String(message, serializer);
       case CloudflareBridgeError_LoginResponse(message: final message):
-        sse_encode_i_32(5, serializer);
-        sse_encode_String(message, serializer);
-      case CloudflareBridgeError_Metadata(message: final message):
         sse_encode_i_32(6, serializer);
         sse_encode_String(message, serializer);
-      case CloudflareBridgeError_InvalidUrl(message: final message):
+      case CloudflareBridgeError_Metadata(message: final message):
         sse_encode_i_32(7, serializer);
         sse_encode_String(message, serializer);
-      case CloudflareBridgeError_Transport(message: final message):
+      case CloudflareBridgeError_InvalidUrl(message: final message):
         sse_encode_i_32(8, serializer);
         sse_encode_String(message, serializer);
-      case CloudflareBridgeError_Cancelled():
+      case CloudflareBridgeError_Transport(message: final message):
         sse_encode_i_32(9, serializer);
-      case CloudflareBridgeError_Closed():
+        sse_encode_String(message, serializer);
+      case CloudflareBridgeError_Cancelled():
         sse_encode_i_32(10, serializer);
+      case CloudflareBridgeError_Closed():
+        sse_encode_i_32(11, serializer);
     }
   }
 
@@ -41673,7 +41677,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.appToken, serializer);
-    sse_encode_String(self.orgToken, serializer);
     sse_encode_opt_box_autoadd_u_64(self.expiresAt, serializer);
   }
 
@@ -48922,7 +48925,7 @@ class CloudflareTunnelSessionImpl extends RustOpaque
   Future<Uint8List?> readChunk() => RustLib.instance.api
       .crateApiCloudflareCloudflareTunnelSessionReadChunk(that: this);
 
-  /// Writes bytes to the tunnel stream.
+  /// Writes bytes to the tunnel stream and flushes outbound WebSocket frames.
   Future<void> write({required List<int> data}) => RustLib.instance.api
       .crateApiCloudflareCloudflareTunnelSessionWrite(that: this, data: data);
 }

@@ -8131,9 +8131,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get cloudflareHostname => 'ホスト名の上書き';
 
   @override
-  String get cloudflareHostnameHint => '任意（デフォルトは SSH ホスト）';
-
-  @override
   String get cloudflareAuthBrowser => 'ブラウザでサインイン';
 
   @override
@@ -8174,10 +8171,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get cloudflareSignOut => 'サインアウト';
 
   @override
-  String get cloudflareSessionCleared => 'Cloudflare Access からサインアウトしました';
+  String get cloudflareNoPolicy => 'このホストには Cloudflare Access ポリシーが設定されていません';
 
   @override
-  String get cloudflareNoPolicy => 'このホストには Cloudflare Access ポリシーが設定されていません';
+  String get cloudflareLoginTimeout => 'Cloudflare Access のサインインがタイムアウトしました';
+
+  @override
+  String get cloudflareMetadataInvalid => 'Cloudflare Access アプリケーションを検証できません';
+
+  @override
+  String get cloudflareInvalidHost => 'Cloudflare Tunnel のホスト名が無効です';
+
+  @override
+  String get cloudflareInvalidCredential => 'Cloudflare サービストークンが無効です';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel の接続に失敗しました';
 
   @override
   String get routeErrCloudflareOnlySsh => 'Cloudflare Access は SSH のみに対応しています。';

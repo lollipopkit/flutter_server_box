@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Eklemek için aşağıdaki alanlara dokunun",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Ana bilgisayar adını geçersiz kıl",
-  "cloudflareHostnameHint": "İsteğe bağlı; varsayılan olarak SSH ana bilgisayarı",
   "cloudflareAuthBrowser": "Tarayıcı oturumu",
   "cloudflareAuthServiceToken": "Hizmet belirteci",
   "cloudflareServiceTokenId": "İstemci Kimliği",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Cloudflare Access oturumu gerekli",
   "cloudflareAccessDenied": "Cloudflare Access isteği reddetti",
   "cloudflareSignOut": "Oturumu kapat",
-  "cloudflareSessionCleared": "Cloudflare Access oturumu kapatıldı",
   "cloudflareNoPolicy": "Bu ana bilgisayarda Cloudflare Access ilkesi yok",
+  "cloudflareLoginTimeout": "Cloudflare Access oturum açma zaman aşımına uğradı",
+  "cloudflareMetadataInvalid": "Cloudflare Access uygulaması doğrulanamadı",
+  "cloudflareInvalidHost": "Geçersiz Cloudflare Tunnel ana bilgisayar adı",
+  "cloudflareInvalidCredential": "Geçersiz Cloudflare hizmet belirteci",
+  "cloudflareTunnelFailed": "Cloudflare Tunnel bağlantısı başarısız",
   "routeErrCloudflareOnlySsh": "Cloudflare Access yalnızca SSH taşıyabilir."
 }

@@ -8439,9 +8439,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cloudflareHostname => 'Hostname override';
 
   @override
-  String get cloudflareHostnameHint => 'Optional; defaults to SSH host';
-
-  @override
   String get cloudflareAuthBrowser => 'Browser sign-in';
 
   @override
@@ -8482,10 +8479,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cloudflareSignOut => 'Sign out';
 
   @override
-  String get cloudflareSessionCleared => 'Signed out of Cloudflare Access';
+  String get cloudflareNoPolicy => 'No Cloudflare Access policy on this host';
 
   @override
-  String get cloudflareNoPolicy => 'No Cloudflare Access policy on this host';
+  String get cloudflareLoginTimeout => 'Cloudflare Access sign-in timed out';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access application could not be verified';
+
+  @override
+  String get cloudflareInvalidHost => 'Invalid Cloudflare Tunnel hostname';
+
+  @override
+  String get cloudflareInvalidCredential => 'Invalid Cloudflare service token';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel connection failed';
 
   @override
   String get routeErrCloudflareOnlySsh =>

@@ -8432,9 +8432,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get cloudflareHostname => 'Host adını əvəz et';
 
   @override
-  String get cloudflareHostnameHint => 'İstəyə bağlı; defolt olaraq SSH hostu';
-
-  @override
   String get cloudflareAuthBrowser => 'Brauzerlə giriş';
 
   @override
@@ -8476,11 +8473,26 @@ class AppLocalizationsAz extends AppLocalizations {
   String get cloudflareSignOut => 'Çıxış';
 
   @override
-  String get cloudflareSessionCleared => 'Cloudflare Access hesabından çıxıldı';
-
-  @override
   String get cloudflareNoPolicy =>
       'Bu hostda Cloudflare Access siyasəti yoxdur';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Cloudflare Access girişinin vaxtı bitdi';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access tətbiqi yoxlanıla bilmədi';
+
+  @override
+  String get cloudflareInvalidHost => 'Yanlış Cloudflare Tunnel host adı';
+
+  @override
+  String get cloudflareInvalidCredential => 'Yanlış Cloudflare xidmət tokeni';
+
+  @override
+  String get cloudflareTunnelFailed =>
+      'Cloudflare Tunnel bağlantısı uğursuz oldu';
 
   @override
   String get routeErrCloudflareOnlySsh =>

@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Торкніться полів нижче, щоб додати",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Перевизначити ім'я хоста",
-  "cloudflareHostnameHint": "Необов'язково; типово хост SSH",
   "cloudflareAuthBrowser": "Вхід у браузері",
   "cloudflareAuthServiceToken": "Сервісний токен",
   "cloudflareServiceTokenId": "Client ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Потрібен вхід у Cloudflare Access",
   "cloudflareAccessDenied": "Cloudflare Access відхилив запит",
   "cloudflareSignOut": "Вийти",
-  "cloudflareSessionCleared": "Вихід із Cloudflare Access виконано",
   "cloudflareNoPolicy": "На цьому хості немає політики Cloudflare Access",
+  "cloudflareLoginTimeout": "Час входу в Cloudflare Access вичерпано",
+  "cloudflareMetadataInvalid": "Не вдалося перевірити застосунок Cloudflare Access",
+  "cloudflareInvalidHost": "Недійсне ім'я хоста Cloudflare Tunnel",
+  "cloudflareInvalidCredential": "Недійсний сервісний токен Cloudflare",
+  "cloudflareTunnelFailed": "Не вдалося підключитися до Cloudflare Tunnel",
   "routeErrCloudflareOnlySsh": "Cloudflare Access підтримує лише SSH."
 }

@@ -13,7 +13,6 @@ final class CloudflareAccessTokenRecord {
     required this.authDomain,
     required this.aud,
     required this.appToken,
-    this.orgToken = '',
     this.expiresAtSec,
     required this.savedAtMs,
   });
@@ -24,7 +23,6 @@ final class CloudflareAccessTokenRecord {
   final String authDomain;
   final String aud;
   final String appToken;
-  final String orgToken;
 
   /// Unix epoch seconds from JWT `exp` claim, when present.
   final int? expiresAtSec;
@@ -50,7 +48,6 @@ final class CloudflareAccessTokenRecord {
     'authDomain': authDomain,
     'aud': aud,
     'appToken': appToken,
-    if (orgToken.isNotEmpty) 'orgToken': orgToken,
     if (expiresAtSec != null) 'expiresAtSec': expiresAtSec,
     'savedAtMs': savedAtMs,
   };
@@ -69,7 +66,6 @@ final class CloudflareAccessTokenRecord {
         appToken.isEmpty) {
       return null;
     }
-    final orgToken = raw['orgToken'] is String ? raw['orgToken'] as String : '';
     final expiresAtSec = raw['expiresAtSec'] is int
         ? raw['expiresAtSec'] as int
         : null;
@@ -79,7 +75,6 @@ final class CloudflareAccessTokenRecord {
       authDomain: authDomain,
       aud: aud,
       appToken: appToken,
-      orgToken: orgToken,
       expiresAtSec: expiresAtSec,
       savedAtMs: savedAtMs,
     );
@@ -161,7 +156,6 @@ class CloudflareTokenStore extends SqliteStore {
     required String authDomain,
     required String aud,
     required String appToken,
-    String orgToken = '',
     int? expiresAtSec,
     String? forHost,
   }) {
@@ -172,19 +166,29 @@ class CloudflareTokenStore extends SqliteStore {
       authDomain: authDomain.trim().toLowerCase(),
       aud: aud.trim(),
       appToken: appToken,
-      orgToken: orgToken,
       expiresAtSec: expiresAtSec,
       savedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
     final ok = set('$_appPrefix$appKey', rec.toJson());
     if (!ok) return false;
-    if (forHost != null) {
-      final normHost = normalizeHost(forHost);
-      if (normHost.isNotEmpty && normHost != appKey) {
-        set('$_hostPrefix$normHost', appKey);
-      }
-    }
+    if (forHost != null) bindHost(forHost, appKey);
     return true;
+  }
+
+  /// Records that [host] is protected by the Access app [appHostname].
+  void bindHost(String host, String appHostname) {
+    final normHost = normalizeHost(host);
+    final appKey = normalizeHost(appHostname);
+    if (normHost.isEmpty || appKey.isEmpty || normHost == appKey) return;
+    set('$_hostPrefix$normHost', appKey);
+  }
+
+  /// Whether [rec] is known to be [host]'s own app (its exact hostname or a
+  /// recorded binding), not only a wildcard that happens to match.
+  bool isBoundTo(String host, CloudflareAccessTokenRecord rec) {
+    final norm = normalizeHost(host);
+    return norm == rec.appHostname ||
+        get<String>('$_hostPrefix$norm') == rec.appHostname;
   }
 
   /// Removes any cached token matching [host] (for example after Access

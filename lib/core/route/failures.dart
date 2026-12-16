@@ -258,6 +258,8 @@ DialFailureClass classifyDialFailure(
     case CloudflareAccessErr(:final type):
       return switch (type) {
         CloudflareAccessErrType.invalidHost ||
+        CloudflareAccessErrType.invalidCredential ||
+        CloudflareAccessErrType.noAccessApp ||
         CloudflareAccessErrType.metadataInvalid =>
           DialFailureClass.configuration,
         CloudflareAccessErrType.loginCancelled =>

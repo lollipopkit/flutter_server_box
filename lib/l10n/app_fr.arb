@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Appuyez sur un champ ci-dessous",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Nom d'hôte personnalisé",
-  "cloudflareHostnameHint": "Optionnel ; hôte SSH par défaut",
   "cloudflareAuthBrowser": "Connexion navigateur",
   "cloudflareAuthServiceToken": "Jeton de service",
   "cloudflareServiceTokenId": "ID client",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Connexion à Cloudflare Access requise",
   "cloudflareAccessDenied": "Cloudflare Access a refusé la requête",
   "cloudflareSignOut": "Déconnexion",
-  "cloudflareSessionCleared": "Déconnecté de Cloudflare Access",
   "cloudflareNoPolicy": "Aucune politique Cloudflare Access sur cet hôte",
+  "cloudflareLoginTimeout": "Délai de connexion à Cloudflare Access dépassé",
+  "cloudflareMetadataInvalid": "Impossible de vérifier l'application Cloudflare Access",
+  "cloudflareInvalidHost": "Nom d'hôte Cloudflare Tunnel invalide",
+  "cloudflareInvalidCredential": "Jeton de service Cloudflare invalide",
+  "cloudflareTunnelFailed": "Échec de la connexion Cloudflare Tunnel",
   "routeErrCloudflareOnlySsh": "Cloudflare Access ne peut transporter que SSH."
 }

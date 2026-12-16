@@ -985,6 +985,11 @@ final class CloudflareNode extends Node {
     return hasId == hasSecret;
   }
 
+  /// The ProxyCommand Cloudflare discovery saved before this node kind
+  /// existed: such a `CommandNode` reaches the same tunnel.
+  /// TODO: remove once discovery no longer meets servers saved this way.
+  static const legacyProxyCommand = 'cloudflared access ssh --hostname %h';
+
   /// Normalizes a hostname or URL to a lowercase bare host without port or
   /// trailing dot.
   static String normalizeHostname(String raw) {

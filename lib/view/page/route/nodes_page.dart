@@ -835,7 +835,6 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
             controller: _cfHostnameCtrl,
             label: l10n.cloudflareHostname,
             icon: Icons.cloud_outlined,
-            hint: l10n.cloudflareHostnameHint,
             onChanged: (_) => setState(() {}),
           ),
           if (_cfUseServiceToken) ...[
@@ -843,7 +842,6 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
               controller: _cfTokenIdCtrl,
               label: l10n.cloudflareServiceTokenId,
               icon: Icons.badge_outlined,
-              hint: 'xxxxxxxx.access',
             ),
             Input(
               controller: _cfTokenSecretCtrl,
@@ -871,7 +869,6 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
                       text: l10n.cloudflareSignOut,
                       onTap: () {
                         CloudflareAccessManager.shared.signOut(hostForSession);
-                        Toast.show(l10n.cloudflareSessionCleared);
                         setState(() {});
                       },
                     )

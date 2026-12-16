@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "Tik op velden hieronder om toe te voegen",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Hostnaam overschrijven",
-  "cloudflareHostnameHint": "Optioneel; standaard de SSH-host",
   "cloudflareAuthBrowser": "Browser-aanmelding",
   "cloudflareAuthServiceToken": "Servicetoken",
   "cloudflareServiceTokenId": "Client-ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Aanmelden bij Cloudflare Access vereist",
   "cloudflareAccessDenied": "Cloudflare Access heeft het verzoek geweigerd",
   "cloudflareSignOut": "Afmelden",
-  "cloudflareSessionCleared": "Afgemeld bij Cloudflare Access",
   "cloudflareNoPolicy": "Geen Cloudflare Access-beleid voor deze host",
+  "cloudflareLoginTimeout": "Aanmelden bij Cloudflare Access is verlopen",
+  "cloudflareMetadataInvalid": "Cloudflare Access-toepassing kan niet worden geverifieerd",
+  "cloudflareInvalidHost": "Ongeldige Cloudflare Tunnel-hostnaam",
+  "cloudflareInvalidCredential": "Ongeldig Cloudflare-servicetoken",
+  "cloudflareTunnelFailed": "Cloudflare Tunnel-verbinding mislukt",
   "routeErrCloudflareOnlySsh": "Cloudflare Access ondersteunt alleen SSH."
 }

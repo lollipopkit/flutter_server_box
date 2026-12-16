@@ -8499,9 +8499,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get cloudflareHostname => 'Переопределить имя хоста';
 
   @override
-  String get cloudflareHostnameHint => 'Необязательно; по умолчанию хост SSH';
-
-  @override
   String get cloudflareAuthBrowser => 'Вход через браузер';
 
   @override
@@ -8542,11 +8539,28 @@ class AppLocalizationsRu extends AppLocalizations {
   String get cloudflareSignOut => 'Выйти';
 
   @override
-  String get cloudflareSessionCleared => 'Выполнен выход из Cloudflare Access';
-
-  @override
   String get cloudflareNoPolicy =>
       'На этом хосте нет политики Cloudflare Access';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Время входа в Cloudflare Access истекло';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Не удалось проверить приложение Cloudflare Access';
+
+  @override
+  String get cloudflareInvalidHost =>
+      'Недопустимое имя хоста Cloudflare Tunnel';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Недопустимый сервисный токен Cloudflare';
+
+  @override
+  String get cloudflareTunnelFailed =>
+      'Не удалось подключиться к Cloudflare Tunnel';
 
   @override
   String get routeErrCloudflareOnlySsh =>

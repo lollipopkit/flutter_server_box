@@ -1737,7 +1737,6 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                         controller: hostCtrl,
                         label: l10n.cloudflareHostname,
                         icon: Icons.cloud_outlined,
-                        hint: l10n.cloudflareHostnameHint,
                         onChanged: (_) => setSheetState(() {}),
                       ),
                       if (useServiceToken) ...[
@@ -1745,7 +1744,6 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                           controller: tokenIdCtrl,
                           label: l10n.cloudflareServiceTokenId,
                           icon: Icons.badge_outlined,
-                          hint: 'xxxxxxxx.access',
                         ),
                         Input(
                           controller: tokenSecretCtrl,
@@ -1775,7 +1773,6 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                                     CloudflareAccessManager.shared.signOut(
                                       sessionHost,
                                     );
-                                    Toast.show(l10n.cloudflareSessionCleared);
                                     setSheetState(() {});
                                   },
                                 )

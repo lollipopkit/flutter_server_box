@@ -30,7 +30,6 @@ Future<CloudflareTokens> showCloudflareLoginSheet({
     cancelLogin();
     throw CloudflareAccessErr(
       type: CloudflareAccessErrType.loginRequired,
-      message: l10n.cloudflareSignInRequired,
       host: host,
     );
   }
@@ -40,7 +39,7 @@ Future<CloudflareTokens> showCloudflareLoginSheet({
     cancelLogin();
     throw CloudflareAccessErr(
       type: CloudflareAccessErrType.invalidHost,
-      message: 'Invalid Cloudflare Access login URL',
+      detail: 'Invalid Cloudflare Access login URL',
       host: host,
     );
   }
@@ -166,7 +165,6 @@ Future<CloudflareTokens> showCloudflareLoginSheet({
     outcome.completeError(
       CloudflareAccessErr(
         type: CloudflareAccessErrType.loginCancelled,
-        message: 'Cloudflare Access sign-in cancelled',
         host: host,
       ),
       StackTrace.current,

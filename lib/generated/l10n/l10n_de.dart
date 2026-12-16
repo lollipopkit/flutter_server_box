@@ -8546,9 +8546,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get cloudflareHostname => 'Hostname überschreiben';
 
   @override
-  String get cloudflareHostnameHint => 'Optional; standardmäßig der SSH-Host';
-
-  @override
   String get cloudflareAuthBrowser => 'Browser-Anmeldung';
 
   @override
@@ -8591,11 +8588,26 @@ class AppLocalizationsDe extends AppLocalizations {
   String get cloudflareSignOut => 'Abmelden';
 
   @override
-  String get cloudflareSessionCleared => 'Von Cloudflare Access abgemeldet';
-
-  @override
   String get cloudflareNoPolicy =>
       'Keine Cloudflare Access-Richtlinie für diesen Host';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare-Access-Anmeldung abgelaufen';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare-Access-Anwendung konnte nicht überprüft werden';
+
+  @override
+  String get cloudflareInvalidHost => 'Ungültiger Cloudflare-Tunnel-Hostname';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Ungültiges Cloudflare-Service-Token';
+
+  @override
+  String get cloudflareTunnelFailed =>
+      'Cloudflare-Tunnel-Verbindung fehlgeschlagen';
 
   @override
   String get routeErrCloudflareOnlySsh =>

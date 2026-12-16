@@ -2377,7 +2377,6 @@
   "termTitleEmptyTrack": "下の項目をタップして追加",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "ホスト名の上書き",
-  "cloudflareHostnameHint": "任意（デフォルトは SSH ホスト）",
   "cloudflareAuthBrowser": "ブラウザでサインイン",
   "cloudflareAuthServiceToken": "サービストークン",
   "cloudflareServiceTokenId": "クライアント ID",
@@ -2391,7 +2390,11 @@
   "cloudflareSignInRequired": "Cloudflare Access へのサインインが必要です",
   "cloudflareAccessDenied": "Cloudflare Access によりリクエストが拒否されました",
   "cloudflareSignOut": "サインアウト",
-  "cloudflareSessionCleared": "Cloudflare Access からサインアウトしました",
   "cloudflareNoPolicy": "このホストには Cloudflare Access ポリシーが設定されていません",
+  "cloudflareLoginTimeout": "Cloudflare Access のサインインがタイムアウトしました",
+  "cloudflareMetadataInvalid": "Cloudflare Access アプリケーションを検証できません",
+  "cloudflareInvalidHost": "Cloudflare Tunnel のホスト名が無効です",
+  "cloudflareInvalidCredential": "Cloudflare サービストークンが無効です",
+  "cloudflareTunnelFailed": "Cloudflare Tunnel の接続に失敗しました",
   "routeErrCloudflareOnlySsh": "Cloudflare Access は SSH のみに対応しています。"
 }

@@ -14399,12 +14399,6 @@ abstract class AppLocalizations {
   /// **'Hostname override'**
   String get cloudflareHostname;
 
-  /// No description provided for @cloudflareHostnameHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Optional; defaults to SSH host'**
-  String get cloudflareHostnameHint;
-
   /// No description provided for @cloudflareAuthBrowser.
   ///
   /// In en, this message translates to:
@@ -14483,17 +14477,41 @@ abstract class AppLocalizations {
   /// **'Sign out'**
   String get cloudflareSignOut;
 
-  /// No description provided for @cloudflareSessionCleared.
-  ///
-  /// In en, this message translates to:
-  /// **'Signed out of Cloudflare Access'**
-  String get cloudflareSessionCleared;
-
   /// No description provided for @cloudflareNoPolicy.
   ///
   /// In en, this message translates to:
   /// **'No Cloudflare Access policy on this host'**
   String get cloudflareNoPolicy;
+
+  /// No description provided for @cloudflareLoginTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access sign-in timed out'**
+  String get cloudflareLoginTimeout;
+
+  /// No description provided for @cloudflareMetadataInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access application could not be verified'**
+  String get cloudflareMetadataInvalid;
+
+  /// No description provided for @cloudflareInvalidHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid Cloudflare Tunnel hostname'**
+  String get cloudflareInvalidHost;
+
+  /// No description provided for @cloudflareInvalidCredential.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid Cloudflare service token'**
+  String get cloudflareInvalidCredential;
+
+  /// No description provided for @cloudflareTunnelFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Tunnel connection failed'**
+  String get cloudflareTunnelFailed;
 
   /// No description provided for @routeErrCloudflareOnlySsh.
   ///

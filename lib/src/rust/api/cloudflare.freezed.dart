@@ -392,12 +392,13 @@ extension CloudflareBridgeErrorPatterns on CloudflareBridgeError {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( CloudflareBridgeError_LoginRequired value)?  loginRequired,TResult Function( CloudflareBridgeError_Denied value)?  denied,TResult Function( CloudflareBridgeError_Upgrade value)?  upgrade,TResult Function( CloudflareBridgeError_LoginTimeout value)?  loginTimeout,TResult Function( CloudflareBridgeError_Transfer value)?  transfer,TResult Function( CloudflareBridgeError_LoginResponse value)?  loginResponse,TResult Function( CloudflareBridgeError_Metadata value)?  metadata,TResult Function( CloudflareBridgeError_InvalidUrl value)?  invalidUrl,TResult Function( CloudflareBridgeError_Transport value)?  transport,TResult Function( CloudflareBridgeError_Cancelled value)?  cancelled,TResult Function( CloudflareBridgeError_Closed value)?  closed,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( CloudflareBridgeError_LoginRequired value)?  loginRequired,TResult Function( CloudflareBridgeError_Denied value)?  denied,TResult Function( CloudflareBridgeError_InvalidCredential value)?  invalidCredential,TResult Function( CloudflareBridgeError_Upgrade value)?  upgrade,TResult Function( CloudflareBridgeError_LoginTimeout value)?  loginTimeout,TResult Function( CloudflareBridgeError_Transfer value)?  transfer,TResult Function( CloudflareBridgeError_LoginResponse value)?  loginResponse,TResult Function( CloudflareBridgeError_Metadata value)?  metadata,TResult Function( CloudflareBridgeError_InvalidUrl value)?  invalidUrl,TResult Function( CloudflareBridgeError_Transport value)?  transport,TResult Function( CloudflareBridgeError_Cancelled value)?  cancelled,TResult Function( CloudflareBridgeError_Closed value)?  closed,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case CloudflareBridgeError_LoginRequired() when loginRequired != null:
 return loginRequired(_that);case CloudflareBridgeError_Denied() when denied != null:
-return denied(_that);case CloudflareBridgeError_Upgrade() when upgrade != null:
+return denied(_that);case CloudflareBridgeError_InvalidCredential() when invalidCredential != null:
+return invalidCredential(_that);case CloudflareBridgeError_Upgrade() when upgrade != null:
 return upgrade(_that);case CloudflareBridgeError_LoginTimeout() when loginTimeout != null:
 return loginTimeout(_that);case CloudflareBridgeError_Transfer() when transfer != null:
 return transfer(_that);case CloudflareBridgeError_LoginResponse() when loginResponse != null:
@@ -424,12 +425,13 @@ return closed(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( CloudflareBridgeError_LoginRequired value)  loginRequired,required TResult Function( CloudflareBridgeError_Denied value)  denied,required TResult Function( CloudflareBridgeError_Upgrade value)  upgrade,required TResult Function( CloudflareBridgeError_LoginTimeout value)  loginTimeout,required TResult Function( CloudflareBridgeError_Transfer value)  transfer,required TResult Function( CloudflareBridgeError_LoginResponse value)  loginResponse,required TResult Function( CloudflareBridgeError_Metadata value)  metadata,required TResult Function( CloudflareBridgeError_InvalidUrl value)  invalidUrl,required TResult Function( CloudflareBridgeError_Transport value)  transport,required TResult Function( CloudflareBridgeError_Cancelled value)  cancelled,required TResult Function( CloudflareBridgeError_Closed value)  closed,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( CloudflareBridgeError_LoginRequired value)  loginRequired,required TResult Function( CloudflareBridgeError_Denied value)  denied,required TResult Function( CloudflareBridgeError_InvalidCredential value)  invalidCredential,required TResult Function( CloudflareBridgeError_Upgrade value)  upgrade,required TResult Function( CloudflareBridgeError_LoginTimeout value)  loginTimeout,required TResult Function( CloudflareBridgeError_Transfer value)  transfer,required TResult Function( CloudflareBridgeError_LoginResponse value)  loginResponse,required TResult Function( CloudflareBridgeError_Metadata value)  metadata,required TResult Function( CloudflareBridgeError_InvalidUrl value)  invalidUrl,required TResult Function( CloudflareBridgeError_Transport value)  transport,required TResult Function( CloudflareBridgeError_Cancelled value)  cancelled,required TResult Function( CloudflareBridgeError_Closed value)  closed,}){
 final _that = this;
 switch (_that) {
 case CloudflareBridgeError_LoginRequired():
 return loginRequired(_that);case CloudflareBridgeError_Denied():
-return denied(_that);case CloudflareBridgeError_Upgrade():
+return denied(_that);case CloudflareBridgeError_InvalidCredential():
+return invalidCredential(_that);case CloudflareBridgeError_Upgrade():
 return upgrade(_that);case CloudflareBridgeError_LoginTimeout():
 return loginTimeout(_that);case CloudflareBridgeError_Transfer():
 return transfer(_that);case CloudflareBridgeError_LoginResponse():
@@ -452,12 +454,13 @@ return closed(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( CloudflareBridgeError_LoginRequired value)?  loginRequired,TResult? Function( CloudflareBridgeError_Denied value)?  denied,TResult? Function( CloudflareBridgeError_Upgrade value)?  upgrade,TResult? Function( CloudflareBridgeError_LoginTimeout value)?  loginTimeout,TResult? Function( CloudflareBridgeError_Transfer value)?  transfer,TResult? Function( CloudflareBridgeError_LoginResponse value)?  loginResponse,TResult? Function( CloudflareBridgeError_Metadata value)?  metadata,TResult? Function( CloudflareBridgeError_InvalidUrl value)?  invalidUrl,TResult? Function( CloudflareBridgeError_Transport value)?  transport,TResult? Function( CloudflareBridgeError_Cancelled value)?  cancelled,TResult? Function( CloudflareBridgeError_Closed value)?  closed,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( CloudflareBridgeError_LoginRequired value)?  loginRequired,TResult? Function( CloudflareBridgeError_Denied value)?  denied,TResult? Function( CloudflareBridgeError_InvalidCredential value)?  invalidCredential,TResult? Function( CloudflareBridgeError_Upgrade value)?  upgrade,TResult? Function( CloudflareBridgeError_LoginTimeout value)?  loginTimeout,TResult? Function( CloudflareBridgeError_Transfer value)?  transfer,TResult? Function( CloudflareBridgeError_LoginResponse value)?  loginResponse,TResult? Function( CloudflareBridgeError_Metadata value)?  metadata,TResult? Function( CloudflareBridgeError_InvalidUrl value)?  invalidUrl,TResult? Function( CloudflareBridgeError_Transport value)?  transport,TResult? Function( CloudflareBridgeError_Cancelled value)?  cancelled,TResult? Function( CloudflareBridgeError_Closed value)?  closed,}){
 final _that = this;
 switch (_that) {
 case CloudflareBridgeError_LoginRequired() when loginRequired != null:
 return loginRequired(_that);case CloudflareBridgeError_Denied() when denied != null:
-return denied(_that);case CloudflareBridgeError_Upgrade() when upgrade != null:
+return denied(_that);case CloudflareBridgeError_InvalidCredential() when invalidCredential != null:
+return invalidCredential(_that);case CloudflareBridgeError_Upgrade() when upgrade != null:
 return upgrade(_that);case CloudflareBridgeError_LoginTimeout() when loginTimeout != null:
 return loginTimeout(_that);case CloudflareBridgeError_Transfer() when transfer != null:
 return transfer(_that);case CloudflareBridgeError_LoginResponse() when loginResponse != null:
@@ -483,11 +486,12 @@ return closed(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  loginRequired,TResult Function( String message)?  denied,TResult Function( int status,  String message)?  upgrade,TResult Function()?  loginTimeout,TResult Function( int status,  String message)?  transfer,TResult Function( String message)?  loginResponse,TResult Function( String message)?  metadata,TResult Function( String message)?  invalidUrl,TResult Function( String message)?  transport,TResult Function()?  cancelled,TResult Function()?  closed,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  loginRequired,TResult Function( String message)?  denied,TResult Function( String message)?  invalidCredential,TResult Function( int status,  String message)?  upgrade,TResult Function()?  loginTimeout,TResult Function( int status,  String message)?  transfer,TResult Function( String message)?  loginResponse,TResult Function( String message)?  metadata,TResult Function( String message)?  invalidUrl,TResult Function( String message)?  transport,TResult Function()?  cancelled,TResult Function()?  closed,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case CloudflareBridgeError_LoginRequired() when loginRequired != null:
 return loginRequired();case CloudflareBridgeError_Denied() when denied != null:
-return denied(_that.message);case CloudflareBridgeError_Upgrade() when upgrade != null:
+return denied(_that.message);case CloudflareBridgeError_InvalidCredential() when invalidCredential != null:
+return invalidCredential(_that.message);case CloudflareBridgeError_Upgrade() when upgrade != null:
 return upgrade(_that.status,_that.message);case CloudflareBridgeError_LoginTimeout() when loginTimeout != null:
 return loginTimeout();case CloudflareBridgeError_Transfer() when transfer != null:
 return transfer(_that.status,_that.message);case CloudflareBridgeError_LoginResponse() when loginResponse != null:
@@ -514,11 +518,12 @@ return closed();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  loginRequired,required TResult Function( String message)  denied,required TResult Function( int status,  String message)  upgrade,required TResult Function()  loginTimeout,required TResult Function( int status,  String message)  transfer,required TResult Function( String message)  loginResponse,required TResult Function( String message)  metadata,required TResult Function( String message)  invalidUrl,required TResult Function( String message)  transport,required TResult Function()  cancelled,required TResult Function()  closed,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  loginRequired,required TResult Function( String message)  denied,required TResult Function( String message)  invalidCredential,required TResult Function( int status,  String message)  upgrade,required TResult Function()  loginTimeout,required TResult Function( int status,  String message)  transfer,required TResult Function( String message)  loginResponse,required TResult Function( String message)  metadata,required TResult Function( String message)  invalidUrl,required TResult Function( String message)  transport,required TResult Function()  cancelled,required TResult Function()  closed,}) {final _that = this;
 switch (_that) {
 case CloudflareBridgeError_LoginRequired():
 return loginRequired();case CloudflareBridgeError_Denied():
-return denied(_that.message);case CloudflareBridgeError_Upgrade():
+return denied(_that.message);case CloudflareBridgeError_InvalidCredential():
+return invalidCredential(_that.message);case CloudflareBridgeError_Upgrade():
 return upgrade(_that.status,_that.message);case CloudflareBridgeError_LoginTimeout():
 return loginTimeout();case CloudflareBridgeError_Transfer():
 return transfer(_that.status,_that.message);case CloudflareBridgeError_LoginResponse():
@@ -541,11 +546,12 @@ return closed();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  loginRequired,TResult? Function( String message)?  denied,TResult? Function( int status,  String message)?  upgrade,TResult? Function()?  loginTimeout,TResult? Function( int status,  String message)?  transfer,TResult? Function( String message)?  loginResponse,TResult? Function( String message)?  metadata,TResult? Function( String message)?  invalidUrl,TResult? Function( String message)?  transport,TResult? Function()?  cancelled,TResult? Function()?  closed,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  loginRequired,TResult? Function( String message)?  denied,TResult? Function( String message)?  invalidCredential,TResult? Function( int status,  String message)?  upgrade,TResult? Function()?  loginTimeout,TResult? Function( int status,  String message)?  transfer,TResult? Function( String message)?  loginResponse,TResult? Function( String message)?  metadata,TResult? Function( String message)?  invalidUrl,TResult? Function( String message)?  transport,TResult? Function()?  cancelled,TResult? Function()?  closed,}) {final _that = this;
 switch (_that) {
 case CloudflareBridgeError_LoginRequired() when loginRequired != null:
 return loginRequired();case CloudflareBridgeError_Denied() when denied != null:
-return denied(_that.message);case CloudflareBridgeError_Upgrade() when upgrade != null:
+return denied(_that.message);case CloudflareBridgeError_InvalidCredential() when invalidCredential != null:
+return invalidCredential(_that.message);case CloudflareBridgeError_Upgrade() when upgrade != null:
 return upgrade(_that.status,_that.message);case CloudflareBridgeError_LoginTimeout() when loginTimeout != null:
 return loginTimeout();case CloudflareBridgeError_Transfer() when transfer != null:
 return transfer(_that.status,_that.message);case CloudflareBridgeError_LoginResponse() when loginResponse != null:
@@ -654,6 +660,74 @@ class _$CloudflareBridgeError_DeniedCopyWithImpl<$Res>
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') $Res call({Object? message = null,}) {
   return _then(CloudflareBridgeError_Denied(
+message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class CloudflareBridgeError_InvalidCredential extends CloudflareBridgeError {
+  const CloudflareBridgeError_InvalidCredential({required this.message}): super._();
+  
+
+ final  String message;
+
+/// Create a copy of CloudflareBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$CloudflareBridgeError_InvalidCredentialCopyWith<CloudflareBridgeError_InvalidCredential> get copyWith => _$CloudflareBridgeError_InvalidCredentialCopyWithImpl<CloudflareBridgeError_InvalidCredential>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CloudflareBridgeError_InvalidCredential&&(identical(other.message, message) || other.message == message));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,message);
+}
+
+@override
+String toString() {
+    return 'CloudflareBridgeError.invalidCredential(message: $message)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $CloudflareBridgeError_InvalidCredentialCopyWith<$Res> implements $CloudflareBridgeErrorCopyWith<$Res> {
+  factory $CloudflareBridgeError_InvalidCredentialCopyWith(CloudflareBridgeError_InvalidCredential value, $Res Function(CloudflareBridgeError_InvalidCredential) _then) = _$CloudflareBridgeError_InvalidCredentialCopyWithImpl;
+@useResult
+$Res call({
+ String message
+});
+
+
+
+
+}
+/// @nodoc
+class _$CloudflareBridgeError_InvalidCredentialCopyWithImpl<$Res>
+    implements $CloudflareBridgeError_InvalidCredentialCopyWith<$Res> {
+  _$CloudflareBridgeError_InvalidCredentialCopyWithImpl(this._self, this._then);
+
+  final CloudflareBridgeError_InvalidCredential _self;
+  final $Res Function(CloudflareBridgeError_InvalidCredential) _then;
+
+/// Create a copy of CloudflareBridgeError
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? message = null,}) {
+  return _then(CloudflareBridgeError_InvalidCredential(
 message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
 as String,
   ));

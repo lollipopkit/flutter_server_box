@@ -9,6 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'cloudflare.freezed.dart';
 
+// These functions are ignored because they are not marked as `pub`: `from_stream`, `shared_client`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// Extracts the JWT `exp` claim (Unix epoch seconds) from an Access token
@@ -79,7 +80,7 @@ abstract class CloudflareTunnelSession implements RustOpaqueInterface {
   /// Returns `Ok(None)` on clean EOF or after `close()` has been called.
   Future<Uint8List?> readChunk();
 
-  /// Writes bytes to the tunnel stream.
+  /// Writes bytes to the tunnel stream and flushes outbound WebSocket frames.
   Future<void> write({required List<int> data});
 }
 
@@ -141,9 +142,14 @@ sealed class CloudflareBridgeError
   const factory CloudflareBridgeError.loginRequired() =
       CloudflareBridgeError_LoginRequired;
 
-  /// Access denied the request (HTTP 401/403 or invalid auth header).
+  /// Access denied the request (HTTP 401/403).
   const factory CloudflareBridgeError.denied({required String message}) =
       CloudflareBridgeError_Denied;
+
+  /// A credential holds characters an HTTP header cannot carry; nothing was sent.
+  const factory CloudflareBridgeError.invalidCredential({
+    required String message,
+  }) = CloudflareBridgeError_InvalidCredential;
 
   /// WebSocket upgrade returned an unexpected HTTP status.
   const factory CloudflareBridgeError.upgrade({
@@ -190,21 +196,13 @@ class CloudflareTokens {
   /// Application token (`CF-Access-Token`).
   final String appToken;
 
-  /// Organization-wide session token (empty if omitted).
-  final String orgToken;
-
   /// Unix epoch seconds when `app_token` expires, if parseable from JWT claims.
   final BigInt? expiresAt;
 
-  const CloudflareTokens({
-    required this.appToken,
-    required this.orgToken,
-    this.expiresAt,
-  });
+  const CloudflareTokens({required this.appToken, this.expiresAt});
 
   @override
-  int get hashCode =>
-      appToken.hashCode ^ orgToken.hashCode ^ expiresAt.hashCode;
+  int get hashCode => appToken.hashCode ^ expiresAt.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -212,6 +210,5 @@ class CloudflareTokens {
       other is CloudflareTokens &&
           runtimeType == other.runtimeType &&
           appToken == other.appToken &&
-          orgToken == other.orgToken &&
           expiresAt == other.expiresAt;
 }
