@@ -31,6 +31,7 @@ import 'package:server_box/view/page/server/edit/route_canvas.dart';
 import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/widget/cert_sheet.dart';
+import 'package:server_box/view/widget/cloudflare_node_fields.dart';
 import 'package:server_box/view/widget/route_delete_confirm.dart';
 
 /// Advanced route list editor shown inside `ServerEditPage` when in Advanced
@@ -740,7 +741,7 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             pwd != null &&
             pwd.isNotEmpty &&
             widget.persistedCredIdsWithPwd.contains(cred.id);
-      case rc.ProxyCredential():
+      case rc.ProxyCredential() || rc.CloudflareCredential():
         break;
     }
   }
@@ -833,7 +834,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
                             ? null
                             : merged.nodesById[activeVia];
                         final sshOnlyVia =
-                            viaNode is TailcatNode || viaNode is CommandNode;
+                            viaNode is TailcatNode ||
+                            viaNode is CommandNode ||
+                            viaNode is CloudflareNode;
                         final segments = [
                           const SegmentedTab(
                             value: NodeKind.ssh,
@@ -1302,6 +1305,13 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             selected: false,
             onTap: () => sheetCtx.popSheet(_HopCategory.tailcat),
           ),
+        if (isSsh)
+          SheetChoiceTile(
+            icon: Icons.cloud_outlined,
+            title: l10n.sshRouteCloudflare,
+            selected: false,
+            onTap: () => sheetCtx.popSheet(_HopCategory.cloudflare),
+          ),
         SheetChoiceTile(
           icon: Icons.alt_route,
           title: l10n.sshProxy,
@@ -1348,6 +1358,8 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
         await _pickTailscaleHop(tsAccounts.values.toList(), mergedNodes);
       case _HopCategory.tailcat:
         await _pickTailcatHop(mergedNodes);
+      case _HopCategory.cloudflare:
+        await _pickCloudflareHop(mergedNodes);
       case _HopCategory.proxy:
         await _pickProxyHop(mergedNodes);
       case _HopCategory.command:
@@ -1663,6 +1675,83 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     });
   }
 
+  Future<void> _pickCloudflareHop(Map<String, Node> mergedNodes) async {
+    final existing = _viaNodeId == null ? null : mergedNodes[_viaNodeId];
+    final hostCtrl = TextEditingController(
+      text: existing is CloudflareNode ? (existing.hostname ?? '') : '',
+    );
+    var credentialId = existing is CloudflareNode ? existing.credentialId : null;
+    // A service token synced in without its row: kept unless replaced here.
+    // Read whatever the draft holds, so a token picked earlier and dropped
+    // again still drops the stored pending one.
+    final pendingCred = existing is CloudflareNode
+        ? PendingRefs.nodeCredOf(Stores.node.db, existing.id)
+        : null;
+    var keepPending = pendingCred != null && credentialId == null;
+
+    final result = await context.showSheet<({String? hostname, String? credentialId})>(
+      title: l10n.cloudflareSignInTitle,
+      childBuilder: (sheetCtx) => DisposeWith(
+        notifiers: [hostCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setSheetState) => CloudflareNodeFields(
+            hostCtrl: hostCtrl,
+            credentialId: credentialId,
+            pendingCredentialId: keepPending ? pendingCred : null,
+            fallbackHost: _hostCtrl.text,
+            onCredentialChanged: (id) => setSheetState(() {
+              credentialId = id;
+              keepPending = false;
+            }),
+          ),
+        ),
+      ),
+      actions: [
+        Btn.cancel(),
+        Btn.ok(
+          onTap: () {
+            final cfHost = hostCtrl.text.trim();
+            context.popSheet((
+              hostname: cfHost.isEmpty ? null : cfHost,
+              credentialId: credentialId,
+            ));
+          },
+        ),
+      ],
+    );
+    if (result == null || !mounted) return;
+    // Switching to a browser sign-in drops the pending token with the node
+    // that holds it: saving keeps a pending token on the same node id.
+    final droppedPending =
+        pendingCred != null && !keepPending && result.credentialId == null;
+    final editInPlace =
+        existing is CloudflareNode &&
+        existing.isOwned &&
+        existing.ownerServerId == widget.serverId &&
+        !_isHopUsedByOtherRoute(existing.id, mergedNodes);
+    // A copy cannot carry a token that has not synced in yet.
+    if (keepPending && !editInPlace) {
+      Toast.show(l10n.routeErrPendingRef);
+      return;
+    }
+    final nodeId = editInPlace && !droppedPending
+        ? existing.id
+        : RouteDraftState.newId();
+    final cfNode = CloudflareNode(
+      id: nodeId,
+      ownerServerId: widget.serverId,
+      hostname: result.hostname,
+      credentialId: result.credentialId,
+    );
+    setState(() {
+      _draft = _draft.copyWith(
+        ownedNodes: {..._draft.ownedNodes, nodeId: cfNode},
+      );
+      _viaNodeId = nodeId;
+      _viaEdited = true;
+    });
+  }
+
   bool _isHopUsedByOtherRoute(String hopId, Map<String, Node> mergedNodes) {
     for (var i = 0; i < _draft.routes.length; i++) {
       if (i == widget.routeIndex) continue;
@@ -1687,7 +1776,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
             n is! LocalNode &&
             n is! TailscaleNode &&
             (_destKind == NodeKind.ssh ||
-                (n is! TailcatNode && n is! CommandNode)))
+                (n is! TailcatNode &&
+                    n is! CommandNode &&
+                    n is! CloudflareNode)))
           n,
     ]..sort((a, b) => (a.name ?? '').compareTo(b.name ?? ''));
     if (candidates.isEmpty) {
@@ -1698,7 +1789,9 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
           created is! LocalNode &&
           created is! TailscaleNode &&
           (_destKind == NodeKind.ssh ||
-              (created is! TailcatNode && created is! CommandNode));
+              (created is! TailcatNode &&
+                  created is! CommandNode &&
+                  created is! CloudflareNode));
       if (validHop && mounted) {
         setState(() => _viaNodeId = created.id);
       }
@@ -1884,6 +1977,7 @@ enum _HopCategory {
   throughServer,
   tailscale,
   tailcat,
+  cloudflare,
   proxy,
   command,
   sharedNode,

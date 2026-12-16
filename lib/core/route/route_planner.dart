@@ -177,7 +177,7 @@ final class RoutePlanner {
       }
 
       final pendingCred =
-          current is ProxyNode && current.credentialId == null
+          current.kind.credentialOptional && current.credentialId == null
           ? pendingNodeCreds[current.id]
           : null;
       if (pendingCred != null) {
@@ -276,6 +276,16 @@ final class RoutePlanner {
         errors.add(
           RouteValidationError(
             kind: RouteValidationErrorKind.commandOnlyForSsh,
+            nodeId: current.id,
+            relatedId: hop.id,
+          ),
+        );
+      }
+
+      if (hop is CloudflareNode && current is! SshNode) {
+        errors.add(
+          RouteValidationError(
+            kind: RouteValidationErrorKind.cloudflareOnlyForSsh,
             nodeId: current.id,
             relatedId: hop.id,
           ),
@@ -538,7 +548,7 @@ final class RoutePlanner {
           }
         }
 
-        if (cur is ProxyNode && cur.credentialId == null) {
+        if (cur.kind.credentialOptional && cur.credentialId == null) {
           if (pendingNodeCreds[cur.id] case final pendingCred?) {
             pendingRef ??= pendingCred;
             break;
@@ -567,7 +577,8 @@ final class RoutePlanner {
         }
         if (next is LocalNode ||
             (next is TailcatNode && cur is! SshNode) ||
-            (next is CommandNode && cur is! SshNode)) {
+            (next is CommandNode && cur is! SshNode) ||
+            (next is CloudflareNode && cur is! SshNode)) {
           pendingRef ??= next.id;
           break;
         }
@@ -605,6 +616,7 @@ final class RoutePlanner {
     Map<String, PrivateKeyInfo> privateKeysById = const {},
     Map<String, String> knownHostFingerprints = const {},
     Map<String, String> serverNamesById = const {},
+    String? Function(String host)? cloudflareTokenOf,
   }) {
     final nodes = <String, Node>{};
     final credentials = <String, route.Credential>{};
@@ -614,12 +626,34 @@ final class RoutePlanner {
     final pendingCreds = <String, String>{};
     final hostKeys = <String, String>{};
     final serverNames = <String, String>{};
+    final cloudflareTokens = <String, String>{};
 
-    void visitNode(String nodeId) {
-      if (nodes.containsKey(nodeId) || heldNodeIds.contains(nodeId)) return;
+    void captureCloudflareToken(CloudflareNode cf, String? carriedHost) {
+      if (cloudflareTokenOf == null || cf.credentialId != null) return;
+      final target = cf.effectiveHostname(carriedHost ?? '');
+      if (target.isEmpty) return;
+      final norm = CloudflareNode.normalizeHostname(target);
+      if (norm.isEmpty || cloudflareTokens.containsKey(norm)) return;
+      final token = cloudflareTokenOf(target);
+      if (token != null && token.isNotEmpty) {
+        cloudflareTokens[norm] = token;
+      }
+    }
+
+    void visitNode(String nodeId, {String? carriedHost}) {
+      if (heldNodeIds.contains(nodeId)) return;
+      if (nodes.containsKey(nodeId)) {
+        if (nodes[nodeId] case final CloudflareNode cf) {
+          captureCloudflareToken(cf, carriedHost);
+        }
+        return;
+      }
       final node = nodesById[nodeId];
       if (node == null) return;
       nodes[nodeId] = node;
+      if (node is CloudflareNode) {
+        captureCloudflareToken(node, carriedHost);
+      }
       if (node.ownerServerId case final oid?) {
         if (serverNamesById[oid] case final name?) serverNames[oid] = name;
       }
@@ -644,7 +678,7 @@ final class RoutePlanner {
       if (pendingNodeVias[nodeId] case final pendingTarget?) {
         pendingVias[nodeId] = pendingTarget;
       }
-      if (node is ProxyNode && node.credentialId == null) {
+      if (node.kind.credentialOptional && node.credentialId == null) {
         if (pendingNodeCreds[nodeId] case final pendingCred?) {
           pendingCreds[nodeId] = pendingCred;
         }
@@ -659,7 +693,10 @@ final class RoutePlanner {
         }
       }
       if (node.via case final viaId?) {
-        visitNode(viaId);
+        visitNode(
+          viaId,
+          carriedHost: node is SshNode ? node.host : carriedHost,
+        );
       }
     }
 
@@ -681,6 +718,7 @@ final class RoutePlanner {
       pendingNodeVias: Map.unmodifiable(pendingVias),
       pendingNodeCreds: Map.unmodifiable(pendingCreds),
       serverNames: Map.unmodifiable(serverNames),
+      cloudflareTokens: Map.unmodifiable(cloudflareTokens),
     );
   }
 
@@ -692,7 +730,11 @@ final class RoutePlanner {
     SshNode(:final host) => host,
     MonitorNode(:final url) => url.host,
     ProxyNode(:final host) => host,
-    TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => null,
+    TailscaleNode() ||
+    TailcatNode() ||
+    CommandNode() ||
+    CloudflareNode() ||
+    LocalNode() => null,
   };
 
   static bool _matchesPeer(String rawHost, Set<String> peers) {

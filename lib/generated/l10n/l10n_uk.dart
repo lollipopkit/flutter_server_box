@@ -7783,6 +7783,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get shareOmittedTailscale => 'Прив’язка до мережі Tailscale.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Сервісний токен Cloudflare, бо він ще не синхронізований із цим пристроєм.';
+
+  @override
   String get settingsCredentials => 'Облікові дані';
 
   @override
@@ -8489,4 +8493,80 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Торкніться полів нижче, щоб додати';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Перевизначити ім\'я хоста';
+
+  @override
+  String get cloudflareAuthBrowser => 'Вхід у браузері';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Сервісний токен';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Client Secret';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Потрібні обидва: Client ID і Client Secret';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Відкрити браузер';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Не вдалося відкрити браузер';
+
+  @override
+  String get cloudflareWaitingLogin => 'Очікування входу...';
+
+  @override
+  String get cloudflareSignedIn => 'Вхід виконано';
+
+  @override
+  String get cloudflareNotSignedIn => 'Не виконано вхід';
+
+  @override
+  String get cloudflareSignInRequired => 'Потрібен вхід у Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access відхилив запит';
+
+  @override
+  String get cloudflareSignOut => 'Вийти';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'На цьому хості немає політики Cloudflare Access';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Час входу в Cloudflare Access вичерпано';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Не вдалося перевірити застосунок Cloudflare Access';
+
+  @override
+  String get cloudflareInvalidHost => 'Недійсне ім\'я хоста Cloudflare Tunnel';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Недійсний сервісний токен Cloudflare';
+
+  @override
+  String get cloudflareTunnelFailed =>
+      'Не вдалося підключитися до Cloudflare Tunnel';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access підтримує лише SSH.';
 }

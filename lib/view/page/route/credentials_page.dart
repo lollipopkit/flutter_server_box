@@ -22,15 +22,17 @@ String credentialKindLabel(rc.CredentialKind kind) => switch (kind) {
   rc.CredentialKind.ssh => 'SSH',
   rc.CredentialKind.monitor => l10n.monitorAgent,
   rc.CredentialKind.proxy => l10n.sshProxy,
+  rc.CredentialKind.cloudflare => 'Cloudflare',
 };
 
 IconData credentialKindIcon(rc.CredentialKind kind) => switch (kind) {
   rc.CredentialKind.ssh => Icons.terminal,
   rc.CredentialKind.monitor => Icons.monitor_heart_outlined,
   rc.CredentialKind.proxy => Icons.alt_route,
+  rc.CredentialKind.cloudflare => Icons.cloud_outlined,
 };
 
-/// Settings page listing all shared SSH, Monitor, and Proxy credentials
+/// Settings page listing all shared SSH, Monitor, Proxy, and Cloudflare credentials
 /// (#2107 Credentials & Network).
 class SharedCredentialsPage extends ConsumerStatefulWidget {
   const SharedCredentialsPage({super.key});
@@ -211,15 +213,17 @@ class _SharedCredentialsPageState extends ConsumerState<SharedCredentialsPage> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          child: SegmentedTabs<rc.CredentialKind?>(
-            expand: true,
-            selected: _kindFilter,
-            onSelected: (v) => setState(() => _kindFilter = v),
-            segments: [
-              SegmentedTab(value: null, label: libL10n.all),
-              for (final kind in rc.CredentialKind.values)
-                SegmentedTab(value: kind, label: credentialKindLabel(kind)),
-            ],
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedTabs<rc.CredentialKind?>(
+              selected: _kindFilter,
+              onSelected: (v) => setState(() => _kindFilter = v),
+              segments: [
+                SegmentedTab(value: null, label: libL10n.all),
+                for (final kind in rc.CredentialKind.values)
+                  SegmentedTab(value: kind, label: credentialKindLabel(kind)),
+              ],
+            ),
           ),
         ),
         Divider(
@@ -311,7 +315,8 @@ final class SharedCredentialEditArgs {
   final VoidCallback? onDeleted;
 }
 
-/// Creates or edits one shared [rc.Credential] (SSH, Monitor, or Proxy).
+/// Creates or edits one shared [rc.Credential] (SSH, Monitor, Proxy, or
+/// Cloudflare service token).
 class SharedCredentialEditPage extends ConsumerStatefulWidget {
   const SharedCredentialEditPage({super.key, this.args});
 
@@ -360,6 +365,9 @@ class _SharedCredentialEditPageState
         case rc.ProxyCredential(:final user, :final pwd):
           _userCtrl.text = user ?? '';
           _pwdCtrl.text = pwd ?? '';
+        case rc.CloudflareCredential(:final clientId, :final clientSecret):
+          _userCtrl.text = clientId;
+          _pwdCtrl.text = clientSecret;
       }
     } else if (_kind == rc.CredentialKind.ssh) {
       _userCtrl.text = 'root';
@@ -427,17 +435,22 @@ class _SharedCredentialEditPageState
                 icon: Icons.label_outline,
                 autoFocus: existing == null && !_embedded,
               ),
-              if (_kind == rc.CredentialKind.ssh ||
-                  _kind == rc.CredentialKind.proxy)
+              if (_kind != rc.CredentialKind.monitor)
                 Input(
                   controller: _userCtrl,
-                  label: libL10n.user,
-                  icon: Icons.person_outline,
+                  label: _kind == rc.CredentialKind.cloudflare
+                      ? l10n.cloudflareServiceTokenId
+                      : libL10n.user,
+                  icon: _kind == rc.CredentialKind.cloudflare
+                      ? Icons.badge_outlined
+                      : Icons.person_outline,
                   hint: _kind == rc.CredentialKind.ssh ? 'root' : null,
                 ),
               Input(
                 controller: _pwdCtrl,
-                label: libL10n.pwd,
+                label: _kind == rc.CredentialKind.cloudflare
+                    ? l10n.cloudflareServiceTokenSecret
+                    : libL10n.pwd,
                 icon: Icons.lock_outline,
                 obscureText: true,
                 onReveal: _hasStoredSecret ? AppAuth.confirm : null,
@@ -528,6 +541,7 @@ class _SharedCredentialEditPageState
     rc.SshCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
     rc.MonitorCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
     rc.ProxyCredential(:final pwd) => pwd != null && pwd.isNotEmpty,
+    rc.CloudflareCredential() => true,
     null => false,
   };
 
@@ -647,6 +661,19 @@ class _SharedCredentialEditPageState
           user: resolvedUser,
           pwd: pwd,
         );
+      case rc.CredentialKind.cloudflare:
+        final clientId = _userCtrl.text.trim();
+        final clientSecret = _pwdCtrl.text.trim();
+        if (clientId.isEmpty || clientSecret.isEmpty) {
+          Toast.show(l10n.cloudflareServiceTokenIncomplete);
+          return;
+        }
+        built = rc.CloudflareCredential(
+          id: id,
+          name: name,
+          clientId: clientId,
+          clientSecret: clientSecret,
+        );
     }
 
     if (_existing != null) {
@@ -704,5 +731,100 @@ class _SharedCredentialEditPageState
           n.type == ProxyType.socks5,
     );
     return !usedBySocks5 || SshProxy.isValidSocks5Auth(user, pwd);
+  }
+}
+
+/// Picks or creates the shared [rc.Credential] of [kind] a node uses.
+class SharedCredentialTile extends StatelessWidget {
+  const SharedCredentialTile({
+    super.key,
+    required this.kind,
+    required this.credentials,
+    required this.selectedId,
+    required this.onChanged,
+    this.required = false,
+    this.pendingId,
+    this.navTarget,
+  });
+
+  final rc.CredentialKind kind;
+
+  /// The shared credentials of [kind] to pick from. [selectedId] may name
+  /// another (one owned by a server, as a share installs it).
+  final List<rc.Credential> credentials;
+  final String? selectedId;
+  final ValueChanged<String?> onChanged;
+  final bool required;
+
+  /// A credential synced in without its row yet.
+  final String? pendingId;
+
+  /// Where the editor opens; [NavTarget.root] from inside a sheet.
+  final NavTarget? navTarget;
+
+  rc.Credential? get _current {
+    final id = selectedId;
+    if (id == null) return null;
+    final c = credentials.firstWhereOrNull((c) => c.id == id) ??
+        Stores.credential.fetchOne(id);
+    return c?.kind == kind ? c : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _current;
+    final subtitle = current != null
+        ? current.displayName
+        : pendingId != null
+        ? '?$pendingId'
+        : (required ? libL10n.empty : libL10n.none);
+    return ListTile(
+      leading: const Icon(Icons.key_outlined),
+      title: Text(l10n.settingsCredentials),
+      subtitle: Text(subtitle, style: current == null ? UIs.text12Grey : null),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Btn.icon(
+            icon: const Icon(Icons.add),
+            text: libL10n.add,
+            onTap: () => _create(context),
+          ),
+          const Icon(Icons.keyboard_arrow_right),
+        ],
+      ),
+      onTap: () => choose(context),
+    ).cardx;
+  }
+
+  /// Opens the pick sheet, or the editor when there is nothing to pick.
+  Future<void> choose(BuildContext context) async {
+    final current = _current;
+    final items = [
+      ?current,
+      for (final c in credentials)
+        if (c.id != current?.id) c,
+    ];
+    if (items.isEmpty) return _create(context);
+    final picked = await context.showPickSheet<rc.Credential>(
+      title: l10n.sharedCredentials,
+      items: items,
+      display: (c) => c.displayName,
+      initial: current == null ? const [] : [current],
+      multi: false,
+      clearable: !required,
+    );
+    if (picked == null || !context.mounted) return;
+    onChanged(picked.firstOrNull?.id);
+  }
+
+  Future<void> _create(BuildContext context) async {
+    final created = await SharedCredentialEditPage.route.go(
+      context,
+      args: SharedCredentialEditArgs(initialKind: kind, lockKind: true),
+      target: navTarget,
+    );
+    if (created == null || created.kind != kind || !context.mounted) return;
+    onChanged(created.id);
   }
 }

@@ -173,7 +173,8 @@ class Servers extends Table with SyncMeta {
   ];
 }
 
-/// Shared and server-owned credentials (`ssh` | `monitor` | `proxy`).
+/// Shared and server-owned credentials (`ssh` | `monitor` | `proxy` |
+/// `cloudflare`).
 ///
 /// One table with `UNIQUE (id, kind)` so `node`'s composite foreign key
 /// `(credential_id, credential_kind)` enforces kind matching in SQLite.
@@ -202,11 +203,12 @@ class Credentials extends Table with SyncMeta {
   @override
   List<String> get customConstraints => [
     'UNIQUE (id, kind)',
-    "CHECK (kind IN ('ssh', 'monitor', 'proxy'))",
+    "CHECK (kind IN ('ssh', 'monitor', 'proxy', 'cloudflare'))",
     'CHECK ((name IS NULL AND owner_server_id IS NOT NULL) OR (name IS NOT NULL AND owner_server_id IS NULL))',
     "CHECK (kind != 'ssh' OR user IS NOT NULL)",
     "CHECK (kind != 'monitor' OR (user IS NULL AND identity_agent IS NULL AND forward_agent = 0))",
     "CHECK (kind != 'proxy' OR (identity_agent IS NULL AND forward_agent = 0))",
+    "CHECK (kind != 'cloudflare' OR (user IS NOT NULL AND pwd IS NOT NULL AND identity_agent IS NULL AND forward_agent = 0))",
   ];
 }
 
@@ -247,7 +249,7 @@ class CredentialIdentityFiles extends Table {
 }
 
 /// Shared and server-owned network topology nodes (`ssh` | `monitor` | `proxy`
-/// | `tailscale` | `tailcat` | `command` | `local`).
+/// | `tailscale` | `tailcat` | `command` | `cloudflare` | `local`).
 ///
 /// Foreign keys to `node(id)`, `credential(id, kind)`, and
 /// `tailscale_account(id)` are `ON DELETE NO ACTION DEFERRABLE INITIALLY
@@ -288,6 +290,7 @@ class Nodes extends Table with SyncMeta {
   TextColumn get tailcatDerpMapUrl => text().nullable()();
   TextColumn get command => text().nullable()();
   TextColumn get alias => text().nullable()();
+  TextColumn get cfHostname => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -297,17 +300,18 @@ class Nodes extends Table with SyncMeta {
     'FOREIGN KEY (via) REFERENCES node (id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED',
     'FOREIGN KEY (credential_id, credential_kind) REFERENCES credential (id, kind) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED',
     'FOREIGN KEY (account_id) REFERENCES tailscale_account (id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED',
-    "CHECK (kind IN ('ssh', 'monitor', 'proxy', 'tailscale', 'tailcat', 'command', 'local'))",
+    "CHECK (kind IN ('ssh', 'monitor', 'proxy', 'tailscale', 'tailcat', 'command', 'cloudflare', 'local'))",
     'CHECK ((name IS NULL AND owner_server_id IS NOT NULL) OR (name IS NOT NULL AND owner_server_id IS NULL))',
     'CHECK (port IS NULL OR port BETWEEN 1 AND 65535)',
     "CHECK (proxy_type IS NULL OR proxy_type IN ('socks5', 'http'))",
-    "CHECK (kind != 'ssh' OR (host IS NOT NULL AND port BETWEEN 1 AND 65535 AND credential_id IS NOT NULL AND credential_kind = 'ssh' AND account_id IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))",
-    "CHECK (kind != 'monitor' OR (url IS NOT NULL AND credential_id IS NOT NULL AND credential_kind = 'monitor' AND account_id IS NULL AND host IS NULL AND port IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))",
-    "CHECK (kind != 'proxy' OR (proxy_type IN ('socks5', 'http') AND host IS NOT NULL AND port BETWEEN 1 AND 65535 AND ((credential_id IS NULL AND credential_kind IS NULL) OR (credential_id IS NOT NULL AND credential_kind = 'proxy')) AND account_id IS NULL AND url IS NULL AND tailcat_address IS NULL AND command IS NULL))",
-    "CHECK (kind != 'tailscale' OR (account_id IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))",
-    "CHECK (kind != 'tailcat' OR (tailcat_address IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND command IS NULL))",
-    "CHECK (kind != 'command' OR (command IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL))",
-    "CHECK (kind != 'local' OR (via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))",
+    "CHECK (kind != 'ssh' OR (host IS NOT NULL AND port BETWEEN 1 AND 65535 AND credential_id IS NOT NULL AND credential_kind = 'ssh' AND account_id IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL))",
+    "CHECK (kind != 'monitor' OR (url IS NOT NULL AND credential_id IS NOT NULL AND credential_kind = 'monitor' AND account_id IS NULL AND host IS NULL AND port IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL))",
+    "CHECK (kind != 'proxy' OR (proxy_type IN ('socks5', 'http') AND host IS NOT NULL AND port BETWEEN 1 AND 65535 AND ((credential_id IS NULL AND credential_kind IS NULL) OR (credential_id IS NOT NULL AND credential_kind = 'proxy')) AND account_id IS NULL AND url IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL))",
+    "CHECK (kind != 'tailscale' OR (account_id IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL))",
+    "CHECK (kind != 'tailcat' OR (tailcat_address IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND command IS NULL AND cf_hostname IS NULL))",
+    "CHECK (kind != 'command' OR (command IS NOT NULL AND via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND cf_hostname IS NULL))",
+    "CHECK (kind != 'cloudflare' OR (via IS NULL AND ((credential_id IS NULL AND credential_kind IS NULL) OR (credential_id IS NOT NULL AND credential_kind = 'cloudflare')) AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL))",
+    "CHECK (kind != 'local' OR (via IS NULL AND credential_id IS NULL AND credential_kind IS NULL AND account_id IS NULL AND host IS NULL AND port IS NULL AND url IS NULL AND proxy_type IS NULL AND tailcat_address IS NULL AND command IS NULL AND cf_hostname IS NULL))",
   ];
 }
 

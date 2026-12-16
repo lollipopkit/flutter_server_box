@@ -150,6 +150,13 @@ class CredentialStore extends EntityStore<Credential> {
         user: row['user'] as String?,
         pwd: row['pwd'] as String?,
       ),
+      CredentialKind.cloudflare => CloudflareCredential(
+        id: id,
+        name: name,
+        ownerServerId: ownerServerId,
+        clientId: row['user'] as String,
+        clientSecret: row['pwd'] as String,
+      ),
       null => throw StateError('Unknown credential kind: ${row['kind']}'),
     };
   }
@@ -178,6 +185,12 @@ class CredentialStore extends EntityStore<Credential> {
       case ProxyCredential():
         user = item.user;
         pwd = item.pwd;
+        identityAgent = null;
+        forwardAgent = false;
+        identityFiles = const [];
+      case CloudflareCredential():
+        user = item.clientId;
+        pwd = item.clientSecret;
         identityAgent = null;
         forwardAgent = false;
         identityFiles = const [];

@@ -48,6 +48,7 @@ import 'package:server_box/data/store/migrations/m050_tailscale_account.dart';
 import 'package:server_box/data/store/migrations/m051_ssh_tailcat.dart';
 import 'package:server_box/data/store/migrations/m052_server_routes.dart';
 import 'package:server_box/data/store/migrations/m053_node_alias.dart';
+import 'package:server_box/data/store/migrations/m054_cloudflare_node.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Every migration, ordered, in the one place that names them.
@@ -118,6 +119,7 @@ const kSchemaMigrations = <SchemaMigration>[
   SshTailcatMigration(),
   ServerRoutesMigration(),
   NodeAliasMigration(),
+  CloudflareNodeMigration(),
 ];
 
 /// The steps a restore runs on the settings it brought back, in schema order.

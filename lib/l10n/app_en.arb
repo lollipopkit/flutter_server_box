@@ -9698,6 +9698,7 @@
   "tailcatScanQr": "Scan Tailcat QR",
   "shareOmittedMissingProxy": "The SSH proxy, because it is not in this device’s proxy store.",
   "shareOmittedTailscale": "The Tailscale network binding.",
+  "shareOmittedCloudflareToken": "The Cloudflare service token, because it has not synced to this device yet.",
   "settingsCredentials": "Credentials",
   "tray": "Tray",
   "mosh": "Mosh",
@@ -10205,5 +10206,28 @@
   "termTitleEmptyTrack": "Tap fields below to add",
   "@termTitleEmptyTrack": {
     "description": "Placeholder shown when no visual title blocks are selected."
-  }
+  },
+  "sshRouteCloudflare": "Cloudflare",
+  "cloudflareHostname": "Hostname override",
+  "cloudflareAuthBrowser": "Browser sign-in",
+  "cloudflareAuthServiceToken": "Service token",
+  "cloudflareServiceTokenId": "Client ID",
+  "cloudflareServiceTokenSecret": "Client Secret",
+  "cloudflareServiceTokenIncomplete": "Both Client ID and Client Secret are required",
+  "cloudflareSignInTitle": "Cloudflare Access",
+  "cloudflareOpenBrowser": "Open browser",
+  "cloudflareBrowserNotOpened": "The browser did not open",
+  "cloudflareWaitingLogin": "Waiting for sign-in...",
+  "cloudflareSignedIn": "Signed in",
+  "cloudflareNotSignedIn": "Not signed in",
+  "cloudflareSignInRequired": "Cloudflare Access sign-in required",
+  "cloudflareAccessDenied": "Cloudflare Access denied the request",
+  "cloudflareSignOut": "Sign out",
+  "cloudflareNoPolicy": "No Cloudflare Access policy on this host",
+  "cloudflareLoginTimeout": "Cloudflare Access sign-in timed out",
+  "cloudflareMetadataInvalid": "Cloudflare Access application could not be verified",
+  "cloudflareInvalidHost": "Invalid Cloudflare Tunnel hostname",
+  "cloudflareInvalidCredential": "Invalid Cloudflare service token",
+  "cloudflareTunnelFailed": "Cloudflare Tunnel connection failed",
+  "routeErrCloudflareOnlySsh": "Cloudflare Access can only carry SSH."
 }

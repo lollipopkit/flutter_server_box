@@ -13,12 +13,13 @@ enum NodeKind {
   tailscale,
   tailcat,
   command,
+  cloudflare,
   local;
 
   /// Whether nodes of this kind can appear as a destination in `Spi.routes`.
   bool get isDestination => switch (this) {
     ssh || monitor || local => true,
-    proxy || tailscale || tailcat || command => false,
+    proxy || tailscale || tailcat || command || cloudflare => false,
   };
 
   /// Whether nodes of this kind can appear as another node's `via` hop.
@@ -27,7 +28,7 @@ enum NodeKind {
   /// Whether nodes of this kind originate on this device and therefore cannot
   /// carry a `via` hop of their own.
   bool get isDeviceLocalHop => switch (this) {
-    tailscale || tailcat || command => true,
+    tailscale || tailcat || command || cloudflare => true,
     ssh || monitor || proxy || local => false,
   };
 
@@ -36,8 +37,14 @@ enum NodeKind {
     ssh => CredentialKind.ssh,
     monitor => CredentialKind.monitor,
     proxy => CredentialKind.proxy,
+    cloudflare => CredentialKind.cloudflare,
     tailscale || tailcat || command || local => null,
   };
+
+  /// Whether a node of this kind may carry no credential at all: its
+  /// `credential_id` is then written after the credential row, and a missing
+  /// one waits in `PendingRefs`.
+  bool get credentialOptional => this == proxy || this == cloudflare;
 
   static NodeKind? tryFromName(Object? raw) {
     if (raw is! String) return null;
@@ -145,6 +152,7 @@ sealed class Node {
       NodeKind.tailscale => TailscaleNode.fromJson(json),
       NodeKind.tailcat => TailcatNode.fromJson(json),
       NodeKind.command => CommandNode.fromJson(json),
+      NodeKind.cloudflare => CloudflareNode.fromJson(json),
       NodeKind.local => LocalNode.fromJson(json),
     };
   }
@@ -944,6 +952,135 @@ final class CommandNode extends Node {
 
   @override
   String toString() => 'CommandNode($id)';
+}
+
+/// Native Cloudflare Access / Tunnel hop on this device (`sbm_cloudflare`, #2130).
+///
+/// [hostname] optionally overrides the carried SSH node's host when connecting
+/// to Cloudflare's edge. [credentialId] names a [CloudflareCredential] (service
+/// token); without one, browser-acquired device-local Access tokens (or
+/// unauthenticated tunnel access) are used.
+final class CloudflareNode extends Node {
+  const CloudflareNode({
+    required super.id,
+    super.name,
+    super.ownerServerId,
+    this.hostname,
+    this.credentialId,
+  });
+
+  final String? hostname;
+
+  /// A [CloudflareCredential] (service token); null signs in in a browser.
+  @override
+  final String? credentialId;
+
+  static const displayHost = 'cloudflare';
+
+  /// The ProxyCommand Cloudflare discovery saved before this node kind
+  /// existed: such a `CommandNode` reaches the same tunnel.
+  /// TODO: remove once discovery no longer meets servers saved this way.
+  static const legacyProxyCommand = 'cloudflared access ssh --hostname %h';
+
+  /// Normalizes a hostname or URL to a lowercase bare host without port or
+  /// trailing dot.
+  static String normalizeHostname(String raw) {
+    var text = raw.trim().toLowerCase();
+    if (text.isEmpty) return '';
+    if (text.contains('://')) {
+      final parsed = Uri.tryParse(text);
+      if (parsed != null && parsed.host.isNotEmpty) {
+        text = parsed.host.toLowerCase();
+      }
+    } else {
+      final slash = text.indexOf('/');
+      if (slash >= 0) text = text.substring(0, slash);
+      if (!text.startsWith('[')) {
+        final colon = text.indexOf(':');
+        if (colon >= 0) text = text.substring(0, colon);
+      }
+    }
+    while (text.endsWith('.')) {
+      text = text.substring(0, text.length - 1);
+    }
+    return text;
+  }
+
+  /// Resolves the target Cloudflare Tunnel hostname for a carried [fallbackHost].
+  String effectiveHostname(String fallbackHost) {
+    final override = hostname?.trim();
+    if (override != null && override.isNotEmpty) return override;
+    return fallbackHost.trim();
+  }
+
+  @override
+  NodeKind get kind => NodeKind.cloudflare;
+
+  @override
+  String derivedLabel({
+    String? sshUser,
+    String? tailscaleAccountName,
+  }) {
+    final h = hostname?.trim();
+    return (h != null && h.isNotEmpty) ? h : displayHost;
+  }
+
+  CloudflareNode copyWith({
+    String? id,
+    String? Function()? name,
+    String? Function()? ownerServerId,
+    String? Function()? hostname,
+    String? Function()? credentialId,
+  }) => CloudflareNode(
+    id: id ?? this.id,
+    name: name != null ? name() : this.name,
+    ownerServerId: ownerServerId != null ? ownerServerId() : this.ownerServerId,
+    hostname: hostname != null ? hostname() : this.hostname,
+    credentialId: credentialId != null ? credentialId() : this.credentialId,
+  );
+
+  @override
+  CloudflareNode withOwnership({
+    required String? name,
+    required String? ownerServerId,
+  }) => copyWith(name: () => name, ownerServerId: () => ownerServerId);
+
+  @override
+  CloudflareNode withId(String id) => copyWith(id: id);
+
+  factory CloudflareNode.fromJson(Map<String, dynamic> json) => CloudflareNode(
+    id: json['id'] as String,
+    name: json['name'] as String?,
+    ownerServerId: json['ownerServerId'] as String?,
+    hostname: json['hostname'] as String?,
+    credentialId: json['credentialId'] as String?,
+  );
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'kind': kind.name,
+    if (name != null) 'name': name,
+    if (ownerServerId != null) 'ownerServerId': ownerServerId,
+    if (hostname != null && hostname!.isNotEmpty) 'hostname': hostname,
+    if (credentialId != null) 'credentialId': credentialId,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is CloudflareNode &&
+      other.id == id &&
+      other.name == name &&
+      other.ownerServerId == ownerServerId &&
+      other.hostname == hostname &&
+      other.credentialId == credentialId;
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, ownerServerId, hostname, credentialId);
+
+  @override
+  String toString() => 'CloudflareNode($id)';
 }
 
 /// Destination representing the local device itself.

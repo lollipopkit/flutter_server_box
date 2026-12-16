@@ -47,7 +47,7 @@ class NodeStore extends EntityStore<Node> {
         'n.host, n.port, n.legacy_algorithms, n.control_path, '
         'n.url, n.cert_sha256, n.allow_insecure, '
         'n.proxy_type, n.tailcat_address, n.tailcat_derp_map_url, n.command, '
-        'n.alias '
+        'n.alias, n.cf_hostname '
         'FROM node n '
         'LEFT JOIN server s ON s.id = n.owner_server_id '
         'WHERE n.held = 0 '
@@ -67,7 +67,8 @@ class NodeStore extends EntityStore<Node> {
       'SELECT n.id, n.kind, n.name, n.owner_server_id, n.via, n.credential_id, '
       'n.account_id, n.host, n.port, n.legacy_algorithms, n.control_path, '
       'n.url, n.cert_sha256, n.allow_insecure, n.proxy_type, '
-      'n.tailcat_address, n.tailcat_derp_map_url, n.command, n.alias '
+      'n.tailcat_address, n.tailcat_derp_map_url, n.command, n.alias, '
+      'n.cf_hostname '
       'FROM node n '
       'LEFT JOIN server s ON s.id = n.owner_server_id '
       'WHERE n.id IN ($placeholders) AND n.held = 0 '
@@ -146,6 +147,13 @@ class NodeStore extends EntityStore<Node> {
         ownerServerId: ownerServerId,
         command: row['command'] as String,
       ),
+      NodeKind.cloudflare => CloudflareNode(
+        id: id,
+        name: name,
+        ownerServerId: ownerServerId,
+        hostname: row['cf_hostname'] as String?,
+        credentialId: row['credential_id'] as String?,
+      ),
       NodeKind.local => LocalNode(
         id: id,
         name: name,
@@ -169,6 +177,7 @@ class NodeStore extends EntityStore<Node> {
     String? tailcatAddress;
     String? tailcatDerpMapUrl;
     String? command;
+    String? cfHostname;
 
     switch (item) {
       case SshNode():
@@ -192,6 +201,11 @@ class NodeStore extends EntityStore<Node> {
         tailcatDerpMapUrl = item.derpMapUrl;
       case CommandNode():
         command = item.command;
+      case CloudflareNode():
+        final trimmedHost = item.hostname?.trim();
+        cfHostname = (trimmedHost != null && trimmedHost.isNotEmpty)
+            ? trimmedHost
+            : null;
       case LocalNode():
         break;
     }
@@ -212,7 +226,7 @@ class NodeStore extends EntityStore<Node> {
     // in strict/single-row puts) so batch sync writes never fail on forward
     // references. `credential_id` and `account_id` are required by SQLite
     // per-kind CHECKs for ssh/monitor/tailscale, so they are written directly;
-    // for ProxyNode's optional credential_id, [writeLinks] handles deferred
+    // for an optional credential_id (proxy, cloudflare), [writeLinks] handles deferred
     // resolution in non-strict mode.
     upsert(
       const [
@@ -237,6 +251,7 @@ class NodeStore extends EntityStore<Node> {
         'tailcat_derp_map_url',
         'command',
         'alias',
+        'cf_hostname',
       ],
       [
         item.id,
@@ -246,8 +261,8 @@ class NodeStore extends EntityStore<Node> {
         0,
         // Defer `via` to [writeLinks] so out-of-order batch writes succeed.
         null,
-        item is ProxyNode ? null : item.credentialId,
-        item is ProxyNode ? null : item.credentialKind?.name,
+        item.kind.credentialOptional ? null : item.credentialId,
+        item.kind.credentialOptional ? null : item.credentialKind?.name,
         item.accountId,
         host,
         port,
@@ -261,6 +276,7 @@ class NodeStore extends EntityStore<Node> {
         tailcatDerpMapUrl,
         command,
         alias,
+        cfHostname,
       ],
     );
     if (prevMonitorUrl != null &&
@@ -279,7 +295,7 @@ class NodeStore extends EntityStore<Node> {
   }
 
   /// Updates [item] in one transaction while preserving any unresolved pending
-  /// `via` or optional proxy `credential` reference in `sync_state` when the
+  /// `via` or optional `credential` reference in `sync_state` when the
   /// corresponding field on [item] is null (#2107).
   ///
   /// Maps unique-name constraint failures to [DuplicateNameException] just like
@@ -338,7 +354,8 @@ class NodeStore extends EntityStore<Node> {
       }
     }
 
-    if (item is ProxyNode) {
+    if (item.kind.credentialOptional) {
+      final credKind = item.kind.credentialKind!.name;
       final credId = item.credentialId;
       if (credId != null && credId.isNotEmpty) {
         final credExists = db.select(
@@ -346,12 +363,12 @@ class NodeStore extends EntityStore<Node> {
           'LEFT JOIN server s ON s.id = c.owner_server_id '
           'WHERE c.id = ? AND c.kind = ? AND c.held = 0 '
           '  AND (s.id IS NULL OR s.held = 0);',
-          [credId, CredentialKind.proxy.name],
+          [credId, credKind],
         ).isNotEmpty;
         if (credExists || strict) {
           db.execute(
             'UPDATE node SET credential_id = ?, credential_kind = ? WHERE id = ?;',
-            [credId, CredentialKind.proxy.name, item.id],
+            [credId, credKind, item.id],
           );
           PendingRefs.clearNodeCred(db, item.id);
         } else {
@@ -683,7 +700,7 @@ class NodeStore extends EntityStore<Node> {
         }
         // Promote upstream `via` first so the graph never momentarily has a
         // shared node pointing at an owned one. Refuse to promote while any
-        // pending `via` or optional proxy `credential` link is unresolved so
+        // pending `via` or optional `credential` link is unresolved so
         // `writeLinks(strict: true)` cannot silently clear it.
         if (node.via case final viaId?) {
           promoteNode(viaId);
@@ -844,7 +861,7 @@ class NodeStore extends EntityStore<Node> {
       final pendingVia = PendingRefs.nodeViaOf(db, item.id);
       if (pendingVia != null) json['via'] = pendingVia;
     }
-    if (item is ProxyNode && json['credentialId'] == null) {
+    if (item.kind.credentialOptional && json['credentialId'] == null) {
       final pendingCred = PendingRefs.nodeCredOf(db, item.id);
       if (pendingCred != null) json['credentialId'] = pendingCred;
     }

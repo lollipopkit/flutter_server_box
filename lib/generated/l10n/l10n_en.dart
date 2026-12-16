@@ -7731,6 +7731,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareOmittedTailscale => 'The Tailscale network binding.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'The Cloudflare service token, because it has not synced to this device yet.';
+
+  @override
   String get settingsCredentials => 'Credentials';
 
   @override
@@ -8431,4 +8435,76 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Tap fields below to add';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Hostname override';
+
+  @override
+  String get cloudflareAuthBrowser => 'Browser sign-in';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Service token';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Client Secret';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Both Client ID and Client Secret are required';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Open browser';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'The browser did not open';
+
+  @override
+  String get cloudflareWaitingLogin => 'Waiting for sign-in...';
+
+  @override
+  String get cloudflareSignedIn => 'Signed in';
+
+  @override
+  String get cloudflareNotSignedIn => 'Not signed in';
+
+  @override
+  String get cloudflareSignInRequired => 'Cloudflare Access sign-in required';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access denied the request';
+
+  @override
+  String get cloudflareSignOut => 'Sign out';
+
+  @override
+  String get cloudflareNoPolicy => 'No Cloudflare Access policy on this host';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare Access sign-in timed out';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access application could not be verified';
+
+  @override
+  String get cloudflareInvalidHost => 'Invalid Cloudflare Tunnel hostname';
+
+  @override
+  String get cloudflareInvalidCredential => 'Invalid Cloudflare service token';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel connection failed';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access can only carry SSH.';
 }

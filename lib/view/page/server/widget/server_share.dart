@@ -446,6 +446,8 @@ abstract final class ServerShareUi {
     ServerShareOmission.missingKey => l10n.shareOmittedMissingKey,
     ServerShareOmission.missingProxy => l10n.shareOmittedMissingProxy,
     ServerShareOmission.tailscale => l10n.shareOmittedTailscale,
+    ServerShareOmission.missingCloudflareToken =>
+      l10n.shareOmittedCloudflareToken,
   };
 
   /// Each failure gets its own sentence, because each has a different fix.

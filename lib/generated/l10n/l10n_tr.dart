@@ -7717,6 +7717,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale ağ bağlantısı.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Cloudflare hizmet belirteci, çünkü henüz bu cihaza eşitlenmedi.';
+
+  @override
   String get settingsCredentials => 'Kimlik Bilgileri';
 
   @override
@@ -8423,4 +8427,80 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Eklemek için aşağıdaki alanlara dokunun';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Ana bilgisayar adını geçersiz kıl';
+
+  @override
+  String get cloudflareAuthBrowser => 'Tarayıcı oturumu';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Hizmet belirteci';
+
+  @override
+  String get cloudflareServiceTokenId => 'İstemci Kimliği';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'İstemci Gizli Anahtarı';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Hem İstemci Kimliği hem de İstemci Gizli Anahtarı gereklidir';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Tarayıcıyı aç';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Tarayıcı açılmadı';
+
+  @override
+  String get cloudflareWaitingLogin => 'Oturum açma bekleniyor...';
+
+  @override
+  String get cloudflareSignedIn => 'Oturum açıldı';
+
+  @override
+  String get cloudflareNotSignedIn => 'Oturum açılmadı';
+
+  @override
+  String get cloudflareSignInRequired => 'Cloudflare Access oturumu gerekli';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access isteği reddetti';
+
+  @override
+  String get cloudflareSignOut => 'Oturumu kapat';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'Bu ana bilgisayarda Cloudflare Access ilkesi yok';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Cloudflare Access oturum açma zaman aşımına uğradı';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access uygulaması doğrulanamadı';
+
+  @override
+  String get cloudflareInvalidHost =>
+      'Geçersiz Cloudflare Tunnel ana bilgisayar adı';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Geçersiz Cloudflare hizmet belirteci';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel bağlantısı başarısız';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access yalnızca SSH taşıyabilir.';
 }

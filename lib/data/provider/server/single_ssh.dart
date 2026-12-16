@@ -125,6 +125,7 @@ mixin _SshStatus on _ScriptStatus {
     return const _RefreshSucceeded();
   }
 
+
   /// Wakes [spi] when it has a WOL config, connects, records the attempt and
   /// registers the terminal session. Null when the refresh goes on.
   Future<_RefreshOutcome?> _connectSsh(
@@ -158,6 +159,7 @@ mixin _SshStatus on _ScriptStatus {
       final dialed = await _dialSshForServer(
         spi,
         timeout: _timeout,
+        allowBrowserAuth: interactive,
         onKeyboardInteractive: (server, request, cancel) {
           keyboardInteractiveRequested = true;
           if (!interactive) return null;
@@ -219,7 +221,10 @@ mixin _SshStatus on _ScriptStatus {
         } catch (_) {}
       }
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
-      final needsPrompt = keyboardInteractiveRequested && !interactive;
+      final cfLoginRequired = CloudflareAccessErr.loginRequiredIn(e) != null;
+      final needsPrompt =
+          (keyboardInteractiveRequested && !interactive) ||
+          (cfLoginRequired && !interactive);
       // The person's answer, not the server's: blocks failover (via the
       // cause) and is not charged to the retry limiter.
       final cancelled = isSshAuthCancelled(e) || userCancelled;

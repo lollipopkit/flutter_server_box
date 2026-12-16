@@ -7724,6 +7724,10 @@ class AppLocalizationsAz extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale şəbəkə bağlantısı.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Cloudflare xidmət tokeni, çünki hələ bu cihaza sinxronlaşdırılmayıb.';
+
+  @override
   String get settingsCredentials => 'Giriş məlumatları';
 
   @override
@@ -8424,4 +8428,80 @@ class AppLocalizationsAz extends AppLocalizations {
   @override
   String get termTitleEmptyTrack =>
       'Əlavə etmək üçün aşağıdakı sahələrə toxunun';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Host adını əvəz et';
+
+  @override
+  String get cloudflareAuthBrowser => 'Brauzerlə giriş';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Xidmət tokeni';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Client Secret';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Həm Client ID, həm də Client Secret tələb olunur';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Brauzeri aç';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Brauzer açılmadı';
+
+  @override
+  String get cloudflareWaitingLogin => 'Giriş gözlənilir...';
+
+  @override
+  String get cloudflareSignedIn => 'Daxil olunub';
+
+  @override
+  String get cloudflareNotSignedIn => 'Daxil olunmayıb';
+
+  @override
+  String get cloudflareSignInRequired =>
+      'Cloudflare Access girişi tələb olunur';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access sorğunu rədd etdi';
+
+  @override
+  String get cloudflareSignOut => 'Çıxış';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'Bu hostda Cloudflare Access siyasəti yoxdur';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Cloudflare Access girişinin vaxtı bitdi';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access tətbiqi yoxlanıla bilmədi';
+
+  @override
+  String get cloudflareInvalidHost => 'Yanlış Cloudflare Tunnel host adı';
+
+  @override
+  String get cloudflareInvalidCredential => 'Yanlış Cloudflare xidmət tokeni';
+
+  @override
+  String get cloudflareTunnelFailed =>
+      'Cloudflare Tunnel bağlantısı uğursuz oldu';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access yalnız SSH daşıya bilər.';
 }

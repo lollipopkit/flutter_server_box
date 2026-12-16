@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:fl_lib/fl_lib.dart';
+import 'package:fl_tty/fl_tty.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
@@ -197,6 +199,19 @@ final class DiscoveredSshHost {
       if (draft.tailscaleAccountId case final tsId?) {
         return existingHop == null && existingTsId == tsId;
       }
+      // TODO: drop the legacy command with CloudflareNode.legacyProxyCommand.
+      if (draft.isCloudflare || _isLegacyCloudflared(draft.proxyCommand)) {
+        if (existingTsId != null) return false;
+        return switch (existingHop) {
+          final CloudflareNode cf =>
+            CloudflareNode.normalizeHostname(
+                  cf.effectiveHostname(savedNode.host),
+                ) ==
+                CloudflareNode.normalizeHostname(draft.host),
+          final CommandNode cmd => _isLegacyCloudflared(cmd.command),
+          _ => false,
+        };
+      }
       if (draft.proxyCommand case final command?) {
         return existingTsId == null &&
             existingHop is CommandNode &&
@@ -247,6 +262,14 @@ final class DiscoveredSshHost {
       _draftWaySignature(a, draftOf, {a.id}) ==
       _draftWaySignature(b, draftOf, {b.id});
 
+  /// Whether [command] is the `cloudflared` ProxyCommand discovery used to
+  /// save, on a device that can run it: elsewhere (a phone) such a route does
+  /// not dial, so a native one is still worth adding.
+  static bool _isLegacyCloudflared(String? command) =>
+      command == CloudflareNode.legacyProxyCommand &&
+      isDesktop &&
+      ProcessExec.isSupported;
+
   static String _draftWaySignature(
     SshHostDraft d,
     SshHostDraft? Function(String id)? draftOf,
@@ -273,6 +296,10 @@ final class DiscoveredSshHost {
     }
     if (d.tailscaleAccountId case final tsId?) {
       return jsonEncode(['tailscale', tsId]);
+    }
+    // TODO: drop the legacy command with CloudflareNode.legacyProxyCommand.
+    if (d.isCloudflare || _isLegacyCloudflared(d.proxyCommand)) {
+      return '["cloudflare"]';
     }
     if (d.proxyCommand case final command?) {
       return jsonEncode(['command', command]);

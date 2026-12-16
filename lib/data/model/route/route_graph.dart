@@ -16,6 +16,7 @@ enum RouteValidationErrorKind {
   deviceLocalNodeHasVia,
   tailcatOnlyForSsh,
   commandOnlyForSsh,
+  cloudflareOnlyForSsh,
   viaCycle,
   missingNode,
   missingCredential,
@@ -183,6 +184,7 @@ final class RouteGraph {
     this.pendingNodeVias = const {},
     this.pendingNodeCreds = const {},
     this.serverNames = const {},
+    this.cloudflareTokens = const {},
   });
 
   final String serverId;
@@ -199,12 +201,18 @@ final class RouteGraph {
   /// Nodes whose `via` target has not yet arrived locally (or is held).
   final Map<String, String> pendingNodeVias;
 
-  /// Proxy nodes whose optional `credentialId` has not yet arrived locally.
+  /// Nodes whose optional `credentialId` (proxy, cloudflare) has not yet
+  /// arrived locally.
   final Map<String, String> pendingNodeCreds;
 
   /// Names of the servers owning [nodes], by id: what `%n` expands to for a
   /// hop another server owns (ProxyCommand, IdentityFile, ControlPath).
   final Map<String, String> serverNames;
+
+  /// Device-local Cloudflare Access tokens snapshotted in memory for background
+  /// isolate dials (`normalizedHost -> appToken`). Never serialized to JSON or
+  /// included in [endpointKey].
+  final Map<String, String> cloudflareTokens;
 
   /// Canonical value key capturing the server's route topology, endpoints,
   /// credentials, and pending hops so queued transfers with the same `Spi.id`
@@ -245,6 +253,7 @@ final class RouteGraph {
   RouteGraph copyWith({
     List<ServerRoute>? routes,
     Map<String, PrivateKeyInfo>? privateKeys,
+    Map<String, String>? cloudflareTokens,
   }) => RouteGraph(
     serverId: serverId,
     serverName: serverName,
@@ -259,6 +268,7 @@ final class RouteGraph {
     pendingNodeVias: pendingNodeVias,
     pendingNodeCreds: pendingNodeCreds,
     serverNames: serverNames,
+    cloudflareTokens: cloudflareTokens ?? this.cloudflareTokens,
   );
 
   Map<String, dynamic> toJson() => {

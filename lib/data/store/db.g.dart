@@ -4185,6 +4185,17 @@ class $NodesTable extends Nodes with TableInfo<$NodesTable, NodeRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _cfHostnameMeta = const VerificationMeta(
+    'cfHostname',
+  );
+  @override
+  late final GeneratedColumn<String> cfHostname = GeneratedColumn<String>(
+    'cf_hostname',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     updatedAt,
@@ -4210,6 +4221,7 @@ class $NodesTable extends Nodes with TableInfo<$NodesTable, NodeRow> {
     tailcatDerpMapUrl,
     command,
     alias,
+    cfHostname,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4386,6 +4398,12 @@ class $NodesTable extends Nodes with TableInfo<$NodesTable, NodeRow> {
         alias.isAcceptableOrUnknown(data['alias']!, _aliasMeta),
       );
     }
+    if (data.containsKey('cf_hostname')) {
+      context.handle(
+        _cfHostnameMeta,
+        cfHostname.isAcceptableOrUnknown(data['cf_hostname']!, _cfHostnameMeta),
+      );
+    }
     return context;
   }
 
@@ -4487,6 +4505,10 @@ class $NodesTable extends Nodes with TableInfo<$NodesTable, NodeRow> {
         DriftSqlType.string,
         data['${effectivePrefix}alias'],
       ),
+      cfHostname: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cf_hostname'],
+      ),
     );
   }
 
@@ -4523,6 +4545,7 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
   final String? tailcatDerpMapUrl;
   final String? command;
   final String? alias;
+  final String? cfHostname;
   const NodeRow({
     required this.updatedAt,
     required this.rev,
@@ -4547,6 +4570,7 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
     this.tailcatDerpMapUrl,
     this.command,
     this.alias,
+    this.cfHostname,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4606,6 +4630,9 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
     if (!nullToAbsent || alias != null) {
       map['alias'] = Variable<String>(alias);
     }
+    if (!nullToAbsent || cfHostname != null) {
+      map['cf_hostname'] = Variable<String>(cfHostname);
+    }
     return map;
   }
 
@@ -4656,6 +4683,9 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
       alias: alias == null && nullToAbsent
           ? const Value.absent()
           : Value(alias),
+      cfHostname: cfHostname == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cfHostname),
     );
   }
 
@@ -4690,6 +4720,7 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
       ),
       command: serializer.fromJson<String?>(json['command']),
       alias: serializer.fromJson<String?>(json['alias']),
+      cfHostname: serializer.fromJson<String?>(json['cfHostname']),
     );
   }
   @override
@@ -4719,6 +4750,7 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
       'tailcatDerpMapUrl': serializer.toJson<String?>(tailcatDerpMapUrl),
       'command': serializer.toJson<String?>(command),
       'alias': serializer.toJson<String?>(alias),
+      'cfHostname': serializer.toJson<String?>(cfHostname),
     };
   }
 
@@ -4746,6 +4778,7 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
     Value<String?> tailcatDerpMapUrl = const Value.absent(),
     Value<String?> command = const Value.absent(),
     Value<String?> alias = const Value.absent(),
+    Value<String?> cfHostname = const Value.absent(),
   }) => NodeRow(
     updatedAt: updatedAt ?? this.updatedAt,
     rev: rev ?? this.rev,
@@ -4778,6 +4811,7 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
         : this.tailcatDerpMapUrl,
     command: command.present ? command.value : this.command,
     alias: alias.present ? alias.value : this.alias,
+    cfHostname: cfHostname.present ? cfHostname.value : this.cfHostname,
   );
   NodeRow copyWithCompanion(NodesCompanion data) {
     return NodeRow(
@@ -4822,6 +4856,9 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
           : this.tailcatDerpMapUrl,
       command: data.command.present ? data.command.value : this.command,
       alias: data.alias.present ? data.alias.value : this.alias,
+      cfHostname: data.cfHostname.present
+          ? data.cfHostname.value
+          : this.cfHostname,
     );
   }
 
@@ -4850,7 +4887,8 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
           ..write('tailcatAddress: $tailcatAddress, ')
           ..write('tailcatDerpMapUrl: $tailcatDerpMapUrl, ')
           ..write('command: $command, ')
-          ..write('alias: $alias')
+          ..write('alias: $alias, ')
+          ..write('cfHostname: $cfHostname')
           ..write(')'))
         .toString();
   }
@@ -4880,6 +4918,7 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
     tailcatDerpMapUrl,
     command,
     alias,
+    cfHostname,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -4907,7 +4946,8 @@ class NodeRow extends DataClass implements Insertable<NodeRow> {
           other.tailcatAddress == this.tailcatAddress &&
           other.tailcatDerpMapUrl == this.tailcatDerpMapUrl &&
           other.command == this.command &&
-          other.alias == this.alias);
+          other.alias == this.alias &&
+          other.cfHostname == this.cfHostname);
 }
 
 class NodesCompanion extends UpdateCompanion<NodeRow> {
@@ -4934,6 +4974,7 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
   final Value<String?> tailcatDerpMapUrl;
   final Value<String?> command;
   final Value<String?> alias;
+  final Value<String?> cfHostname;
   const NodesCompanion({
     this.updatedAt = const Value.absent(),
     this.rev = const Value.absent(),
@@ -4958,6 +4999,7 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     this.tailcatDerpMapUrl = const Value.absent(),
     this.command = const Value.absent(),
     this.alias = const Value.absent(),
+    this.cfHostname = const Value.absent(),
   });
   NodesCompanion.insert({
     this.updatedAt = const Value.absent(),
@@ -4983,6 +5025,7 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     this.tailcatDerpMapUrl = const Value.absent(),
     this.command = const Value.absent(),
     this.alias = const Value.absent(),
+    this.cfHostname = const Value.absent(),
   }) : id = Value(id),
        kind = Value(kind);
   static Insertable<NodeRow> custom({
@@ -5009,6 +5052,7 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     Expression<String>? tailcatDerpMapUrl,
     Expression<String>? command,
     Expression<String>? alias,
+    Expression<String>? cfHostname,
   }) {
     return RawValuesInsertable({
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -5034,6 +5078,7 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
       if (tailcatDerpMapUrl != null) 'tailcat_derp_map_url': tailcatDerpMapUrl,
       if (command != null) 'command': command,
       if (alias != null) 'alias': alias,
+      if (cfHostname != null) 'cf_hostname': cfHostname,
     });
   }
 
@@ -5061,6 +5106,7 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     Value<String?>? tailcatDerpMapUrl,
     Value<String?>? command,
     Value<String?>? alias,
+    Value<String?>? cfHostname,
   }) {
     return NodesCompanion(
       updatedAt: updatedAt ?? this.updatedAt,
@@ -5086,6 +5132,7 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
       tailcatDerpMapUrl: tailcatDerpMapUrl ?? this.tailcatDerpMapUrl,
       command: command ?? this.command,
       alias: alias ?? this.alias,
+      cfHostname: cfHostname ?? this.cfHostname,
     );
   }
 
@@ -5161,6 +5208,9 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
     if (alias.present) {
       map['alias'] = Variable<String>(alias.value);
     }
+    if (cfHostname.present) {
+      map['cf_hostname'] = Variable<String>(cfHostname.value);
+    }
     return map;
   }
 
@@ -5189,7 +5239,8 @@ class NodesCompanion extends UpdateCompanion<NodeRow> {
           ..write('tailcatAddress: $tailcatAddress, ')
           ..write('tailcatDerpMapUrl: $tailcatDerpMapUrl, ')
           ..write('command: $command, ')
-          ..write('alias: $alias')
+          ..write('alias: $alias, ')
+          ..write('cfHostname: $cfHostname')
           ..write(')'))
         .toString();
   }
@@ -16979,6 +17030,7 @@ typedef $$NodesTableCreateCompanionBuilder = NodesCompanion Function({
   Value<String?> tailcatDerpMapUrl,
   Value<String?> command,
   Value<String?> alias,
+  Value<String?> cfHostname,
 });
 typedef $$NodesTableUpdateCompanionBuilder = NodesCompanion Function({
   Value<int> updatedAt,
@@ -17004,6 +17056,7 @@ typedef $$NodesTableUpdateCompanionBuilder = NodesCompanion Function({
   Value<String?> tailcatDerpMapUrl,
   Value<String?> command,
   Value<String?> alias,
+  Value<String?> cfHostname,
 });
 
 final class $$NodesTableReferences
@@ -17143,6 +17196,11 @@ class $$NodesTableFilterComposer extends Composer<_$AppDb, $NodesTable> {
 
   ColumnFilters<String> get alias => $composableBuilder(
     column: $table.alias,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cfHostname => $composableBuilder(
+    column: $table.cfHostname,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -17288,6 +17346,11 @@ class $$NodesTableOrderingComposer extends Composer<_$AppDb, $NodesTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get cfHostname => $composableBuilder(
+    column: $table.cfHostname,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$ServersTableOrderingComposer get ownerServerId {
     final $$ServersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -17402,6 +17465,11 @@ class $$NodesTableAnnotationComposer extends Composer<_$AppDb, $NodesTable> {
   GeneratedColumn<String> get alias =>
       $composableBuilder(column: $table.alias, builder: (column) => column);
 
+  GeneratedColumn<String> get cfHostname => $composableBuilder(
+    column: $table.cfHostname,
+    builder: (column) => column,
+  );
+
   $$ServersTableAnnotationComposer get ownerServerId {
     final $$ServersTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -17477,6 +17545,7 @@ class $$NodesTableTableManager
                 Value<String?> tailcatDerpMapUrl = const Value.absent(),
                 Value<String?> command = const Value.absent(),
                 Value<String?> alias = const Value.absent(),
+                Value<String?> cfHostname = const Value.absent(),
               }) => NodesCompanion(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -17501,6 +17570,7 @@ class $$NodesTableTableManager
                 tailcatDerpMapUrl: tailcatDerpMapUrl,
                 command: command,
                 alias: alias,
+                cfHostname: cfHostname,
               ),
           createCompanionCallback:
               ({
@@ -17527,6 +17597,7 @@ class $$NodesTableTableManager
                 Value<String?> tailcatDerpMapUrl = const Value.absent(),
                 Value<String?> command = const Value.absent(),
                 Value<String?> alias = const Value.absent(),
+                Value<String?> cfHostname = const Value.absent(),
               }) => NodesCompanion.insert(
                 updatedAt: updatedAt,
                 rev: rev,
@@ -17551,6 +17622,7 @@ class $$NodesTableTableManager
                 tailcatDerpMapUrl: tailcatDerpMapUrl,
                 command: command,
                 alias: alias,
+                cfHostname: cfHostname,
               ),
           withReferenceMapper: (p0) => p0
               .map(
