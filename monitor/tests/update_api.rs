@@ -18,6 +18,7 @@ use server_box_monitor::api::desk_themes::Fetch;
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::api::update;
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 
@@ -36,7 +37,7 @@ impl Fetch for Memory {
 }
 
 async fn setup(pages: HashMap<String, String>) -> (Arc<AppState>, Arc<Memory>, TestServer) {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_crypto();
     let db = common::database().await;
     common::add_owner(&db).await;
     let state = AppState::new(Arc::new(Config { jwt_secret: Some(SECRET.into()), ..Default::default() }), db);

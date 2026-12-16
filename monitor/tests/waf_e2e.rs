@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use common::package::App;
 use serde_json::json;
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const UPSTREAM: u16 = 18981;
 const MARK: &str = "sbm-waf-ok";
@@ -39,7 +40,7 @@ fn upstream() {
 
 /// The status a request for [path] on e2e.test gets through the proxy.
 async fn status(path: &str) -> u16 {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_crypto();
     let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
     match client.get(format!("http://127.0.0.1{path}")).header("Host", "e2e.test").send().await {
         Ok(r) => r.status().as_u16(),

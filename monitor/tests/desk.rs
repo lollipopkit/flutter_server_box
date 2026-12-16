@@ -15,6 +15,7 @@ use server_box_monitor::api::desk_storage;
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::core::config::Config;
 use server_box_monitor::monitoring::rules::Firing;
+use server_box_monitor::utils::http::install_crypto;
 
 const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 
@@ -23,7 +24,7 @@ async fn state() -> Arc<AppState> {
 }
 
 async fn state_over(db: sqlx::SqlitePool) -> Arc<AppState> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_crypto();
     let config = Config {
         jwt_secret: Some(SECRET.to_string()),
         ..Default::default()

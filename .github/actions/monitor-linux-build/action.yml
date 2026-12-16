@@ -30,7 +30,7 @@ runs:
         docker run --rm -v "$PWD:/src" -w /src \
           -e SQLX_OFFLINE=true \
           rust:1-alpine sh -euc \
-          'apk add --no-cache musl-dev >/dev/null && cargo build -p server_box_monitor --profile "$1" --target "$2"' \
+          'apk add --no-cache musl-dev linux-headers >/dev/null && cargo build -p server_box_monitor --profile "$1" --target "$2"' \
           sh "${{ inputs.profile }}" "${{ inputs.target }}"
         sudo chown -R "$(id -u):$(id -g)" target
         echo "bin=target/${{ inputs.target }}/${{ inputs.profile }}/server_box_monitor" >> "$GITHUB_OUTPUT"

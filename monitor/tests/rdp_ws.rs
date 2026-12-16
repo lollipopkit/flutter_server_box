@@ -23,7 +23,6 @@ use ntex::web::{self, App};
 use ntex::ws::error::WsClientError;
 use ntex::ws::{self, WsClient, WsClientConfig, WsConnection};
 use rcgen::{CertifiedKey, generate_simple_self_signed};
-use rustls::crypto::ring;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::ServerConfig;
 use server_box_monitor::api::authz::end_account;
@@ -31,6 +30,7 @@ use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::api::ws::rdcleanpath::rdp_ws;
 use server_box_monitor::api::ws::ticket::Purpose;
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::{crypto_provider, install_crypto};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
@@ -38,7 +38,7 @@ use tokio_rustls::TlsAcceptor;
 fn ensure_crypto_provider() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = ring::default_provider().install_default();
+        install_crypto();
     });
 }
 
@@ -149,7 +149,7 @@ async fn fake_rdp(confirm: Vec<u8>, greeting: Option<&'static [u8]>) -> (String,
     ensure_crypto_provider();
     let (cert, key) = fake_identity();
 
-    let tls = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+    let tls = ServerConfig::builder_with_provider(Arc::new(crypto_provider()))
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_no_client_auth()

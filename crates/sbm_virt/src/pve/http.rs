@@ -28,6 +28,7 @@ use hyper::Uri;
 use hyper::rt::{Read, ReadBufCursor, Write};
 use hyper_util::client::legacy::Client as HyperClient;
 use hyper_util::client::legacy::connect::{Connected, Connection};
+use rustls::crypto::aws_lc_rs::default_provider;
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use rustls::RootCertStore;
 use rustls::client::WebPkiServerVerifier;
@@ -217,7 +218,7 @@ impl TlsConnector {
 impl Connector for TlsConnector {
     fn http(&self, config: &Config) -> Result<Arc<dyn Http>, Error> {
         let base = config.base_uri()?;
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(default_provider());
         // No roots, no CA check: only the pin decides.
         let webpki = if self.roots.is_empty() {
             None

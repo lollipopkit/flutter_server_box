@@ -2,6 +2,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
+use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::{ClientConfig, RootCertStore};
 use url::Url;
 
@@ -17,10 +18,7 @@ fn default_tls_config() -> Result<Arc<ClientConfig>, Error> {
     }
     let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     // The provider is named, so no process-wide default is needed.
-    // `ring` has no post-quantum key exchange; a caller who wants
-    // it passes `tls_config`.
-    #[allow(deprecated)]
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = default_provider();
     let tls = Arc::new(
         ClientConfig::builder_with_provider(Arc::new(provider))
             .with_safe_default_protocol_versions()?
@@ -160,12 +158,16 @@ impl ClientBuilder {
             Some(tls) => tls,
             None => default_tls_config()?,
         };
-        let http = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .tls_backend_preconfigured((*tls).clone())
             .redirect(Policy::none())
             .user_agent(USER_AGENT)
-            .connect_timeout(self.connect_timeout)
-            .build()?;
+            .connect_timeout(self.connect_timeout);
+        if self.endpoints.plaintext {
+            // Test stand-ins run on loopback and must not go through a system proxy.
+            builder = builder.no_proxy();
+        }
+        let http = builder.build()?;
         Ok(Client {
             http,
             tls,
