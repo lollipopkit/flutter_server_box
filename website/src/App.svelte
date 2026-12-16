@@ -518,8 +518,7 @@
         {#if showPlugins}
           <a href="#plugins" onclick={(event) => scrollToSection(event, 'plugins')}>{$LL.nav.plugins()}</a>
         {/if}
-        <a href="#download" onclick={(event) => scrollToSection(event, 'download')}>{$LL.nav.download()}</a>
-        <a href="#other-apps" onclick={(event) => scrollToSection(event, 'other-apps')}>{$LL.nav.otherApps()}</a>
+        <a href={compareHref(locale)}>{$LL.footer.compare()}</a>
         <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
       </nav>
       <div class="nav-actions">

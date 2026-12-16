@@ -210,8 +210,7 @@
       <a href={homeHref(locale, 'features')}>{$LL.nav.features()}</a>
       <a href="/monitor/">{$LL.nav.monitor()}</a>
       <a href="/themes/" aria-current="page">{$LL.nav.themes()}</a>
-      <a href={homeHref(locale, 'download')}>{$LL.nav.download()}</a>
-      <a href={homeHref(locale, 'other-apps')}>{$LL.nav.otherApps()}</a>
+      <a href={compareHref(locale)}>{$LL.footer.compare()}</a>
       <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
     </nav>
     <div class="nav-actions">
