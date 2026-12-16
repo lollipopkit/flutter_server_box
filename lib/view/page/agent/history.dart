@@ -287,9 +287,9 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
       title: context.l10n.askAiRenameConversation,
       childBuilder: (dialogContext) => DisposeWith(
         notifiers: [controller],
-        child: TextField(
+        child: Input(
           controller: controller,
-          autofocus: true,
+          autoFocus: true,
           onSubmitted: (value) => dialogContext.pop(value.trim()),
         ),
       ),
@@ -578,10 +578,9 @@ class _AgentHistoryPanelState extends ConsumerState<AgentHistoryPanel> {
           title: context.l10n.agentImport,
           child: SelectableText('$summary\n${e.cause}'),
           actions: [
-            TextButton(
-              onPressed: () =>
-                  Pfs.copy('$summary\n${e.cause}\n${e.stackTrace}'),
-              child: Text(libL10n.copy),
+            Btn.text(
+              text: libL10n.copy,
+              onTap: () => Pfs.copy('$summary\n${e.cause}\n${e.stackTrace}'),
             ),
             Btn.ok(),
           ],

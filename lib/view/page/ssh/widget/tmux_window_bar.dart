@@ -193,33 +193,36 @@ final class _TmuxWindowBarView extends StatelessWidget {
               ],
               if ((panes.length > 1 || active?.zoomed == true) &&
                   onToggleZoom != null) ...[
-                IconButton(
-                  tooltip: active?.zoomed == true
+                Btn.icon(
+                  text: active?.zoomed == true
                       ? l10n.fullScreenExit
                       : l10n.fullScreen,
-                  onPressed: onToggleZoom,
+                  onTap: onToggleZoom,
                   icon: Icon(
                     active?.zoomed == true
                         ? Icons.fullscreen_exit_outlined
                         : Icons.fullscreen_outlined,
                     size: 18,
                   ),
-                  visualDensity: VisualDensity.compact,
                 ),
                 const SizedBox(width: 2),
               ],
-              IconButton(
-                tooltip: l10n.tmuxNewWindow,
-                onPressed: onNewWindow,
-                icon: const Icon(Icons.add_outlined, size: 18),
-                visualDensity: VisualDensity.compact,
+              Btn.icon(
+                text: l10n.tmuxNewWindow,
+                onTap: onNewWindow,
+                icon: Icon(
+                  Icons.add_outlined,
+                  size: 18,
+                  color: onNewWindow == null
+                      ? Theme.of(context).disabledColor
+                      : null,
+                ),
               ),
               if (active != null && onCloseWindow != null)
-                IconButton(
-                  tooltip: libL10n.delete,
-                  onPressed: () => onCloseWindow!(active),
+                Btn.icon(
+                  text: libL10n.delete,
+                  onTap: () => onCloseWindow!(active),
                   icon: const Icon(Icons.close_outlined, size: 18),
-                  visualDensity: VisualDensity.compact,
                 ),
               const SizedBox(width: 2),
             ],

@@ -150,13 +150,10 @@ class BackupService {
     final retry = await context.showSheet<bool>(
       title: l10n.backupPasswordWrong,
       actions: [
-        TextButton(
-          onPressed: () => context.popSheet(false),
-          child: Text(libL10n.cancel),
-        ),
-        TextButton(
-          onPressed: () => context.popSheet(true),
-          child: Text(libL10n.retry),
+        Btn.cancel(onTap: () => context.popSheet(false)),
+        Btn.text(
+          onTap: () => context.popSheet(true),
+          text: libL10n.retry,
         ),
       ],
     );
@@ -259,10 +256,7 @@ class BackupService {
       ),
       actions: [
         Btn.cancel(),
-        TextButton(
-          onPressed: () => context.popSheet(controller.text),
-          child: Text(libL10n.ok),
-        ),
+        Btn.ok(onTap: () => context.popSheet(controller.text)),
       ],
     );
     return result;

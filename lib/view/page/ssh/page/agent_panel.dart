@@ -364,9 +364,9 @@ class _AgentPanel extends StatelessWidget {
                   ),
                 ),
                 AgentHeaderActions(showConversations: true, scope: scope),
-                IconButton(
-                  tooltip: libL10n.close,
-                  onPressed: () => Navigator.of(context).pop(),
+                Btn.icon(
+                  text: libL10n.close,
+                  onTap: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close),
                 ),
               ],

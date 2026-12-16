@@ -487,8 +487,8 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
           alignment: MainAxisAlignment.end,
           spacing: 7,
           children: [
-            TextButton(onPressed: () => doc.launchUrl(), child: Text(libL10n.doc)),
-            TextButton(onPressed: context.popSheet, child: Text(libL10n.close)),
+            Btn.text(text: libL10n.doc, onTap: () => doc.launchUrl()),
+            Btn.text(text: libL10n.close, onTap: context.popSheet),
             ?_buildAction(s),
           ],
         ),
@@ -558,7 +558,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
       ),
       (_Phase.ended, _) => (Icon(Icons.error_outline, color: scheme.error, size: 20), s.error ?? l10n.monitorUpdateFailed),
       _ => (
-        const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+        const SizedLoading(18, padding: 0, builder: SizedLoading.circularBuilder),
         s.away ? l10n.monitorUpdateRestarting : l10n.monitorUpdating,
       ),
     };
@@ -589,7 +589,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
     return switch (_way) {
       _Way.agent || _Way.legacy => FilledButton.icon(
         icon: s.phase == _Phase.starting
-            ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+            ? const SizedLoading(16, padding: 0, builder: SizedLoading.circularBuilder)
             : const Icon(Icons.system_update_alt, size: 18),
         label: Text(l10n.monitorUpdateNow),
         onPressed: s.phase == _Phase.starting
@@ -634,28 +634,29 @@ class _CommandBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(9),
-      ),
-      padding: const EdgeInsets.fromLTRB(13, 9, 5, 9),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: SelectableText(
-              command,
-              maxLines: 6,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+    return Material(
+      color: scheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(9),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(13, 9, 5, 9),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: SelectableText(
+                command,
+                maxLines: 6,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              ),
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.copy, size: 18),
-            tooltip: libL10n.copy,
-            onPressed: () => Pfs.copy(command),
-          ),
-        ],
+            Btn.icon(
+              icon: const Icon(Icons.copy, size: 18),
+              text: libL10n.copy,
+              onTap: () => Pfs.copy(command),
+            ),
+          ],
+        ),
       ),
     );
   }

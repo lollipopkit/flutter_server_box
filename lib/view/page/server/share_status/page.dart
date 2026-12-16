@@ -840,18 +840,23 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
         '${libL10n.content} (${available.where(s.shown.contains).length}/${available.length})',
         trailing:
             available.toSet().difference(_ShareStatusNotifier._coreSections).isNotEmpty
-            ? TextButton(
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ? TextButtonTheme(
+                data: TextButtonThemeData(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                 ),
-                onPressed: () =>
-                    _notifier.toggleAllSections(available, allSelected),
-                child: Text(
-                  allSelected ? libL10n.reset : libL10n.all,
-                  style: const TextStyle(fontSize: 12),
+                child: Btn.text(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  onTap: () =>
+                      _notifier.toggleAllSections(available, allSelected),
+                  text: allSelected ? libL10n.reset : libL10n.all,
+                  textStyle: const TextStyle(fontSize: 12),
                 ),
               )
             : null,

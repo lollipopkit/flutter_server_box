@@ -16,6 +16,7 @@ import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/widget/dist_icon.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 import 'package:server_box/view/widget/server_sort_rows.dart';
 import 'package:server_box/view/widget/tag_manager_sheet.dart';
 
@@ -574,38 +575,12 @@ extension _Widgets on _ServerPickerSheetState {
                           _clearSearch,
                     }
                   : const {},
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 42),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: Hairline.color(context)),
-                ),
-                padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Input(
-                        controller: _searchCtrl,
-                        node: _searchFocus,
-                        hint: libL10n.search,
-                        icon: Icons.search,
-                        suggestion: false,
-                        noWrap: true,
-                        onChanged: (v) =>
-                            _notifier.setNeedle(v.trim().toLowerCase()),
-                      ),
-                    ),
-                    if (hasInput)
-                      Btn.icon(
-                        icon: const Icon(Icons.close, size: 16),
-                        text: libL10n.clear,
-                        padding: const EdgeInsets.all(6),
-                        onTap: _clearSearch,
-                      ),
-                  ],
-                ),
+              child: SearchPill(
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                hint: libL10n.search,
+                onChanged: (v) => _notifier.setNeedle(v.trim().toLowerCase()),
+                onClear: _clearSearch,
               ),
             ),
           ),

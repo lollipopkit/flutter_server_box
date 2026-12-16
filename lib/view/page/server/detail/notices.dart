@@ -363,34 +363,34 @@ ${err.message ?? 'null'}
       child: SingleChildScrollView(child: SimpleMarkdown(data: md)),
       actions: [
         if (srv.needsPasswordChange)
-          TextButton(
-            onPressed: () {
+          Btn.text(
+            onTap: () {
               context.popSheet();
               _openTerminal(srv);
             },
-            child: Text(libL10n.terminal),
+            text: libL10n.terminal,
           ),
         if (srv.certRefusal case final certErr?)
-          TextButton(
-            onPressed: () {
+          Btn.text(
+            onTap: () {
               context.popSheet();
               trustMonitorCert(context, ref, srv, certErr);
             },
-            child: Text(l10n.remoteDesktopTrustCertificate),
+            text: l10n.remoteDesktopTrustCertificate,
           ),
         if (SpiRouteQuery.insecureMonitorEndpointOf(srv.spi) != null)
-          TextButton(
+          Btn.text(
             // Closes the dialog itself and leaves the work to the page: an
-            // `onPressed` replaces the navigator the button would have
+            // `onTap` replaces the navigator the button would have
             // resolved on its own — see the dialog rules in CLAUDE.md.
-            onPressed: () {
+            onTap: () {
               context.popSheet();
               _allowInsecure(srv);
             },
-            child: Text(l10n.monitorAllowInsecureHttp),
+            text: l10n.monitorAllowInsecureHttp,
           ),
-        TextButton(onPressed: () => Pfs.copy(md), child: Text(libL10n.copy)),
-        TextButton(onPressed: () => context.popSheet(), child: Text(libL10n.close)),
+        Btn.text(onTap: () => Pfs.copy(md), text: libL10n.copy),
+        Btn.text(onTap: () => context.popSheet(), text: libL10n.close),
       ],
     );
   }

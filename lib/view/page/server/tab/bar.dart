@@ -715,10 +715,11 @@ extension _Bar on _ServerPageState {
       elevation: 3,
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
-      child: IconButton(
+      child: Btn.icon(
+        padding: const EdgeInsets.all(10),
         icon: const Icon(Icons.close, size: 18),
-        tooltip: libL10n.close,
-        onPressed: _toggleGlobe,
+        text: libL10n.close,
+        onTap: _toggleGlobe,
       ),
     );
   }

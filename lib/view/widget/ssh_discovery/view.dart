@@ -25,6 +25,7 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/view/widget/column_inset.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 
 part 'actions.dart';
 part 'same_machine.dart';
@@ -538,16 +539,14 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: Input(
                     controller: _tokenCtrl(source.id),
+                    label: credential.label,
                     obscureText: true,
                     enabled: !running,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(
-                      labelText: credential.label,
-                      isDense: true,
-                    ),
+                    autoCorrect: false,
+                    suggestion: false,
+                    noWrap: true,
                     onSubmitted: (_) => _run(source),
                   ),
                 ),
@@ -624,14 +623,10 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
       if (st.hosts.length >= _filterFrom)
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 9),
-          child: TextField(
+          child: SearchPill(
             controller: _filterCtrl(source.id),
+            hint: l10n.discoveryFilter,
             onChanged: (v) => _notifier.setFilterText(source.id, v),
-            decoration: InputDecoration(
-              hintText: l10n.discoveryFilter,
-              prefixIcon: const Icon(Icons.search, size: 18),
-              isDense: true,
-            ),
           ),
         ),
       Padding(
@@ -645,25 +640,23 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
               ),
             ),
             if (!widget._picking && free.isNotEmpty)
-              TextButton(
-                onPressed: () => _notifier.toggleAllHosts(
+              Btn.text(
+                onTap: () => _notifier.toggleAllHosts(
                   source,
                   free,
                   allSelected: allSelected,
                 ),
-                child: Text(
-                  allSelected ? libL10n.clear : l10n.discoverySelectAll,
-                ),
+                text: allSelected ? libL10n.clear : l10n.discoverySelectAll,
               ),
             if (source.credential != null)
-              TextButton(
-                onPressed: () => _disconnect(source),
-                child: Text(l10n.disconnect),
+              Btn.text(
+                onTap: () => _disconnect(source),
+                text: l10n.disconnect,
               )
             else
-              TextButton(
-                onPressed: () => _run(source),
-                child: Text(l10n.discoveryScanAgain),
+              Btn.text(
+                onTap: () => _run(source),
+                text: l10n.discoveryScanAgain,
               ),
           ],
         ),

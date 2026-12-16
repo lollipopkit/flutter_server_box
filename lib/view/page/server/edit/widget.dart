@@ -481,10 +481,10 @@ extension _Widgets on _ServerEditPageState {
         leading: const Icon(Icons.description),
         title: Text(path, style: UIs.text13),
         subtitle: Text(l10n.sshConfigImport, style: UIs.textGrey),
-        trailing: IconButton(
-          tooltip: libL10n.close,
+        trailing: Btn.icon(
+          text: libL10n.close,
           icon: const Icon(Icons.close, size: 20),
-          onPressed: () {
+          onTap: () {
             _keyPath.value = null;
             _simpleIdentityFiles = const [];
           },
@@ -1461,23 +1461,17 @@ extension _Widgets on _ServerEditPageState {
                     ],
                   ),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  padding: EdgeInsets.zero,
-                  iconSize: 17,
-                  tooltip: libL10n.close,
-                  onPressed: () {
+                Btn.icon(
+                  padding: const EdgeInsets.all(5),
+                  text: libL10n.close,
+                  onTap: () {
                     if (forMonitor) {
                       _dismissedMonHintKey.value = hint.key;
                     } else {
                       _dismissedSshHintKey.value = hint.key;
                     }
                   },
-                  icon: Icon(Icons.close, color: scheme.onSurfaceVariant),
+                  icon: Icon(Icons.close, size: 17, color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -1499,24 +1493,21 @@ extension _Widgets on _ServerEditPageState {
                     child: Text(primaryLabel),
                   ),
                   if (probeHost != null)
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                      ),
-                      onPressed: probing
-                          ? null
-                          : () => _probeSimpleCloudflareHost(
-                              _ipController.text,
-                            ),
-                      child: probing
-                          ? const SizedLoading(
+                    probing
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10),
+                            child: SizedLoading(
                               14,
                               padding: 0,
                               builder: SizedLoading.circularBuilder,
-                            )
-                          : Text(l10n.hostHintProbeCloudflare),
-                    ),
+                            ),
+                          )
+                        : Btn.text(
+                            onTap: () => _probeSimpleCloudflareHost(
+                              _ipController.text,
+                            ),
+                            text: l10n.hostHintProbeCloudflare,
+                          ),
                 ],
               ),
             ),
@@ -1844,8 +1835,8 @@ extension _Widgets on _ServerEditPageState {
         }, style: UIs.textGrey),
         trailing: cred == null
             ? const Icon(Icons.keyboard_arrow_right)
-            : IconButton(
-                tooltip: libL10n.edit,
+            : Btn.icon(
+                text: libL10n.edit,
                 icon: const Icon(Icons.edit),
                 // Awaited, and the result read back. That page can delete the
                 // account, and leaving without doing so left `_bmcCredId`
@@ -1853,7 +1844,7 @@ extension _Widgets on _ServerEditPageState {
                 // from the provider while the value behind it did not move, so
                 // the two disagreed with nothing on screen to say so, and Save
                 // took a foreign key error out of the editor.
-                onPressed: () async {
+                onTap: () async {
                   await BmcCredentialEditPage.route.go(
                     context,
                     args: BmcCredentialEditPageArgs(
@@ -1995,9 +1986,9 @@ extension _Widgets on _ServerEditPageState {
   }
 
   Widget _buildDiscoverBtn() {
-    return IconButton(
-      tooltip: l10n.discoverSshServers,
-      onPressed: _onTapDiscover,
+    return Btn.icon(
+      text: l10n.discoverSshServers,
+      onTap: _onTapDiscover,
       icon: const Icon(Icons.radar),
     );
   }
@@ -2007,9 +1998,9 @@ extension _Widgets on _ServerEditPageState {
       listenable: Listenable.merge([_advancedMode, _routeDraft, _useSsh, _local]),
       builder: (_, _) {
         if (!_hasAnySshConfigured) return UIs.placeholder;
-        return IconButton(
-          tooltip: libL10n.attention,
-          onPressed: () {
+        return Btn.icon(
+          text: libL10n.attention,
+          onTap: () {
             context.showSheet(
               title: libL10n.attention,
               child: SimpleMarkdown(data: l10n.writeScriptTip),
@@ -2024,9 +2015,9 @@ extension _Widgets on _ServerEditPageState {
 
   Widget _buildDelBtn() {
     return _saving.listenVal(
-      (saving) => IconButton(
-        tooltip: libL10n.delete,
-        onPressed: saving
+      (saving) => Btn.icon(
+        text: libL10n.delete,
+        onTap: saving
             ? null
             : () async {
                 if (_saving.value) return;
@@ -2045,7 +2036,10 @@ extension _Widgets on _ServerEditPageState {
                   if (mounted) _saving.value = false;
                 }
               },
-        icon: const Icon(Icons.delete),
+        icon: Icon(
+          Icons.delete,
+          color: saving ? Theme.of(context).disabledColor : null,
+        ),
       ),
     );
   }

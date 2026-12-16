@@ -942,10 +942,10 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     return CustomAppBar(
       leading: closeDetail == null
           ? null
-          : IconButton(
+          : Btn.icon(
               icon: const Icon(Icons.close),
-              tooltip: libL10n.close,
-              onPressed: closeDetail,
+              text: libL10n.close,
+              onTap: closeDetail,
             ),
       // Where the card's name lands when this page was pushed from it; hosted
       // in the tab, the card grew into the page and nothing flies.
@@ -966,10 +966,10 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
           srv.spi,
           onDeleted: context.pop,
         ))
-          IconButton(
+          Btn.icon(
             icon: Icon(action.icon),
-            tooltip: action.label,
-            onPressed: action.onTap,
+            text: action.label,
+            onTap: action.onTap,
           ),
       ],
     );

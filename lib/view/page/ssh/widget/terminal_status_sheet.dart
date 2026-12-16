@@ -42,14 +42,14 @@ Future<void> showTerminalStatusSheet(
                 alignment: AlignmentDirectional.centerEnd,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
-                  child: TextButton(
-                    onPressed: () {
+                  child: Btn.text(
+                    onTap: () {
                       status.dismissAllPersistent();
                       if (!status.hasReports && sheetCtx.mounted) {
                         Navigator.of(sheetCtx).pop();
                       }
                     },
-                    child: Text(libL10n.clear),
+                    text: libL10n.clear,
                   ),
                 ),
               ),
@@ -132,10 +132,10 @@ final class _RecordRow extends StatelessWidget {
       ),
       trailing: onDismiss == null
           ? null
-          : IconButton(
+          : Btn.icon(
               icon: const Icon(MingCute.close_line, size: 17),
-              tooltip: libL10n.clear,
-              onPressed: onDismiss,
+              text: libL10n.clear,
+              onTap: onDismiss,
             ),
     );
   }

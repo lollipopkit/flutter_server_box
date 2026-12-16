@@ -137,12 +137,12 @@ extension _Init on SSHPageState {
       title: libL10n.doc,
       child: Text(l10n.sshTermHelp),
       actions: [
-        TextButton(
-          onPressed: () {
+        Btn.text(
+          text: l10n.noPromptAgain,
+          onTap: () {
             Stores.setting.sshTermHelpShown.put(true);
             context.popSheet();
           },
-          child: Text(l10n.noPromptAgain),
         ),
       ],
     );
@@ -471,10 +471,10 @@ extension _Init on SSHPageState {
         onShown: (close) => _closeReconnecting = close,
         child: Row(
           children: [
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.5),
+            const SizedLoading(
+              24,
+              padding: 0,
+              builder: SizedLoading.circularBuilder,
             ),
             const SizedBox(width: 16),
             Expanded(child: Text(libL10n.reconnecting)),
@@ -514,18 +514,12 @@ extension _Init on SSHPageState {
       dismissible: false,
       actions: [
         if (canSwitchToSsh)
-          TextButton(
-            onPressed: () => context.popSheet(DisconnectAction.useSsh),
-            child: Text(l10n.moshUseSsh),
+          Btn.text(
+            text: l10n.moshUseSsh,
+            onTap: () => context.popSheet(DisconnectAction.useSsh),
           ),
-        TextButton(
-          onPressed: () => context.popSheet(DisconnectAction.stay),
-          child: Text(libL10n.cancel),
-        ),
-        TextButton(
-          onPressed: () => context.popSheet(DisconnectAction.leave),
-          child: Text(libL10n.ok),
-        ),
+        Btn.cancel(onTap: () => context.popSheet(DisconnectAction.stay)),
+        Btn.ok(onTap: () => context.popSheet(DisconnectAction.leave)),
       ],
     );
 

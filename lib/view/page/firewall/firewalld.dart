@@ -173,11 +173,11 @@ extension on _FirewalldViewState {
             l10n.firewallPanic,
             danger: true,
             actions: [
-              TextButton(
-                onPressed: busy
+              Btn.text(
+                onTap: busy
                     ? null
                     : () => _make(snapshot, const FirewalldChange.panicOff()),
-                child: Text(l10n.firewallPanicOff),
+                text: l10n.firewallPanicOff,
               ),
             ],
           ),
@@ -209,13 +209,13 @@ extension on _FirewalldViewState {
       ].join('\n'),
       danger: shut.isNotEmpty,
       actions: [
-        TextButton(
-          onPressed: busy ? null : () => _saveRuntime(snapshot),
-          child: Text(l10n.firewallSaveRuntime),
+        Btn.text(
+          onTap: busy ? null : () => _saveRuntime(snapshot),
+          text: l10n.firewallSaveRuntime,
         ),
-        TextButton(
-          onPressed: busy ? null : () => _reload(snapshot),
-          child: Text(l10n.firewallReload),
+        Btn.text(
+          onTap: busy ? null : () => _reload(snapshot),
+          text: l10n.firewallReload,
         ),
       ],
     );
@@ -321,7 +321,7 @@ extension on _FirewalldViewState {
             ),
             row(
               Text(l10n.firewallMasquerade),
-              Switch(
+              SwitchX(
                 value: zone.masquerade,
                 onChanged: busy
                     ? null

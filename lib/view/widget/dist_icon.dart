@@ -343,11 +343,11 @@ class _DelayedOk extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final left = ref.watch(_delayedOkProvider(stateKey));
     final ready = left <= 0;
-    return TextButton(
+    return Btn.text(
       // Null, not a no-op: a button that looks pressable and does nothing is
       // worse than one that looks unavailable.
-      onPressed: ready ? () => Navigator.of(context).pop(true) : null,
-      child: Text(ready ? libL10n.ok : '${libL10n.ok} ($left)'),
+      onTap: ready ? () => Navigator.of(context).pop(true) : null,
+      text: ready ? libL10n.ok : '${libL10n.ok} ($left)',
     );
   }
 }

@@ -734,10 +734,10 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
                 ),
                 title: Text(session.profile.name),
                 subtitle: Text(_sessionDetail(session)),
-                trailing: IconButton(
-                  tooltip: libL10n.close,
+                trailing: Btn.icon(
+                  text: libL10n.close,
                   icon: const Icon(Icons.close),
-                  onPressed: () {
+                  onTap: () {
                     Navigator.of(sheetContext).pop();
                     ref
                         .read(remoteDesktopSessionsProvider.notifier)
@@ -816,13 +816,11 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
       ),
       actions: [
         Btn.cancel(),
-        TextButton(
-          onPressed: () => context.popSheet(true),
-          child: Text(
-            replacing
-                ? l10n.remoteDesktopReplaceTrust
-                : l10n.remoteDesktopTrustReconnect,
-          ),
+        Btn.text(
+          onTap: () => context.popSheet(true),
+          text: replacing
+              ? l10n.remoteDesktopReplaceTrust
+              : l10n.remoteDesktopTrustReconnect,
         ),
       ],
     );

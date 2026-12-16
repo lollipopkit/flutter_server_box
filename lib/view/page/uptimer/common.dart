@@ -299,12 +299,9 @@ final class UptimerSyncErrorBanner extends StatelessWidget {
                     dimension: 18,
                     child: SizedLoading(18, padding: 2),
                   )
-                : TextButton(
-                    onPressed: onRetry,
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    child: Text(libL10n.retry),
+                : Btn.text(
+                    onTap: onRetry,
+                    text: libL10n.retry,
                   ),
           ],
         ),

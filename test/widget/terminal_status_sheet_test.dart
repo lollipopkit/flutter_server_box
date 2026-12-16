@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -77,7 +78,7 @@ void main() {
     );
 
     // Only what outlives its program can be cleared: `done` here.
-    final clear = find.widgetWithIcon(IconButton, MingCute.close_line);
+    final clear = find.widgetWithIcon(Btn, MingCute.close_line);
     await tester.ensureVisible(clear);
     await tester.pump();
     await tester.tap(clear);

@@ -41,12 +41,10 @@ abstract final class BackupPasswordActions {
       child: Text(syncFailureText(error) ?? '$error'),
       actions: [
         if (canReset)
-          TextButton(
-            onPressed: () => context.popSheet(true),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.error,
-            ),
-            child: Text(l10n.syncResetRemote),
+          Btn.text(
+            onTap: () => context.popSheet(true),
+            textStyle: TextStyle(color: Theme.of(context).colorScheme.error),
+            text: l10n.syncResetRemote,
           ),
         Btn.ok(onTap: () => context.popSheet(false)),
       ],
@@ -119,8 +117,10 @@ abstract final class BackupPasswordActions {
       ),
       actions: [
         if (currentPwd?.isNotEmpty ?? false)
-          TextButton(
-            onPressed: () {
+          Btn.text(
+            text: libL10n.delete,
+            textStyle: const TextStyle(color: Colors.red),
+            onTap: () {
               context.popSheet();
               unawaited(
                 deleteBakPwd(context).then((deleted) {
@@ -128,10 +128,6 @@ abstract final class BackupPasswordActions {
                 }),
               );
             },
-            child: Text(
-              libL10n.delete,
-              style: const TextStyle(color: Colors.red),
-            ),
           ),
         ...Btnx.oks,
       ],
@@ -185,13 +181,10 @@ abstract final class BackupPasswordActions {
       title: l10n.backupPassword,
       child: Text(l10n.backupPasswordRequired, style: UIs.textGrey),
       actions: [
-        TextButton(
-          onPressed: () => context.popSheet(false),
-          child: Text(libL10n.cancel),
-        ),
-        TextButton(
-          onPressed: () => context.popSheet(true),
-          child: Text(libL10n.setting),
+        Btn.cancel(onTap: () => context.popSheet(false)),
+        Btn.text(
+          onTap: () => context.popSheet(true),
+          text: libL10n.setting,
         ),
       ],
     );

@@ -260,13 +260,11 @@ extension on ServiceDetailView {
               ),
               const SizedBox(width: 9),
               if (unit.actions.contains(ServiceAction.stop))
-                OutlinedButton.icon(
+                FilledButton.tonalIcon(
                   onPressed: () => _run(context, ref, unit, ServiceAction.stop),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: scheme.error,
-                    side: BorderSide(
-                      color: scheme.error.withValues(alpha: 0.5),
-                    ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: scheme.errorContainer,
+                    foregroundColor: scheme.onErrorContainer,
                   ),
                   icon: const Icon(Icons.stop, size: 17),
                   label: Text(ServiceAction.stop.displayName),
@@ -338,12 +336,12 @@ extension on ServiceDetailView {
             padding: const EdgeInsets.only(top: 9),
             child: SizedBox(
               height: 44,
-              child: OutlinedButton.icon(
+              child: FilledButton.tonalIcon(
                 onPressed: () => _run(context, ref, unit, ServiceAction.stop),
-                style: OutlinedButton.styleFrom(
+                style: FilledButton.styleFrom(
                   alignment: Alignment.centerLeft,
-                  foregroundColor: scheme.error,
-                  side: BorderSide(color: scheme.error.withValues(alpha: 0.5)),
+                  backgroundColor: scheme.errorContainer,
+                  foregroundColor: scheme.onErrorContainer,
                 ),
                 icon: const Icon(Icons.stop, size: 17),
                 label: Text(ServiceAction.stop.displayName),
@@ -397,10 +395,10 @@ extension on ServiceDetailView {
               ),
             ),
             if (_pane && logCommand != null)
-              TextButton(
-                onPressed: () => _openInTerminal(context, logCommand),
-                style: TextButton.styleFrom(foregroundColor: scheme.error),
-                child: Text(context.l10n.serviceFullJournal),
+              Btn.text(
+                onTap: () => _openInTerminal(context, logCommand),
+                textStyle: TextStyle(color: scheme.error),
+                text: context.l10n.serviceFullJournal,
               ),
           ],
         ),
@@ -640,7 +638,7 @@ extension on ServiceDetailView {
     void onPressed() => _run(context, ref, unit, action);
     return filled
         ? FilledButton.icon(onPressed: onPressed, icon: icon, label: label)
-        : OutlinedButton.icon(onPressed: onPressed, icon: icon, label: label);
+        : FilledButton.tonalIcon(onPressed: onPressed, icon: icon, label: label);
   }
 
   Widget _buildMenu(BuildContext context, WidgetRef ref, ServiceUnit unit) =>

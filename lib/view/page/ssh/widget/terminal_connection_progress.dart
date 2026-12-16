@@ -70,10 +70,11 @@ class TerminalConnectionProgress extends StatelessWidget {
                                 size: 20,
                                 color: scheme.error,
                               )
-                            : CircularProgressIndicator(
-                                key: const ValueKey('busy'),
-                                strokeWidth: 2,
-                                color: scheme.primary,
+                            : const SizedLoading(
+                                20,
+                                key: ValueKey('busy'),
+                                padding: 0,
+                                builder: SizedLoading.circularBuilder,
                               ),
                       ),
                     ),
@@ -121,14 +122,24 @@ class TerminalConnectionProgress extends StatelessWidget {
                       children: [
                         if (secondaryActionLabel != null &&
                             onSecondaryAction != null)
-                          TextButton(
-                            onPressed: onSecondaryAction,
-                            child: Text(secondaryActionLabel!),
+                          Btn.text(
+                            onTap: onSecondaryAction,
+                            text: secondaryActionLabel!,
                           ),
-                        TextButton.icon(
-                          onPressed: onRetry,
-                          icon: const Icon(Icons.refresh, size: 18),
-                          label: Text(libL10n.retry),
+                        Btn.row(
+                          mainAxisSize: MainAxisSize.min,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          onTap: onRetry,
+                          icon: Icon(
+                            Icons.refresh,
+                            size: 18,
+                            color: scheme.primary,
+                          ),
+                          text: libL10n.retry,
+                          textStyle: TextStyle(color: scheme.primary),
                         ),
                       ],
                     ),

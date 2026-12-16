@@ -743,7 +743,6 @@ extension on _ServicesPageState {
   /// the same reason, since a card this size is already the loudest thing in
   /// the list.
   Widget _buildFailedCard(ServiceUnit unit) {
-    final scheme = Theme.of(context).colorScheme;
     final time = ServiceUi.timeLabel(context, unit);
     final canRestart = unit.actions.contains(ServiceAction.restart);
     const buttonPadding = EdgeInsets.symmetric(horizontal: 11);
@@ -822,10 +821,9 @@ extension on _ServicesPageState {
                         ),
                         const SizedBox(width: 7),
                       ],
-                      OutlinedButton.icon(
+                      FilledButton.tonalIcon(
                         onPressed: () => _open(unit),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: scheme.onSurface,
+                        style: FilledButton.styleFrom(
                           visualDensity: VisualDensity.compact,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           padding: buttonPadding,

@@ -237,11 +237,11 @@ final class _TerminalTitleFormatEditorState
                 ),
                 if (!isDefault) ...[
                   const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () {
+                  Btn.text(
+                    onTap: () {
                       _commitTemplate(TerminalTitleFormat.defaultTemplate);
                     },
-                    child: Text(libL10n.reset),
+                    text: libL10n.reset,
                   ),
                 ],
               ],

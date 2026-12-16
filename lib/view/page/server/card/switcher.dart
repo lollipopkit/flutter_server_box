@@ -7,6 +7,7 @@ import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/view/page/server/state_ui.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 
 /// Which machine to look at, from the bar over an open one.
 ///
@@ -79,8 +80,6 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
   @override
   Widget build(BuildContext context) {
     final needle = ref.watch(_switcherNeedleProvider(_stateKey));
-    final scheme = Theme.of(context).colorScheme;
-    final search = ComponentStyles.of(context).search;
 
     // Grouped by tag, and a machine with several is under each of them: a tag
     // is not a folder, so putting it in only the first would hide it from the
@@ -107,55 +106,13 @@ class _SwitcherSheetState extends ConsumerState<_SwitcherSheet> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(13, 0, 13, 9),
-            // The pill is drawn here and the field inside it is bare, so a
-            // theme's form-input border does not draw a second box in it.
-            child: Container(
-              height: search.height ?? 34,
-              padding: search.padding,
-              alignment: Alignment.center,
-              decoration: ShapeDecoration(
-                shape: search.shape(const StadiumBorder()),
-                color: search.backgroundColor ?? scheme.surfaceContainerLow,
-              ),
-              child: TextField(
-                controller: _controller,
-                autofocus: true,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1,
-                  color: search.textColor,
-                ),
-                // Off, or the field's own baseline makes the hint and the
-                // value sit at two different heights in a 34pt pill.
-                strutStyle: StrutStyle.disabled,
-                // The icon makes the field 34 tall and the line is 13, so
-                // left at the top it sat above the icon beside it.
-                textAlignVertical: TextAlignVertical.center,
-                decoration: bareInputDecoration(
-                  isDense: true,
-                  hintText: '${libL10n.search} · #${libL10n.tag}',
-                  hintStyle: TextStyle(
-                    fontSize: 13,
-                    height: 1,
-                    color: search.hintColor,
-                  ),
-                  prefixIcon: Icon(
-                    Icons.search,
-                    size: 17,
-                    color: search.iconColor,
-                  ),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 34,
-                    minHeight: 34,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                  ),
-                ),
-                onChanged: (value) => ref
-                    .read(_switcherNeedleProvider(_stateKey).notifier)
-                    .set(value.trim().toLowerCase()),
-              ),
+            child: SearchPill(
+              controller: _controller,
+              autofocus: true,
+              hint: '${libL10n.search} · #${libL10n.tag}',
+              onChanged: (value) => ref
+                  .read(_switcherNeedleProvider(_stateKey).notifier)
+                  .set(value.trim().toLowerCase()),
             ),
           ),
           Flexible(

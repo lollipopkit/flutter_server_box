@@ -538,10 +538,10 @@ final class _MonitorPushEditPageState
           down: entry.name.isEmpty ? libL10n.add : entry.name,
         ),
         actions: [
-          IconButton(
-            tooltip: libL10n.save,
+          Btn.icon(
+            text: libL10n.save,
             icon: const Icon(Icons.save),
-            onPressed: _onSave,
+            onTap: _onSave,
           ),
         ],
       ),
@@ -694,10 +694,10 @@ extension on _MonitorPushEditPageState {
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: libL10n.delete,
+                Btn.icon(
+                  text: libL10n.delete,
                   icon: const Icon(Icons.delete, size: 19),
-                  onPressed: () => _notifier.removeHeader(idx),
+                  onTap: () => _notifier.removeHeader(idx),
                 ),
               ],
             ),
@@ -729,9 +729,10 @@ extension on _MonitorPushEditPageState {
           leading: const Icon(Icons.send_outlined),
           title: TipText(libL10n.test, l10n.pushTestTip),
           trailing: s.testing
-              ? const SizedBox.square(
-                  dimension: 17,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+              ? const SizedLoading(
+                  17,
+                  padding: 0,
+                  builder: SizedLoading.circularBuilder,
                 )
               : const Icon(Icons.keyboard_arrow_right),
           onTap: s.testing ? null : _onTest,

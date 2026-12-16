@@ -925,10 +925,10 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (staleShared)
-            IconButton(
-              tooltip: libL10n.clear,
+            Btn.icon(
+              text: libL10n.clear,
               icon: const Icon(Icons.close, size: 18),
-              onPressed: () => setState(() => _sharedNodeId = null),
+              onTap: () => setState(() => _sharedNodeId = null),
             ),
           if (sharedNodes.isNotEmpty) const Icon(Icons.keyboard_arrow_right),
         ],

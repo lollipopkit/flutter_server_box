@@ -395,9 +395,9 @@ extension _ProcessPageWidgets on _ProcessPageState {
             title: libL10n.error,
             child: Text(_parseFailureMessage(parseIssue.failure)),
             actions: [
-              TextButton(
-                onPressed: () => Pfs.copy(parseIssue.diagnostics),
-                child: Text(libL10n.copy),
+              Btn.text(
+                onTap: () => Pfs.copy(parseIssue.diagnostics),
+                text: libL10n.copy,
               ),
             ],
           ),
@@ -1043,25 +1043,28 @@ extension _ProcessPageWidgets on _ProcessPageState {
         ? null
         : () => _confirmKill(row, system, signal);
     if (!polite) {
-      return TextButton(
-        onPressed: onPressed,
-        style: TextButton.styleFrom(foregroundColor: scheme.onSurfaceVariant),
-        child: Text(label),
+      return Btn.text(
+        onTap: onPressed,
+        textStyle: onPressed == null
+            ? null
+            : TextStyle(color: scheme.onSurfaceVariant),
+        text: label,
       );
     }
     if (wide) {
-      return TextButton.icon(
-        onPressed: onPressed,
-        style: TextButton.styleFrom(foregroundColor: scheme.error),
-        icon: const Icon(Icons.stop_circle_outlined, size: 17),
-        label: Text(label),
+      return Btn.row(
+        mainAxisSize: MainAxisSize.min,
+        onTap: onPressed,
+        icon: Icon(Icons.stop_circle_outlined, size: 17, color: scheme.error),
+        text: label,
+        textStyle: TextStyle(color: scheme.error),
       );
     }
-    return OutlinedButton.icon(
+    return FilledButton.tonalIcon(
       onPressed: onPressed,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: scheme.error,
-        side: BorderSide(color: scheme.error.withValues(alpha: 0.5)),
+      style: FilledButton.styleFrom(
+        backgroundColor: scheme.errorContainer,
+        foregroundColor: scheme.onErrorContainer,
       ),
       icon: const Icon(Icons.stop_circle_outlined, size: 17),
       label: Text(label),

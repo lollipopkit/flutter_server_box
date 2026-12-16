@@ -178,12 +178,11 @@ class _WindowButtons extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          tooltip: collapsed
+        Btn.icon(
+          text: collapsed
               ? (shell.expandTooltip ?? shell.title)
               : libL10n.fold,
-          visualDensity: VisualDensity.compact,
-          onPressed: collapsed ? shell.onExpand : shell.onCollapse,
+          onTap: collapsed ? shell.onExpand : shell.onCollapse,
           // A chevron is a thin glyph in a wide box: at the size the solid
           // icons take it draws to about two thirds of their height and reads
           // as the smaller button — see [floatHeaderChevronSize].
@@ -192,10 +191,9 @@ class _WindowButtons extends StatelessWidget {
             size: floatHeaderChevronSize,
           ),
         ),
-        IconButton(
-          tooltip: shell.hideTooltip ?? libL10n.close,
-          visualDensity: VisualDensity.compact,
-          onPressed: shell.onHide,
+        Btn.icon(
+          text: shell.hideTooltip ?? libL10n.close,
+          onTap: shell.onHide,
           icon: const Icon(Icons.close, size: floatHeaderIconSize),
         ),
       ],
@@ -368,14 +366,18 @@ class _DesktopShellState extends State<_DesktopShell> {
           setState(() => _dragging = false);
         },
         onPanCancel: () => setState(() => _dragging = false),
-        child: Container(
-          height: FloatShellGeometry.barHeight,
-          padding: const EdgeInsets.only(left: 12, right: 4),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLow,
-            border: Border(bottom: BorderSide(color: Hairline.color(context))),
+        child: Material(
+          color: theme.colorScheme.surfaceContainerLow,
+          child: Container(
+            height: FloatShellGeometry.barHeight,
+            padding: const EdgeInsets.only(left: 12, right: 4),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: Hairline.color(context)),
+              ),
+            ),
+            child: _TitleRow(shell: _shell, collapsed: collapsed),
           ),
-          child: _TitleRow(shell: _shell, collapsed: collapsed),
         ),
       ),
     );
@@ -651,30 +653,32 @@ class _PhoneShellState extends State<_PhoneShell>
         );
       }),
       onPanEnd: (_) => _shell.geometry.saveSheetFraction(_sheetFraction),
-      child: Container(
-        padding: const EdgeInsets.only(left: 14, right: 4),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerLow,
-          border: Border(bottom: BorderSide(color: Hairline.color(context))),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Container(
-                width: 34,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.onSurfaceVariant.withValues(
-                    alpha: 0.4,
+      child: Material(
+        color: theme.colorScheme.surfaceContainerLow,
+        child: Container(
+          padding: const EdgeInsets.only(left: 14, right: 4),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: Hairline.color(context))),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Container(
+                  width: 34,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onSurfaceVariant.withValues(
+                      alpha: 0.4,
+                    ),
+                    borderRadius: BorderRadius.circular(2),
                   ),
-                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-            ),
-            _TitleRow(shell: _shell, collapsed: false),
-          ],
+              _TitleRow(shell: _shell, collapsed: false),
+            ],
+          ),
         ),
       ),
     );

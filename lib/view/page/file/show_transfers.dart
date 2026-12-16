@@ -34,10 +34,10 @@ Widget buildTransfersPaneView(BuildContext context, VoidCallback onClose) {
         libL10n.mission,
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
       ),
-      leading: IconButton(
+      leading: Btn.icon(
         icon: const Icon(Icons.arrow_back),
-        tooltip: libL10n.close,
-        onPressed: onClose,
+        text: libL10n.close,
+        onTap: onClose,
       ),
       bottom: PreferredSize(
         preferredSize: const Size.fromHeight(Hairline.thickness),
