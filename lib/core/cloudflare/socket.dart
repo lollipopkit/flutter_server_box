@@ -80,8 +80,10 @@ final class CloudflareTunnelTransport implements RouteTransport {
   CloudflareAccessErr get _closedErr =>
       CloudflareAccessErr(type: CloudflareAccessErrType.closed, host: host);
 
+  /// Throws the first outbound failure, recording a close as one when
+  /// nothing failed before: bytes accepted and never sent are a failure too.
   Never _throwWriteFailure() {
-    final (error, stack) = _writeError ?? (_closedErr, StackTrace.current);
+    final (error, stack) = _writeError ??= (_closedErr, StackTrace.current);
     Error.throwWithStackTrace(error, stack);
   }
 
@@ -194,9 +196,13 @@ final class CloudflareTunnelTransport implements RouteTransport {
     if (_closed) return;
     try {
       await _backend.flush();
-    } on CloudflareBridgeError catch (e, s) {
-      if (_closed && _writeError == null) return;
-      final err = CloudflareAccessErr.fromBridge(e, host: host);
+    } catch (e, s) {
+      // A write that failed meanwhile is the failure to report.
+      if (_writeError != null) _throwWriteFailure();
+      if (_closed) return;
+      final err = e is CloudflareBridgeError
+          ? CloudflareAccessErr.fromBridge(e, host: host)
+          : e;
       _failWrite(err, s);
       Error.throwWithStackTrace(err, s);
     }

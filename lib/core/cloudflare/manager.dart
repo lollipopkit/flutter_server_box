@@ -233,6 +233,9 @@ class CloudflareAccessManager {
     }
 
     final store = _resolveTokenStore(tokenStore);
+    // Before the lookup: a token saved while this dial is out must still read
+    // as new to whoever retries on it.
+    final revisionBefore = store?.revision;
     final cached = store?.tokenForHost(trimmedHost);
     final initialToken =
         cached?.appToken ?? _lookupSnapshotToken(snapshotTokens, trimmedHost);
@@ -264,7 +267,7 @@ class CloudflareAccessManager {
           detail: e.detail,
           host: e.host,
           cause: e.cause,
-          tokenRevision: store?.revision,
+          tokenRevision: revisionBefore,
         );
       }
     }
@@ -330,7 +333,7 @@ class CloudflareAccessManager {
       throw const CloudflareAccessErr(type: CloudflareAccessErrType.invalidHost);
     }
     final normKey = CloudflareTokenStore.normalizeHost(trimmedHost);
-    final record = await _joinSignIn(
+    final (settled, record) = await _joinSignIn(
       trimmedHost: trimmedHost,
       normKey: normKey,
       effectiveCancel: effectiveCancel,
@@ -340,9 +343,9 @@ class CloudflareAccessManager {
       refusedToken: refusedToken,
     );
     if (refusedToken == null || record.appToken != refusedToken) return record;
-    // Joined a flight that had already settled on the refused token: a fresh
-    // flight starts knowing it.
-    return _joinSignIn(
+    // Joined a flight that had already settled on the refused token: another
+    // one starts knowing it, shared by every waiter in the same spot.
+    final (_, retried) = await _joinSignIn(
       trimmedHost: trimmedHost,
       normKey: normKey,
       effectiveCancel: effectiveCancel,
@@ -350,11 +353,13 @@ class CloudflareAccessManager {
       loginPrompt: loginPrompt,
       promptQueue: promptQueue,
       refusedToken: refusedToken,
-      fresh: true,
+      notFlight: settled,
     );
+    return retried;
   }
 
-  Future<CloudflareAccessTokenRecord> _joinSignIn({
+  /// Joins (or starts) the sign-in flight for [normKey], never [notFlight].
+  Future<(_InFlightLogin, CloudflareAccessTokenRecord)> _joinSignIn({
     required String trimmedHost,
     required String normKey,
     required DialCancel effectiveCancel,
@@ -362,10 +367,12 @@ class CloudflareAccessManager {
     required CloudflareLoginPromptCallback? loginPrompt,
     required PromptQueue? promptQueue,
     required String? refusedToken,
-    bool fresh = false,
+    _InFlightLogin? notFlight,
   }) async {
     var flight = _inFlightLogins[normKey];
-    if (fresh || flight == null || flight.flightCancel.isCancelled) {
+    if (flight == null ||
+        identical(flight, notFlight) ||
+        flight.flightCancel.isCancelled) {
       final flightCancel = DialCancel();
       final refusedTokens = <String>{?refusedToken};
       final future = _runSignIn(
@@ -412,7 +419,7 @@ class CloudflareAccessManager {
       () => releaseWaiter(cancelIfLast: true),
     );
     try {
-      return await _raceCancel(flight.future, effectiveCancel);
+      return (flight, await _raceCancel(flight.future, effectiveCancel));
     } finally {
       disposeCancel();
       releaseWaiter(cancelIfLast: false);

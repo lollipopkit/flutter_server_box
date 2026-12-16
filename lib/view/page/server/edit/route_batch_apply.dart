@@ -18,7 +18,14 @@ import 'package:server_box/view/widget/route_delete_confirm.dart';
 enum RouteBatchApplyMode { replace, append }
 
 /// Why a target server cannot receive the batch-applied routes.
-enum RouteBatchSkipReason { selfCycle, noMatchingEndpoint, invalidAfterApply }
+enum RouteBatchSkipReason {
+  selfCycle,
+  noMatchingEndpoint,
+  invalidAfterApply,
+
+  /// Every template route waits for something still syncing in.
+  pendingReference,
+}
 
 /// Planned route mutation for one target server in a canvas batch apply
 /// (#2107 Scenario S3).
@@ -231,6 +238,8 @@ RouteBatchTargetPlan _planOneTarget({
   final clonedHopIds = <String, String>{};
   final clonedCredIds = <String, String>{};
   var sawSelfCycle = false;
+  // A route left out because what it needs has not synced in yet.
+  var sawPending = false;
 
   String? cloneCredIfOwned(String srcCredId) {
     final cred = sourceMerged.credsById[srcCredId];
@@ -272,11 +281,13 @@ RouteBatchTargetPlan _planOneTarget({
       if (hop.via == null &&
           !rekeyedSource.clearedPendingViaNodeIds.contains(hop.id) &&
           basePlanner.pendingNodeVias.containsKey(hop.id)) {
+        sawPending = true;
         return null;
       }
       if (hop.kind.credentialOptional &&
           hop.credentialId == null &&
           basePlanner.pendingNodeCreds.containsKey(hop.id)) {
+        sawPending = true;
         return null;
       }
 
@@ -425,6 +436,7 @@ RouteBatchTargetPlan _planOneTarget({
     if (dest.via == null &&
         !rekeyedSource.clearedPendingViaNodeIds.contains(dest.id) &&
         basePlanner.pendingNodeVias.containsKey(dest.id)) {
+      sawPending = true;
       continue;
     }
 
@@ -581,6 +593,8 @@ RouteBatchTargetPlan _planOneTarget({
       expectedOwnedCredentials: expectedOwnedCreds,
       skipReason: skippedDueToMissingEndpoint
           ? RouteBatchSkipReason.noMatchingEndpoint
+          : appliedRoutes.isEmpty && sawPending
+          ? RouteBatchSkipReason.pendingReference
           : RouteBatchSkipReason.invalidAfterApply,
     );
   }
@@ -915,6 +929,8 @@ class _RouteBatchApplySheetBodyState
                 final checked = canApply && _selectedIds.contains(srv.id);
                 final reasonText = switch (plan.skipReason) {
                   RouteBatchSkipReason.selfCycle => l10n.routeErrViaCycle,
+                  RouteBatchSkipReason.pendingReference =>
+                    l10n.routeErrPendingRef,
                   RouteBatchSkipReason.noMatchingEndpoint =>
                     l10n.routeErrMissingNode,
                   RouteBatchSkipReason.invalidAfterApply =>

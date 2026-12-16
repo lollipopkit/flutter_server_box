@@ -66,7 +66,9 @@ class _CloudflareNodeFieldsState extends State<CloudflareNodeFields> {
     super.dispose();
   }
 
-  void _rebuild() => setState(() {});
+  void _rebuild() {
+    if (mounted) setState(() {});
+  }
 
   bool get _usesToken =>
       widget.credentialId != null || widget.pendingCredentialId != null;
@@ -91,6 +93,7 @@ class _CloudflareNodeFieldsState extends State<CloudflareNodeFields> {
 
   @override
   Widget build(BuildContext context) {
+    _expiryTimer?.cancel();
     final sessionHost = _sessionHost;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -124,11 +127,15 @@ class _CloudflareNodeFieldsState extends State<CloudflareNodeFields> {
   }
 
   Widget _buildSessionTile(String host) {
-    final cached = CloudflareAccessManager.shared.tokenForHost(host);
-    _expiryTimer?.cancel();
+    final now = DateTime.now().toUtc();
+    final cached = CloudflareAccessManager.shared.tokenForHost(host, now: now);
     if (cached?.expiresAt case final exp?) {
-      // The store stops handing a token out this long before it expires.
-      final left = exp.difference(DateTime.now().toUtc()) - CloudflareAccessTokenRecord.expiryMargin;
+      // The store stops handing a token out this long before it expires; a
+      // little after that, so the rebuild never lands just before it.
+      final left =
+          exp.difference(now) -
+          CloudflareAccessTokenRecord.expiryMargin +
+          const Duration(milliseconds: 50);
       _expiryTimer = Timer(left.isNegative ? Duration.zero : left, _rebuild);
     }
     final signingIn = _signInCancel != null;

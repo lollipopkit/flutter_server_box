@@ -317,6 +317,13 @@ final class MonitorFileRef extends FileRef {
     onlyNodeId: pinnedNodeId,
   );
 
+  /// Reads the Cloudflare Access tokens of its SSH hops again, where the
+  /// transfer starts.
+  void refreshCloudflareTokens() {
+    _transferState.preparedRouteGraph =
+        RouteDialService.withCurrentCloudflareTokens(effectiveRouteGraph);
+  }
+
   /// Resolves the Tailscale state root and unlocks any encrypted SSH jump keys
   /// along Monitor routes on the main isolate before sending this ref across to
   /// a background transfer worker.

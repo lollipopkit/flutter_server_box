@@ -334,6 +334,7 @@ class FileTransferStatus {
         if (_disposed || _cancelled) return;
         if (ref is MonitorFileRef) {
           await ref.prepareForIsolate(cancel: _prepareCancel);
+          ref.refreshCloudflareTokens();
         }
       }
       // Unlocking asks for a passphrase, so this await lasts as long as
@@ -361,6 +362,9 @@ class FileTransferStatus {
 
   Future<void> _runHereBody() async {
     final active = _activeJob;
+    for (final ref in [active.from, active.to]) {
+      if (ref is MonitorFileRef) ref.refreshCloudflareTokens();
+    }
     final source = _backendFor(active.from);
     // One session where both ends are the same place: copying within one
     // agent would otherwise log in twice to move a file it never sends over

@@ -198,6 +198,12 @@ final class RouteDialContext {
   RouteDialContext deferringBrowserSignIn() =>
       _copy(browserSignInDeferred: true);
 
+  /// Whether [failure] is a Cloudflare sign-in this raced dial left for
+  /// later: no hop above it may exclude the node it names.
+  bool awaitsSignIn(NodeDialFailure failure) =>
+      browserSignInDeferred &&
+      CloudflareAccessErr.loginRequiredIn(failure.error) != null;
+
   /// Whether this dial may prompt yet not open a browser for a browser
   /// sign-in [CloudflareNode] on [hop]'s `via` chain.
   bool declinesBrowserSignInFor(Node hop) {
@@ -982,7 +988,12 @@ final class CloudflareNodeDialer implements NodeDialer {
         }
         return SshSocketRouteTransport(sock);
       } on CloudflareAccessErr catch (e, s) {
-        throw _wrapFailure(node, e, s);
+        throw _wrapFailure(
+          node,
+          e,
+          s,
+          signInDeferred: context.browserSignInDeferred,
+        );
       }
     }
 
@@ -1149,7 +1160,7 @@ final class SshHopDialer implements NodeDialer {
     } catch (e, s) {
       if (!dialTookVia) via?.destroy();
       if (e is NodeDialFailure) {
-        if (e.excludeNode) rethrow;
+        if (e.excludeNode || context.awaitsSignIn(e)) rethrow;
         throw NodeDialFailure(
           nodeId: e.nodeId,
           failureClass: e.failureClass,
@@ -1274,7 +1285,7 @@ final class MonitorHopDialer implements NodeDialer {
     } catch (e, s) {
       via?.destroy();
       if (e is NodeDialFailure) {
-        if (e.excludeNode) rethrow;
+        if (e.excludeNode || context.awaitsSignIn(e)) rethrow;
         throw NodeDialFailure(
           nodeId: e.nodeId,
           failureClass: e.failureClass,

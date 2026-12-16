@@ -1516,6 +1516,8 @@ abstract final class RouteDialService {
   /// transfer dials long after it was captured, and a sign-in since (or an
   /// expiry) changes what it should send.
   static RouteGraph withCurrentCloudflareTokens(RouteGraph graph) {
+    // Nothing to read them from (a worker, a test): keep what was captured.
+    if (!getIt.isRegistered<CloudflareTokenStore>()) return graph;
     final tokens = <String, String>{};
     for (final node in graph.nodes.values) {
       if (node is! SshNode) continue;
@@ -1526,7 +1528,7 @@ abstract final class RouteDialService {
       if (norm.isEmpty || tokens.containsKey(norm)) continue;
       if (_lookupCloudflareToken(target) case final token?) tokens[norm] = token;
     }
-    return graph.copyWith(cloudflareTokens: tokens);
+    return graph.copyWith(cloudflareTokens: Map.unmodifiable(tokens));
   }
 
   static String? _lookupCloudflareToken(String host) {

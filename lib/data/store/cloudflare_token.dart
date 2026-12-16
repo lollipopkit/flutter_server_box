@@ -184,18 +184,35 @@ class CloudflareTokenStore extends SqliteStore {
       expiresAtSec: expiresAtSec,
       savedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
-    if (!set('$_appPrefix$appKey', rec.toJson())) return false;
-    _revision++;
-    // A host named like an exact app is that app's: an older binding would win.
-    if (!appKey.startsWith('*.') && !remove('$_hostPrefix$appKey')) {
+    // All of it or none: a token without its binding would leave an older
+    // binding to win.
+    try {
+      SqliteStore.transact(() {
+        if (!set('$_appPrefix$appKey', rec.toJson())) throw const _NotWritten();
+        // A host named like an exact app is that app's.
+        if (!appKey.startsWith('*.') && !remove('$_hostPrefix$appKey')) {
+          throw const _NotWritten();
+        }
+        if (forHost != null && !_bindHost(forHost, appKey)) {
+          throw const _NotWritten();
+        }
+      });
+    } on _NotWritten {
       return false;
     }
-    return forHost == null || bindHost(forHost, appKey);
+    _revision++;
+    return true;
   }
 
   /// Records that [host] is protected by the Access app [appHostname]. False
   /// when the binding was not written.
   bool bindHost(String host, String appHostname) {
+    if (!_bindHost(host, appHostname)) return false;
+    _revision++;
+    return true;
+  }
+
+  bool _bindHost(String host, String appHostname) {
     final normHost = normalizeHost(host);
     final appKey = normalizeHost(appHostname);
     if (normHost.isEmpty || appKey.isEmpty) return false;
@@ -260,4 +277,9 @@ class CloudflareTokenStore extends SqliteStore {
       CloudflareAccessTokenRecord.tryFromJson(
         get<Map<Object?, Object?>>('$_appPrefix$appKey'),
       );
+}
+
+/// Rolls a [CloudflareTokenStore.saveToken] back.
+final class _NotWritten implements Exception {
+  const _NotWritten();
 }

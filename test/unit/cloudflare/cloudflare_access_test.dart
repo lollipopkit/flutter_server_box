@@ -639,6 +639,9 @@ void main() {
           tailscaleAccountsById: const {},
         );
         final cfBrowserAllowed = <bool>[];
+        // A direct route that is up still answers only once Cloudflare has
+        // been tried, so the race is real either way.
+        final cfEntered = Completer<void>();
         final dialer = RouteDialer(
           raceStagger: const Duration(milliseconds: 5),
           verifySsh: (candidate, {
@@ -648,6 +651,7 @@ void main() {
             beforeFirstContactPrompt,
           }) async {
             if (candidate.destination.id == 'ssh_direct') {
+              await cfEntered.future.timeout(const Duration(seconds: 5));
               if (!directUp) {
                 throw const CloudflareAccessErr(
                   type: CloudflareAccessErrType.transport,
@@ -656,6 +660,7 @@ void main() {
               }
             } else {
               cfBrowserAllowed.add(context.allowsInteractiveBrowserAuth);
+              if (!cfEntered.isCompleted) cfEntered.complete();
               // The cached token is revoked: only a sign-in gets through.
               if (!context.allowsInteractiveBrowserAuth) {
                 throw NodeDialFailure(
@@ -697,7 +702,7 @@ void main() {
         );
         if (directUp) {
           expect(res.connection.route.nodeId, 'ssh_direct');
-          expect(cfBrowserAllowed, everyElement(isFalse));
+          expect(cfBrowserAllowed, [false]);
         } else {
           expect(res.connection.route.nodeId, 'ssh_cf');
           expect(cfBrowserAllowed, [false, true]);
@@ -812,6 +817,7 @@ void main() {
       // Direct stays unsettled until Cloudflare starts: a Cloudflare route
       // deferred past the race would never release it.
       final cfStarted = Completer<void>();
+      var directGaveUpWaiting = false;
       final dialer = RouteDialer(
         raceStagger: const Duration(milliseconds: 5),
         verifySsh: (candidate, {
@@ -822,7 +828,10 @@ void main() {
         }) async {
           verifiedOrder.add(candidate.destination.id);
           if (candidate.destination.id == 'ssh_direct') {
-            await cfStarted.future.timeout(const Duration(seconds: 5));
+            await cfStarted.future.timeout(
+              const Duration(seconds: 5),
+              onTimeout: () => directGaveUpWaiting = true,
+            );
             throw const CloudflareAccessErr(
               type: CloudflareAccessErrType.transport,
               detail: 'direct down',
@@ -856,8 +865,10 @@ void main() {
         mode: DialMode.race,
       );
       expect(res.connection.route.nodeId, 'ssh_cf');
-      // Fast direct route starts first; slow-start Cloudflare route launches second.
+      // Fast direct route starts first; slow-start Cloudflare route launches
+      // second, while direct is still out.
       expect(verifiedOrder, ['ssh_direct', 'ssh_cf']);
+      expect(directGaveUpWaiting, isFalse);
     });
 
     test('signIn ref-counts waiters so cancelling one caller does not abort another', () async {
@@ -1273,6 +1284,112 @@ void main() {
       );
       expect(store.tokenForHost('ssh.example.com', now: now), isNull);
       expect(store.tokenForHost('a.example.com', now: now)?.appToken, 'wild');
+    });
+
+    test('a token saved while a dial is out still reads as new to it', () async {
+      final store = Stores.cloudflareToken;
+      final exp = DateTime.now().toUtc().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
+      final before = store.revision;
+      final backend = _FakeAccessBackend()
+        ..onConnect = (host, auth) async {
+          // Another server signs in meanwhile.
+          store.saveToken(
+            appHostname: '*.example.com',
+            authDomain: 'team.cloudflareaccess.com',
+            aud: 'aud',
+            appToken: 'other',
+            expiresAtSec: exp,
+          );
+          throw const CloudflareBridgeError.loginRequired();
+        };
+      final mgr = CloudflareAccessManager(backend: backend);
+      await expectLater(
+        mgr.connect(
+          host: 'b.example.com',
+          cancel: DialCancel(),
+          interactive: false,
+          tokenStore: store,
+        ),
+        throwsA(
+          isA<CloudflareAccessErr>().having((e) => e.tokenRevision, 'tokenRevision', before),
+        ),
+      );
+      expect(store.revision, isNot(before));
+    });
+
+    test('waiters that joined a settled flight share one new sign-in', () async {
+      final store = Stores.cloudflareToken;
+      final exp = BigInt.from(
+        DateTime.now().toUtc().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000,
+      );
+      store.saveToken(
+        appHostname: '*.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud-wild',
+        appToken: 'T1',
+        expiresAtSec: exp.toInt(),
+      );
+      final backend = _FakeAccessBackend()
+        ..onStartLogin = (host) async {
+          final handle = _FakeLoginHandle(
+            loginUrl: 'https://$host/cdn-cgi/access/cli',
+            app: const CloudflareAccessApp(
+              authDomain: 'team.cloudflareaccess.com',
+              aud: 'aud-wild',
+              hostname: '*.example.com',
+            ),
+          );
+          handle.completer.complete(
+            CloudflareTokens(appToken: 'T2', expiresAt: exp),
+          );
+          return handle;
+        };
+      final queue = _GatedPromptQueue();
+      final mgr = CloudflareAccessManager(
+        backend: backend,
+        promptQueue: queue,
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) => waitForTokens(),
+      );
+      final first = mgr.signIn(host: 'b.example.com', tokenStore: store);
+      await queue.firstAnswered.future;
+      final second = mgr.signIn(host: 'b.example.com', tokenStore: store, refusedToken: 'T1');
+      final third = mgr.signIn(host: 'b.example.com', tokenStore: store, refusedToken: 'T1');
+      queue.gate.complete();
+      expect((await first).appToken, 'T1');
+      expect((await second).appToken, 'T2');
+      expect((await third).appToken, 'T2');
+      expect(backend.startLoginCalls, hasLength(2));
+    });
+
+    test('a failure a raced dial left for its sign-in passes through the hops above', () {
+      RouteDialContext ctx({required bool deferred}) {
+        final c = RouteDialContext(
+          spi: const Spi(id: 's1', name: 'box'),
+          nodesById: const {},
+          credentialsById: const {},
+        );
+        return deferred ? c.deferringBrowserSignIn() : c;
+      }
+
+      final signIn = NodeDialFailure(
+        nodeId: 'cf',
+        failureClass: DialFailureClass.unreachable,
+        error: SSHErr(
+          type: SSHErrType.connect,
+          message: 'login',
+          cause: const CloudflareAccessErr(type: CloudflareAccessErrType.loginRequired),
+        ),
+        stackTrace: StackTrace.current,
+      );
+      expect(ctx(deferred: true).awaitsSignIn(signIn), isTrue);
+      expect(ctx(deferred: false).awaitsSignIn(signIn), isFalse);
     });
 
     test('a legacy cloudflared draft matches a saved Cloudflare hop', () {

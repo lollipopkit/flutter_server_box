@@ -204,6 +204,9 @@ abstract class ServerShare with _$ServerShare {
   })
   _packRoutes(Spi spi) {
     final omissions = <ServerShareOmission>{};
+    ServerShareOmission missingCredential(Node node) => node is CloudflareNode
+        ? ServerShareOmission.missingCloudflareToken
+        : ServerShareOmission.missingProxy;
     final nodesById = {for (final n in Stores.node.fetch()) n.id: n};
     final credsById = {for (final c in Stores.credential.fetch()) c.id: c};
     final pendingVias = PendingRefs.allNodeVias(SqliteDb.instance);
@@ -260,17 +263,13 @@ abstract class ServerShare with _$ServerShare {
         if (node.kind.credentialOptional &&
             node.credentialId == null &&
             pendingCreds.containsKey(node.id)) {
-          omissions.add(
-            node is CloudflareNode
-                ? ServerShareOmission.missingCloudflareToken
-                : ServerShareOmission.missingProxy,
-          );
+          omissions.add(missingCredential(node));
           dropRoute = true;
           break;
         }
         if (node.credentialId case final cid?) {
           if (!credsById.containsKey(cid)) {
-            omissions.add(ServerShareOmission.missingProxy);
+            omissions.add(missingCredential(node));
             dropRoute = true;
             break;
           }
