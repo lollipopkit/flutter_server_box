@@ -93,6 +93,27 @@ final class ServerDependents {
         .isNotEmpty;
   }
 
+  /// Queues SSH host-key fingerprint removal for [nodeId] only if it is no
+  /// longer live when the queued write executes.
+  static void forgetHostKeysIfGone(String nodeId, {bool stamp = true}) {
+    if (!getIt.isRegistered<SettingStore>()) return;
+    unawaited(
+      forgetHostKeyFingerprints(
+        nodeId,
+        stamp: stamp,
+        onlyIf: () => !isNodeLive(nodeId),
+      ),
+    );
+  }
+
+  /// Drops stored Monitor login devices for [nodeId] if it is no longer live.
+  static void dropMonitorDevicesIfGone(String nodeId, {String? oldEndpoint}) {
+    if (isNodeLive(nodeId)) return;
+    unawaited(
+      MonitorLoginDevices.dropForNode(nodeId, oldEndpoint: oldEndpoint),
+    );
+  }
+
   /// Records the server's deletion on each dependent, for both syncs: a
   /// tombstone for what goes with it, a stamp for what loses a reference to it,
   /// and post-commit SSH host-key / Monitor device cleanup for cascade-deleted
@@ -136,6 +157,10 @@ final class ServerDependents {
 
     const nodeSync = SyncedTable('node');
     for (final node in ownedNodes) {
+      // Clear pending refs before the cascade regardless of promotion: a
+      // winning promoted node re-creates any unresolved refs in node merge,
+      // while a losing stale backup leaves no orphaned entries behind.
+      PendingRefs.clearForNode(_db, node.id);
       if (promotedNodeIds.contains(node.id)) {
         // Preserve this owned node's own pre-delete stamp across the server
         // cascade so a newer shared promotion still wins LWW in node merge
@@ -145,7 +170,6 @@ final class ServerDependents {
         }
         continue;
       }
-      PendingRefs.clearForNode(_db, node.id);
       nodeSync.tombstone(node.id, at: at);
     }
     const credSync = SyncedTable('credential');
@@ -171,26 +195,11 @@ final class ServerDependents {
     if (sshNodes.isEmpty && monitorNodes.isEmpty) return;
 
     afterStoreCommit(() {
-      if (sshNodes.isNotEmpty && getIt.isRegistered<SettingStore>()) {
-        for (final nid in sshNodes) {
-          if (isNodeLive(nid)) continue;
-          unawaited(
-            forgetHostKeyFingerprints(
-              nid,
-              stamp: stampHostKeys,
-              onlyIf: () => !isNodeLive(nid),
-            ),
-          );
-        }
+      for (final nid in sshNodes) {
+        forgetHostKeysIfGone(nid, stamp: stampHostKeys);
       }
       for (final entry in monitorNodes.entries) {
-        if (isNodeLive(entry.key)) continue;
-        unawaited(
-          MonitorLoginDevices.dropForNode(
-            entry.key,
-            oldEndpoint: entry.value,
-          ),
-        );
+        dropMonitorDevicesIfGone(entry.key, oldEndpoint: entry.value);
       }
     });
   }

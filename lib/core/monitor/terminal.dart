@@ -335,31 +335,24 @@ class MonitorShellBackend implements ShellBackend {
       }
       return;
     }
-    final warmHolder = _execHolder;
-    if (warmHolder?.currentLease != null) {
-      await warmHolder!.run(
-        (client) => client.capabilities(),
-        onLease: (lease) {
-          _preferredNodeId ??= lease.route.nodeId;
-        },
-      );
-    } else {
-      final lease = await RouteDialService.acquireMonitor(
-        _spi,
-        graph: _routeGraph,
-        preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
-        onlyNodeId: _onlyNodeId,
-        unattended: NonInteractiveSsh(),
-      );
-      try {
-        _preferredNodeId ??= lease.route.nodeId;
-        await lease.client.capabilities();
-      } catch (e) {
-        if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
-        rethrow;
-      } finally {
-        lease.release();
-      }
+    // Always acquire via `unattended` so even if a warm pooled lease has
+    // expired and needs re-dialing through an SSH jump hop, background ping
+    // never triggers an interactive host-key or passphrase prompt.
+    final lease = await RouteDialService.acquireMonitor(
+      _spi,
+      graph: _routeGraph,
+      preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
+      onlyNodeId: _onlyNodeId,
+      unattended: NonInteractiveSsh(),
+    );
+    try {
+      _preferredNodeId ??= lease.route.nodeId;
+      await lease.client.capabilities();
+    } catch (e) {
+      if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+      rethrow;
+    } finally {
+      lease.release();
     }
     if (_closed) throw StateError('Monitor terminal backend is closed');
   }

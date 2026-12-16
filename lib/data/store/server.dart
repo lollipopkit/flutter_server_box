@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter/foundation.dart' show mapEquals;
-import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -1339,15 +1336,8 @@ class ServerStore extends EntityStore<Spi> {
     if (sshNodeIds.isEmpty) return;
     final snapshot = Set<String>.of(sshNodeIds);
     afterStoreCommit(() {
-      if (!getIt.isRegistered<SettingStore>()) return;
       for (final nid in snapshot) {
-        if (ServerDependents.isNodeLive(nid)) continue;
-        unawaited(
-          forgetHostKeyFingerprints(
-            nid,
-            onlyIf: () => !ServerDependents.isNodeLive(nid),
-          ),
-        );
+        ServerDependents.forgetHostKeysIfGone(nid);
       }
     });
   }
@@ -1357,9 +1347,9 @@ class ServerStore extends EntityStore<Spi> {
     final snapshot = Map<String, String?>.of(monitorNodes);
     afterStoreCommit(() {
       for (final entry in snapshot.entries) {
-        if (ServerDependents.isNodeLive(entry.key)) continue;
-        unawaited(
-          MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+        ServerDependents.dropMonitorDevicesIfGone(
+          entry.key,
+          oldEndpoint: entry.value,
         );
       }
     });

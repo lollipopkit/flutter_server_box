@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
-import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart';
 
 import 'package:server_box/data/model/route/node.dart';
@@ -13,7 +12,6 @@ import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/server_dependents.dart';
-import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -833,26 +831,15 @@ class NodeStore extends EntityStore<Node> {
       synced.tombstone(id, at: at);
       if (existing is MonitorNode) {
         afterStoreCommit(() {
-          if (ServerDependents.isNodeLive(id)) return;
-          unawaited(
-            MonitorLoginDevices.dropForNode(
-              id,
-              oldEndpoint: existing.url.toString(),
-            ),
+          ServerDependents.dropMonitorDevicesIfGone(
+            id,
+            oldEndpoint: existing.url.toString(),
           );
         });
       }
       if (existing is SshNode) {
         afterStoreCommit(() {
-          if (ServerDependents.isNodeLive(id)) return;
-          if (getIt.isRegistered<SettingStore>()) {
-            unawaited(
-              forgetHostKeyFingerprints(
-                id,
-                onlyIf: () => !ServerDependents.isNodeLive(id),
-              ),
-            );
-          }
+          ServerDependents.forgetHostKeysIfGone(id);
         });
       }
     });

@@ -1,12 +1,7 @@
-import 'dart:async';
 import 'dart:convert';
 
-import 'package:server_box/core/monitor/monitor_login_devices.dart';
-import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/server_dependents.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:sqlite3/sqlite3.dart';
 
 /// A single unresolved route entry kept in `sync_state` when its destination
@@ -623,17 +618,12 @@ abstract final class HeldRows {
     }
     if (forgottenSshNodes.isNotEmpty) {
       final sshSnapshot = Set<String>.of(forgottenSshNodes);
+      // `stamp: false`: each device independently purges its own held rows once
+      // its last local reference disappears, so host-key cleanup converges
+      // across peers without emitting a synthetic settings sync op.
       afterStoreCommit(() {
-        if (!getIt.isRegistered<SettingStore>()) return;
         for (final nid in sshSnapshot) {
-          if (ServerDependents.isNodeLive(nid)) continue;
-          unawaited(
-            forgetHostKeyFingerprints(
-              nid,
-              stamp: false,
-              onlyIf: () => !ServerDependents.isNodeLive(nid),
-            ),
-          );
+          ServerDependents.forgetHostKeysIfGone(nid, stamp: false);
         }
       });
     }
@@ -641,9 +631,9 @@ abstract final class HeldRows {
       final snapshot = Map<String, String?>.of(droppedMonitorNodes);
       afterStoreCommit(() {
         for (final entry in snapshot.entries) {
-          if (ServerDependents.isNodeLive(entry.key)) continue;
-          unawaited(
-            MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+          ServerDependents.dropMonitorDevicesIfGone(
+            entry.key,
+            oldEndpoint: entry.value,
           );
         }
       });

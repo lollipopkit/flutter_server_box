@@ -2,12 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
-import 'package:server_box/core/monitor/monitor_login_devices.dart';
-import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/server_dependents.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:sqlite3/sqlite3.dart';
 
 /// Stack of deferred commit/rollback callbacks for nested savepoints started via
@@ -647,23 +643,14 @@ abstract class EntityStore<T extends Object> {
               PendingRefs.clearForNode(db, id);
               if (deletedNodeKind == 'ssh') {
                 afterStoreCommit(() {
-                  if (ServerDependents.isNodeLive(id)) return;
-                  if (getIt.isRegistered<SettingStore>()) {
-                    unawaited(
-                      forgetHostKeyFingerprints(
-                        id,
-                        stamp: force,
-                        onlyIf: () => !ServerDependents.isNodeLive(id),
-                      ),
-                    );
-                  }
+                  ServerDependents.forgetHostKeysIfGone(id, stamp: force);
                 });
               } else if (deletedNodeKind == 'monitor') {
                 final url = deletedNodeUrl;
                 afterStoreCommit(() {
-                  if (ServerDependents.isNodeLive(id)) return;
-                  unawaited(
-                    MonitorLoginDevices.dropForNode(id, oldEndpoint: url),
+                  ServerDependents.dropMonitorDevicesIfGone(
+                    id,
+                    oldEndpoint: url,
                   );
                 });
               }
