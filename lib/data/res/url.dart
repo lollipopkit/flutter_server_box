@@ -1,5 +1,8 @@
 abstract final class Urls {
   static const myGithub = 'https://github.com/lollipopkit';
+  static const myX = 'https://x.com/lollipopkit';
+  static const discord = 'https://discord.gg/SsVNbRhK7w';
+  static const telegram = 'https://t.me/lpktg';
   static const githubApi = 'https://api.github.com/repos/lollipopkit';
   static const thisRepo = '$myGithub/flutter_server_box';
 
