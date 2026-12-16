@@ -269,6 +269,7 @@ DialFailureClass classifyDialFailure(
         CloudflareAccessErrType.loginTimeout ||
         CloudflareAccessErrType.upgradeFailed ||
         CloudflareAccessErrType.transport ||
+        CloudflareAccessErrType.notSaved ||
         CloudflareAccessErrType.closed => DialFailureClass.unreachable,
       };
     case SocketException() || TimeoutException() || HandshakeException() || HttpException():

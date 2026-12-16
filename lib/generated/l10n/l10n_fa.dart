@@ -7786,6 +7786,10 @@ class AppLocalizationsFa extends AppLocalizations {
   String get shareOmittedTailscale => 'اتصال شبکه Tailscale.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'توکن سرویس Cloudflare، چون هنوز با این دستگاه همگام نشده است.';
+
+  @override
   String get settingsCredentials => 'اعتبارنامه‌ها';
 
   @override
@@ -8509,6 +8513,9 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get cloudflareOpenBrowser => 'باز کردن مرورگر';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'مرورگر باز نشد';
 
   @override
   String get cloudflareWaitingLogin => 'در انتظار تکمیل ورود...';

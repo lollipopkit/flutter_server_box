@@ -70,6 +70,30 @@ final class CloudflareTunnelTransport implements RouteTransport {
   var _closed = false;
   Future<void> _writeChain = Future<void>.value();
 
+  /// The first outbound failure; every later write and flush reports it.
+  (Object, StackTrace)? _writeError;
+
+  /// How long [closeWrite] lets queued writes drain before it closes the
+  /// tunnel anyway: a write the peer never reads would otherwise hold it open.
+  static const closeWriteDrain = Duration(seconds: 2);
+
+  CloudflareAccessErr get _closedErr =>
+      CloudflareAccessErr(type: CloudflareAccessErrType.closed, host: host);
+
+  Never _throwWriteFailure() {
+    final (error, stack) = _writeError ?? (_closedErr, StackTrace.current);
+    Error.throwWithStackTrace(error, stack);
+  }
+
+  /// Records an outbound failure, reports it on [stream] (a normal EOF would
+  /// read as the peer finishing) and tears the tunnel down.
+  void _failWrite(Object error, StackTrace stack) {
+    if (_closed) return;
+    _writeError ??= (error, stack);
+    if (!_controller.isClosed) _controller.addError(error, stack);
+    destroy();
+  }
+
   void _startPump() {
     if (_pumpStarted) return;
     _pumpStarted = true;
@@ -105,27 +129,24 @@ final class CloudflareTunnelTransport implements RouteTransport {
 
   Future<void> _enqueueWrite(List<int> data) {
     if (_closed) {
-      return Future<void>.error(
-        CloudflareAccessErr(
-          type: CloudflareAccessErrType.closed,
-          host: host,
-        ),
-      );
+      return Future<void>.error(_writeError?.$1 ?? _closedErr);
     }
     // Always copy so caller buffer reuse before the queued write runs cannot
     // corrupt outbound frames.
     final bytes = Uint8List.fromList(data);
     final next = _writeChain.then((_) async {
-      if (_closed) return;
+      // Accepted but never sent: the caller hears so.
+      if (_closed) _throwWriteFailure();
       try {
         await _backend.write(bytes);
-      } on CloudflareBridgeError catch (e) {
-        if (_closed) return;
-        destroy();
-        throw CloudflareAccessErr.fromBridge(e, host: host);
-      } catch (_) {
-        if (_closed) return;
-        destroy();
+      } on CloudflareBridgeError catch (e, s) {
+        if (_closed) _throwWriteFailure();
+        final err = CloudflareAccessErr.fromBridge(e, host: host);
+        _failWrite(err, s);
+        Error.throwWithStackTrace(err, s);
+      } catch (e, s) {
+        if (_closed) _throwWriteFailure();
+        _failWrite(e, s);
         rethrow;
       }
     });
@@ -169,20 +190,25 @@ final class CloudflareTunnelTransport implements RouteTransport {
   @override
   Future<void> flush() async {
     await _writeChain;
+    if (_writeError != null) _throwWriteFailure();
     if (_closed) return;
     try {
       await _backend.flush();
-    } on CloudflareBridgeError catch (e) {
-      if (_closed) return;
-      throw CloudflareAccessErr.fromBridge(e, host: host);
+    } on CloudflareBridgeError catch (e, s) {
+      if (_closed && _writeError == null) return;
+      final err = CloudflareAccessErr.fromBridge(e, host: host);
+      _failWrite(err, s);
+      Error.throwWithStackTrace(err, s);
     }
   }
 
   @override
   Future<void> closeWrite() async {
     try {
-      await flush();
-    } catch (_) {}
+      await flush().timeout(closeWriteDrain);
+    } catch (_) {
+      // A failure is already on [stream]; a timeout closes regardless.
+    }
     destroy();
   }
 
@@ -206,11 +232,8 @@ final class _CloudflareSink implements StreamSink<List<int>> {
   @override
   void add(List<int> event) {
     if (event.isEmpty) return;
-    unawaited(
-      _transport._enqueueWrite(event).catchError((Object _) {
-        _transport.destroy();
-      }),
-    );
+    // A failure is reported on the transport's stream and by flush.
+    unawaited(_transport._enqueueWrite(event).catchError((Object _) {}));
   }
 
   @override

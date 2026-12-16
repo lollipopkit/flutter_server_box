@@ -7849,6 +7849,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get shareOmittedTailscale => 'L’association au réseau Tailscale.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Le jeton de service Cloudflare, car il n\'est pas encore synchronisé sur cet appareil.';
+
+  @override
   String get settingsCredentials => 'Identifiants';
 
   @override
@@ -8591,6 +8595,9 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get cloudflareOpenBrowser => 'Ouvrir le navigateur';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Le navigateur ne s\'est pas ouvert';
 
   @override
   String get cloudflareWaitingLogin => 'En attente de connexion...';

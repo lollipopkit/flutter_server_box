@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dartssh2/dartssh2.dart' show SSHAuthError;
+import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
@@ -470,11 +471,17 @@ final class RouteDialer {
       for (var i = 0; i < raceableRaw.length; i++) raceableRaw[i]: i,
     };
 
+    // A cached Access token may be revoked: a raced route finds out without
+    // opening a browser, and signs in below only if no route won.
+    final raceContext = context.allowsInteractiveBrowserAuth
+        ? context.deferringBrowserSignIn()
+        : context;
+
     if (launchOrder.isNotEmpty) {
       final winner = await _executeHappyEyeballs(
         launchOrder,
         routeOrderOf: routeOrderOf,
-        context: context,
+        context: raceContext,
         sshSiblingIds: sshSiblingIds,
         excludedNodes: excludedNodes,
         excludedCredentials: excludedCredentials,
@@ -484,6 +491,30 @@ final class RouteDialer {
             allowImmediateMismatchPrompt && deferredSeq.isEmpty,
       );
       if (winner != null) return winner;
+    }
+
+    if (!identical(raceContext, context)) {
+      final refused = {
+        for (final f in failures)
+          if (CloudflareAccessErr.loginRequiredIn(f.error) != null)
+            ?f.failingNodeId,
+      };
+      final signIn = [
+        for (final c in raceableRaw)
+          if (c.hops.any(
+            (h) =>
+                h is CloudflareNode &&
+                h.credentialId == null &&
+                refused.contains(h.id),
+          ))
+            c,
+      ];
+      if (signIn.isNotEmpty) {
+        final order = {for (var i = 0; i < candidates.length; i++) candidates[i]: i};
+        deferredSeq
+          ..addAll(signIn)
+          ..sort((a, b) => order[a]!.compareTo(order[b]!));
+      }
     }
 
     if (deferredSeq.isNotEmpty) {

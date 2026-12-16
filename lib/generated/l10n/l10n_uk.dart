@@ -7783,6 +7783,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get shareOmittedTailscale => 'Прив’язка до мережі Tailscale.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Сервісний токен Cloudflare, бо він ще не синхронізований із цим пристроєм.';
+
+  @override
   String get settingsCredentials => 'Облікові дані';
 
   @override
@@ -8517,6 +8521,9 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get cloudflareOpenBrowser => 'Відкрити браузер';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Не вдалося відкрити браузер';
 
   @override
   String get cloudflareWaitingLogin => 'Очікування входу...';

@@ -329,6 +329,7 @@ class FileTransferStatus {
         if (_disposed || _cancelled) return;
         if (ref is SshFileRef) {
           await ref.creds.unlockKeys(cancel: _prepareCancel);
+          ref.creds.refreshCloudflareTokens();
         }
         if (_disposed || _cancelled) return;
         if (ref is MonitorFileRef) {

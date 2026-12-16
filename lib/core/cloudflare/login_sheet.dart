@@ -44,11 +44,13 @@ Future<CloudflareTokens> showCloudflareLoginSheet({
     );
   }
   Future<void> openBrowser() async {
+    var opened = false;
     try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (e, s) {
       Loggers.app.warning('Failed to launch Cloudflare login URL', e, s);
     }
+    if (!opened) Toast.warn(l10n.cloudflareBrowserNotOpened);
   }
 
   final outcome = Completer<CloudflareTokens>();

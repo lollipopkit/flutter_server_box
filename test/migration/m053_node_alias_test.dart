@@ -57,10 +57,15 @@ void main() {
     await SqliteDb.close();
     SqliteDb.openInMemory();
     await _createV53NodeTable();
-    expect(_nodeColumns().containsKey('alias'), isFalse);
+    final v53 = _nodeColumns();
+    expect(v53.containsKey('alias'), isFalse);
 
     await const NodeAliasMigration().apply();
-    expect(_nodeColumns()['alias'], fresh['alias']);
+    // Only the alias column, in its place: m054 rebuilds the table, so what
+    // m053 added beyond it would not show after.
+    final v54 = {...v53, 'alias': fresh['alias']!};
+    expect(_nodeColumns(), v54);
+    expect(_nodeColumns().keys.toList(), v54.keys.toList());
     await const CloudflareNodeMigration().apply();
     expect(_nodeColumns(), fresh);
     expect(_nodeColumns().keys.toList(), fresh.keys.toList());

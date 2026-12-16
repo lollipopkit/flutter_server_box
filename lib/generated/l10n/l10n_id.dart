@@ -7734,6 +7734,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get shareOmittedTailscale => 'Ikatan jaringan Tailscale.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Token layanan Cloudflare, karena belum disinkronkan ke perangkat ini.';
+
+  @override
   String get settingsCredentials => 'Kredensial';
 
   @override
@@ -8459,6 +8463,9 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get cloudflareOpenBrowser => 'Buka browser';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Browser tidak terbuka';
 
   @override
   String get cloudflareWaitingLogin => 'Menunggu proses masuk...';

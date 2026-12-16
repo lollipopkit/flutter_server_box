@@ -13259,6 +13259,12 @@ abstract class AppLocalizations {
   /// **'The Tailscale network binding.'**
   String get shareOmittedTailscale;
 
+  /// No description provided for @shareOmittedCloudflareToken.
+  ///
+  /// In en, this message translates to:
+  /// **'The Cloudflare service token, because it has not synced to this device yet.'**
+  String get shareOmittedCloudflareToken;
+
   /// No description provided for @settingsCredentials.
   ///
   /// In en, this message translates to:
@@ -14440,6 +14446,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open browser'**
   String get cloudflareOpenBrowser;
+
+  /// No description provided for @cloudflareBrowserNotOpened.
+  ///
+  /// In en, this message translates to:
+  /// **'The browser did not open'**
+  String get cloudflareBrowserNotOpened;
 
   /// No description provided for @cloudflareWaitingLogin.
   ///

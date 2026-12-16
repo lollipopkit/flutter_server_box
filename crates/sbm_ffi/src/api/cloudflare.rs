@@ -549,9 +549,19 @@ mod tests {
 
         tokio::spawn(async move {
             let (mut tcp, _) = listener.accept().await.unwrap();
-            let mut req_buf = vec![0u8; 4096];
-            let n = tcp.read(&mut req_buf).await.unwrap();
-            let req_text = String::from_utf8_lossy(&req_buf[..n]);
+            // The whole request head: one read may stop before the key.
+            let mut req_buf = Vec::with_capacity(4096);
+            let mut chunk = [0u8; 1024];
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !req_buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = tcp.read(&mut chunk).await.unwrap();
+                    assert!(n > 0 && req_buf.len() + n <= 16 * 1024, "bad request head");
+                    req_buf.extend_from_slice(&chunk[..n]);
+                }
+            })
+            .await
+            .expect("request head in time");
+            let req_text = String::from_utf8_lossy(&req_buf);
             let ws_key = req_text
                 .lines()
                 .find_map(|l| {

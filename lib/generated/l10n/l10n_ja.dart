@@ -7441,6 +7441,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale ネットワーク紐付け。';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Cloudflare サービストークン（まだこのデバイスに同期されていません）。';
+
+  @override
   String get settingsCredentials => '認証情報';
 
   @override
@@ -8151,6 +8155,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get cloudflareOpenBrowser => 'ブラウザを開く';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'ブラウザを開けませんでした';
 
   @override
   String get cloudflareWaitingLogin => 'サインインを待機しています...';

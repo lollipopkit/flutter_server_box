@@ -136,6 +136,7 @@ final class RouteDialContext {
     this.onHostKeyPrompt,
     this.unattended,
     this.allowBrowserAuth,
+    this.browserSignInDeferred = false,
     this.cloudflareTokens = const {},
     PromptQueue? promptQueue,
     HopPool<SSHClient>? sshHopPool,
@@ -186,8 +187,16 @@ final class RouteDialContext {
   /// used in worker isolates where `CloudflareTokenStore` is unavailable.
   final Map<String, String> cloudflareTokens;
 
+  /// A raced dial: a browser sign-in waits for the sequential pass, so a
+  /// route that loses the race never opens one ([deferringBrowserSignIn]).
+  final bool browserSignInDeferred;
+
   bool get allowsInteractiveBrowserAuth =>
-      allowBrowserAuth ?? (unattended == null);
+      !browserSignInDeferred && (allowBrowserAuth ?? (unattended == null));
+
+  /// This context for a race (see [browserSignInDeferred]).
+  RouteDialContext deferringBrowserSignIn() =>
+      _copy(browserSignInDeferred: true);
 
   /// Whether this dial may prompt yet not open a browser for a browser
   /// sign-in [CloudflareNode] on [hop]'s `via` chain.
@@ -216,6 +225,7 @@ final class RouteDialContext {
   RouteDialContext _copy({
     Duration? timeout,
     bool? returnHostKeyMismatchDirectly,
+    bool? browserSignInDeferred,
   }) => RouteDialContext(
     spi: spi,
     nodesById: nodesById,
@@ -235,6 +245,7 @@ final class RouteDialContext {
     onHostKeyPrompt: onHostKeyPrompt,
     unattended: unattended,
     allowBrowserAuth: allowBrowserAuth,
+    browserSignInDeferred: browserSignInDeferred ?? this.browserSignInDeferred,
     cloudflareTokens: cloudflareTokens,
     promptQueue: promptQueue,
     sshHopPool: sshHopPool,
@@ -994,15 +1005,16 @@ final class CloudflareNodeDialer implements NodeDialer {
           !context.allowsInteractiveBrowserAuth) {
         context.unattended?.decline();
       }
-      throw _wrapFailure(node, e, s);
+      throw _wrapFailure(node, e, s, signInDeferred: context.browserSignInDeferred);
     }
   }
 
   static NodeDialFailure _wrapFailure(
     CloudflareNode node,
     CloudflareAccessErr e,
-    StackTrace s,
-  ) => NodeDialFailure(
+    StackTrace s, {
+    bool signInDeferred = false,
+  }) => NodeDialFailure(
     nodeId: node.id,
     failureClass: classifyDialFailure(e),
     error: SSHErr(
@@ -1012,8 +1024,10 @@ final class CloudflareNodeDialer implements NodeDialer {
       retryable: e.isRetryable,
     ),
     stackTrace: s,
+    // A deferred sign-in is still to come for this node.
     excludeNode:
-        e.isAuthDenial || e.type == CloudflareAccessErrType.loginRequired,
+        e.isAuthDenial ||
+        (e.type == CloudflareAccessErrType.loginRequired && !signInDeferred),
   );
 }
 

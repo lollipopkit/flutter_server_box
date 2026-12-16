@@ -1110,6 +1110,11 @@ void main() {
       credentials: const [cred],
       nodes: [cf.copyWith(hostname: () => 'tunnel.example.com'), ssh],
     );
+    Stores.node.invalidate();
+    expect(
+      (Stores.node.fetchOneRaw('cf1')! as CloudflareNode).hostname,
+      'tunnel.example.com',
+    );
     expect(PendingRefs.allNodeCreds(Stores.node.db)['cf1'], 'cf-tok');
   });
 

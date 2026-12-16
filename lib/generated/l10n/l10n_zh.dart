@@ -7321,6 +7321,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale 网络绑定。';
 
   @override
+  String get shareOmittedCloudflareToken => 'Cloudflare 服务令牌（尚未同步到本机）。';
+
+  @override
   String get settingsCredentials => '凭据';
 
   @override
@@ -8027,6 +8030,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get cloudflareOpenBrowser => '打开浏览器';
+
+  @override
+  String get cloudflareBrowserNotOpened => '浏览器未能打开';
 
   @override
   String get cloudflareWaitingLogin => '等待登录完成...';
@@ -15389,6 +15395,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get shareOmittedTailscale => 'Tailscale 網路綁定。';
 
   @override
+  String get shareOmittedCloudflareToken => 'Cloudflare 服務權杖（尚未同步到本機）。';
+
+  @override
   String get settingsCredentials => '憑證';
 
   @override
@@ -16094,6 +16103,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get cloudflareOpenBrowser => '開啟瀏覽器';
+
+  @override
+  String get cloudflareBrowserNotOpened => '瀏覽器未能開啟';
 
   @override
   String get cloudflareWaitingLogin => '等待登入完成...';

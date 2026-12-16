@@ -7717,6 +7717,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale ağ bağlantısı.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Cloudflare hizmet belirteci, çünkü henüz bu cihaza eşitlenmedi.';
+
+  @override
   String get settingsCredentials => 'Kimlik Bilgileri';
 
   @override
@@ -8451,6 +8455,9 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get cloudflareOpenBrowser => 'Tarayıcıyı aç';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Tarayıcı açılmadı';
 
   @override
   String get cloudflareWaitingLogin => 'Oturum açma bekleniyor...';

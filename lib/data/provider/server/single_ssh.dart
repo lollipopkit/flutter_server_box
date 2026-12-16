@@ -125,11 +125,6 @@ mixin _SshStatus on _ScriptStatus {
     return const _RefreshSucceeded();
   }
 
-  static bool _isCloudflareLoginRequired(Object error) => switch (error) {
-    CloudflareAccessErr(type: CloudflareAccessErrType.loginRequired) => true,
-    SSHErr(:final cause?) => _isCloudflareLoginRequired(cause),
-    _ => false,
-  };
 
   /// Wakes [spi] when it has a WOL config, connects, records the attempt and
   /// registers the terminal session. Null when the refresh goes on.
@@ -226,7 +221,7 @@ mixin _SshStatus on _ScriptStatus {
         } catch (_) {}
       }
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
-      final cfLoginRequired = _isCloudflareLoginRequired(e);
+      final cfLoginRequired = CloudflareAccessErr.loginRequiredIn(e) != null;
       final needsPrompt =
           (keyboardInteractiveRequested && !interactive) ||
           (cfLoginRequired && !interactive);

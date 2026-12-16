@@ -53,6 +53,7 @@ extension _Discovery on _ServerEditPageState {
 
     if (!hasJump &&
         proxyCommand == null &&
+        !ssh.isCloudflare &&
         tailscaleAccountId == null &&
         controlPath == null) {
       if (_advancedMode.value) {
@@ -280,6 +281,10 @@ extension _Discovery on _ServerEditPageState {
         command: proxyCommand,
       );
       viaNodeId = cmdId;
+    } else if (ssh.isCloudflare) {
+      final cfId = RouteDraftState.newId();
+      ownedNodes[cfId] = CloudflareNode(id: cfId, ownerServerId: _serverId);
+      viaNodeId = cfId;
     }
 
     final credId = RouteDraftState.newId();

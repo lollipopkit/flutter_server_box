@@ -1512,6 +1512,23 @@ abstract final class RouteDialService {
     );
   }
 
+  /// [graph] with the Cloudflare Access tokens the store holds now: a queued
+  /// transfer dials long after it was captured, and a sign-in since (or an
+  /// expiry) changes what it should send.
+  static RouteGraph withCurrentCloudflareTokens(RouteGraph graph) {
+    final tokens = <String, String>{};
+    for (final node in graph.nodes.values) {
+      if (node is! SshNode) continue;
+      final via = node.via == null ? null : graph.nodes[node.via!];
+      if (via is! CloudflareNode || via.credentialId != null) continue;
+      final target = via.effectiveHostname(node.host);
+      final norm = CloudflareNode.normalizeHostname(target);
+      if (norm.isEmpty || tokens.containsKey(norm)) continue;
+      if (_lookupCloudflareToken(target) case final token?) tokens[norm] = token;
+    }
+    return graph.copyWith(cloudflareTokens: tokens);
+  }
+
   static String? _lookupCloudflareToken(String host) {
     if (!getIt.isRegistered<CloudflareTokenStore>()) return null;
     return Stores.cloudflareToken.tokenForHost(host)?.appToken;

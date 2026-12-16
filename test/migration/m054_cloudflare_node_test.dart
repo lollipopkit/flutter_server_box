@@ -111,6 +111,12 @@ void main() {
       expect(existingSsh, isA<SshNode>());
       expect((existingSsh as SshNode).via, 'n_cmd');
       expect(existingSsh.alias, 'prod-alias');
+      expect(
+        db.select(
+          "SELECT ord, node_id, enabled FROM server_route WHERE server_id = 's1';",
+        ).map((r) => (r['ord'], r['node_id'], r['enabled'])).toList(),
+        [(0, 'n_ssh', 1)],
+      );
       expect(Stores.node.fetchOne('n_cmd'), isA<CommandNode>());
       Stores.credential.invalidate();
       expect(Stores.credential.fetchOne('c1'), isA<SshCredential>());

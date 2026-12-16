@@ -21,6 +21,7 @@ import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/file/prompt_queue.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
@@ -37,6 +38,12 @@ final class _FakeStreamBackend implements CloudflareStreamBackend {
   Completer<Uint8List?>? _pendingRead;
   var closed = false;
   var flushed = 0;
+
+  /// Thrown by the next write instead of writing.
+  Object? failWrite;
+
+  /// Holds every write until completed (a peer that stopped reading).
+  Completer<void>? blockWrites;
 
   void enqueueRead(Uint8List? chunk) {
     if (_pendingRead != null && !_pendingRead!.isCompleted) {
@@ -58,8 +65,15 @@ final class _FakeStreamBackend implements CloudflareStreamBackend {
   @override
   Future<void> write(List<int> data) async {
     if (closed) throw const CloudflareBridgeError.closed();
+    if (failWrite case final err?) throw err;
+    if (blockWrites case final gate?) {
+      await Future.any([gate.future, _closedSignal.future]);
+      if (closed) throw const CloudflareBridgeError.closed();
+    }
     writes.add(List<int>.of(data));
   }
+
+  final _closedSignal = Completer<void>();
 
   @override
   Future<void> flush() async {
@@ -69,6 +83,7 @@ final class _FakeStreamBackend implements CloudflareStreamBackend {
   @override
   void close() {
     closed = true;
+    if (!_closedSignal.isCompleted) _closedSignal.complete();
     if (_pendingRead != null && !_pendingRead!.isCompleted) {
       _pendingRead!.complete(null);
       _pendingRead = null;
@@ -325,6 +340,36 @@ void main() {
       ]);
       expect(backend.closed, isTrue);
     });
+
+    test('a failed write is reported on the stream, by flush and by later writes', () async {
+      final backend = _FakeStreamBackend()
+        ..failWrite = const CloudflareBridgeError.transport(message: 'reset');
+      final transport = CloudflareTunnelTransport(backend, host: 'ssh.example.com');
+      final errors = <Object>[];
+      final done = Completer<void>();
+      transport.stream.listen((_) {}, onError: errors.add, onDone: done.complete);
+
+      transport.sink.add([1]);
+      await expectLater(transport.flush(), throwsA(isA<CloudflareAccessErr>()));
+      await done.future;
+      expect(errors.single, isA<CloudflareAccessErr>());
+      await expectLater(
+        transport.sink.addStream(Stream.value([2])),
+        throwsA(isA<CloudflareAccessErr>()),
+      );
+    });
+
+    test('closeWrite closes a tunnel whose write never drains', () async {
+      final backend = _FakeStreamBackend()..blockWrites = Completer<void>();
+      final transport = CloudflareTunnelTransport(backend, host: 'ssh.example.com');
+      transport.stream.listen((_) {}, onError: (_) {});
+      final write = transport.sink.addStream(Stream.value([1]));
+      await transport.closeWrite().timeout(
+        CloudflareTunnelTransport.closeWriteDrain + const Duration(seconds: 3),
+      );
+      expect(backend.closed, isTrue);
+      await expectLater(write, throwsA(isA<CloudflareAccessErr>()));
+    });
   });
 
   group('CloudflareTokenStore & CloudflareAccessManager', () {
@@ -412,6 +457,7 @@ void main() {
         },
       );
 
+      final revision = store.revision;
       await expectLater(
         mgr.connect(
           host: 'ssh.example.com',
@@ -420,13 +466,20 @@ void main() {
           tokenStore: store,
         ),
         throwsA(
-          isA<CloudflareAccessErr>().having(
-            (e) => e.type,
-            'type',
-            CloudflareAccessErrType.loginRequired,
-          ),
+          isA<CloudflareAccessErr>()
+              .having((e) => e.type, 'type', CloudflareAccessErrType.loginRequired)
+              // What lets a poll try again once a token is saved.
+              .having((e) => e.tokenRevision, 'tokenRevision', revision),
         ),
       );
+      store.saveToken(
+        appHostname: 'other.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud2',
+        appToken: 't',
+        expiresAtSec: futureExp,
+      );
+      expect(store.revision, isNot(revision));
       expect(promptCount, 0);
       expect(backend.startLoginCalls, isEmpty);
       expect(store.tokenForHost('ssh.example.com'), isNull);
@@ -555,6 +608,103 @@ void main() {
       expect(prompted, isFalse);
     });
 
+    for (final directUp in [false, true]) {
+      test('a raced cached Cloudflare token signs in only once no route won (direct ${directUp ? 'up' : 'down'})', () async {
+        const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+        const directSsh = SshNode(
+          id: 'ssh_direct',
+          ownerServerId: 's1',
+          host: '192.168.1.10',
+          credentialId: 'c1',
+        );
+        const cfHop = CloudflareNode(id: 'cf_hop', ownerServerId: 's1');
+        const cfSsh = SshNode(
+          id: 'ssh_cf',
+          ownerServerId: 's1',
+          host: 'ssh.example.com',
+          credentialId: 'c1',
+          via: 'cf_hop',
+        );
+        const spi = Spi(
+          id: 's1',
+          name: 'S1',
+          routes: [
+            ServerRoute(nodeId: 'ssh_cf'),
+            ServerRoute(nodeId: 'ssh_direct'),
+          ],
+        );
+        final planner = RoutePlanner(
+          nodesById: {'ssh_direct': directSsh, 'cf_hop': cfHop, 'ssh_cf': cfSsh},
+          credentialsById: {'c1': cred},
+          tailscaleAccountsById: const {},
+        );
+        final cfBrowserAllowed = <bool>[];
+        final dialer = RouteDialer(
+          raceStagger: const Duration(milliseconds: 5),
+          verifySsh: (candidate, {
+            required context,
+            required siblingNodeIds,
+            required cancel,
+            beforeFirstContactPrompt,
+          }) async {
+            if (candidate.destination.id == 'ssh_direct') {
+              if (!directUp) {
+                throw const CloudflareAccessErr(
+                  type: CloudflareAccessErrType.transport,
+                  detail: 'direct down',
+                );
+              }
+            } else {
+              cfBrowserAllowed.add(context.allowsInteractiveBrowserAuth);
+              // The cached token is revoked: only a sign-in gets through.
+              if (!context.allowsInteractiveBrowserAuth) {
+                throw NodeDialFailure(
+                  nodeId: 'cf_hop',
+                  failureClass: DialFailureClass.unreachable,
+                  error: SSHErr(
+                    type: SSHErrType.connect,
+                    message: 'login',
+                    cause: const CloudflareAccessErr(
+                      type: CloudflareAccessErrType.loginRequired,
+                    ),
+                  ),
+                  stackTrace: StackTrace.current,
+                );
+              }
+            }
+            return VerifiedSshHandle(
+              client: _FakeSshClient(),
+              transport: _NoopTransport(),
+              deferredIdentity: false,
+            );
+          },
+          authenticateSsh: (candidate, verified, {required cancel}) async =>
+              SshConnection(
+                route: candidate.route,
+                destination: candidate.destination as SshNode,
+                client: verified.client,
+              ),
+        );
+        final res = await dialer.dial(
+          planner.candidates(spi),
+          context: RouteDialContext(
+            spi: spi,
+            nodesById: planner.nodesById,
+            credentialsById: planner.credentialsById,
+            dialers: NodeDialerRegistry(hasCloudflareToken: (_) => true),
+          ),
+          mode: DialMode.race,
+        );
+        if (directUp) {
+          expect(res.connection.route.nodeId, 'ssh_direct');
+          expect(cfBrowserAllowed, everyElement(isFalse));
+        } else {
+          expect(res.connection.route.nodeId, 'ssh_cf');
+          expect(cfBrowserAllowed, [false, true]);
+        }
+      });
+    }
+
     test('RouteDialer defers interactive unauthenticated CloudflareNode out of parallel race', () async {
       const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
       const directSsh = SshNode(
@@ -659,6 +809,9 @@ void main() {
       final candidates = planner.candidates(spi);
 
       final verifiedOrder = <String>[];
+      // Direct stays unsettled until Cloudflare starts: a Cloudflare route
+      // deferred past the race would never release it.
+      final cfStarted = Completer<void>();
       final dialer = RouteDialer(
         raceStagger: const Duration(milliseconds: 5),
         verifySsh: (candidate, {
@@ -669,11 +822,13 @@ void main() {
         }) async {
           verifiedOrder.add(candidate.destination.id);
           if (candidate.destination.id == 'ssh_direct') {
+            await cfStarted.future.timeout(const Duration(seconds: 5));
             throw const CloudflareAccessErr(
               type: CloudflareAccessErrType.transport,
               detail: 'direct down',
             );
           }
+          cfStarted.complete();
           return VerifiedSshHandle(
             client: _FakeSshClient(),
             transport: _NoopTransport(),

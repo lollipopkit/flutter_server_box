@@ -40,6 +40,9 @@ enum ServerShareOmission {
   /// The server names a proxy id that is not in this device's store.
   missingProxy,
 
+  /// A Cloudflare hop's service token has not synced to this device yet.
+  missingCloudflareToken,
+
   /// The server uses a userspace Tailscale account, which shares omit so
   /// device-local tailnet identities and credentials never leave this device.
   tailscale,
@@ -257,7 +260,11 @@ abstract class ServerShare with _$ServerShare {
         if (node.kind.credentialOptional &&
             node.credentialId == null &&
             pendingCreds.containsKey(node.id)) {
-          omissions.add(ServerShareOmission.missingProxy);
+          omissions.add(
+            node is CloudflareNode
+                ? ServerShareOmission.missingCloudflareToken
+                : ServerShareOmission.missingProxy,
+          );
           dropRoute = true;
           break;
         }

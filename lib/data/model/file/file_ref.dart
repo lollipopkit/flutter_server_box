@@ -674,6 +674,12 @@ class SshTransferCreds {
   ///
   /// Awaited once, where the transfer starts. A key already opened this run
   /// costs nothing here.
+  /// Reads the Cloudflare Access tokens again, where the transfer starts:
+  /// after however long it queued and a passphrase took.
+  void refreshCloudflareTokens() {
+    routeGraph = RouteDialService.withCurrentCloudflareTokens(routeGraph);
+  }
+
   Future<void> unlockKeys({DialCancel? cancel}) async {
     if (cancel?.isCancelled == true) return;
     if (tailscaleAccountIds.isNotEmpty) {

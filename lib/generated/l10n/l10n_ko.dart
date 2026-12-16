@@ -7441,6 +7441,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get shareOmittedTailscale => 'Tailscale 네트워크 연결.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Cloudflare 서비스 토큰(아직 이 기기에 동기화되지 않음).';
+
+  @override
   String get settingsCredentials => '인증 정보';
 
   @override
@@ -8151,6 +8155,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get cloudflareOpenBrowser => '브라우저 열기';
+
+  @override
+  String get cloudflareBrowserNotOpened => '브라우저를 열지 못했습니다';
 
   @override
   String get cloudflareWaitingLogin => '로그인 대기 중...';

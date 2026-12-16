@@ -201,7 +201,8 @@ final class RouteGraph {
   /// Nodes whose `via` target has not yet arrived locally (or is held).
   final Map<String, String> pendingNodeVias;
 
-  /// Proxy nodes whose optional `credentialId` has not yet arrived locally.
+  /// Nodes whose optional `credentialId` (proxy, cloudflare) has not yet
+  /// arrived locally.
   final Map<String, String> pendingNodeCreds;
 
   /// Names of the servers owning [nodes], by id: what `%n` expands to for a
@@ -252,6 +253,7 @@ final class RouteGraph {
   RouteGraph copyWith({
     List<ServerRoute>? routes,
     Map<String, PrivateKeyInfo>? privateKeys,
+    Map<String, String>? cloudflareTokens,
   }) => RouteGraph(
     serverId: serverId,
     serverName: serverName,
@@ -266,7 +268,7 @@ final class RouteGraph {
     pendingNodeVias: pendingNodeVias,
     pendingNodeCreds: pendingNodeCreds,
     serverNames: serverNames,
-    cloudflareTokens: cloudflareTokens,
+    cloudflareTokens: cloudflareTokens ?? this.cloudflareTokens,
   );
 
   Map<String, dynamic> toJson() => {

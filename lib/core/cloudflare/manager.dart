@@ -258,7 +258,15 @@ class CloudflareAccessManager {
           store.forgetApp(cached.appHostname);
         }
       }
-      if (!interactive) rethrow;
+      if (!interactive) {
+        throw CloudflareAccessErr(
+          type: e.type,
+          detail: e.detail,
+          host: e.host,
+          cause: e.cause,
+          tokenRevision: store?.revision,
+        );
+      }
     }
 
     final record = await signIn(
@@ -455,7 +463,13 @@ class CloudflareAccessManager {
               tokenStore!.forgetApp(cached.appHostname);
             } else {
               handle.cancel();
-              tokenStore!.bindHost(host, cached.appHostname);
+              if (!tokenStore!.bindHost(host, cached.appHostname)) {
+                throw CloudflareAccessErr(
+                  type: CloudflareAccessErrType.notSaved,
+                  detail: 'Cloudflare Access binding not saved',
+                  host: host,
+                );
+              }
               return cached;
             }
           }
@@ -467,8 +481,10 @@ class CloudflareAccessManager {
             cancelLogin: handle.cancel,
             cancel: cancel,
           );
+          // Every waiter gave up while the sheet was closing: keep nothing.
+          cancel.throwIfCancelled();
           final expiresAtSec = tokens.expiresAt?.toInt();
-          tokenStore?.saveToken(
+          final saved = tokenStore?.saveToken(
             appHostname: app.hostname,
             authDomain: app.authDomain,
             aud: app.aud,
@@ -476,6 +492,13 @@ class CloudflareAccessManager {
             expiresAtSec: expiresAtSec,
             forHost: host,
           );
+          if (saved == false) {
+            throw CloudflareAccessErr(
+              type: CloudflareAccessErrType.notSaved,
+              detail: 'Cloudflare Access token not saved',
+              host: host,
+            );
+          }
           return CloudflareAccessTokenRecord(
             appHostname: CloudflareTokenStore.normalizeHost(app.hostname),
             authDomain: app.authDomain.trim().toLowerCase(),

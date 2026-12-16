@@ -32,10 +32,13 @@ final class CloudflareAccessTokenRecord {
       ? null
       : DateTime.fromMillisecondsSinceEpoch(expiresAtSec! * 1000, isUtc: true);
 
+  /// How long before its expiry a token stops being handed out.
+  static const expiryMargin = Duration(seconds: 30);
+
   /// Whether the token is expired (or within [margin] of expiry).
   bool isExpired({
     DateTime? now,
-    Duration margin = const Duration(seconds: 30),
+    Duration margin = expiryMargin,
   }) {
     final exp = expiresAt;
     if (exp == null) return false;
@@ -100,6 +103,11 @@ class CloudflareTokenStore extends SqliteStore {
       );
 
   static const _appPrefix = 'app:';
+
+  /// Moves on every token saved in this process, so a server that failed for
+  /// want of one knows when to try again (`CloudflareAccessErr.tokenRevision`).
+  int get revision => _revision;
+  var _revision = 0;
   static const _hostPrefix = 'host:';
 
   /// Normalizes a hostname or URL to a lowercase bare host without port or
@@ -157,7 +165,7 @@ class CloudflareTokenStore extends SqliteStore {
   }
 
   /// Stores a freshly minted token for [appHostname] and associates [forHost]
-  /// with it when provided.
+  /// with it when provided. False when any of it was not written.
   bool saveToken({
     required String appHostname,
     required String authDomain,
@@ -176,25 +184,25 @@ class CloudflareTokenStore extends SqliteStore {
       expiresAtSec: expiresAtSec,
       savedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
-    final ok = set('$_appPrefix$appKey', rec.toJson());
-    if (!ok) return false;
+    if (!set('$_appPrefix$appKey', rec.toJson())) return false;
+    _revision++;
     // A host named like an exact app is that app's: an older binding would win.
-    if (!appKey.startsWith('*.')) remove('$_hostPrefix$appKey');
-    if (forHost != null) bindHost(forHost, appKey);
-    return true;
+    if (!appKey.startsWith('*.') && !remove('$_hostPrefix$appKey')) {
+      return false;
+    }
+    return forHost == null || bindHost(forHost, appKey);
   }
 
-  /// Records that [host] is protected by the Access app [appHostname].
-  void bindHost(String host, String appHostname) {
+  /// Records that [host] is protected by the Access app [appHostname]. False
+  /// when the binding was not written.
+  bool bindHost(String host, String appHostname) {
     final normHost = normalizeHost(host);
     final appKey = normalizeHost(appHostname);
-    if (normHost.isEmpty || appKey.isEmpty) return;
+    if (normHost.isEmpty || appKey.isEmpty) return false;
     // The host's own app needs no binding, and an older one would win.
-    if (normHost == appKey) {
-      remove('$_hostPrefix$normHost');
-    } else {
-      set('$_hostPrefix$normHost', appKey);
-    }
+    return normHost == appKey
+        ? remove('$_hostPrefix$normHost')
+        : set('$_hostPrefix$normHost', appKey);
   }
 
   /// Whether [rec] is known to be [host]'s own app (its exact hostname or a

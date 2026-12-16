@@ -1,5 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/src/rust/api/cloudflare.dart';
 
 /// Typed classification of Cloudflare Access tunnel/login failures (#2130).
@@ -37,6 +38,9 @@ enum CloudflareAccessErrType {
   /// Network, TLS, HTTP, transfer, or WebSocket transport failure.
   transport,
 
+  /// A token was obtained but this device could not keep it.
+  notSaved,
+
   /// Tunnel stream is closed.
   closed,
 }
@@ -52,6 +56,7 @@ final class CloudflareAccessErr implements Exception {
     this.host,
     this.status,
     this.cause,
+    this.tokenRevision,
   });
 
   final CloudflareAccessErrType type;
@@ -59,6 +64,16 @@ final class CloudflareAccessErr implements Exception {
   final String? host;
   final int? status;
   final Object? cause;
+
+  /// The token store's revision when a sign-in was found missing.
+  final int? tokenRevision;
+
+  /// The `loginRequired` error behind [error], through `SSHErr` causes.
+  static CloudflareAccessErr? loginRequiredIn(Object? error) => switch (error) {
+    CloudflareAccessErr(type: CloudflareAccessErrType.loginRequired) => error,
+    SSHErr(:final cause) => loginRequiredIn(cause),
+    _ => null,
+  };
 
   String get message => switch (type) {
     CloudflareAccessErrType.loginRequired => l10n.cloudflareSignInRequired,
@@ -73,6 +88,7 @@ final class CloudflareAccessErr implements Exception {
     CloudflareAccessErrType.upgradeFailed ||
     CloudflareAccessErrType.transport ||
     CloudflareAccessErrType.closed => l10n.cloudflareTunnelFailed,
+    CloudflareAccessErrType.notSaved => libL10n.fail,
   };
 
   /// [message] with [detail], for an error shown where it can be acted on.
@@ -95,6 +111,7 @@ final class CloudflareAccessErr implements Exception {
     CloudflareAccessErrType.transport ||
     CloudflareAccessErrType.upgradeFailed ||
     CloudflareAccessErrType.loginTimeout ||
+    CloudflareAccessErrType.notSaved ||
     CloudflareAccessErrType.closed => true,
     CloudflareAccessErrType.loginRequired ||
     CloudflareAccessErrType.denied ||

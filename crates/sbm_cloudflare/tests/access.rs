@@ -70,6 +70,8 @@ struct Fake {
     tamper: bool,
     polls: Arc<AtomicUsize>,
     transfer_mode: TransferMode,
+    /// Answers discovery with this status and no metadata.
+    no_metadata: Option<StatusCode>,
 }
 
 #[derive(Clone)]
@@ -99,6 +101,7 @@ impl Fake {
             tamper: false,
             polls: Arc::default(),
             transfer_mode: TransferMode::Normal,
+            no_metadata: None,
         }
     }
 
@@ -155,7 +158,10 @@ impl Fake {
 
 async fn handle(req: Request<Incoming>, fake: Fake) -> Result<Response<Full<Bytes>>, Infallible> {
     let resp = match (req.method(), req.uri().path()) {
-        (&Method::HEAD, "/") => metadata(&fake),
+        (&Method::HEAD, "/") => match fake.no_metadata {
+            Some(status) => empty(status),
+            None => metadata(&fake),
+        },
         (&Method::GET, "/certs") => certs(),
         (&Method::GET, path) if path.starts_with("/transfer/") => {
             let public = path.trim_start_matches("/transfer/");
@@ -433,4 +439,26 @@ async fn login_retries_transient_503_and_rejects_oversized_or_403() {
     let app = client.discover(&url).await.unwrap().unwrap();
     let login = client.login(&app, &url).unwrap();
     assert!(matches!(login.wait().await, Err(Error::Transfer(403))));
+}
+
+#[tokio::test]
+async fn discovery_failing_for_now_is_no_answer() {
+    for (status, transient) in [
+        (StatusCode::SERVICE_UNAVAILABLE, true),
+        (StatusCode::TOO_MANY_REQUESTS, true),
+        (StatusCode::NOT_FOUND, false),
+    ] {
+        let mut fake = Fake::new();
+        fake.no_metadata = Some(status);
+        let (client, url) = fake.start().await;
+        let result = client.discover(&url).await;
+        if transient {
+            assert!(
+                matches!(result, Err(Error::Discovery(code)) if code == status.as_u16()),
+                "{result:?}"
+            );
+        } else {
+            assert!(matches!(result, Ok(None)), "{result:?}");
+        }
+    }
 }

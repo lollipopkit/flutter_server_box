@@ -72,6 +72,11 @@ impl Client {
             .send()
             .await?;
         let Some(jwt) = response.headers().get("cf-access-metadata") else {
+            // Busy or failing is no answer about the application.
+            let status = response.status();
+            if status.is_server_error() || matches!(status.as_u16(), 408 | 429) {
+                return Err(Error::Discovery(status.as_u16()));
+            }
             return Ok(None);
         };
         let jwt = jwt.to_str().map_err(|_| Error::Metadata("not text"))?;

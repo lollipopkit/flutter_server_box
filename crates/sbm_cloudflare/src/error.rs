@@ -12,6 +12,9 @@ pub enum Error {
     /// A credential holds characters an HTTP header cannot carry; nothing was sent.
     #[error("credential is not a valid header value")]
     InvalidCredential,
+    /// Asking which application protects a host failed for now.
+    #[error("Access discovery answered with HTTP status {0}")]
+    Discovery(u16),
     /// The server answered the WebSocket upgrade with something else.
     #[error("WebSocket upgrade failed with HTTP status {0}")]
     Upgrade(u16),

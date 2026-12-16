@@ -7801,6 +7801,10 @@ class AppLocalizationsNl extends AppLocalizations {
   String get shareOmittedTailscale => 'De Tailscale-netwerkkoppeling.';
 
   @override
+  String get shareOmittedCloudflareToken =>
+      'Het Cloudflare-servicetoken, omdat het nog niet met dit apparaat is gesynchroniseerd.';
+
+  @override
   String get settingsCredentials => 'Inloggegevens';
 
   @override
@@ -8535,6 +8539,9 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get cloudflareOpenBrowser => 'Browser openen';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'De browser is niet geopend';
 
   @override
   String get cloudflareWaitingLogin => 'Wachten op aanmelding...';

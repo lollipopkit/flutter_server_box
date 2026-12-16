@@ -287,8 +287,8 @@ final class RouteDraftState {
         TailcatNode(:final id, :final address, :final derpMapUrl) =>
           'tc:$id:$address:${derpMapUrl ?? ''}',
         CommandNode(:final id, :final command) => 'cmd:$id:$command',
-        CloudflareNode(:final id, :final hostname, :final credentialId) =>
-          'cf:$id:${hostname ?? ''}:${credentialId ?? ''}',
+        CloudflareNode(:final id, :final hostname) =>
+          'cf:$id:${CloudflareNode.normalizeHostname(hostname ?? '')}',
         LocalNode(:final id) => 'local:$id',
       });
       cur = n.via;

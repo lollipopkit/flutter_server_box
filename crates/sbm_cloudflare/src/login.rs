@@ -175,11 +175,14 @@ impl Login {
                             return Err(Error::Transfer(code));
                         }
                         _ => {
+                            transient_5xx = 0;
                             sleep(POLL_PAUSE).await;
                         }
                     }
                 }
                 Err(_) => {
+                    // Breaks a run of 5xx answers: only consecutive ones end the wait.
+                    transient_5xx = 0;
                     let delay = backoff;
                     backoff = next_backoff(backoff);
                     sleep(delay).await;
