@@ -169,11 +169,19 @@ mod tests {
         assert_eq!((read.status().as_u16(), connection(&read)), (204, None));
         // Ended either way: the answer says so, or, when the close comes
         // while the client is still sending, the unread rest makes it a
-        // reset (ntex does not linger), which discards the answer.
+        // reset/broken pipe (ntex does not linger), which discards the answer.
         match send("/api/nope", vec![0u8; MAX_DRAIN + (64 << 10)]).await.map_err(ntex::Error::into_error) {
             Ok(large) => assert_eq!((large.status().as_u16(), connection(&large).as_deref()), (404, Some("close"))),
             Err(ntex::client::error::ClientError::Send(e)) => {
-                assert!(matches!(e.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted), "{e}")
+                assert!(
+                    matches!(
+                        e.kind(),
+                        std::io::ErrorKind::ConnectionReset
+                            | std::io::ErrorKind::ConnectionAborted
+                            | std::io::ErrorKind::BrokenPipe
+                    ),
+                    "{e}"
+                )
             }
             Err(e) => panic!("{e:?}"),
         }
