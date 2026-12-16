@@ -494,19 +494,15 @@ final class RouteDialer {
     }
 
     if (!identical(raceContext, context)) {
-      final refused = {
+      final signInRoutes = {
         for (final f in failures)
           if (CloudflareAccessErr.loginRequiredIn(f.error) != null)
-            ?f.failingNodeId,
+            f.route.nodeId,
       };
       final signIn = [
         for (final c in raceableRaw)
-          if (c.hops.any(
-            (h) =>
-                h is CloudflareNode &&
-                h.credentialId == null &&
-                refused.contains(h.id),
-          ))
+          if (signInRoutes.contains(c.route.nodeId) &&
+              c.hops.any((h) => h is CloudflareNode && h.credentialId == null))
             c,
       ];
       if (signIn.isNotEmpty) {

@@ -124,6 +124,13 @@ final class RouteDialException implements Exception {
         if (f.failureClass == cls) return f;
       }
     }
+    final latestByRoute = <String, RouteAttemptFailure>{};
+    for (final f in failures) {
+      latestByRoute[f.route.nodeId] = f;
+    }
+    for (final f in latestByRoute.values) {
+      if (CloudflareAccessErr.loginRequiredIn(f.error) != null) return f;
+    }
     return failures.last;
   }
 

@@ -204,6 +204,43 @@ final class RouteDialContext {
       browserSignInDeferred &&
       CloudflareAccessErr.loginRequiredIn(failure.error) != null;
 
+  /// Normalizes a [NodeDialFailure] caught from a shared hop pool before
+  /// propagating it out of `SshHopDialer` / `MonitorHopDialer`:
+  /// - Never inherit `excludeNode: true` from another dial's Cloudflare
+  ///   `loginRequired` when this dial deferred browser sign-in.
+  /// - Never exclude a shared [CloudflareNode] without a fixed hostname on
+  ///   `loginRequired`, because another route through the same node dials a
+  ///   different Access hostname.
+  NodeDialFailure normalizeHopFailure(NodeDialFailure e) {
+    if (CloudflareAccessErr.loginRequiredIn(e.error) != null) {
+      final cfNode = nodesById[e.nodeId];
+      final sharedWithoutFixedHost =
+          cfNode is CloudflareNode &&
+          (cfNode.hostname?.trim().isEmpty ?? true);
+      if (browserSignInDeferred || sharedWithoutFixedHost) {
+        return e.excludeNode
+            ? NodeDialFailure(
+                nodeId: e.nodeId,
+                failureClass: e.failureClass,
+                error: e.error,
+                stackTrace: e.stackTrace,
+                credentialId: e.credentialId,
+                excludeNode: false,
+              )
+            : e;
+      }
+    }
+    if (e.excludeNode) return e;
+    return NodeDialFailure(
+      nodeId: e.nodeId,
+      failureClass: e.failureClass,
+      error: e.error,
+      stackTrace: e.stackTrace,
+      credentialId: e.credentialId,
+      excludeNode: true,
+    );
+  }
+
   /// Whether this dial may prompt yet not open a browser for a browser
   /// sign-in [CloudflareNode] on [hop]'s `via` chain.
   bool declinesBrowserSignInFor(Node hop) {
@@ -1035,10 +1072,14 @@ final class CloudflareNodeDialer implements NodeDialer {
       retryable: e.isRetryable,
     ),
     stackTrace: s,
-    // A deferred sign-in is still to come for this node.
+    // A deferred sign-in is still to come for this node; a shared Cloudflare
+    // node without a fixed hostname override dials a different Access hostname
+    // per SSH route, so one hostname requiring login must not exclude another.
     excludeNode:
         e.isAuthDenial ||
-        (e.type == CloudflareAccessErrType.loginRequired && !signInDeferred),
+        (e.type == CloudflareAccessErrType.loginRequired &&
+            !signInDeferred &&
+            (node.hostname?.trim().isNotEmpty ?? false)),
   );
 }
 
@@ -1160,15 +1201,7 @@ final class SshHopDialer implements NodeDialer {
     } catch (e, s) {
       if (!dialTookVia) via?.destroy();
       if (e is NodeDialFailure) {
-        if (e.excludeNode || context.awaitsSignIn(e)) rethrow;
-        throw NodeDialFailure(
-          nodeId: e.nodeId,
-          failureClass: e.failureClass,
-          error: e.error,
-          stackTrace: e.stackTrace,
-          credentialId: e.credentialId,
-          excludeNode: true,
-        );
+        throw context.normalizeHopFailure(e);
       }
       throw NodeDialFailure(
         nodeId: node.id,
@@ -1285,15 +1318,7 @@ final class MonitorHopDialer implements NodeDialer {
     } catch (e, s) {
       via?.destroy();
       if (e is NodeDialFailure) {
-        if (e.excludeNode || context.awaitsSignIn(e)) rethrow;
-        throw NodeDialFailure(
-          nodeId: e.nodeId,
-          failureClass: e.failureClass,
-          error: e.error,
-          stackTrace: e.stackTrace,
-          credentialId: e.credentialId,
-          excludeNode: true,
-        );
+        throw context.normalizeHopFailure(e);
       }
       throw NodeDialFailure(
         nodeId: node.id,

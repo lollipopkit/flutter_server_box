@@ -45,6 +45,9 @@ final class _FakeStreamBackend implements CloudflareStreamBackend {
   /// Holds every write until completed (a peer that stopped reading).
   Completer<void>? blockWrites;
 
+  /// Completed as soon as [write] reaches [blockWrites].
+  Completer<void>? writeEntered;
+
   void enqueueRead(Uint8List? chunk) {
     if (_pendingRead != null && !_pendingRead!.isCompleted) {
       final c = _pendingRead!;
@@ -67,6 +70,9 @@ final class _FakeStreamBackend implements CloudflareStreamBackend {
     if (closed) throw const CloudflareBridgeError.closed();
     if (failWrite case final err?) throw err;
     if (blockWrites case final gate?) {
+      if (writeEntered != null && !writeEntered!.isCompleted) {
+        writeEntered!.complete();
+      }
       await Future.any([gate.future, _closedSignal.future]);
       if (closed) throw const CloudflareBridgeError.closed();
     }
@@ -360,15 +366,25 @@ void main() {
     });
 
     test('closeWrite closes a tunnel whose write never drains', () async {
-      final backend = _FakeStreamBackend()..blockWrites = Completer<void>();
+      final backend = _FakeStreamBackend()
+        ..blockWrites = Completer<void>()
+        ..writeEntered = Completer<void>();
       final transport = CloudflareTunnelTransport(backend, host: 'ssh.example.com');
       transport.stream.listen((_) {}, onError: (_) {});
       final write = transport.sink.addStream(Stream.value([1]));
-      await transport.closeWrite().timeout(
+      await backend.writeEntered!.future.timeout(const Duration(seconds: 2));
+      final writeFailed = expectLater(write, throwsA(isA<CloudflareAccessErr>()));
+
+      final closing = transport.closeWrite();
+      // Backend stays open while draining before closeWriteDrain expires.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(backend.closed, isFalse);
+
+      await closing.timeout(
         CloudflareTunnelTransport.closeWriteDrain + const Duration(seconds: 3),
       );
       expect(backend.closed, isTrue);
-      await expectLater(write, throwsA(isA<CloudflareAccessErr>()));
+      await writeFailed;
     });
   });
 
@@ -1016,22 +1032,257 @@ void main() {
       expect(startCount, 2);
     });
 
-    test('connect falls back to snapshotTokens for worker isolates without store', () async {
+    test('connect falls back to snapshotTokens only when no live token store exists', () async {
       final backend = _FakeAccessBackend();
       final manager = CloudflareAccessManager(backend: backend);
 
-      final transport = await manager.connect(
+      // With live store registered and empty (e.g. after sign-out), snapshot
+      // tokens must NOT be reused.
+      final inProcess = await manager.connect(
         host: 'ssh.example.com',
         cancel: DialCancel(),
         interactive: false,
         snapshotTokens: const {'*.example.com': 'snap-jwt'},
       );
       expect(backend.connectCalls, hasLength(1));
+      expect(backend.connectCalls.single.auth, const CloudflareAuth.none());
+      inProcess.destroy();
+
+      // Without a live token store (worker isolate), snapshot tokens are used.
+      await closeTestDb();
+      final worker = await manager.connect(
+        host: 'ssh.example.com',
+        cancel: DialCancel(),
+        interactive: false,
+        snapshotTokens: const {'*.example.com': 'snap-jwt'},
+      );
+      expect(backend.connectCalls, hasLength(2));
       expect(
-        backend.connectCalls.single.auth,
+        backend.connectCalls.last.auth,
         const CloudflareAuth.token(token: 'snap-jwt'),
       );
-      transport.destroy();
+      worker.destroy();
+    });
+
+    test('service-token login redirect is classified as denied, not loginRequired', () async {
+      final backend = _FakeAccessBackend()
+        ..onConnect = (_, _) => throw const CloudflareBridgeError.loginRequired();
+      final manager = CloudflareAccessManager(backend: backend);
+
+      await expectLater(
+        manager.connect(
+          host: 'ssh.example.com',
+          serviceTokenId: 'id.access',
+          serviceTokenSecret: 'secret',
+          cancel: DialCancel(),
+          interactive: false,
+        ),
+        throwsA(
+          isA<CloudflareAccessErr>().having(
+            (e) => e.type,
+            'type',
+            CloudflareAccessErrType.denied,
+          ),
+        ),
+      );
+    });
+
+    test('RouteDialException preserves Cloudflare loginRequired over ordinary unreachable fallback', () {
+      const cfRoute = ServerRoute(nodeId: 'ssh_cf');
+      const directRoute = ServerRoute(nodeId: 'ssh_direct');
+      final cfErr = SSHErr(
+        type: SSHErrType.connect,
+        message: 'sign in',
+        cause: const CloudflareAccessErr(
+          type: CloudflareAccessErrType.loginRequired,
+          host: 'ssh.example.com',
+          tokenRevision: 3,
+        ),
+      );
+      final ex = RouteDialException([
+        RouteAttemptFailure(
+          route: cfRoute,
+          failureClass: DialFailureClass.unreachable,
+          error: cfErr,
+          stackTrace: StackTrace.empty,
+        ),
+        RouteAttemptFailure(
+          route: directRoute,
+          failureClass: DialFailureClass.unreachable,
+          error: Exception('connection refused'),
+          stackTrace: StackTrace.empty,
+        ),
+      ]);
+      expect(CloudflareAccessErr.loginRequiredIn(ex.primaryError)?.tokenRevision, 3);
+
+      // When the same Cloudflare route is retried in Pass 2 and fails with a
+      // newer error (e.g. loginTimeout), the superseded Pass 1 loginRequired
+      // must not mask Pass 2's error.
+      const timeoutErr = CloudflareAccessErr(
+        type: CloudflareAccessErrType.loginTimeout,
+        host: 'ssh.example.com',
+      );
+      final retried = RouteDialException([
+        RouteAttemptFailure(
+          route: cfRoute,
+          failureClass: DialFailureClass.unreachable,
+          error: cfErr,
+          stackTrace: StackTrace.empty,
+        ),
+        RouteAttemptFailure(
+          route: directRoute,
+          failureClass: DialFailureClass.unreachable,
+          error: Exception('connection refused'),
+          stackTrace: StackTrace.empty,
+        ),
+        RouteAttemptFailure(
+          route: cfRoute,
+          failureClass: DialFailureClass.unreachable,
+          error: timeoutErr,
+          stackTrace: StackTrace.empty,
+        ),
+      ]);
+      expect(retried.primaryError, same(timeoutErr));
+    });
+
+    test('normalizeHopFailure clears inherited exclusion for deferred sign-in and hostless shared CloudflareNode', () {
+      const cfFixed = CloudflareNode(
+        id: 'cf_fixed',
+        name: 'CF Fixed',
+        hostname: 'fixed.example.com',
+      );
+      const cfShared = CloudflareNode(id: 'cf_shared', name: 'CF Shared');
+      final loginErr = SSHErr(
+        type: SSHErrType.connect,
+        message: 'sign in',
+        cause: const CloudflareAccessErr(
+          type: CloudflareAccessErrType.loginRequired,
+          host: 'fixed.example.com',
+        ),
+      );
+      final inherited = NodeDialFailure(
+        nodeId: 'cf_fixed',
+        failureClass: DialFailureClass.unreachable,
+        error: loginErr,
+        stackTrace: StackTrace.empty,
+        excludeNode: true,
+      );
+      final raceCtx = RouteDialContext(
+        spi: const Spi(id: 's1', name: 'S1'),
+        nodesById: const {'cf_fixed': cfFixed, 'cf_shared': cfShared},
+        credentialsById: const {},
+        browserSignInDeferred: true,
+      );
+      expect(raceCtx.normalizeHopFailure(inherited).excludeNode, isFalse);
+
+      final bgCtx = RouteDialContext(
+        spi: const Spi(id: 's1', name: 'S1'),
+        nodesById: const {'cf_fixed': cfFixed, 'cf_shared': cfShared},
+        credentialsById: const {},
+      );
+      final hostlessFail = NodeDialFailure(
+        nodeId: 'cf_shared',
+        failureClass: DialFailureClass.unreachable,
+        error: loginErr,
+        stackTrace: StackTrace.empty,
+      );
+      expect(bgCtx.normalizeHopFailure(hostlessFail).excludeNode, isFalse);
+      expect(bgCtx.normalizeHopFailure(inherited).excludeNode, isTrue);
+    });
+
+    test('RouteDialer requeues only the route that received loginRequired on a shared hostless CloudflareNode', () async {
+      const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const cfShared = CloudflareNode(id: 'cf_shared', name: 'CF');
+      const sshB = SshNode(
+        id: 'ssh_b',
+        ownerServerId: 's1',
+        host: 'b.example.com',
+        credentialId: 'c1',
+        via: 'cf_shared',
+      );
+      const sshA = SshNode(
+        id: 'ssh_a',
+        ownerServerId: 's1',
+        host: 'a.example.com',
+        credentialId: 'c1',
+        via: 'cf_shared',
+      );
+      const spi = Spi(
+        id: 's1',
+        name: 'S1',
+        routes: [
+          ServerRoute(nodeId: 'ssh_b'),
+          ServerRoute(nodeId: 'ssh_a'),
+        ],
+      );
+      final planner = RoutePlanner(
+        nodesById: {'cf_shared': cfShared, 'ssh_b': sshB, 'ssh_a': sshA},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+      );
+      final candidates = planner.candidates(spi);
+
+      final attempts = <({String routeId, bool interactive})>[];
+      final dialer = RouteDialer(
+        raceStagger: const Duration(milliseconds: 5),
+        verifySsh: (candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          final id = candidate.route.nodeId;
+          attempts.add((routeId: id, interactive: context.allowsInteractiveBrowserAuth));
+          if (id == 'ssh_b') {
+            throw NodeDialFailure(
+              nodeId: 'ssh_b',
+              failureClass: DialFailureClass.unreachable,
+              error: Exception('timeout'),
+              stackTrace: StackTrace.current,
+            );
+          }
+          if (!context.allowsInteractiveBrowserAuth) {
+            throw NodeDialFailure(
+              nodeId: 'cf_shared',
+              failureClass: DialFailureClass.unreachable,
+              error: SSHErr(
+                type: SSHErrType.connect,
+                message: 'sign in',
+                cause: const CloudflareAccessErr(
+                  type: CloudflareAccessErrType.loginRequired,
+                  host: 'a.example.com',
+                ),
+              ),
+              stackTrace: StackTrace.current,
+            );
+          }
+          return VerifiedSshHandle(
+            client: _FakeSshClient(),
+            transport: _NoopTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, verified, {required cancel}) async =>
+            SshConnection(
+              route: candidate.route,
+              destination: candidate.destination as SshNode,
+              client: verified.client,
+            ),
+      );
+
+      final context = RouteDialContext(
+        spi: spi,
+        nodesById: planner.nodesById,
+        credentialsById: planner.credentialsById,
+        dialers: NodeDialerRegistry(hasCloudflareToken: (_) => true),
+      );
+      final res = await dialer.dial(candidates, context: context, mode: DialMode.race);
+      expect(res.connection.route.nodeId, 'ssh_a');
+      // Only ssh_a (not ssh_b) is retried in the interactive sign-in pass.
+      expect(
+        attempts.where((a) => a.interactive).map((a) => a.routeId).toList(),
+        ['ssh_a'],
+      );
     });
 
     test('CloudflareTunnelTransport copies caller buffer before queued write', () async {

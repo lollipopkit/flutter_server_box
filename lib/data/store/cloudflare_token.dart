@@ -199,6 +199,9 @@ class CloudflareTokenStore extends SqliteStore {
       });
     } on _NotWritten {
       return false;
+    } catch (e, s) {
+      Loggers.app.warning('Failed to persist Cloudflare token for $appKey', e, s);
+      return false;
     }
     _revision++;
     return true;

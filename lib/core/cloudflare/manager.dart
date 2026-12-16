@@ -223,13 +223,28 @@ class CloudflareAccessManager {
       );
     }
     if (hasSvcId && hasSvcSecret) {
-      final stream = await _dialOnce(
-        host: trimmedHost,
-        auth: CloudflareAuth.service(id: svcId, secret: svcSecret),
-        timeout: timeout,
-        cancel: cancel,
-      );
-      return CloudflareTunnelTransport(stream, host: trimmedHost);
+      try {
+        final stream = await _dialOnce(
+          host: trimmedHost,
+          auth: CloudflareAuth.service(id: svcId, secret: svcSecret),
+          timeout: timeout,
+          cancel: cancel,
+        );
+        return CloudflareTunnelTransport(stream, host: trimmedHost);
+      } on CloudflareAccessErr catch (e) {
+        if (e.type == CloudflareAccessErrType.loginRequired) {
+          // Access redirected a service-token request to browser login: the
+          // token was not accepted by the policy, and service-token routes
+          // cannot recover through browser sign-in.
+          throw CloudflareAccessErr(
+            type: CloudflareAccessErrType.denied,
+            detail: 'Access redirected service-token request to login',
+            host: trimmedHost,
+            cause: e,
+          );
+        }
+        rethrow;
+      }
     }
 
     final store = _resolveTokenStore(tokenStore);
@@ -237,8 +252,11 @@ class CloudflareAccessManager {
     // as new to whoever retries on it.
     final revisionBefore = store?.revision;
     final cached = store?.tokenForHost(trimmedHost);
-    final initialToken =
-        cached?.appToken ?? _lookupSnapshotToken(snapshotTokens, trimmedHost);
+    // Use snapshot tokens only when no live token store is available (worker
+    // isolates), so an in-process dial never reuses a token after sign-out.
+    final initialToken = store != null
+        ? cached?.appToken
+        : _lookupSnapshotToken(snapshotTokens, trimmedHost);
     final initialAuth = initialToken != null && initialToken.isNotEmpty
         ? CloudflareAuth.token(token: initialToken)
         : const CloudflareAuth.none();
