@@ -1,6 +1,6 @@
 //! Panel tokens (JWT, HS256 only) and passwords.
 //!
-//! The token is signed and checked here with `ring`'s HMAC, the one crypto
+//! The token is signed and checked here with `aws-lc-rs`'s HMAC, the one crypto
 //! implementation the agent ships: a JWT library would bring RSA and elliptic
 //! curves for algorithms a token of this agent never uses.
 
@@ -34,8 +34,8 @@ struct Header {
     alg: String,
 }
 
-fn key(secret: &str) -> ring::hmac::Key {
-    ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes())
+fn key(secret: &str) -> aws_lc_rs::hmac::Key {
+    aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, secret.as_bytes())
 }
 
 /// [claims] as an HS256 token signed with [secret].
@@ -43,7 +43,7 @@ pub fn sign_token(claims: &Claims, secret: &str) -> Result<String> {
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
     let payload = serde_json::to_vec(claims).map_err(|e| MonitorError::Auth(e.to_string()))?;
     let signed = format!("{header}.{}", URL_SAFE_NO_PAD.encode(payload));
-    let tag = ring::hmac::sign(&key(secret), signed.as_bytes());
+    let tag = aws_lc_rs::hmac::sign(&key(secret), signed.as_bytes());
     Ok(format!("{signed}.{}", URL_SAFE_NO_PAD.encode(tag.as_ref())))
 }
 
@@ -72,7 +72,7 @@ pub fn verify_token(token: &str, secret: &str) -> Result<Claims> {
         return Err(bad("unsupported algorithm"));
     }
     let signed = &token[..token.len() - signature.len() - 1];
-    ring::hmac::verify(&key(secret), signed.as_bytes(), &decode(signature)?).map_err(|_| bad("invalid signature"))?;
+    aws_lc_rs::hmac::verify(&key(secret), signed.as_bytes(), &decode(signature)?).map_err(|_| bad("invalid signature"))?;
     let claims: Claims = serde_json::from_slice(&decode(payload)?).map_err(|_| bad("malformed token"))?;
     if (claims.exp as i64) + LEEWAY_SECS < Utc::now().timestamp() {
         return Err(bad("expired token"));
@@ -110,7 +110,7 @@ mod tests {
             URL_SAFE_NO_PAD.encode(header),
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).unwrap())
         );
-        let tag = ring::hmac::sign(&key(secret), signed.as_bytes());
+        let tag = aws_lc_rs::hmac::sign(&key(secret), signed.as_bytes());
         format!("{signed}.{}", URL_SAFE_NO_PAD.encode(tag.as_ref()))
     }
 

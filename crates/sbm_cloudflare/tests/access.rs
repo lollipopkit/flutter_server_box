@@ -17,8 +17,8 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode, header};
 use hyper_util::rt::TokioIo;
-use ring::rand::SystemRandom;
-use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{KeyPair, RSA_PKCS1_SHA256, RsaKeyPair};
 use sbm_cloudflare::{App, Auth, Client, Error, Url};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_tungstenite::WebSocketStream;
@@ -110,7 +110,7 @@ impl Fake {
         let head = encode(&serde_json::json!({ "alg": self.alg, "kid": "k1" }));
         let body = encode(&self.claims);
         let signed = format!("{head}.{body}");
-        let mut signature = vec![0u8; key().public().modulus_len()];
+        let mut signature = vec![0u8; key().public_key().modulus_len()];
         key()
             .sign(
                 &RSA_PKCS1_SHA256,
@@ -215,7 +215,7 @@ fn rsa_n_e(public: &[u8]) -> (&[u8], &[u8]) {
 }
 
 fn certs() -> Response<Full<Bytes>> {
-    let (n, e) = rsa_n_e(key().public().as_ref());
+    let (n, e) = rsa_n_e(key().public_key().as_ref());
     let body = serde_json::json!({ "keys": [{
         "kid": "k1",
         "n": URL_SAFE_NO_PAD.encode(n),

@@ -23,7 +23,7 @@ RUN npm run build
 # Rust build stage (shared preparation for release and E2E debug targets)
 FROM rust:1-alpine AS backend-prep
 
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev linux-headers
 
 WORKDIR /app
 

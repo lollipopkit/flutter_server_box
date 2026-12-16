@@ -64,7 +64,7 @@ fn pride(salt: &str) -> Vec<u8> {
 }
 
 async fn state() -> Arc<AppState> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    server_box_monitor::utils::http::install_crypto();
     let db = common::database().await;
     let config = Config { jwt_secret: Some(SECRET.to_string()), ..Default::default() };
     common::add_owner(&db).await;

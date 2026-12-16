@@ -49,7 +49,7 @@ impl FakePve {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         let key = PrivateKeyDer::from_pem_file(fixture("redfish_test_key.pem")).unwrap();
-        let config = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(server_box_monitor::utils::http::crypto_provider()))
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()

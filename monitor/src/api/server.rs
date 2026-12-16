@@ -569,7 +569,7 @@ pub async fn start_server(app_state: Arc<AppState>) -> Result<()> {
 }
 
 /// Builds the rustls server config from a PEM certificate and key using the
-/// ring provider.
+/// aws-lc-rs provider.
 pub(crate) fn load_rustls_config(tls: &crate::core::config::TlsConfig) -> Result<rustls::ServerConfig> {
     use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 
@@ -580,7 +580,7 @@ pub(crate) fn load_rustls_config(tls: &crate::core::config::TlsConfig) -> Result
         .map_err(|e| anyhow::anyhow!("TLS private key {}: {e}", tls.key_path))?;
 
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        crate::utils::http::crypto_provider(),
     ))
     .with_safe_default_protocol_versions()
     .map_err(|e| anyhow::anyhow!("TLS protocol config: {e}"))?

@@ -18,7 +18,6 @@ use ntex::web::test::{self as web_test, TestServer};
 use ntex::web::{self, App};
 use ntex::ws::error::WsClientError;
 use ntex::ws::{self, WsClient, WsClientConfig, WsConnection};
-use rustls::crypto::ring;
 use server_box_monitor::api::authz::end_account;
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::api::ws::session::Replay;
@@ -30,7 +29,7 @@ use server_box_monitor::core::remote_access::RemoteAccessConfig;
 fn ensure_crypto_provider() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = ring::default_provider().install_default();
+        server_box_monitor::utils::http::install_crypto();
     });
 }
 

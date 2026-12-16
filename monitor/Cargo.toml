@@ -28,14 +28,14 @@ ntex = { version = "4", features = ["tokio", "rustls"] }
 ntex-files = "4.2"
 ntex-ratelimiter = "0.5"
 
-# TLS (ring instead of aws-lc: no cmake/assembly dependency for static musl builds)
-rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+# TLS (aws-lc-rs: post-quantum key exchange, cc builder without cmake)
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "logging", "std", "tls12"] }
 # The panel's RDP sessions (`api::ws::rdcleanpath`): the RDCleanPath PDU the
 # browser's IronRDP client opens with, and the TLS client the agent uses to
 # reach the RDP server on its behalf (the browser cannot do RDP's TLS). Pinned
 # to the protocol version `@devolutions/iron-remote-desktop-rdp` 0.7 speaks.
 ironrdp-rdcleanpath = "=0.2.2"
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "logging", "tls12"] }
 # The web apps' proxy (`stacks::proxy`): its own listeners, HTTP/1.1 with
 # upgrades both ways; ntex's client cannot hand an upgraded connection over.
 hyper = { version = "1", features = ["server", "client", "http1"] }
@@ -53,14 +53,13 @@ toml = "1.1"
 # Database
 sqlx = { version = "0.9", features = [
     "runtime-tokio",
-    "tls-rustls-ring",
+    "tls-rustls-aws-lc-rs",
     "sqlite",
     "chrono",
     "migrate",
 ] }
 
 # Authentication
-# rust_crypto instead of aws_lc_rs: pure Rust, no cmake/assembly dependency for static musl builds
 bcrypt = "0.19"
 # sha2 0.11 returns a `hybrid_array::Array`, which has no `LowerHex` — hence hex
 sha2 = "0.11"
@@ -77,8 +76,8 @@ blake3 = "1"
 # every size bounded while it is read.
 tar = { version = "0.4", default-features = false }
 flate2 = "1"
-# Launch tickets for their UI (HMAC); the crypto already in the tree.
-ring = "0.17"
+# Launch tickets (HMAC), sealed credentials (AES-256-GCM), and app signatures (Ed25519).
+aws-lc-rs = { version = "1", features = ["prebuilt-nasm"] }
 # Desk app backends as components (`apps::runtime`): Cranelift, async with
 # epoch interruption, so a call yields and a loop is cut off.
 wasmtime = { version = "49", default-features = false, features = ["runtime", "cranelift", "component-model", "async", "std", "pooling-allocator", "call-hook"] }
@@ -95,15 +94,8 @@ getrandom = "0.4"
 rpassword = "7"
 
 # HTTP client for push notifications
-# rustls instead of native-tls: consistent with sqlx, static musl builds without OpenSSL.
-#
-# `rustls-no-provider` and not `rustls`, which is defined as
-# `__rustls-aws-lc-rs` and pulls aws-lc-sys — a second, complete crypto
-# implementation beside the `ring` everything else here uses, and a cmake
-# build script in front of the musl targets. The provider it no longer brings
-# is installed once in `monitoring::push::http_client`; without that, building
-# the client panics inside reqwest rather than failing as a push error, which
-# `monitoring::push`'s webhook tests hold.
+# `rustls-no-provider`: the aws-lc-rs provider is installed once via
+# `utils::http::install_crypto` before any client is built.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "charset", "http2", "stream"] }
 
 # Local PTY for the terminal (ConPTY on Windows, forkpty elsewhere).
@@ -128,7 +120,7 @@ percent-encoding = "2.3"
 # Bark's encrypted push (AES-CBC); the versions already in the lockfile.
 aes = "0.9"
 cbc = { version = "0.2", features = ["alloc"] }
-lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "rustls-platform-verifier"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "hostname", "smtp-transport", "tokio1", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 
 # CLI argument parsing
 clap = { version = "4.6", features = ["derive", "env"] }
@@ -168,7 +160,7 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 wat = "1"
 tempfile = "3.27.0"
 # Self-signed certificates for the fake RDP server in `tests/rdp_ws.rs`.
-# `ring`, so the tree keeps one crypto implementation.
-rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+# `aws_lc_rs`, so the tree keeps one crypto implementation.
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 # Paused time, for what waits minutes (the sudo password's 15).
 tokio = { version = "1.53", features = ["full", "test-util"] }

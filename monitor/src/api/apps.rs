@@ -373,11 +373,11 @@ connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'";
 // Launch tickets
 // -----------------------------------------------------------------------------
 
-fn ticket_key(state: &AppState) -> ring::hmac::Key {
+fn ticket_key(state: &AppState) -> aws_lc_rs::hmac::Key {
     // Derived, so the JWT secret itself signs nothing but tokens.
-    let root = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, state.config.get_jwt_secret().as_bytes());
-    let derived = ring::hmac::sign(&root, b"sbm desk app ui ticket v1");
-    ring::hmac::Key::new(ring::hmac::HMAC_SHA256, derived.as_ref())
+    let root = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, state.config.get_jwt_secret().as_bytes());
+    let derived = aws_lc_rs::hmac::sign(&root, b"sbm desk app ui ticket v1");
+    aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, derived.as_ref())
 }
 
 fn ticket_message(app: &str, package: &str, expires: i64) -> Vec<u8> {
@@ -388,7 +388,7 @@ fn ticket_message(app: &str, package: &str, expires: i64) -> Vec<u8> {
 /// expiry; a new package, even under the same version, needs a new ticket.
 pub fn mint_ticket(state: &AppState, app: &str, package: &str, now: i64) -> String {
     let expires = now + TICKET_SECS;
-    let tag = ring::hmac::sign(&ticket_key(state), &ticket_message(app, package, expires));
+    let tag = aws_lc_rs::hmac::sign(&ticket_key(state), &ticket_message(app, package, expires));
     format!("{expires}.{}", hex::encode(tag.as_ref()))
 }
 
@@ -398,7 +398,7 @@ pub fn ticket_ok(state: &AppState, ticket: &str, app: &str, package: &str, now: 
     let Ok(mac) = hex::decode(mac) else { return false };
     expires > now
         && expires <= now + TICKET_SECS
-        && ring::hmac::verify(&ticket_key(state), &ticket_message(app, package, expires), &mac).is_ok()
+        && aws_lc_rs::hmac::verify(&ticket_key(state), &ticket_message(app, package, expires), &mac).is_ok()
 }
 
 // -----------------------------------------------------------------------------

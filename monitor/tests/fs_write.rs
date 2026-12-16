@@ -19,7 +19,7 @@ const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 
 /// An agent with its account.
 async fn server() -> TestServer {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    server_box_monitor::utils::http::install_crypto();
     let config = Config {
         jwt_secret: Some(SECRET.to_string()),
         ..Default::default()

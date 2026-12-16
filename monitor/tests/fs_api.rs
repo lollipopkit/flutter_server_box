@@ -10,7 +10,6 @@ use std::{fs, path::Path};
 use ntex::service::map_state_factory;
 use ntex::web::test::{self as web_test, TestServer};
 use ntex::web::{self, App};
-use rustls::crypto::ring;
 use server_box_monitor::api::auth::generate_token;
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::core::config::Config;
@@ -22,7 +21,7 @@ const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 fn ensure_crypto_provider() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = ring::default_provider().install_default();
+        server_box_monitor::utils::http::install_crypto();
     });
 }
 

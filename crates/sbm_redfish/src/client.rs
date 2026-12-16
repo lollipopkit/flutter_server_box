@@ -226,7 +226,7 @@ impl Client {
             return Err(Error::new(Failure::CertNotReviewed));
         }
 
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let verifier = Arc::new(PinnedCertVerifier::pinned(
             pin,
             provider.signature_verification_algorithms,

@@ -567,7 +567,7 @@ fn thread_of(thread: &str) -> String {
     if fits {
         return thread.to_string();
     }
-    let digest = ring::digest::digest(&ring::digest::SHA256, thread.as_bytes());
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, thread.as_bytes());
     let hex: String = digest.as_ref()[..16].iter().map(|b| format!("{b:02x}")).collect();
     format!("h:{hex}")
 }

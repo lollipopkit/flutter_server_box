@@ -49,7 +49,7 @@ pub fn signer(files: &BTreeMap<String, Vec<u8>>) -> Result<Option<&'static str>,
     let key = engine.decode(key).map_err(|_| "badSignature")?;
     let signature = engine.decode(sig.signature.trim()).map_err(|_| "badSignature")?;
     let digest = Sha256::digest(listing(files).as_bytes());
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(&digest, &signature).map_err(|_| "badSignature")?;
+    aws_lc_rs::signature::UnparsedPublicKey::new(&aws_lc_rs::signature::ED25519, key).verify(&digest, &signature).map_err(|_| "badSignature")?;
     Ok(Some(id))
 }
 

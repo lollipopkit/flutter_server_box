@@ -23,7 +23,7 @@ async fn state() -> Arc<AppState> {
 }
 
 async fn state_over(db: sqlx::SqlitePool) -> Arc<AppState> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    server_box_monitor::utils::http::install_crypto();
     let config = Config {
         jwt_secret: Some(SECRET.to_string()),
         ..Default::default()

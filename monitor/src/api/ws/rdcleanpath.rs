@@ -699,14 +699,14 @@ impl ServerCertVerifier for CapturingVerifier {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::crypto::ring::default_provider()
+        crate::utils::http::crypto_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }
 }
 
 fn tls_config(verifier: Arc<CapturingVerifier>) -> Result<Arc<ClientConfig>, TlsError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(crate::utils::http::crypto_provider());
     Ok(Arc::new(
         ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()?

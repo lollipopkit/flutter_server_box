@@ -29,7 +29,7 @@ async fn server_on(db: sqlx::SqlitePool) -> TestServer {
 }
 
 async fn server_and_state(db: sqlx::SqlitePool) -> (TestServer, Arc<AppState>) {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    server_box_monitor::utils::http::install_crypto();
     let config = Config { jwt_secret: Some(SECRET.to_string()), ..Default::default() };
     common::add_owner(&db).await;
     let state: Arc<AppState> = AppState::new(Arc::new(config), db);

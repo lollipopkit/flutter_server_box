@@ -13,11 +13,16 @@
 
 use reqwest::{Client, ClientBuilder, Method, RequestBuilder};
 
-/// reqwest is built without a crypto provider; the agent's is ring, made the
+/// Shared rustls crypto provider (aws-lc-rs).
+pub fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
+}
+
+/// reqwest is built without a crypto provider; aws-lc-rs is installed as the
 /// process default before any client is built (two rustls providers cannot
 /// both be). An error says it is installed already.
 pub fn install_crypto() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = crypto_provider().install_default();
 }
 
 /// Whether [url] names this machine: `localhost`, a loopback address, or the

@@ -76,7 +76,7 @@ pub mod machine {
         leave_the_crate();
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            server_box_monitor::utils::http::install_crypto();
         });
         let config = Config { jwt_secret: Some(SECRET.to_string()), ..config };
         let db = super::database().await;
