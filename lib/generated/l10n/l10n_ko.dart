@@ -8123,4 +8123,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => '아래 항목을 눌러 추가';
+
+  @override
+  String get localShell => '로컬 셸';
+
+  @override
+  String get localShellNotFound => '셸 실행 파일을 찾을 수 없습니다';
 }

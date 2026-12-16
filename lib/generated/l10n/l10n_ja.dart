@@ -8123,4 +8123,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => '下の項目をタップして追加';
+
+  @override
+  String get localShell => 'ローカルシェル';
+
+  @override
+  String get localShellNotFound => 'シェルの実行ファイルが見つかりません';
 }

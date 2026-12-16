@@ -215,13 +215,19 @@ abstract final class TerminalTitleFormat {
   static String? extractBinaryFromOscTitle(String? rawTitle) {
     final title = sanitizeText(rawTitle);
     if (title.isEmpty) return null;
-    if (title.startsWith('/') || title.startsWith('~') || title.startsWith('.')) {
+    if (title.startsWith('/') ||
+        title.startsWith(r'\') ||
+        title.startsWith('~') ||
+        title.startsWith('.')) {
       return null;
     }
     final spaceIdx = title.indexOf(' ');
     final first = spaceIdx >= 0 ? title.substring(0, spaceIdx) : title;
-    // Skip `user@host:...`, `host:...`, and relative path (`proj/app`) titles.
-    if (first.contains('@') || first.contains(':') || first.contains('/')) {
+    // Skip `user@host:...`, `host:...`, and relative path (`proj/app`, `proj\app`) titles.
+    if (first.contains('@') ||
+        first.contains(':') ||
+        first.contains('/') ||
+        first.contains(r'\')) {
       return null;
     }
     return _basenameIfCommand(first);
@@ -231,8 +237,10 @@ abstract final class TerminalTitleFormat {
     var value = sanitizeText(raw, maxLength: 128);
     if (value.isEmpty) return null;
     final slash = value.lastIndexOf('/');
-    if (slash >= 0) {
-      value = value.substring(slash + 1);
+    final backslash = value.lastIndexOf(r'\');
+    final sep = slash > backslash ? slash : backslash;
+    if (sep >= 0) {
+      value = value.substring(sep + 1);
     }
     // Drop leading login-shell dash (`-zsh` -> `zsh`).
     if (value.startsWith('-') && value.length > 1) {

@@ -8424,4 +8424,10 @@ class AppLocalizationsAz extends AppLocalizations {
   @override
   String get termTitleEmptyTrack =>
       'Əlavə etmək üçün aşağıdakı sahələrə toxunun';
+
+  @override
+  String get localShell => 'Yerli Shell';
+
+  @override
+  String get localShellNotFound => 'Shell icra faylı tapılmadı';
 }

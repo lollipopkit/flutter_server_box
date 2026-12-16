@@ -8481,4 +8481,10 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'برای افزودن روی فیلدهای پایین بزنید';
+
+  @override
+  String get localShell => 'پوسته محلی';
+
+  @override
+  String get localShellNotFound => 'فایل اجرایی پوسته یافت نشد';
 }

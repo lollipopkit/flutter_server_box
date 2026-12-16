@@ -2374,5 +2374,7 @@
   "termTitleOrder": "Sıra",
   "termTitleSeparator": "Ayırıcı",
   "termTitleSepSpace": "Boşluk",
-  "termTitleEmptyTrack": "Eklemek için aşağıdaki alanlara dokunun"
+  "termTitleEmptyTrack": "Eklemek için aşağıdaki alanlara dokunun",
+  "localShell": "Yerel kabuk",
+  "localShellNotFound": "Kabuk çalıştırılabilir dosyası bulunamadı"
 }

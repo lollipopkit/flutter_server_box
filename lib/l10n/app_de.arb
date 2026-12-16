@@ -2374,5 +2374,7 @@
   "termTitleOrder": "Reihenfolge",
   "termTitleSeparator": "Trennzeichen",
   "termTitleSepSpace": "Leerzeichen",
-  "termTitleEmptyTrack": "Felder unten zum Hinzufügen antippen"
+  "termTitleEmptyTrack": "Felder unten zum Hinzufügen antippen",
+  "localShell": "Lokale Shell",
+  "localShellNotFound": "Shell-Ausführungsdatei nicht gefunden"
 }

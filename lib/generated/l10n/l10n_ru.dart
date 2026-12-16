@@ -8491,4 +8491,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Нажмите на поля ниже, чтобы добавить';
+
+  @override
+  String get localShell => 'Локальная оболочка';
+
+  @override
+  String get localShellNotFound => 'Исполняемый файл оболочки не найден';
 }

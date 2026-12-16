@@ -148,6 +148,10 @@ class SettingStore extends SqliteStore with ThemeSettings {
   /// what every terminal had before this was a setting.
   late final termLineHeight = propertyDefault('termLineHeight', 1.2);
 
+  /// Custom interactive shell command for local desktop terminals; empty uses
+  /// the OS default (`COMSPEC` / `$SHELL`).
+  late final localShell = propertyDefault('localShell', '');
+
   // Locale
   late final locale = propertyDefault('locale', '');
 
@@ -649,6 +653,8 @@ class SettingStore extends SqliteStore with ThemeSettings {
     // A profile installed on this device, and the network it is on.
     'linuxProfile',
     'linuxDns',
+    // Local interactive shell path on this machine: OS- and host-specific.
+    'localShell',
     // Sized for this device's screen: a phone's and a desktop's differ.
     'textFactor',
     'termFontSize',

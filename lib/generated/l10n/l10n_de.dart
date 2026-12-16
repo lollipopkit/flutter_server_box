@@ -8538,4 +8538,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Felder unten zum Hinzufügen antippen';
+
+  @override
+  String get localShell => 'Lokale Shell';
+
+  @override
+  String get localShellNotFound => 'Shell-Ausführungsdatei nicht gefunden';
 }

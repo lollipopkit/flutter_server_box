@@ -8431,4 +8431,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Tap fields below to add';
+
+  @override
+  String get localShell => 'Local shell';
+
+  @override
+  String get localShellNotFound => 'Shell executable not found';
 }

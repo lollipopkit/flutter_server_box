@@ -2374,5 +2374,7 @@
   "termTitleOrder": "Порядок",
   "termTitleSeparator": "Роздільник",
   "termTitleSepSpace": "Пробіл",
-  "termTitleEmptyTrack": "Торкніться полів нижче, щоб додати"
+  "termTitleEmptyTrack": "Торкніться полів нижче, щоб додати",
+  "localShell": "Локальна оболонка",
+  "localShellNotFound": "Виконуваний файл оболонки не знайдено"
 }

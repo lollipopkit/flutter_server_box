@@ -2374,5 +2374,7 @@
   "termTitleOrder": "순서",
   "termTitleSeparator": "구분자",
   "termTitleSepSpace": "공백",
-  "termTitleEmptyTrack": "아래 항목을 눌러 추가"
+  "termTitleEmptyTrack": "아래 항목을 눌러 추가",
+  "localShell": "로컬 셸",
+  "localShellNotFound": "셸 실행 파일을 찾을 수 없습니다"
 }

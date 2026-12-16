@@ -8431,4 +8431,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Ketuk bidang di bawah untuk menambah';
+
+  @override
+  String get localShell => 'Shell lokal';
+
+  @override
+  String get localShellNotFound => 'File eksekusi shell tidak ditemukan';
 }

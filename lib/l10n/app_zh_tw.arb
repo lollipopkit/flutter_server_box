@@ -2374,5 +2374,7 @@
   "termTitleOrder": "順序",
   "termTitleSeparator": "分隔符號",
   "termTitleSepSpace": "空格",
-  "termTitleEmptyTrack": "點選下方欄位加入"
+  "termTitleEmptyTrack": "點選下方欄位加入",
+  "localShell": "本機預設 Shell",
+  "localShellNotFound": "找不到 Shell 執行檔"
 }

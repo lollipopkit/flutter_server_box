@@ -2374,5 +2374,7 @@
   "termTitleOrder": "Ordre",
   "termTitleSeparator": "Séparateur",
   "termTitleSepSpace": "Espace",
-  "termTitleEmptyTrack": "Appuyez sur un champ ci-dessous"
+  "termTitleEmptyTrack": "Appuyez sur un champ ci-dessous",
+  "localShell": "Shell local",
+  "localShellNotFound": "Exécutable du shell introuvable"
 }

@@ -8507,4 +8507,10 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Tik op velden hieronder om toe te voegen';
+
+  @override
+  String get localShell => 'Lokale shell';
+
+  @override
+  String get localShellNotFound => 'Uitvoerbaar shell-bestand niet gevonden';
 }

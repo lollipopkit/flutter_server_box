@@ -2374,5 +2374,7 @@
   "termTitleOrder": "Urutan",
   "termTitleSeparator": "Pemisah",
   "termTitleSepSpace": "Spasi",
-  "termTitleEmptyTrack": "Ketuk bidang di bawah untuk menambah"
+  "termTitleEmptyTrack": "Ketuk bidang di bawah untuk menambah",
+  "localShell": "Shell lokal",
+  "localShellNotFound": "File eksekusi shell tidak ditemukan"
 }

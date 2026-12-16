@@ -2374,5 +2374,7 @@
   "termTitleOrder": "順序",
   "termTitleSeparator": "区切り",
   "termTitleSepSpace": "スペース",
-  "termTitleEmptyTrack": "下の項目をタップして追加"
+  "termTitleEmptyTrack": "下の項目をタップして追加",
+  "localShell": "ローカルシェル",
+  "localShellNotFound": "シェルの実行ファイルが見つかりません"
 }

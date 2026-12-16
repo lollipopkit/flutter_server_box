@@ -2374,5 +2374,7 @@
   "termTitleOrder": "Sıra",
   "termTitleSeparator": "Ayırıcı",
   "termTitleSepSpace": "Boşluq",
-  "termTitleEmptyTrack": "Əlavə etmək üçün aşağıdakı sahələrə toxunun"
+  "termTitleEmptyTrack": "Əlavə etmək üçün aşağıdakı sahələrə toxunun",
+  "localShell": "Yerli Shell",
+  "localShellNotFound": "Shell icra faylı tapılmadı"
 }

@@ -2374,5 +2374,7 @@
   "termTitleOrder": "Порядок",
   "termTitleSeparator": "Разделитель",
   "termTitleSepSpace": "Пробел",
-  "termTitleEmptyTrack": "Нажмите на поля ниже, чтобы добавить"
+  "termTitleEmptyTrack": "Нажмите на поля ниже, чтобы добавить",
+  "localShell": "Локальная оболочка",
+  "localShellNotFound": "Исполняемый файл оболочки не найден"
 }

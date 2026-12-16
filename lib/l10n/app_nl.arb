@@ -2374,5 +2374,7 @@
   "termTitleOrder": "Volgorde",
   "termTitleSeparator": "Scheiding",
   "termTitleSepSpace": "Spatie",
-  "termTitleEmptyTrack": "Tik op velden hieronder om toe te voegen"
+  "termTitleEmptyTrack": "Tik op velden hieronder om toe te voegen",
+  "localShell": "Lokale shell",
+  "localShellNotFound": "Uitvoerbaar shell-bestand niet gevonden"
 }

@@ -8547,4 +8547,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Toca los campos abajo para añadir';
+
+  @override
+  String get localShell => 'Shell local';
+
+  @override
+  String get localShellNotFound => 'No se encontró el ejecutable del shell';
 }

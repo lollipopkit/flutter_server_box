@@ -8423,4 +8423,10 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Eklemek için aşağıdaki alanlara dokunun';
+
+  @override
+  String get localShell => 'Yerel kabuk';
+
+  @override
+  String get localShellNotFound => 'Kabuk çalıştırılabilir dosyası bulunamadı';
 }

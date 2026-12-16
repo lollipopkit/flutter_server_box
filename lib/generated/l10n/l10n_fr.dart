@@ -8563,4 +8563,10 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Appuyez sur un champ ci-dessous';
+
+  @override
+  String get localShell => 'Shell local';
+
+  @override
+  String get localShellNotFound => 'Exécutable du shell introuvable';
 }

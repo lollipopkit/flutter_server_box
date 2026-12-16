@@ -14386,6 +14386,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap fields below to add'**
   String get termTitleEmptyTrack;
+
+  /// Setting label for choosing the default interactive shell for local desktop terminals.
+  ///
+  /// In en, this message translates to:
+  /// **'Local shell'**
+  String get localShell;
+
+  /// Error shown when a custom local shell executable path cannot be found.
+  ///
+  /// In en, this message translates to:
+  /// **'Shell executable not found'**
+  String get localShellNotFound;
 }
 
 class _AppLocalizationsDelegate

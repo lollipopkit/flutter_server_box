@@ -2374,5 +2374,7 @@
   "termTitleOrder": "Orden",
   "termTitleSeparator": "Separador",
   "termTitleSepSpace": "Espacio",
-  "termTitleEmptyTrack": "Toca los campos abajo para añadir"
+  "termTitleEmptyTrack": "Toca los campos abajo para añadir",
+  "localShell": "Shell local",
+  "localShellNotFound": "No se encontró el ejecutable del shell"
 }

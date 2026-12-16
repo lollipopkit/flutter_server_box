@@ -2374,5 +2374,7 @@
   "termTitleOrder": "顺序",
   "termTitleSeparator": "分隔符",
   "termTitleSepSpace": "空格",
-  "termTitleEmptyTrack": "点选下方字段添加"
+  "termTitleEmptyTrack": "点选下方字段添加",
+  "localShell": "本机默认 Shell",
+  "localShellNotFound": "未找到 Shell 可执行文件"
 }
