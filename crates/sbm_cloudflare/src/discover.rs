@@ -132,7 +132,10 @@ impl Client {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        if claims.iat == 0 || claims.iat < now.saturating_sub(MAX_AGE) || claims.iat > now + CLOCK_SKEW {
+        if claims.iat == 0
+            || claims.iat < now.saturating_sub(MAX_AGE)
+            || claims.iat > now.saturating_add(CLOCK_SKEW)
+        {
             return Err(Error::Metadata("issued too long ago or in the future"));
         }
         Ok(App {
@@ -172,12 +175,31 @@ impl Client {
 }
 
 fn auth_domain(claimed: &str) -> Result<String, Error> {
-    let url = Url::parse(&format!("https://{claimed}"))
-        .map_err(|_| Error::Metadata("bad auth domain"))?;
-    match url.host_str() {
-        Some(host) if host.ends_with(DOMAIN_SUFFIX) => Ok(host.to_owned()),
-        _ => Err(Error::Metadata("auth domain is not Cloudflare Access")),
+    let trimmed = claimed.trim();
+    if trimmed.is_empty() {
+        return Err(Error::Metadata("bad auth domain"));
     }
+    let url = Url::parse(&format!("https://{trimmed}"))
+        .map_err(|_| Error::Metadata("bad auth domain"))?;
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(Error::Metadata("bad auth domain"));
+    }
+    let Some(host) = url.host_str() else {
+        return Err(Error::Metadata("bad auth domain"));
+    };
+    let Some(prefix) = host.strip_suffix(DOMAIN_SUFFIX) else {
+        return Err(Error::Metadata("auth domain is not Cloudflare Access"));
+    };
+    if prefix.is_empty() || prefix.split('.').any(str::is_empty) {
+        return Err(Error::Metadata("bad auth domain"));
+    }
+    Ok(host.to_owned())
 }
 
 #[cfg(test)]
@@ -190,7 +212,20 @@ mod tests {
             auth_domain("Team.cloudflareaccess.com").unwrap(),
             "team.cloudflareaccess.com"
         );
+        assert_eq!(
+            auth_domain("team.fed.cloudflareaccess.com").unwrap(),
+            "team.fed.cloudflareaccess.com"
+        );
         for bad in [
+            "",
+            ".cloudflareaccess.com",
+            "..cloudflareaccess.com",
+            "a..team.cloudflareaccess.com",
+            "team.cloudflareaccess.com:8443",
+            "team.cloudflareaccess.com/extra",
+            "team.cloudflareaccess.com?a=1",
+            "team.cloudflareaccess.com#frag",
+            "user@team.cloudflareaccess.com",
             "evil.example",
             "cloudflareaccess.com.evil.example",
             "team.cloudflareaccess.com@evil.example",

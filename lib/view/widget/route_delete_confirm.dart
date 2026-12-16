@@ -374,6 +374,8 @@ String routeValidationErrorMessage(RouteValidationError error) =>
       RouteValidationErrorKind.commandOnlyForSsh => l10n.routeErrCommandOnlySsh,
       RouteValidationErrorKind.cloudflareOnlyForSsh =>
         l10n.routeErrCloudflareOnlySsh,
+      RouteValidationErrorKind.incompleteCloudflareServiceToken =>
+        l10n.cloudflareServiceTokenIncomplete,
       RouteValidationErrorKind.viaCycle => l10n.routeErrViaCycle,
       RouteValidationErrorKind.missingNode => l10n.routeErrMissingNode,
       RouteValidationErrorKind.missingCredential =>

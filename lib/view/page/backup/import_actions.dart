@@ -343,11 +343,12 @@ abstract final class BackupImportActions {
 
     if (credIdMap.isEmpty && nodeIdMap.isEmpty) return lifted;
 
-    // Only owned internal hops (`CommandNode` / `TailcatNode`) can be `via`
-    // targets inside `lifted.nodes`; external hop IDs must never be rewritten.
+    // Only owned internal hops (`CommandNode` / `TailcatNode` / `CloudflareNode`)
+    // can be `via` targets inside `lifted.nodes`; external hop IDs must never
+    // be rewritten.
     final internalHopIdMap = <String, String>{
       for (final n in lifted.nodes)
-        if ((n is CommandNode || n is TailcatNode) &&
+        if ((n is CommandNode || n is TailcatNode || n is CloudflareNode) &&
             nodeIdMap.containsKey(n.id))
           n.id: nodeIdMap[n.id]!,
     };

@@ -113,7 +113,9 @@ final class CloudflareTunnelTransport implements RouteTransport {
         ),
       );
     }
-    final bytes = data is Uint8List ? data : Uint8List.fromList(data);
+    // Always copy so caller buffer reuse before the queued write runs cannot
+    // corrupt outbound frames.
+    final bytes = Uint8List.fromList(data);
     final next = _writeChain.then((_) async {
       if (_closed) return;
       try {
@@ -122,6 +124,10 @@ final class CloudflareTunnelTransport implements RouteTransport {
         if (_closed) return;
         destroy();
         throw CloudflareAccessErr.fromBridge(e, host: host);
+      } catch (_) {
+        if (_closed) return;
+        destroy();
+        rethrow;
       }
     });
     _writeChain = next.catchError((Object _) {});

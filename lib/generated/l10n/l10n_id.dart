@@ -8504,16 +8504,16 @@ class AppLocalizationsId extends AppLocalizations {
   String get sshRouteCloudflare => 'Cloudflare';
 
   @override
-  String get cloudflareHostname => 'Hostname override';
+  String get cloudflareHostname => 'Ganti nama host';
 
   @override
-  String get cloudflareHostnameHint => 'Optional; defaults to SSH host';
+  String get cloudflareHostnameHint => 'Opsional; default ke host SSH';
 
   @override
-  String get cloudflareAuthBrowser => 'Browser sign-in';
+  String get cloudflareAuthBrowser => 'Masuk via browser';
 
   @override
-  String get cloudflareAuthServiceToken => 'Service token';
+  String get cloudflareAuthServiceToken => 'Token layanan';
 
   @override
   String get cloudflareServiceTokenId => 'Client ID';
@@ -8523,39 +8523,41 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get cloudflareServiceTokenIncomplete =>
-      'Both Client ID and Client Secret are required';
+      'Client ID dan Client Secret keduanya wajib diisi';
 
   @override
   String get cloudflareSignInTitle => 'Cloudflare Access';
 
   @override
-  String get cloudflareOpenBrowser => 'Open browser';
+  String get cloudflareOpenBrowser => 'Buka browser';
 
   @override
-  String get cloudflareWaitingLogin => 'Waiting for sign-in...';
+  String get cloudflareWaitingLogin => 'Menunggu proses masuk...';
 
   @override
-  String get cloudflareSignedIn => 'Signed in';
+  String get cloudflareSignedIn => 'Sudah masuk';
 
   @override
-  String get cloudflareNotSignedIn => 'Not signed in';
+  String get cloudflareNotSignedIn => 'Belum masuk';
 
   @override
-  String get cloudflareSignInRequired => 'Cloudflare Access sign-in required';
+  String get cloudflareSignInRequired =>
+      'Diperlukan masuk ke Cloudflare Access';
 
   @override
-  String get cloudflareAccessDenied => 'Cloudflare Access denied the request';
+  String get cloudflareAccessDenied => 'Cloudflare Access menolak permintaan';
 
   @override
-  String get cloudflareSignOut => 'Sign out';
+  String get cloudflareSignOut => 'Keluar';
 
   @override
-  String get cloudflareSessionCleared => 'Signed out of Cloudflare Access';
+  String get cloudflareSessionCleared => 'Keluar dari Cloudflare Access';
 
   @override
-  String get cloudflareNoPolicy => 'No Cloudflare Access policy on this host';
+  String get cloudflareNoPolicy =>
+      'Tidak ada kebijakan Cloudflare Access pada host ini';
 
   @override
   String get routeErrCloudflareOnlySsh =>
-      'Cloudflare Access can only carry SSH.';
+      'Cloudflare Access hanya dapat membawa SSH.';
 }

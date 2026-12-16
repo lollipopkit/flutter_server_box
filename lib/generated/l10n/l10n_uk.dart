@@ -8563,16 +8563,16 @@ class AppLocalizationsUk extends AppLocalizations {
   String get sshRouteCloudflare => 'Cloudflare';
 
   @override
-  String get cloudflareHostname => 'Hostname override';
+  String get cloudflareHostname => 'Перевизначити ім\'я хоста';
 
   @override
-  String get cloudflareHostnameHint => 'Optional; defaults to SSH host';
+  String get cloudflareHostnameHint => 'Необов\'язково; типово хост SSH';
 
   @override
-  String get cloudflareAuthBrowser => 'Browser sign-in';
+  String get cloudflareAuthBrowser => 'Вхід у браузері';
 
   @override
-  String get cloudflareAuthServiceToken => 'Service token';
+  String get cloudflareAuthServiceToken => 'Сервісний токен';
 
   @override
   String get cloudflareServiceTokenId => 'Client ID';
@@ -8582,39 +8582,40 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get cloudflareServiceTokenIncomplete =>
-      'Both Client ID and Client Secret are required';
+      'Потрібні обидва: Client ID і Client Secret';
 
   @override
   String get cloudflareSignInTitle => 'Cloudflare Access';
 
   @override
-  String get cloudflareOpenBrowser => 'Open browser';
+  String get cloudflareOpenBrowser => 'Відкрити браузер';
 
   @override
-  String get cloudflareWaitingLogin => 'Waiting for sign-in...';
+  String get cloudflareWaitingLogin => 'Очікування входу...';
 
   @override
-  String get cloudflareSignedIn => 'Signed in';
+  String get cloudflareSignedIn => 'Вхід виконано';
 
   @override
-  String get cloudflareNotSignedIn => 'Not signed in';
+  String get cloudflareNotSignedIn => 'Не виконано вхід';
 
   @override
-  String get cloudflareSignInRequired => 'Cloudflare Access sign-in required';
+  String get cloudflareSignInRequired => 'Потрібен вхід у Cloudflare Access';
 
   @override
-  String get cloudflareAccessDenied => 'Cloudflare Access denied the request';
+  String get cloudflareAccessDenied => 'Cloudflare Access відхилив запит';
 
   @override
-  String get cloudflareSignOut => 'Sign out';
+  String get cloudflareSignOut => 'Вийти';
 
   @override
-  String get cloudflareSessionCleared => 'Signed out of Cloudflare Access';
+  String get cloudflareSessionCleared => 'Вихід із Cloudflare Access виконано';
 
   @override
-  String get cloudflareNoPolicy => 'No Cloudflare Access policy on this host';
+  String get cloudflareNoPolicy =>
+      'На цьому хості немає політики Cloudflare Access';
 
   @override
   String get routeErrCloudflareOnlySsh =>
-      'Cloudflare Access can only carry SSH.';
+      'Cloudflare Access підтримує лише SSH.';
 }

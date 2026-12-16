@@ -54,5 +54,8 @@ zeroize = "1"
 # `sendmsg` with SCM_RIGHTS, for an OpenSSH master (api::control_master).
 libc = "0.2"
 
+[dev-dependencies]
+sbm_cloudflare = { path = "../sbm_cloudflare", features = ["test-utils"] }
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

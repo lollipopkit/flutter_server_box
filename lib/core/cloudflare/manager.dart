@@ -132,7 +132,7 @@ class CloudflareAccessManager {
   final Duration loginTimeout;
 
   /// Active browser sign-ins deduplicated by normalized hostname.
-  final Map<String, Future<CloudflareAccessTokenRecord>> _inFlightLogins = {};
+  final Map<String, _InFlightLogin> _inFlightLogins = {};
 
   static Future<CloudflareTokens> _defaultLoginPrompt({
     required String host,
@@ -202,6 +202,7 @@ class CloudflareAccessManager {
     required DialCancel cancel,
     required bool interactive,
     CloudflareTokenStore? tokenStore,
+    Map<String, String>? snapshotTokens,
     CloudflareLoginPromptCallback? loginPrompt,
     PromptQueue? promptQueue,
   }) async {
@@ -237,8 +238,10 @@ class CloudflareAccessManager {
 
     final store = _resolveTokenStore(tokenStore);
     final cached = store?.tokenForHost(trimmedHost);
-    final initialAuth = cached != null
-        ? CloudflareAuth.token(token: cached.appToken)
+    final initialToken =
+        cached?.appToken ?? _lookupSnapshotToken(snapshotTokens, trimmedHost);
+    final initialAuth = initialToken != null && initialToken.isNotEmpty
+        ? CloudflareAuth.token(token: initialToken)
         : const CloudflareAuth.none();
 
     try {
@@ -252,7 +255,10 @@ class CloudflareAccessManager {
     } on CloudflareAccessErr catch (e) {
       if (e.type != CloudflareAccessErrType.loginRequired) rethrow;
       if (cached != null) {
-        store?.forgetForHost(trimmedHost);
+        final current = store?.tokenForHost(trimmedHost);
+        if (current != null && current.appToken == cached.appToken) {
+          store?.forgetApp(cached.appHostname);
+        }
       }
       if (!interactive) rethrow;
     }
@@ -275,6 +281,28 @@ class CloudflareAccessManager {
     return CloudflareTunnelTransport(stream, host: trimmedHost);
   }
 
+  static String? _lookupSnapshotToken(
+    Map<String, String>? snapshotTokens,
+    String host,
+  ) {
+    if (snapshotTokens == null || snapshotTokens.isEmpty) return null;
+    final norm = CloudflareTokenStore.normalizeHost(host);
+    if (norm.isEmpty) return null;
+    final direct = snapshotTokens[norm];
+    if (direct != null && direct.isNotEmpty) return direct;
+    String? bestPattern;
+    String? bestToken;
+    for (final entry in snapshotTokens.entries) {
+      if (entry.value.isEmpty) continue;
+      if (!CloudflareTokenStore.matchesAppHostname(norm, entry.key)) continue;
+      if (bestPattern == null || entry.key.length > bestPattern.length) {
+        bestPattern = entry.key;
+        bestToken = entry.value;
+      }
+    }
+    return bestToken;
+  }
+
   /// Runs an explicit interactive browser sign-in for [host] and persists the
   /// resulting token in the device-local [CloudflareTokenStore].
   Future<CloudflareAccessTokenRecord> signIn({
@@ -294,25 +322,53 @@ class CloudflareAccessManager {
       );
     }
     final normKey = CloudflareTokenStore.normalizeHost(trimmedHost);
-    final existing = _inFlightLogins[normKey];
-    if (existing != null) {
-      return _raceCancel(existing, effectiveCancel);
+    var flight = _inFlightLogins[normKey];
+    if (flight == null || flight.flightCancel.isCancelled) {
+      final flightCancel = DialCancel();
+      final future = _runSignIn(
+        host: trimmedHost,
+        cancel: flightCancel,
+        tokenStore: _resolveTokenStore(tokenStore),
+        loginPrompt: loginPrompt ?? _loginPrompt,
+        promptQueue: promptQueue ?? _promptQueue,
+      );
+      final created = _InFlightLogin(
+        flightCancel: flightCancel,
+        future: future,
+      );
+      _inFlightLogins[normKey] = created;
+      // Ignore the derived cleanup Future so failed/cancelled flights do not
+      // trigger unhandled async errors in the ambient Zone.
+      future.whenComplete(() {
+        if (identical(_inFlightLogins[normKey], created)) {
+          _inFlightLogins.remove(normKey);
+        }
+      }).ignore();
+      flight = created;
     }
 
-    final future = _runSignIn(
-      host: trimmedHost,
-      cancel: effectiveCancel,
-      tokenStore: _resolveTokenStore(tokenStore),
-      loginPrompt: loginPrompt ?? _loginPrompt,
-      promptQueue: promptQueue ?? _promptQueue,
-    );
-    _inFlightLogins[normKey] = future;
-    try {
-      return await future;
-    } finally {
-      if (identical(_inFlightLogins[normKey], future)) {
-        unawaited(_inFlightLogins.remove(normKey));
+    flight.activeWaiters++;
+    var released = false;
+    void releaseWaiter({required bool cancelIfLast}) {
+      if (released) return;
+      released = true;
+      flight!.activeWaiters--;
+      if (cancelIfLast && flight.activeWaiters == 0) {
+        if (identical(_inFlightLogins[normKey], flight)) {
+          _inFlightLogins.remove(normKey);
+        }
+        flight.flightCancel.cancel();
       }
+    }
+
+    final disposeCancel = effectiveCancel.listen(
+      () => releaseWaiter(cancelIfLast: true),
+    );
+    try {
+      return await _raceCancel(flight.future, effectiveCancel);
+    } finally {
+      disposeCancel();
+      releaseWaiter(cancelIfLast: false);
     }
   }
 
@@ -346,11 +402,19 @@ class CloudflareAccessManager {
     final app = handle.app;
     final loginUrl = handle.loginUrl;
     final disposeCancel = cancel.listen(handle.cancel);
+    var completed = false;
     try {
-      final tokens = await promptQueue.add<CloudflareTokens>(
+      final result = await promptQueue.add<CloudflareAccessTokenRecord>(
         () async {
           cancel.throwIfCancelled();
-          return loginPrompt(
+          // Another sign-in (for example on a wildcard sibling subdomain) may
+          // have already cached a valid token while waiting in PromptQueue.
+          final cached = tokenStore?.tokenForHost(host);
+          if (cached != null) {
+            handle.cancel();
+            return cached;
+          }
+          final tokens = await loginPrompt(
             host: host,
             loginUrl: loginUrl,
             app: app,
@@ -358,32 +422,37 @@ class CloudflareAccessManager {
             cancelLogin: handle.cancel,
             cancel: cancel,
           );
+          final expiresAtSec = tokens.expiresAt?.toInt();
+          tokenStore?.saveToken(
+            appHostname: app.hostname,
+            authDomain: app.authDomain,
+            aud: app.aud,
+            appToken: tokens.appToken,
+            orgToken: tokens.orgToken,
+            expiresAtSec: expiresAtSec,
+            forHost: host,
+          );
+          return CloudflareAccessTokenRecord(
+            appHostname: CloudflareTokenStore.normalizeHost(app.hostname),
+            authDomain: app.authDomain.trim().toLowerCase(),
+            aud: app.aud.trim(),
+            appToken: tokens.appToken,
+            orgToken: tokens.orgToken,
+            expiresAtSec: expiresAtSec,
+            savedAtMs: DateTime.now().millisecondsSinceEpoch,
+          );
         },
         cancel: cancel,
       );
-      final expiresAtSec = tokens.expiresAt?.toInt();
-      tokenStore?.saveToken(
-        appHostname: app.hostname,
-        authDomain: app.authDomain,
-        aud: app.aud,
-        appToken: tokens.appToken,
-        orgToken: tokens.orgToken,
-        expiresAtSec: expiresAtSec,
-        forHost: host,
-      );
-      return CloudflareAccessTokenRecord(
-        appHostname: CloudflareTokenStore.normalizeHost(app.hostname),
-        authDomain: app.authDomain.trim().toLowerCase(),
-        aud: app.aud.trim(),
-        appToken: tokens.appToken,
-        orgToken: tokens.orgToken,
-        expiresAtSec: expiresAtSec,
-        savedAtMs: DateTime.now().millisecondsSinceEpoch,
-      );
+      completed = true;
+      return result;
     } on CloudflareBridgeError catch (e) {
       throw CloudflareAccessErr.fromBridge(e, host: host);
     } finally {
       disposeCancel();
+      if (!completed) {
+        handle.cancel();
+      }
     }
   }
 
@@ -416,6 +485,17 @@ class CloudflareAccessManager {
 
   @visibleForTesting
   void clearInFlightForTesting() => _inFlightLogins.clear();
+}
+
+final class _InFlightLogin {
+  _InFlightLogin({
+    required this.flightCancel,
+    required this.future,
+  });
+
+  final DialCancel flightCancel;
+  final Future<CloudflareAccessTokenRecord> future;
+  int activeWaiters = 0;
 }
 
 Future<T> _raceCancel<T>(

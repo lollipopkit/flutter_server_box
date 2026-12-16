@@ -41,6 +41,7 @@ bool isTransportFailoverBlocked(Object error) => switch (error) {
   SSHHostkeyError() => true,
   SshInteractionRequired() => true,
   SshAuthCancelled() => true,
+  CloudflareAccessErr(type: CloudflareAccessErrType.loginCancelled) => true,
   SSHAuthAbortError(:final reason) =>
     reason != null && isTransportFailoverBlocked(reason),
   SSHSocketError(:final error) => isTransportFailoverBlocked(error),

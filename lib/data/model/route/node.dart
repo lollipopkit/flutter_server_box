@@ -985,6 +985,30 @@ final class CloudflareNode extends Node {
     return hasId == hasSecret;
   }
 
+  /// Normalizes a hostname or URL to a lowercase bare host without port or
+  /// trailing dot.
+  static String normalizeHostname(String raw) {
+    var text = raw.trim().toLowerCase();
+    if (text.isEmpty) return '';
+    if (text.contains('://')) {
+      final parsed = Uri.tryParse(text);
+      if (parsed != null && parsed.host.isNotEmpty) {
+        text = parsed.host.toLowerCase();
+      }
+    } else {
+      final slash = text.indexOf('/');
+      if (slash >= 0) text = text.substring(0, slash);
+      if (!text.startsWith('[')) {
+        final colon = text.indexOf(':');
+        if (colon >= 0) text = text.substring(0, colon);
+      }
+    }
+    while (text.endsWith('.')) {
+      text = text.substring(0, text.length - 1);
+    }
+    return text;
+  }
+
   /// Resolves the target Cloudflare Tunnel hostname for a carried [fallbackHost].
   String effectiveHostname(String fallbackHost) {
     final override = hostname?.trim();

@@ -135,6 +135,7 @@ final class RouteDialContext {
     this.onHostKeyPrompt,
     this.unattended,
     this.allowBrowserAuth,
+    this.cloudflareTokens = const {},
     PromptQueue? promptQueue,
     HopPool<SSHClient>? sshHopPool,
     HopPool<MonitorHttpClient>? monitorHopPool,
@@ -180,6 +181,10 @@ final class RouteDialContext {
   /// is allowed during this dial. Defaults to `unattended == null`.
   final bool? allowBrowserAuth;
 
+  /// Snapshotted device-local Cloudflare Access tokens (`normalizedHost -> appToken`)
+  /// used in worker isolates where `CloudflareTokenStore` is unavailable.
+  final Map<String, String> cloudflareTokens;
+
   bool get allowsInteractiveBrowserAuth =>
       allowBrowserAuth ?? (unattended == null);
 
@@ -216,6 +221,7 @@ final class RouteDialContext {
     onHostKeyPrompt: onHostKeyPrompt,
     unattended: unattended,
     allowBrowserAuth: allowBrowserAuth,
+    cloudflareTokens: cloudflareTokens,
     promptQueue: promptQueue,
     sshHopPool: sshHopPool,
     monitorHopPool: monitorHopPool,
@@ -949,9 +955,14 @@ final class CloudflareNodeDialer implements NodeDialer {
         timeout: dialTimeout,
         cancel: cancel,
         interactive: context.allowsInteractiveBrowserAuth,
+        snapshotTokens: context.cloudflareTokens,
         promptQueue: context.promptQueue,
       );
     } on CloudflareAccessErr catch (e, s) {
+      if (e.type == CloudflareAccessErrType.loginRequired &&
+          !context.allowsInteractiveBrowserAuth) {
+        context.unattended?.decline();
+      }
       throw _wrapFailure(node, e, s);
     }
   }
@@ -1026,7 +1037,8 @@ final class SshHopDialer implements NodeDialer {
       privateKeyOf: context.storedKeyMaterial,
       identityFileOf: (sshNode, path) =>
           identityFiles[route.SshCredential.identityFileRef(path, sshNode.id)],
-      unattended: context.unattended != null,
+      unattended:
+          context.unattended != null || !context.allowsInteractiveBrowserAuth,
     );
 
     bool clientAlive(SSHClient c) => !c.isClosed;
@@ -1189,7 +1201,8 @@ final class MonitorHopDialer implements NodeDialer {
       privateKeyOf: context.storedKeyMaterial,
       identityFileOf: (sshNode, path) =>
           identityFiles[route.SshCredential.identityFileRef(path, sshNode.id)],
-      unattended: context.unattended != null,
+      unattended:
+          context.unattended != null || !context.allowsInteractiveBrowserAuth,
     );
 
     final HopLease<MonitorHttpClient> lease;

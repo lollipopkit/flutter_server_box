@@ -468,6 +468,19 @@ final class RoutePlanner {
         );
       }
     }
+
+    if (node is CloudflareNode &&
+        !CloudflareNode.isValidServiceToken(
+          node.serviceTokenId,
+          node.serviceTokenSecret,
+        )) {
+      errors.add(
+        RouteValidationError(
+          kind: RouteValidationErrorKind.incompleteCloudflareServiceToken,
+          nodeId: node.id,
+        ),
+      );
+    }
   }
 
   /// Resolves enabled routes of [spi] into ordered [RouteCandidate] chains.
@@ -616,6 +629,7 @@ final class RoutePlanner {
     Map<String, PrivateKeyInfo> privateKeysById = const {},
     Map<String, String> knownHostFingerprints = const {},
     Map<String, String> serverNamesById = const {},
+    String? Function(String host)? cloudflareTokenOf,
   }) {
     final nodes = <String, Node>{};
     final credentials = <String, route.Credential>{};
@@ -625,12 +639,34 @@ final class RoutePlanner {
     final pendingCreds = <String, String>{};
     final hostKeys = <String, String>{};
     final serverNames = <String, String>{};
+    final cloudflareTokens = <String, String>{};
 
-    void visitNode(String nodeId) {
-      if (nodes.containsKey(nodeId) || heldNodeIds.contains(nodeId)) return;
+    void captureCloudflareToken(CloudflareNode cf, String? carriedHost) {
+      if (cloudflareTokenOf == null || cf.hasServiceToken) return;
+      final target = cf.effectiveHostname(carriedHost ?? '');
+      if (target.isEmpty) return;
+      final norm = CloudflareNode.normalizeHostname(target);
+      if (norm.isEmpty || cloudflareTokens.containsKey(norm)) return;
+      final token = cloudflareTokenOf(target);
+      if (token != null && token.isNotEmpty) {
+        cloudflareTokens[norm] = token;
+      }
+    }
+
+    void visitNode(String nodeId, {String? carriedHost}) {
+      if (heldNodeIds.contains(nodeId)) return;
+      if (nodes.containsKey(nodeId)) {
+        if (nodes[nodeId] case final CloudflareNode cf) {
+          captureCloudflareToken(cf, carriedHost);
+        }
+        return;
+      }
       final node = nodesById[nodeId];
       if (node == null) return;
       nodes[nodeId] = node;
+      if (node is CloudflareNode) {
+        captureCloudflareToken(node, carriedHost);
+      }
       if (node.ownerServerId case final oid?) {
         if (serverNamesById[oid] case final name?) serverNames[oid] = name;
       }
@@ -670,7 +706,10 @@ final class RoutePlanner {
         }
       }
       if (node.via case final viaId?) {
-        visitNode(viaId);
+        visitNode(
+          viaId,
+          carriedHost: node is SshNode ? node.host : carriedHost,
+        );
       }
     }
 
@@ -692,6 +731,7 @@ final class RoutePlanner {
       pendingNodeVias: Map.unmodifiable(pendingVias),
       pendingNodeCreds: Map.unmodifiable(pendingCreds),
       serverNames: Map.unmodifiable(serverNames),
+      cloudflareTokens: Map.unmodifiable(cloudflareTokens),
     );
   }
 

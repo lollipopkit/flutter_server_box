@@ -14,9 +14,12 @@ import 'package:server_box/core/route/route_dialer.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
+import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
 import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/category.dart';
+import 'package:server_box/core/utils/transport_failover.dart';
+import 'package:server_box/data/file/prompt_queue.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
@@ -76,7 +79,9 @@ final class _FakeLoginHandle implements CloudflareLoginHandle {
     required this.loginUrl,
     required this.app,
     Completer<CloudflareTokens>? completer,
-  }) : completer = completer ?? Completer<CloudflareTokens>();
+  }) : completer = completer ?? Completer<CloudflareTokens>() {
+    this.completer.future.ignore();
+  }
 
   @override
   final String loginUrl;
@@ -693,6 +698,303 @@ void main() {
       expect(res.connection.route.nodeId, 'ssh_cf');
       // Fast direct route starts first; slow-start Cloudflare route launches second.
       expect(verifiedOrder, ['ssh_direct', 'ssh_cf']);
+    });
+
+    test('signIn ref-counts waiters so cancelling one caller does not abort another', () async {
+      final backend = _FakeAccessBackend();
+      final handle = _FakeLoginHandle(
+        loginUrl: 'https://ssh.example.com/cdn-cgi/access/cli',
+        app: const CloudflareAccessApp(
+          authDomain: 'team.cloudflareaccess.com',
+          aud: 'aud-1',
+          hostname: 'ssh.example.com',
+        ),
+      );
+      backend.onStartLogin = (_) async => handle;
+
+      final promptEntered = Completer<void>();
+      final manager = CloudflareAccessManager(
+        backend: backend,
+        promptQueue: PromptQueue(),
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) {
+          if (!promptEntered.isCompleted) promptEntered.complete();
+          return waitForTokens();
+        },
+      );
+
+      final cancelA = DialCancel();
+      final cancelB = DialCancel();
+      final futA = manager.signIn(host: 'ssh.example.com', cancel: cancelA);
+      final futB = manager.signIn(host: 'ssh.example.com', cancel: cancelB);
+      await promptEntered.future;
+
+      cancelA.cancel();
+      await expectLater(futA, throwsA(isA<DialCancelledException>()));
+      expect(handle.cancelled, isFalse);
+
+      handle.completer.complete(
+        const CloudflareTokens(
+          appToken: 'shared-token',
+          orgToken: 'org',
+          expiresAt: null,
+        ),
+      );
+      final recB = await futB;
+      expect(recB.appToken, 'shared-token');
+      expect(backend.startLoginCalls, hasLength(1));
+    });
+
+    test('signIn cancels Rust login handle when prompt throws unexpectedly', () async {
+      final backend = _FakeAccessBackend();
+      final handle = _FakeLoginHandle(
+        loginUrl: 'https://ssh.example.com/cdn-cgi/access/cli',
+        app: const CloudflareAccessApp(
+          authDomain: 'team.cloudflareaccess.com',
+          aud: 'aud-1',
+          hostname: 'ssh.example.com',
+        ),
+      );
+      backend.onStartLogin = (_) async => handle;
+
+      final manager = CloudflareAccessManager(
+        backend: backend,
+        promptQueue: PromptQueue(),
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) async {
+          throw StateError('sheet crashed');
+        },
+      );
+
+      await expectLater(
+        manager.signIn(host: 'ssh.example.com'),
+        throwsA(isA<StateError>()),
+      );
+      expect(handle.cancelled, isTrue);
+    });
+
+    test('signIn immediately starts a fresh flight after sole waiter cancels', () async {
+      final backend = _FakeAccessBackend();
+      var startCount = 0;
+      final handles = <_FakeLoginHandle>[];
+      backend.onStartLogin = (_) async {
+        startCount++;
+        final h = _FakeLoginHandle(
+          loginUrl: 'https://ssh.example.com/cdn-cgi/access/cli?n=$startCount',
+          app: const CloudflareAccessApp(
+            authDomain: 'team.cloudflareaccess.com',
+            aud: 'aud-1',
+            hostname: 'ssh.example.com',
+          ),
+        );
+        handles.add(h);
+        return h;
+      };
+
+      final firstPromptEntered = Completer<void>();
+      final manager = CloudflareAccessManager(
+        backend: backend,
+        promptQueue: PromptQueue(),
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) {
+          if (!firstPromptEntered.isCompleted) firstPromptEntered.complete();
+          return waitForTokens();
+        },
+      );
+
+      final cancel1 = DialCancel();
+      final fut1 = manager.signIn(host: 'ssh.example.com', cancel: cancel1);
+      await firstPromptEntered.future;
+
+      // Cancel sole waiter and immediately start a second sign-in before the
+      // first flight's async cleanup runs.
+      cancel1.cancel();
+      final fut2 = manager.signIn(host: 'ssh.example.com');
+
+      await expectLater(fut1, throwsA(isA<DialCancelledException>()));
+      expect(handles.first.cancelled, isTrue);
+      // Wait for the second flight's startLogin to register.
+      while (handles.length < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      handles[1].completer.complete(
+        const CloudflareTokens(
+          appToken: 'second-token',
+          orgToken: 'org',
+          expiresAt: null,
+        ),
+      );
+      final rec2 = await fut2;
+      expect(rec2.appToken, 'second-token');
+      expect(startCount, 2);
+    });
+
+    test('connect falls back to snapshotTokens for worker isolates without store', () async {
+      final backend = _FakeAccessBackend();
+      final manager = CloudflareAccessManager(backend: backend);
+
+      final transport = await manager.connect(
+        host: 'ssh.example.com',
+        cancel: DialCancel(),
+        interactive: false,
+        snapshotTokens: const {'*.example.com': 'snap-jwt'},
+      );
+      expect(backend.connectCalls, hasLength(1));
+      expect(
+        backend.connectCalls.single.auth,
+        const CloudflareAuth.token(token: 'snap-jwt'),
+      );
+      transport.destroy();
+    });
+
+    test('CloudflareTunnelTransport copies caller buffer before queued write', () async {
+      final backend = _FakeStreamBackend();
+      final transport = CloudflareTunnelTransport(backend, host: 'ssh.example.com');
+      final buf = Uint8List.fromList([1, 2, 3, 4]);
+      transport.sink.add(buf);
+      buf[0] = 99;
+      await transport.flush();
+      expect(backend.writes, [
+        [1, 2, 3, 4],
+      ]);
+      transport.destroy();
+    });
+
+    test('RoutePlanner validates incomplete service token and snapshots Cloudflare tokens in memory only', () {
+      const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const badCf = CloudflareNode(
+        id: 'cf_bad',
+        ownerServerId: 's1',
+        serviceTokenId: 'only-id',
+      );
+      const badSsh = SshNode(
+        id: 'ssh_bad',
+        ownerServerId: 's1',
+        host: 'ssh.example.com',
+        credentialId: 'c1',
+        via: 'cf_bad',
+      );
+      const badSpi = Spi(
+        id: 's1',
+        name: 'S1',
+        routes: [ServerRoute(nodeId: 'ssh_bad')],
+      );
+      final badPlanner = RoutePlanner(
+        nodesById: {'cf_bad': badCf, 'ssh_bad': badSsh},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+      );
+      final validation = badPlanner.validate(badSpi);
+      expect(
+        validation.errors.any(
+          (e) => e.kind == RouteValidationErrorKind.incompleteCloudflareServiceToken,
+        ),
+        isTrue,
+      );
+
+      const goodCf = CloudflareNode(id: 'cf_ok', ownerServerId: 's1');
+      const goodSsh = SshNode(
+        id: 'ssh_ok',
+        ownerServerId: 's1',
+        host: 'SSH.Example.COM.',
+        credentialId: 'c1',
+        via: 'cf_ok',
+      );
+      const goodSpi = Spi(
+        id: 's1',
+        name: 'S1',
+        routes: [ServerRoute(nodeId: 'ssh_ok')],
+      );
+      final goodPlanner = RoutePlanner(
+        nodesById: {'cf_ok': goodCf, 'ssh_ok': goodSsh},
+        credentialsById: {'c1': cred},
+        tailscaleAccountsById: const {},
+      );
+      final graph = goodPlanner.snapshot(
+        goodSpi,
+        cloudflareTokenOf: (host) => 'live-cf-jwt',
+      );
+      expect(graph.cloudflareTokens, {'ssh.example.com': 'live-cf-jwt'});
+      expect(graph.toJson().containsKey('cloudflareTokens'), isFalse);
+      expect(graph.endpointKey.contains('live-cf-jwt'), isFalse);
+    });
+
+    test('isTransportFailoverBlocked blocks Cloudflare loginCancelled', () {
+      expect(
+        isTransportFailoverBlocked(
+          const CloudflareAccessErr(
+            type: CloudflareAccessErrType.loginCancelled,
+            message: 'cancelled',
+          ),
+        ),
+        isTrue,
+      );
+    });
+
+    test('SshDiscovery distinguishes Cloudflare drafts and matches saved Cloudflare hops', () {
+      final cfDraft = SshHostDraft(
+        name: 'box',
+        host: 'ssh.example.com',
+        cloudflare: true,
+      );
+      final directDraft = SshHostDraft(name: 'box', host: 'ssh.example.com');
+      expect(DiscoveredSshHost.sameDraftWay(cfDraft, directDraft), isFalse);
+      expect(DiscoveredSshHost.sameDraftWay(cfDraft, cfDraft), isTrue);
+
+      const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const cfHop = CloudflareNode(id: 'cf1', ownerServerId: 's1');
+      const sshNode = SshNode(
+        id: 'n1',
+        ownerServerId: 's1',
+        host: 'ssh.example.com',
+        credentialId: 'c1',
+        via: 'cf1',
+      );
+      const spi = Spi(
+        id: 's1',
+        name: 'box',
+        routes: [ServerRoute(nodeId: 'n1')],
+      );
+      final nodes = {'cf1': cfHop, 'n1': sshNode};
+      final creds = {'c1': cred};
+      expect(
+        DiscoveredSshHost.matchingRouteNodeId(
+          cfDraft,
+          spi,
+          user: false,
+          nodesById: nodes,
+          credentialsById: creds,
+        ),
+        'n1',
+      );
+      expect(
+        DiscoveredSshHost.matchingRouteNodeId(
+          directDraft,
+          spi,
+          user: false,
+          nodesById: nodes,
+          credentialsById: creds,
+        ),
+        isNull,
+      );
     });
   });
 }

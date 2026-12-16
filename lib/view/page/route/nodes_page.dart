@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/cloudflare/manager.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/control_master.dart';
 import 'package:server_box/core/tailscale/manager.dart';
@@ -369,6 +370,8 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
 
   ProxyType _proxyType = ProxyType.socks5;
   bool _cfUseServiceToken = false;
+  bool _cfSigningIn = false;
+  DialCancel? _cfSignInCancel;
   String? _credentialId;
   bool _credEdited = false;
   String? _viaNodeId;
@@ -483,6 +486,7 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
 
   @override
   void dispose() {
+    _cfSignInCancel?.cancel();
     _nameCtrl.dispose();
     _hostCtrl.dispose();
     _portCtrl.dispose();
@@ -871,6 +875,11 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
                         setState(() {});
                       },
                     )
+                  : _cfSigningIn
+                  ? const SizedLoading(
+                      18,
+                      builder: SizedLoading.circularBuilder,
+                    )
                   : Btn.text(
                       text: l10n.tailscaleSignIn,
                       onTap: () => _signInCloudflare(hostForSession),
@@ -1155,12 +1164,25 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
   }
 
   Future<void> _signInCloudflare(String host) async {
+    if (_cfSigningIn) return;
+    final cancel = DialCancel();
+    _cfSignInCancel = cancel;
+    setState(() => _cfSigningIn = true);
     try {
-      await CloudflareAccessManager.shared.signIn(host: host);
+      await CloudflareAccessManager.shared.signIn(host: host, cancel: cancel);
       if (mounted) setState(() {});
+    } on DialCancelledException {
+      return;
     } on CloudflareAccessErr catch (e) {
       if (e.type != CloudflareAccessErrType.loginCancelled) {
         Toast.error(e.message);
+      }
+    } finally {
+      if (identical(_cfSignInCancel, cancel)) {
+        _cfSignInCancel = null;
+      }
+      if (mounted) {
+        setState(() => _cfSigningIn = false);
       }
     }
   }

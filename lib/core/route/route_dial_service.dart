@@ -31,6 +31,7 @@ import 'package:server_box/data/model/server/monitor/monitor_capabilities.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/cloudflare_token.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/pending_ref.dart';
@@ -795,6 +796,7 @@ abstract final class RouteDialService {
               privateKeysById: allKeys,
               knownHostFingerprints: hostKeys,
               serverNamesById: serverNames,
+              cloudflareTokenOf: _lookupCloudflareToken,
             );
         final context = RouteDialContext(
           spi: effectiveSpi,
@@ -809,6 +811,8 @@ abstract final class RouteDialService {
           hookServersById: hookServers,
           tailscaleStateRoot: tailscaleStateRoot,
           timeout: timeout,
+          allowBrowserAuth: false,
+          cloudflareTokens: dialSnapshot.cloudflareTokens,
           sshHopPool: sshHopPool,
           monitorHopPool: monitorHopPool,
           dialers: dialers,
@@ -1051,6 +1055,7 @@ abstract final class RouteDialService {
       privateKeysById: allKeys,
       knownHostFingerprints: hostKeys,
       serverNamesById: serverNames,
+      cloudflareTokenOf: _lookupCloudflareToken,
     );
     final MonitorConnection conn;
     try {
@@ -1067,6 +1072,7 @@ abstract final class RouteDialService {
           hookServersById: hookServers,
           timeout: timeout,
           unattended: NonInteractiveSsh(),
+          cloudflareTokens: dialSnapshot.cloudflareTokens,
         ),
         cancel: cancel,
       );
@@ -1253,6 +1259,7 @@ abstract final class RouteDialService {
       serverNamesById: serverNames,
       hookServersById: hookServers,
       timeout: timeout,
+      allowBrowserAuth: false,
       sshHopPool: sharedSshHopPool,
       monitorHopPool: sharedMonitorHopPool,
     );
@@ -1498,7 +1505,13 @@ abstract final class RouteDialService {
       knownHostFingerprints:
           knownHostFingerprints ?? loadKnownHostFingerprints(),
       serverNamesById: serverNames,
+      cloudflareTokenOf: _lookupCloudflareToken,
     );
+  }
+
+  static String? _lookupCloudflareToken(String host) {
+    if (!getIt.isRegistered<CloudflareTokenStore>()) return null;
+    return Stores.cloudflareToken.tokenForHost(host)?.appToken;
   }
 
   /// Dials a self-contained [RouteGraph] snapshot without touching `Stores` —
@@ -1518,6 +1531,7 @@ abstract final class RouteDialService {
     HostKeyPersistCallback? onHostKeyAccepted,
     Future<bool> Function(HostKeyPromptInfo info)? onHostKeyPrompt,
     NonInteractiveSsh? unattended,
+    bool allowBrowserAuth = false,
     PromptQueue? promptQueue,
     HopPool<SSHClient>? sshHopPool,
     HopPool<MonitorHttpClient>? monitorHopPool,
@@ -1586,6 +1600,8 @@ abstract final class RouteDialService {
       onHostKeyAccepted: onHostKeyAccepted,
       onHostKeyPrompt: onHostKeyPrompt,
       unattended: unattended,
+      allowBrowserAuth: allowBrowserAuth,
+      cloudflareTokens: graph.cloudflareTokens,
       promptQueue: promptQueue,
       sshHopPool: sshHopPool,
       monitorHopPool: monitorHopPool,

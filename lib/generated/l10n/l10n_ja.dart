@@ -8196,58 +8196,57 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sshRouteCloudflare => 'Cloudflare';
 
   @override
-  String get cloudflareHostname => 'Hostname override';
+  String get cloudflareHostname => 'ホスト名の上書き';
 
   @override
-  String get cloudflareHostnameHint => 'Optional; defaults to SSH host';
+  String get cloudflareHostnameHint => '任意（デフォルトは SSH ホスト）';
 
   @override
-  String get cloudflareAuthBrowser => 'Browser sign-in';
+  String get cloudflareAuthBrowser => 'ブラウザでサインイン';
 
   @override
-  String get cloudflareAuthServiceToken => 'Service token';
+  String get cloudflareAuthServiceToken => 'サービストークン';
 
   @override
-  String get cloudflareServiceTokenId => 'Client ID';
+  String get cloudflareServiceTokenId => 'クライアント ID';
 
   @override
-  String get cloudflareServiceTokenSecret => 'Client Secret';
+  String get cloudflareServiceTokenSecret => 'クライアントシークレット';
 
   @override
   String get cloudflareServiceTokenIncomplete =>
-      'Both Client ID and Client Secret are required';
+      'クライアント ID とクライアントシークレットの両方が必要です';
 
   @override
   String get cloudflareSignInTitle => 'Cloudflare Access';
 
   @override
-  String get cloudflareOpenBrowser => 'Open browser';
+  String get cloudflareOpenBrowser => 'ブラウザを開く';
 
   @override
-  String get cloudflareWaitingLogin => 'Waiting for sign-in...';
+  String get cloudflareWaitingLogin => 'サインインを待機しています...';
 
   @override
-  String get cloudflareSignedIn => 'Signed in';
+  String get cloudflareSignedIn => 'サインイン済み';
 
   @override
-  String get cloudflareNotSignedIn => 'Not signed in';
+  String get cloudflareNotSignedIn => '未サインイン';
 
   @override
-  String get cloudflareSignInRequired => 'Cloudflare Access sign-in required';
+  String get cloudflareSignInRequired => 'Cloudflare Access へのサインインが必要です';
 
   @override
-  String get cloudflareAccessDenied => 'Cloudflare Access denied the request';
+  String get cloudflareAccessDenied => 'Cloudflare Access によりリクエストが拒否されました';
 
   @override
-  String get cloudflareSignOut => 'Sign out';
+  String get cloudflareSignOut => 'サインアウト';
 
   @override
-  String get cloudflareSessionCleared => 'Signed out of Cloudflare Access';
+  String get cloudflareSessionCleared => 'Cloudflare Access からサインアウトしました';
 
   @override
-  String get cloudflareNoPolicy => 'No Cloudflare Access policy on this host';
+  String get cloudflareNoPolicy => 'このホストには Cloudflare Access ポリシーが設定されていません';
 
   @override
-  String get routeErrCloudflareOnlySsh =>
-      'Cloudflare Access can only carry SSH.';
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access は SSH のみに対応しています。';
 }

@@ -69,6 +69,15 @@ struct Fake {
     alg: &'static str,
     tamper: bool,
     polls: Arc<AtomicUsize>,
+    transfer_mode: TransferMode,
+}
+
+#[derive(Clone)]
+enum TransferMode {
+    Normal,
+    Transient503ThenOk,
+    OversizedBody,
+    ClientError403,
 }
 
 fn now() -> u64 {
@@ -89,6 +98,7 @@ impl Fake {
             alg: "RS256",
             tamper: false,
             polls: Arc::default(),
+            transfer_mode: TransferMode::Normal,
         }
     }
 
@@ -253,8 +263,28 @@ fn upgrade_echo(mut req: Request<Incoming>) -> Response<Full<Bytes>> {
 
 /// Not ready on the first poll, then the tokens sealed to the caller's key.
 fn transfer(fake: &Fake, public: &str) -> Response<Full<Bytes>> {
-    if fake.polls.fetch_add(1, Ordering::SeqCst) == 0 {
-        return empty(StatusCode::NOT_FOUND);
+    let attempt = fake.polls.fetch_add(1, Ordering::SeqCst);
+    match fake.transfer_mode {
+        TransferMode::Normal => {
+            if attempt == 0 {
+                return empty(StatusCode::NOT_FOUND);
+            }
+        }
+        TransferMode::Transient503ThenOk => {
+            if attempt == 0 {
+                return empty(StatusCode::SERVICE_UNAVAILABLE);
+            }
+        }
+        TransferMode::ClientError403 => {
+            return empty(StatusCode::FORBIDDEN);
+        }
+        TransferMode::OversizedBody => {
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header("service-public-key", URL_SAFE.encode([7u8; 32]))
+                .body(Full::new(Bytes::from(vec![b'A'; 300 * 1024])))
+                .unwrap();
+        }
     }
     let public: [u8; 32] = URL_SAFE.decode(public).unwrap().try_into().unwrap();
     let service = SecretKey::from([7u8; 32]);
@@ -303,7 +333,7 @@ async fn signs_in_and_carries_bytes_both_ways() {
     assert_eq!(format!("{tokens:?}"), "Tokens(..)");
 
     let mut stream = client
-        .connect(&url, &Auth::Token(tokens.app_token))
+        .connect(&url, &Auth::Token(tokens.app_token.clone()))
         .await
         .unwrap();
     // Larger than one message, so it is split and read back in pieces.
@@ -372,4 +402,32 @@ async fn refuses_to_send_a_token_in_the_clear() {
         client.connect(&url, &Auth::Token("t".into())).await,
         Err(Error::Url(_))
     ));
+}
+
+#[tokio::test]
+async fn login_retries_transient_503_and_rejects_oversized_or_403() {
+    let mut transient = Fake::new();
+    transient.transfer_mode = TransferMode::Transient503ThenOk;
+    let (client, url) = transient.start().await;
+    let app = client.discover(&url).await.unwrap().unwrap();
+    let login = client.login(&app, &url).unwrap();
+    let tokens = login.wait().await.unwrap();
+    assert_eq!(tokens.app_token, GOOD);
+
+    let mut oversized = Fake::new();
+    oversized.transfer_mode = TransferMode::OversizedBody;
+    let (client, url) = oversized.start().await;
+    let app = client.discover(&url).await.unwrap().unwrap();
+    let login = client.login(&app, &url).unwrap();
+    assert!(matches!(
+        login.wait().await,
+        Err(Error::LoginResponse("response too large"))
+    ));
+
+    let mut forbidden = Fake::new();
+    forbidden.transfer_mode = TransferMode::ClientError403;
+    let (client, url) = forbidden.start().await;
+    let app = client.discover(&url).await.unwrap().unwrap();
+    let login = client.login(&app, &url).unwrap();
+    assert!(matches!(login.wait().await, Err(Error::Transfer(403))));
 }

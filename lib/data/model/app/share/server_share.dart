@@ -343,6 +343,10 @@ abstract class ServerShare with _$ServerShare {
     }
     for (final n in decodedNodes) {
       if (n is TailcatNode && n.address.isNotEmpty) return true;
+      if (n is CloudflareNode &&
+          (n.serviceTokenSecret?.isNotEmpty ?? false)) {
+        return true;
+      }
     }
     return [
       legacySpi?.ssh?.pwd,

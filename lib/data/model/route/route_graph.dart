@@ -17,6 +17,7 @@ enum RouteValidationErrorKind {
   tailcatOnlyForSsh,
   commandOnlyForSsh,
   cloudflareOnlyForSsh,
+  incompleteCloudflareServiceToken,
   viaCycle,
   missingNode,
   missingCredential,
@@ -184,6 +185,7 @@ final class RouteGraph {
     this.pendingNodeVias = const {},
     this.pendingNodeCreds = const {},
     this.serverNames = const {},
+    this.cloudflareTokens = const {},
   });
 
   final String serverId;
@@ -206,6 +208,11 @@ final class RouteGraph {
   /// Names of the servers owning [nodes], by id: what `%n` expands to for a
   /// hop another server owns (ProxyCommand, IdentityFile, ControlPath).
   final Map<String, String> serverNames;
+
+  /// Device-local Cloudflare Access tokens snapshotted in memory for background
+  /// isolate dials (`normalizedHost -> appToken`). Never serialized to JSON or
+  /// included in [endpointKey].
+  final Map<String, String> cloudflareTokens;
 
   /// Canonical value key capturing the server's route topology, endpoints,
   /// credentials, and pending hops so queued transfers with the same `Spi.id`
@@ -260,6 +267,7 @@ final class RouteGraph {
     pendingNodeVias: pendingNodeVias,
     pendingNodeCreds: pendingNodeCreds,
     serverNames: serverNames,
+    cloudflareTokens: cloudflareTokens,
   );
 
   Map<String, dynamic> toJson() => {

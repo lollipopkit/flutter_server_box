@@ -5,6 +5,9 @@ edition = "2024"
 license = "Apache-2.0"
 description = "ServerBox Cloudflare Access / Tunnel client: Access app discovery, browser login, and WebSocket tunnel stream"
 
+[features]
+test-utils = []
+
 [dependencies]
 base64 = "0.23"
 crypto_box = "0.9"
@@ -17,13 +20,16 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
 tokio = { version = "1.53", default-features = false, features = ["net", "time", "io-util", "macros"] }
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 url = "2"
 webpki-roots = "1"
+zeroize = "1"
 
 [dev-dependencies]
 bytes = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["server", "tokio"] }
+sbm_cloudflare = { path = ".", features = ["test-utils"] }
 tokio = { version = "1.53", features = ["net", "time", "io-util", "macros", "rt-multi-thread"] }

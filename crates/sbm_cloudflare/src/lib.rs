@@ -21,7 +21,7 @@
 //!         let login = client.login(&app, &url)?;
 //!         println!("Open {}", login.url());
 //!         let tokens = login.wait().await?;
-//!         client.connect(&url, &Auth::Token(tokens.app_token)).await?
+//!         client.connect(&url, &Auth::Token(tokens.app_token.clone())).await?
 //!     }
 //!     other => other?,
 //! };

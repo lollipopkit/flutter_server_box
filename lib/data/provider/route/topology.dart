@@ -187,8 +187,20 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
         }
       }
     }
+    if (node is CloudflareNode &&
+        !CloudflareNode.isValidServiceToken(
+          node.serviceTokenId,
+          node.serviceTokenSecret,
+        )) {
+      errors.add(
+        RouteValidationError(
+          kind: RouteValidationErrorKind.incompleteCloudflareServiceToken,
+          nodeId: node.id,
+        ),
+      );
+    }
     if (node.via case final viaId?) {
-      if (node is TailscaleNode || node is TailcatNode || node is CommandNode) {
+      if (node.kind.isDeviceLocalHop) {
         errors.add(
           RouteValidationError(
             kind: RouteValidationErrorKind.deviceLocalNodeHasVia,
@@ -240,6 +252,15 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
           errors.add(
             RouteValidationError(
               kind: RouteValidationErrorKind.commandOnlyForSsh,
+              nodeId: node.id,
+              relatedId: viaId,
+            ),
+          );
+        }
+        if (viaNode is CloudflareNode && node is! SshNode) {
+          errors.add(
+            RouteValidationError(
+              kind: RouteValidationErrorKind.cloudflareOnlyForSsh,
               nodeId: node.id,
               relatedId: viaId,
             ),

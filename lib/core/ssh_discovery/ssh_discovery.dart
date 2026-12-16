@@ -197,6 +197,14 @@ final class DiscoveredSshHost {
       if (draft.tailscaleAccountId case final tsId?) {
         return existingHop == null && existingTsId == tsId;
       }
+      if (draft.isCloudflare) {
+        return existingTsId == null &&
+            existingHop is CloudflareNode &&
+            CloudflareNode.normalizeHostname(
+                  existingHop.effectiveHostname(savedNode.host),
+                ) ==
+                CloudflareNode.normalizeHostname(draft.host);
+      }
       if (draft.proxyCommand case final command?) {
         return existingTsId == null &&
             existingHop is CommandNode &&
@@ -273,6 +281,9 @@ final class DiscoveredSshHost {
     }
     if (d.tailscaleAccountId case final tsId?) {
       return jsonEncode(['tailscale', tsId]);
+    }
+    if (d.isCloudflare) {
+      return '["cloudflare"]';
     }
     if (d.proxyCommand case final command?) {
       return jsonEncode(['command', command]);

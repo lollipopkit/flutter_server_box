@@ -36,8 +36,15 @@ Future<CloudflareTokens> showCloudflareLoginSheet({
   }
 
   final uri = Uri.tryParse(loginUrl);
+  if (uri == null || !uri.isScheme('https') || uri.host.isEmpty) {
+    cancelLogin();
+    throw CloudflareAccessErr(
+      type: CloudflareAccessErrType.invalidHost,
+      message: 'Invalid Cloudflare Access login URL',
+      host: host,
+    );
+  }
   Future<void> openBrowser() async {
-    if (uri == null) return;
     try {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } catch (e, s) {
@@ -46,6 +53,9 @@ Future<CloudflareTokens> showCloudflareLoginSheet({
   }
 
   final outcome = Completer<CloudflareTokens>();
+  // Prevent unhandled async error reports if `waitForTokens` or `cancel`
+  // completes `outcome` before `return outcome.future` is reached.
+  outcome.future.ignore();
   void Function()? closeSheet;
   void Function()? disposeCancel;
   var sheetClosed = false;
@@ -153,10 +163,13 @@ Future<CloudflareTokens> showCloudflareLoginSheet({
 
   if (!outcome.isCompleted) {
     cancelLogin();
-    throw CloudflareAccessErr(
-      type: CloudflareAccessErrType.loginCancelled,
-      message: 'Cloudflare Access sign-in cancelled',
-      host: host,
+    outcome.completeError(
+      CloudflareAccessErr(
+        type: CloudflareAccessErrType.loginCancelled,
+        message: 'Cloudflare Access sign-in cancelled',
+        host: host,
+      ),
+      StackTrace.current,
     );
   }
   return outcome.future;

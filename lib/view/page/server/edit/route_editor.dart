@@ -5,6 +5,7 @@ import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/cloudflare/manager.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/server.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/ssh/agent.dart';
 import 'package:server_box/core/ssh/control_master.dart';
@@ -1690,133 +1691,157 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     );
     var useServiceToken =
         existing is CloudflareNode && existing.hasServiceToken;
+    var signingIn = false;
+    final signInCancel = DialCancel();
 
-    final result =
-        await context.showSheet<
-          ({String? hostname, String? serviceTokenId, String? serviceTokenSecret})
-        >(
-          title: l10n.cloudflareSignInTitle,
-          childBuilder: (sheetCtx) => DisposeWith(
-            notifiers: [hostCtrl, tokenIdCtrl, tokenSecretCtrl],
-            child: StatefulBuilder(
-              builder: (ctx, setSheetState) {
-                final sessionHost = hostCtrl.text.trim().isNotEmpty
-                    ? hostCtrl.text.trim()
-                    : _hostCtrl.text.trim();
-                final cached = !useServiceToken && sessionHost.isNotEmpty
-                    ? CloudflareAccessManager.shared.tokenForHost(sessionHost)
-                    : null;
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SegmentedTabs<bool>(
-                      expand: true,
-                      selected: useServiceToken,
-                      onSelected: (v) =>
-                          setSheetState(() => useServiceToken = v),
-                      segments: [
-                        SegmentedTab(
-                          value: false,
-                          label: l10n.cloudflareAuthBrowser,
-                        ),
-                        SegmentedTab(
-                          value: true,
-                          label: l10n.cloudflareAuthServiceToken,
-                        ),
-                      ],
-                    ),
-                    UIs.height7,
-                    Input(
-                      controller: hostCtrl,
-                      label: l10n.cloudflareHostname,
-                      icon: Icons.cloud_outlined,
-                      hint: l10n.cloudflareHostnameHint,
-                      onChanged: (_) => setSheetState(() {}),
-                    ),
-                    if (useServiceToken) ...[
-                      Input(
-                        controller: tokenIdCtrl,
-                        label: l10n.cloudflareServiceTokenId,
-                        icon: Icons.badge_outlined,
-                        hint: 'xxxxxxxx.access',
+    final ({String? hostname, String? serviceTokenId, String? serviceTokenSecret})?
+        result;
+    try {
+      result =
+          await context.showSheet<
+            ({String? hostname, String? serviceTokenId, String? serviceTokenSecret})
+          >(
+            title: l10n.cloudflareSignInTitle,
+            childBuilder: (sheetCtx) => DisposeWith(
+              notifiers: [hostCtrl, tokenIdCtrl, tokenSecretCtrl],
+              child: StatefulBuilder(
+                builder: (ctx, setSheetState) {
+                  final sessionHost = hostCtrl.text.trim().isNotEmpty
+                      ? hostCtrl.text.trim()
+                      : _hostCtrl.text.trim();
+                  final cached = !useServiceToken && sessionHost.isNotEmpty
+                      ? CloudflareAccessManager.shared.tokenForHost(sessionHost)
+                      : null;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SegmentedTabs<bool>(
+                        expand: true,
+                        selected: useServiceToken,
+                        onSelected: (v) =>
+                            setSheetState(() => useServiceToken = v),
+                        segments: [
+                          SegmentedTab(
+                            value: false,
+                            label: l10n.cloudflareAuthBrowser,
+                          ),
+                          SegmentedTab(
+                            value: true,
+                            label: l10n.cloudflareAuthServiceToken,
+                          ),
+                        ],
                       ),
+                      UIs.height7,
                       Input(
-                        controller: tokenSecretCtrl,
-                        label: l10n.cloudflareServiceTokenSecret,
-                        icon: Icons.password,
-                        obscureText: true,
+                        controller: hostCtrl,
+                        label: l10n.cloudflareHostname,
+                        icon: Icons.cloud_outlined,
+                        hint: l10n.cloudflareHostnameHint,
+                        onChanged: (_) => setSheetState(() {}),
                       ),
-                    ] else if (sessionHost.isNotEmpty)
-                      ListTile(
-                        leading: Icon(
-                          cached != null
-                              ? Icons.verified_user_outlined
-                              : Icons.login,
+                      if (useServiceToken) ...[
+                        Input(
+                          controller: tokenIdCtrl,
+                          label: l10n.cloudflareServiceTokenId,
+                          icon: Icons.badge_outlined,
+                          hint: 'xxxxxxxx.access',
                         ),
-                        title: Text(
-                          cached != null
-                              ? l10n.cloudflareSignedIn
-                              : l10n.cloudflareNotSignedIn,
+                        Input(
+                          controller: tokenSecretCtrl,
+                          label: l10n.cloudflareServiceTokenSecret,
+                          icon: Icons.password,
+                          obscureText: true,
                         ),
-                        subtitle: cached != null
-                            ? Text(cached.authDomain, style: UIs.text12Grey)
-                            : null,
-                        trailing: cached != null
-                            ? Btn.text(
-                                text: l10n.cloudflareSignOut,
-                                onTap: () {
-                                  CloudflareAccessManager.shared.signOut(
-                                    sessionHost,
-                                  );
-                                  Toast.show(l10n.cloudflareSessionCleared);
-                                  setSheetState(() {});
-                                },
-                              )
-                            : Btn.text(
-                                text: l10n.tailscaleSignIn,
-                                onTap: () async {
-                                  try {
-                                    await CloudflareAccessManager.shared.signIn(
-                                      host: sessionHost,
+                      ] else if (sessionHost.isNotEmpty)
+                        ListTile(
+                          leading: Icon(
+                            cached != null
+                                ? Icons.verified_user_outlined
+                                : Icons.login,
+                          ),
+                          title: Text(
+                            cached != null
+                                ? l10n.cloudflareSignedIn
+                                : l10n.cloudflareNotSignedIn,
+                          ),
+                          subtitle: cached != null
+                              ? Text(cached.authDomain, style: UIs.text12Grey)
+                              : null,
+                          trailing: cached != null
+                              ? Btn.text(
+                                  text: l10n.cloudflareSignOut,
+                                  onTap: () {
+                                    CloudflareAccessManager.shared.signOut(
+                                      sessionHost,
                                     );
-                                    if (ctx.mounted) setSheetState(() {});
-                                  } on CloudflareAccessErr catch (e) {
-                                    if (e.type !=
-                                        CloudflareAccessErrType.loginCancelled) {
-                                      Toast.error(e.message);
+                                    Toast.show(l10n.cloudflareSessionCleared);
+                                    setSheetState(() {});
+                                  },
+                                )
+                              : signingIn
+                              ? const SizedLoading(
+                                  18,
+                                  builder: SizedLoading.circularBuilder,
+                                )
+                              : Btn.text(
+                                  text: l10n.tailscaleSignIn,
+                                  onTap: () async {
+                                    if (signingIn) return;
+                                    setSheetState(() => signingIn = true);
+                                    try {
+                                      await CloudflareAccessManager.shared
+                                          .signIn(
+                                            host: sessionHost,
+                                            cancel: signInCancel,
+                                          );
+                                      if (ctx.mounted) setSheetState(() {});
+                                    } on DialCancelledException {
+                                      return;
+                                    } on CloudflareAccessErr catch (e) {
+                                      if (e.type !=
+                                          CloudflareAccessErrType
+                                              .loginCancelled) {
+                                        Toast.error(e.message);
+                                      }
+                                    } finally {
+                                      if (ctx.mounted) {
+                                        setSheetState(() => signingIn = false);
+                                      }
                                     }
-                                  }
-                                },
-                              ),
-                      ).cardx,
-                  ],
-                );
-              },
+                                  },
+                                ),
+                        ).cardx,
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-          actions: [
-            Btn.cancel(),
-            Btn.ok(
-              onTap: () {
-                final cfHost = hostCtrl.text.trim();
-                final id = useServiceToken ? tokenIdCtrl.text.trim() : '';
-                final secret = useServiceToken
-                    ? tokenSecretCtrl.text.trim()
-                    : '';
-                if (useServiceToken && (id.isEmpty || secret.isEmpty)) {
-                  Toast.show(l10n.cloudflareServiceTokenIncomplete);
-                  return;
-                }
-                context.popSheet((
-                  hostname: cfHost.isEmpty ? null : cfHost,
-                  serviceTokenId: id.isEmpty ? null : id,
-                  serviceTokenSecret: secret.isEmpty ? null : secret,
-                ));
-              },
-            ),
-          ],
-        );
+            actions: [
+              Btn.cancel(),
+              Btn.ok(
+                onTap: () {
+                  final cfHost = hostCtrl.text.trim();
+                  final id = useServiceToken ? tokenIdCtrl.text.trim() : '';
+                  final secret = useServiceToken
+                      ? tokenSecretCtrl.text.trim()
+                      : '';
+                  if (useServiceToken && (id.isEmpty || secret.isEmpty)) {
+                    Toast.show(l10n.cloudflareServiceTokenIncomplete);
+                    return;
+                  }
+                  context.popSheet((
+                    hostname: cfHost.isEmpty ? null : cfHost,
+                    serviceTokenId: id.isEmpty ? null : id,
+                    serviceTokenSecret: secret.isEmpty ? null : secret,
+                  ));
+                },
+              ),
+            ],
+          );
+    } finally {
+      signInCancel.cancel();
+    }
     if (result == null || !mounted) return;
     final nodeId =
         existing is CloudflareNode &&

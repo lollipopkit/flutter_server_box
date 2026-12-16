@@ -6,18 +6,28 @@
 //! with typed error variants.
 
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use sbm_cloudflare::{App, Auth, Client, Error as CloudflareClientError, Login, TunnelStream};
 use flutter_rust_bridge::frb;
+use sbm_cloudflare::{App, Auth, Client, Error as CloudflareClientError, Login, TunnelStream};
 use tokio::io::{split, AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{watch, Mutex};
 
 const READ_BUF_SIZE: usize = 32 * 1024;
 const DEFAULT_CONNECT_TIMEOUT_MS: u32 = 15_000;
 const DEFAULT_LOGIN_TIMEOUT_SECS: u64 = 600;
+const CLOSE_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
+fn shared_client() -> Result<&'static Client, CloudflareBridgeError> {
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = Client::new().map_err(CloudflareBridgeError::from)?;
+    let _ = CLIENT.set(client);
+    Ok(CLIENT.get().expect("client initialized"))
+}
 
 /// Structured error returned by Cloudflare Access FFI operations so Dart
 /// classifies failures exhaustively without matching diagnostic strings.
@@ -137,11 +147,7 @@ impl fmt::Debug for CloudflareAuth {
         match self {
             Self::None => f.write_str("CloudflareAuth::None"),
             Self::Token { .. } => f.write_str("CloudflareAuth::Token([REDACTED])"),
-            Self::Service { id, .. } => f
-                .debug_struct("CloudflareAuth::Service")
-                .field("id", id)
-                .field("secret", &"[REDACTED]")
-                .finish(),
+            Self::Service { .. } => f.write_str("CloudflareAuth::Service([REDACTED])"),
         }
     }
 }
@@ -171,7 +177,7 @@ pub async fn cloudflare_discover(
     host: String,
 ) -> Result<Option<CloudflareAccessApp>, CloudflareBridgeError> {
     let url = sbm_cloudflare::origin(host.trim()).map_err(CloudflareBridgeError::from)?;
-    let client = Client::new().map_err(CloudflareBridgeError::from)?;
+    let client = shared_client()?;
     let app = client
         .discover(&url)
         .await
@@ -185,8 +191,7 @@ pub struct CloudflareLoginSession {
     app: CloudflareAccessApp,
     url: String,
     login: Mutex<Option<Login>>,
-    cancelled: AtomicBool,
-    cancel_notify: Notify,
+    cancel_tx: watch::Sender<bool>,
 }
 
 impl CloudflareLoginSession {
@@ -203,10 +208,7 @@ impl CloudflareLoginSession {
         } else {
             timeout_secs
         });
-        let client = Client::builder()
-            .login_timeout(timeout)
-            .build()
-            .map_err(CloudflareBridgeError::from)?;
+        let client = shared_client()?.with_login_timeout(timeout);
         let Some(app) = client
             .discover(&url)
             .await
@@ -218,12 +220,12 @@ impl CloudflareLoginSession {
             .login(&app, &url)
             .map_err(CloudflareBridgeError::from)?;
         let login_url = login.url().to_string();
+        let (cancel_tx, _cancel_rx) = watch::channel(false);
         Ok(Some(Self {
             app: CloudflareAccessApp::from(&app),
             url: login_url,
             login: Mutex::new(Some(login)),
-            cancelled: AtomicBool::new(false),
-            cancel_notify: Notify::new(),
+            cancel_tx,
         }))
     }
 
@@ -242,31 +244,35 @@ impl CloudflareLoginSession {
     /// Cancels `wait()` promptly and drops the underlying login poll future.
     #[frb(sync)]
     pub fn cancel(&self) {
-        if !self.cancelled.swap(true, Ordering::SeqCst) {
-            self.cancel_notify.notify_waiters();
-        }
+        let _ = self.cancel_tx.send_replace(true);
     }
 
     /// Waits for the user to finish signing in in their browser, returning the
     /// decrypted Access tokens.
     pub async fn wait(&self) -> Result<CloudflareTokens, CloudflareBridgeError> {
-        if self.cancelled.load(Ordering::SeqCst) {
+        let mut cancel_rx = self.cancel_tx.subscribe();
+        if *cancel_rx.borrow_and_update() {
             return Err(CloudflareBridgeError::Cancelled);
         }
         let login = {
             let mut guard = self.login.lock().await;
+            if *cancel_rx.borrow_and_update() {
+                return Err(CloudflareBridgeError::Cancelled);
+            }
             guard.take().ok_or(CloudflareBridgeError::Cancelled)?
         };
         let result = tokio::select! {
             biased;
-            _ = self.cancel_notify.notified() => return Err(CloudflareBridgeError::Cancelled),
+            _ = cancel_rx.wait_for(|&cancelled| cancelled) => return Err(CloudflareBridgeError::Cancelled),
             res = login.wait() => res,
         };
-        let tokens = result.map_err(CloudflareBridgeError::from)?;
-        let expires_at = sbm_cloudflare::expires_at(&tokens.app_token);
+        let mut tokens = result.map_err(CloudflareBridgeError::from)?;
+        let app_token = std::mem::take(&mut tokens.app_token);
+        let org_token = std::mem::take(&mut tokens.org_token);
+        let expires_at = sbm_cloudflare::expires_at(&app_token);
         Ok(CloudflareTokens {
-            app_token: tokens.app_token,
-            org_token: tokens.org_token,
+            app_token,
+            org_token,
             expires_at,
         })
     }
@@ -275,10 +281,10 @@ impl CloudflareLoginSession {
 /// Opaque handle for an open Cloudflare Tunnel WebSocket byte stream.
 #[frb(opaque)]
 pub struct CloudflareTunnelSession {
-    reader: Mutex<ReadHalf<TunnelStream>>,
+    runtime: tokio::runtime::Handle,
+    reader: Arc<Mutex<Option<ReadHalf<TunnelStream>>>>,
     writer: Arc<Mutex<Option<WriteHalf<TunnelStream>>>>,
-    closed: Arc<AtomicBool>,
-    close_notify: Arc<Notify>,
+    close_tx: watch::Sender<bool>,
 }
 
 impl CloudflareTunnelSession {
@@ -292,12 +298,12 @@ impl CloudflareTunnelSession {
         timeout_ms: u32,
     ) -> Result<CloudflareTunnelSession, CloudflareBridgeError> {
         let url = sbm_cloudflare::origin(host.trim()).map_err(CloudflareBridgeError::from)?;
-        let client = Client::new().map_err(CloudflareBridgeError::from)?;
         let timeout = Duration::from_millis(u64::from(if timeout_ms == 0 {
             DEFAULT_CONNECT_TIMEOUT_MS
         } else {
             timeout_ms
         }));
+        let client = shared_client()?.with_connect_timeout(timeout);
         let client_auth = Auth::from(auth);
         let stream = tokio::time::timeout(timeout, client.connect(&url, &client_auth))
             .await
@@ -305,30 +311,39 @@ impl CloudflareTunnelSession {
                 message: format!("timed out connecting to Cloudflare tunnel '{host}'"),
             })?
             .map_err(CloudflareBridgeError::from)?;
+        Ok(Self::from_stream(stream))
+    }
+
+    fn from_stream(stream: TunnelStream) -> Self {
         let (reader, writer) = split(stream);
-        Ok(Self {
-            reader: Mutex::new(reader),
+        let (close_tx, _close_rx) = watch::channel(false);
+        Self {
+            runtime: tokio::runtime::Handle::current(),
+            reader: Arc::new(Mutex::new(Some(reader))),
             writer: Arc::new(Mutex::new(Some(writer))),
-            closed: Arc::new(AtomicBool::new(false)),
-            close_notify: Arc::new(Notify::new()),
-        })
+            close_tx,
+        }
     }
 
     /// Reads the next chunk of bytes from the tunnel stream.
     ///
     /// Returns `Ok(None)` on clean EOF or after `close()` has been called.
     pub async fn read_chunk(&self) -> Result<Option<Vec<u8>>, CloudflareBridgeError> {
-        if self.closed.load(Ordering::SeqCst) {
+        let mut close_rx = self.close_tx.subscribe();
+        if *close_rx.borrow_and_update() {
             return Ok(None);
         }
-        let mut reader = self.reader.lock().await;
-        if self.closed.load(Ordering::SeqCst) {
+        let mut guard = self.reader.lock().await;
+        if *close_rx.borrow_and_update() {
             return Ok(None);
         }
+        let Some(reader) = guard.as_mut() else {
+            return Ok(None);
+        };
         let mut buf = vec![0u8; READ_BUF_SIZE];
         let read_result = tokio::select! {
             biased;
-            _ = self.close_notify.notified() => return Ok(None),
+            _ = close_rx.wait_for(|&closed| closed) => return Ok(None),
             res = reader.read(&mut buf) => res,
         };
         match read_result {
@@ -338,7 +353,7 @@ impl CloudflareTunnelSession {
                 Ok(Some(buf))
             }
             Err(err) => {
-                if self.closed.load(Ordering::SeqCst) {
+                if *self.close_tx.borrow() {
                     Ok(None)
                 } else {
                     Err(CloudflareBridgeError::Transport {
@@ -349,16 +364,17 @@ impl CloudflareTunnelSession {
         }
     }
 
-    /// Writes bytes to the tunnel stream.
+    /// Writes bytes to the tunnel stream and flushes outbound WebSocket frames.
     pub async fn write(&self, data: Vec<u8>) -> Result<(), CloudflareBridgeError> {
-        if self.closed.load(Ordering::SeqCst) {
+        let mut close_rx = self.close_tx.subscribe();
+        if *close_rx.borrow_and_update() {
             return Err(CloudflareBridgeError::Closed);
         }
         if data.is_empty() {
             return Ok(());
         }
         let mut guard = self.writer.lock().await;
-        if self.closed.load(Ordering::SeqCst) {
+        if *close_rx.borrow_and_update() {
             return Err(CloudflareBridgeError::Closed);
         }
         let Some(writer) = guard.as_mut() else {
@@ -366,8 +382,11 @@ impl CloudflareTunnelSession {
         };
         let write_result = tokio::select! {
             biased;
-            _ = self.close_notify.notified() => return Err(CloudflareBridgeError::Closed),
-            res = writer.write_all(&data) => res,
+            _ = close_rx.wait_for(|&closed| closed) => return Err(CloudflareBridgeError::Closed),
+            res = async {
+                writer.write_all(&data).await?;
+                writer.flush().await
+            } => res,
         };
         write_result.map_err(|err| CloudflareBridgeError::Transport {
             message: err.to_string(),
@@ -376,16 +395,20 @@ impl CloudflareTunnelSession {
 
     /// Flushes any buffered outbound WebSocket frames.
     pub async fn flush(&self) -> Result<(), CloudflareBridgeError> {
-        if self.closed.load(Ordering::SeqCst) {
+        let mut close_rx = self.close_tx.subscribe();
+        if *close_rx.borrow_and_update() {
             return Err(CloudflareBridgeError::Closed);
         }
         let mut guard = self.writer.lock().await;
+        if *close_rx.borrow_and_update() {
+            return Err(CloudflareBridgeError::Closed);
+        }
         let Some(writer) = guard.as_mut() else {
             return Err(CloudflareBridgeError::Closed);
         };
         let flush_result = tokio::select! {
             biased;
-            _ = self.close_notify.notified() => return Err(CloudflareBridgeError::Closed),
+            _ = close_rx.wait_for(|&closed| closed) => return Err(CloudflareBridgeError::Closed),
             res = writer.flush() => res,
         };
         flush_result.map_err(|err| CloudflareBridgeError::Transport {
@@ -396,18 +419,20 @@ impl CloudflareTunnelSession {
     /// Closes the tunnel stream idempotently and wakes any blocked readers or writers.
     #[frb(sync)]
     pub fn close(&self) {
-        if self.closed.swap(true, Ordering::SeqCst) {
+        if self.close_tx.send_replace(true) {
             return;
         }
-        self.close_notify.notify_waiters();
         let writer = Arc::clone(&self.writer);
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                if let Some(mut w) = writer.lock().await.take() {
-                    let _ = w.shutdown().await;
-                }
-            });
-        }
+        let reader = Arc::clone(&self.reader);
+        self.runtime.spawn(async move {
+            let w = writer.lock().await.take();
+            if let Some(mut w) = w {
+                let _ = tokio::time::timeout(CLOSE_SHUTDOWN_TIMEOUT, w.shutdown()).await;
+            }
+            // Drop the read half too so the underlying TCP socket closes
+            // promptly rather than waiting for Dart GC to collect the session.
+            let _ = reader.lock().await.take();
+        });
     }
 }
 
@@ -482,8 +507,135 @@ mod tests {
             secret: "svc-secret-value".to_string(),
         };
         let svc_dbg = format!("{auth_svc:?}");
-        assert!(svc_dbg.contains("svc-id.access"));
+        assert!(!svc_dbg.contains("svc-id.access"));
         assert!(!svc_dbg.contains("svc-secret-value"));
+    }
+
+    #[tokio::test]
+    async fn login_cancel_before_wait_returns_cancelled() {
+        let app = App {
+            auth_domain: "team.cloudflareaccess.com".into(),
+            aud: "aud-1".into(),
+            hostname: "ssh.example.com".into(),
+        };
+        let url = sbm_cloudflare::origin("ssh.example.com").unwrap();
+        let login = shared_client().unwrap().login(&app, &url).unwrap();
+        let (cancel_tx, _) = watch::channel(false);
+        let session = CloudflareLoginSession {
+            app: CloudflareAccessApp::from(&app),
+            url: login.url().to_string(),
+            login: Mutex::new(Some(login)),
+            cancel_tx,
+        };
+        // Simulate Dart isolate thread calling sync cancel() before wait().
+        let session = Arc::new(session);
+        let s2 = Arc::clone(&session);
+        std::thread::spawn(move || s2.cancel()).join().unwrap();
+        let err = session.wait().await.unwrap_err();
+        assert_eq!(err, CloudflareBridgeError::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn tunnel_close_from_non_tokio_thread_wakes_reader_and_closes_socket() {
+        use sha1::{Digest, Sha1};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (peer_closed_tx, peer_closed_rx) = tokio::sync::oneshot::channel::<()>();
+
+        tokio::spawn(async move {
+            let (mut tcp, _) = listener.accept().await.unwrap();
+            let mut req_buf = vec![0u8; 4096];
+            let n = tcp.read(&mut req_buf).await.unwrap();
+            let req_text = String::from_utf8_lossy(&req_buf[..n]);
+            let ws_key = req_text
+                .lines()
+                .find_map(|l| {
+                    let (k, v) = l.split_once(':')?;
+                    if k.eq_ignore_ascii_case("sec-websocket-key") {
+                        Some(v.trim().to_string())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap();
+            let mut sha = Sha1::new();
+            sha.update(ws_key.as_bytes());
+            sha.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+            let digest = sha.finalize();
+            let accept = encode_b64(&digest);
+            let resp = format!(
+                "HTTP/1.1 101 Switching Protocols\r\n\
+                 Upgrade: websocket\r\n\
+                 Connection: Upgrade\r\n\
+                 Sec-WebSocket-Accept: {accept}\r\n\r\n"
+            );
+            tcp.write_all(resp.as_bytes()).await.unwrap();
+            let mut buf = [0u8; 256];
+            loop {
+                match tcp.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            let _ = peer_closed_tx.send(());
+        });
+
+        let url = sbm_cloudflare::origin(&format!("http://{addr}")).unwrap();
+        let client = Client::builder()
+            .test_endpoints(url.clone(), url.clone())
+            .build()
+            .unwrap();
+        let stream = client.connect(&url, &Auth::None).await.unwrap();
+        let session = Arc::new(CloudflareTunnelSession::from_stream(stream));
+
+        let read_session = Arc::clone(&session);
+        let reader_task = tokio::spawn(async move { read_session.read_chunk().await });
+        tokio::task::yield_now().await;
+
+        // Call sync close() from an OS thread without a Tokio runtime context.
+        let close_session = Arc::clone(&session);
+        std::thread::spawn(move || close_session.close())
+            .join()
+            .unwrap();
+
+        let read_res = tokio::time::timeout(Duration::from_secs(2), reader_task)
+            .await
+            .expect("read_chunk did not wake after close()")
+            .unwrap();
+        assert_eq!(read_res, Ok(None));
+
+        // Even while `session` is still alive, the underlying TCP socket must close.
+        tokio::time::timeout(Duration::from_secs(3), peer_closed_rx)
+            .await
+            .expect("peer did not observe socket close")
+            .unwrap();
+        drop(session);
+    }
+
+    fn encode_b64(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in input.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+            let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+            let n = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+            out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                TABLE[((n >> 6) & 0x3f) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(n & 0x3f) as usize] as char
+            } else {
+                '='
+            });
+        }
+        out
     }
 
     #[tokio::test]

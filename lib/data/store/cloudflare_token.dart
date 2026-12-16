@@ -1,5 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:meta/meta.dart';
+import 'package:server_box/data/model/route/node.dart' show CloudflareNode;
 
 /// Cached Cloudflare Access session token stored locally on this device.
 ///
@@ -108,27 +109,8 @@ class CloudflareTokenStore extends SqliteStore {
 
   /// Normalizes a hostname or URL to a lowercase bare host without port or
   /// trailing dot.
-  static String normalizeHost(String raw) {
-    var text = raw.trim().toLowerCase();
-    if (text.isEmpty) return '';
-    if (text.contains('://')) {
-      final parsed = Uri.tryParse(text);
-      if (parsed != null && parsed.host.isNotEmpty) {
-        text = parsed.host.toLowerCase();
-      }
-    } else {
-      final slash = text.indexOf('/');
-      if (slash >= 0) text = text.substring(0, slash);
-      if (!text.startsWith('[')) {
-        final colon = text.indexOf(':');
-        if (colon >= 0) text = text.substring(0, colon);
-      }
-    }
-    while (text.endsWith('.')) {
-      text = text.substring(0, text.length - 1);
-    }
-    return text;
-  }
+  static String normalizeHost(String raw) =>
+      CloudflareNode.normalizeHostname(raw);
 
   /// Whether [host] matches an Access application [pattern] (exact match or
   /// Cloudflare wildcard such as `*.example.com` matching `ssh.example.com`).

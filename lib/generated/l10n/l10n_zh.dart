@@ -16108,4 +16108,61 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get termTitleEmptyTrack => '點選下方欄位加入';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => '主機名覆蓋';
+
+  @override
+  String get cloudflareHostnameHint => '可選，預設使用 SSH 主機';
+
+  @override
+  String get cloudflareAuthBrowser => '瀏覽器登入';
+
+  @override
+  String get cloudflareAuthServiceToken => '服務權杖';
+
+  @override
+  String get cloudflareServiceTokenId => '用戶端 ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => '用戶端密鑰';
+
+  @override
+  String get cloudflareServiceTokenIncomplete => '需要同時填寫用戶端 ID 與用戶端密鑰';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => '開啟瀏覽器';
+
+  @override
+  String get cloudflareWaitingLogin => '等待登入完成...';
+
+  @override
+  String get cloudflareSignedIn => '已登入';
+
+  @override
+  String get cloudflareNotSignedIn => '未登入';
+
+  @override
+  String get cloudflareSignInRequired => '需要登入 Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access 拒絕了請求';
+
+  @override
+  String get cloudflareSignOut => '登出';
+
+  @override
+  String get cloudflareSessionCleared => '已登出 Cloudflare Access';
+
+  @override
+  String get cloudflareNoPolicy => '該主機未啟用 Cloudflare Access 原則';
+
+  @override
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access 僅支援承載 SSH。';
 }
