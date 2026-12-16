@@ -69,8 +69,18 @@ class _CloudflareNodeFieldsState extends State<CloudflareNodeFields> {
     return typed.isNotEmpty ? typed : widget.fallbackHost.trim();
   }
 
-  static List<rc.Credential> get _tokens =>
-      Stores.credential.fetchShared(kind: rc.CredentialKind.cloudflare);
+  SharedCredentialTile _tokenTile() => SharedCredentialTile(
+    kind: rc.CredentialKind.cloudflare,
+    credentials: Stores.credential.fetchShared(
+      kind: rc.CredentialKind.cloudflare,
+    )..sort((a, b) => a.displayName.compareTo(b.displayName)),
+    selectedId: widget.credentialId,
+    pendingId: widget.pendingCredentialId,
+    required: true,
+    onChanged: widget.onCredentialChanged,
+    // The root navigator, so its editor also stands above a sheet.
+    navTarget: NavTarget.root,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -84,7 +94,9 @@ class _CloudflareNodeFieldsState extends State<CloudflareNodeFields> {
           child: SegmentedTabs<bool>(
             expand: true,
             selected: _usesToken,
-            onSelected: (v) => v ? _pickToken() : widget.onCredentialChanged(null),
+            onSelected: (v) => v
+                ? _tokenTile().choose(context)
+                : widget.onCredentialChanged(null),
             segments: [
               SegmentedTab(value: false, label: l10n.cloudflareAuthBrowser),
               SegmentedTab(value: true, label: l10n.cloudflareAuthServiceToken),
@@ -97,36 +109,11 @@ class _CloudflareNodeFieldsState extends State<CloudflareNodeFields> {
           icon: Icons.cloud_outlined,
         ),
         if (_usesToken)
-          _buildTokenTile()
+          _tokenTile()
         else if (sessionHost.isNotEmpty)
           _buildSessionTile(sessionHost),
       ],
     );
-  }
-
-  Widget _buildTokenTile() {
-    final id = widget.credentialId ?? widget.pendingCredentialId;
-    final cred = id == null ? null : Stores.credential.fetchOne(id);
-    return ListTile(
-      leading: const Icon(Icons.key_outlined),
-      title: Text(l10n.cloudflareAuthServiceToken),
-      subtitle: Text(
-        cred?.displayName ?? '?$id',
-        style: cred == null ? UIs.text12Grey : null,
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Btn.icon(
-            icon: const Icon(Icons.add),
-            text: libL10n.add,
-            onTap: _createToken,
-          ),
-          const Icon(Icons.keyboard_arrow_right),
-        ],
-      ),
-      onTap: _pickToken,
-    ).cardx;
   }
 
   Widget _buildSessionTile(String host) {
@@ -159,36 +146,6 @@ class _CloudflareNodeFieldsState extends State<CloudflareNodeFields> {
     ).cardx;
   }
 
-  Future<void> _pickToken() async {
-    final tokens = _tokens;
-    if (tokens.isEmpty) return _createToken();
-    final current = tokens.firstWhereOrNull((c) => c.id == widget.credentialId);
-    final picked = await context.showPickSheet<rc.Credential>(
-      title: l10n.cloudflareAuthServiceToken,
-      items: tokens,
-      display: (c) => c.displayName,
-      initial: current == null ? const [] : [current],
-      multi: false,
-    );
-    final id = picked?.firstOrNull?.id;
-    if (id == null || !mounted) return;
-    widget.onCredentialChanged(id);
-  }
-
-  Future<void> _createToken() async {
-    // The root navigator, so it also stands above the sheet this may be in.
-    final created = await SharedCredentialEditPage.route.go(
-      context,
-      args: const SharedCredentialEditArgs(
-        initialKind: rc.CredentialKind.cloudflare,
-        lockKind: true,
-      ),
-      target: NavTarget.root,
-    );
-    if (created is! rc.CloudflareCredential || !mounted) return;
-    widget.onCredentialChanged(created.id);
-  }
-
   Future<void> _signIn(String host) async {
     if (_signInCancel != null) return;
     final cancel = DialCancel();
@@ -198,7 +155,7 @@ class _CloudflareNodeFieldsState extends State<CloudflareNodeFields> {
     } on DialCancelledException {
       return;
     } on CloudflareAccessErr catch (e) {
-      if (!e.isUserDecision) Toast.error(e.message);
+      if (!e.isUserDecision) Toast.error(e.messageWithDetail);
     } finally {
       if (identical(_signInCancel, cancel)) _signInCancel = null;
       if (mounted) setState(() {});

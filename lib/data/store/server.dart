@@ -458,6 +458,9 @@ class ServerStore extends EntityStore<Spi> {
         n,
         strict: strict,
         preservePendingVia: !clearedPendingViaNodeIds.contains(n.id),
+        // A node that drops its optional credential gets a new id, so a
+        // pending one on the same id is still wanted.
+        preservePendingCred: true,
       );
       nodeSync.stamp(n.id, at: at);
     }

@@ -1091,6 +1091,28 @@ void main() {
     expect(Stores.node.fetchOneRaw('cf-pend'), node);
   });
 
+  test('saveWithOwned keeps a pending Cloudflare service token across an edit', () {
+    const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+    const cf = CloudflareNode(id: 'cf1', ownerServerId: 's1');
+    const ssh = SshNode(
+      id: 'n1',
+      ownerServerId: 's1',
+      host: 'ssh.example.com',
+      credentialId: 'c1',
+      via: 'cf1',
+    );
+    const spi = Spi(id: 's1', name: 'srv', routes: [ServerRoute(nodeId: 'n1')]);
+    Stores.server.saveWithOwned(spi, credentials: const [cred], nodes: const [cf, ssh]);
+    PendingRefs.setNodeCred(Stores.node.db, 'cf1', 'cf-tok');
+
+    Stores.server.saveWithOwned(
+      spi,
+      credentials: const [cred],
+      nodes: [cf.copyWith(hostname: () => 'tunnel.example.com'), ssh],
+    );
+    expect(PendingRefs.allNodeCreds(Stores.node.db)['cf1'], 'cf-tok');
+  });
+
   test('NodeStore.updatePreservingPendingLinks retains proxy pending credential on rename', () {
     const proxy = ProxyNode(
       id: 'p-pend',

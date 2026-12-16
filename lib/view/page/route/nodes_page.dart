@@ -814,81 +814,17 @@ class _SharedNodeEditPageState extends ConsumerState<SharedNodeEditPage> {
     List<rc.Credential> sharedCreds,
     rc.CredentialKind kind, {
     required bool required,
-  }) {
-    final pendingCredId = _pendingCredId;
-    final current = _credentialId == null
-        ? null
-        : sharedCreds.firstWhereOrNull((c) => c.id == _credentialId);
-    final subtitleText = current != null
-        ? (current.name ?? current.derivedLabel)
-        : pendingCredId != null
-        ? '?$pendingCredId'
-        : (required ? libL10n.empty : libL10n.none);
-    return ListTile(
-      leading: const Icon(Icons.key_outlined),
-      title: Text(l10n.settingsCredentials),
-      subtitle: Text(
-        subtitleText,
-        style: current == null ? UIs.text12Grey : null,
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Btn.icon(
-            icon: const Icon(Icons.add),
-            text: libL10n.add,
-            onTap: () async {
-              final created = await SharedCredentialEditPage.route.go(
-                context,
-                args: SharedCredentialEditArgs(
-                  initialKind: kind,
-                  lockKind: true,
-                ),
-              );
-              if (created != null && created.kind == kind && mounted) {
-                setState(() {
-                  _credentialId = created.id;
-                  _credEdited = true;
-                });
-              }
-            },
-          ),
-          const Icon(Icons.keyboard_arrow_right),
-        ],
-      ),
-      onTap: () async {
-        if (sharedCreds.isEmpty) {
-          final created = await SharedCredentialEditPage.route.go(
-            context,
-            args: SharedCredentialEditArgs(
-              initialKind: kind,
-              lockKind: true,
-            ),
-          );
-          if (created != null && created.kind == kind && mounted) {
-            setState(() {
-              _credentialId = created.id;
-              _credEdited = true;
-            });
-          }
-          return;
-        }
-        final picked = await context.showPickSheet<rc.Credential>(
-          title: l10n.sharedCredentials,
-          items: sharedCreds,
-          display: (c) => c.name ?? c.derivedLabel,
-          initial: current == null ? const [] : [current],
-          multi: false,
-          clearable: !required,
-        );
-        if (picked == null || !mounted) return;
-        setState(() {
-          _credentialId = picked.firstOrNull?.id;
-          _credEdited = true;
-        });
-      },
-    ).cardx;
-  }
+  }) => SharedCredentialTile(
+    kind: kind,
+    credentials: sharedCreds,
+    selectedId: _credentialId,
+    pendingId: _pendingCredId,
+    required: required,
+    onChanged: (id) => setState(() {
+      _credentialId = id;
+      _credEdited = true;
+    }),
+  );
 
   Widget _buildViaTile({
     required List<Node> allNodes,

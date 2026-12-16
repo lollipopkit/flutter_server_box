@@ -274,7 +274,7 @@ RouteBatchTargetPlan _planOneTarget({
           basePlanner.pendingNodeVias.containsKey(hop.id)) {
         return null;
       }
-      if (hop is ProxyNode &&
+      if (hop.kind.credentialOptional &&
           hop.credentialId == null &&
           basePlanner.pendingNodeCreds.containsKey(hop.id)) {
         return null;

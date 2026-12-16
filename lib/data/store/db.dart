@@ -173,7 +173,8 @@ class Servers extends Table with SyncMeta {
   ];
 }
 
-/// Shared and server-owned credentials (`ssh` | `monitor` | `proxy`).
+/// Shared and server-owned credentials (`ssh` | `monitor` | `proxy` |
+/// `cloudflare`).
 ///
 /// One table with `UNIQUE (id, kind)` so `node`'s composite foreign key
 /// `(credential_id, credential_kind)` enforces kind matching in SQLite.

@@ -273,7 +273,7 @@ final class RouteCanvasLayout {
           );
           break;
         }
-        if (node is ProxyNode &&
+        if (node.kind.credentialOptional &&
             node.credentialId == null &&
             pendingNodeCreds.containsKey(node.id)) {
           rawPendingByNode[curId] = true;

@@ -187,7 +187,8 @@ class CredentialStore extends EntityStore<Credential> {
         pwd = item.pwd;
         identityAgent = null;
         forwardAgent = false;
-        identityFiles = const [];      case CloudflareCredential():
+        identityFiles = const [];
+      case CloudflareCredential():
         user = item.clientId;
         pwd = item.clientSecret;
         identityAgent = null;

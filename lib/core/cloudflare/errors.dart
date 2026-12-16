@@ -75,6 +75,10 @@ final class CloudflareAccessErr implements Exception {
     CloudflareAccessErrType.closed => l10n.cloudflareTunnelFailed,
   };
 
+  /// [message] with [detail], for an error shown where it can be acted on.
+  String get messageWithDetail =>
+      detail.isEmpty ? message : '$message ($detail)';
+
   bool get isAuthDenial => type == CloudflareAccessErrType.denied;
 
   bool get isConfiguration => switch (type) {

@@ -1681,6 +1681,11 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       text: existing is CloudflareNode ? (existing.hostname ?? '') : '',
     );
     var credentialId = existing is CloudflareNode ? existing.credentialId : null;
+    // A service token synced in without its row: kept unless replaced here.
+    final pendingCred = existing is CloudflareNode && credentialId == null
+        ? PendingRefs.nodeCredOf(Stores.node.db, existing.id)
+        : null;
+    var keepPending = pendingCred != null;
 
     final result = await context.showSheet<({String? hostname, String? credentialId})>(
       title: l10n.cloudflareSignInTitle,
@@ -1690,8 +1695,12 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
           builder: (ctx, setSheetState) => CloudflareNodeFields(
             hostCtrl: hostCtrl,
             credentialId: credentialId,
+            pendingCredentialId: keepPending ? pendingCred : null,
             fallbackHost: _hostCtrl.text,
-            onCredentialChanged: (id) => setSheetState(() => credentialId = id),
+            onCredentialChanged: (id) => setSheetState(() {
+              credentialId = id;
+              keepPending = false;
+            }),
           ),
         ),
       ),
@@ -1709,10 +1718,15 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
       ],
     );
     if (result == null || !mounted) return;
+    // Switching to a browser sign-in drops the pending token with the node
+    // that holds it: saving keeps a pending token on the same node id.
+    final droppedPending =
+        pendingCred != null && !keepPending && result.credentialId == null;
     final nodeId =
         existing is CloudflareNode &&
             existing.isOwned &&
             existing.ownerServerId == widget.serverId &&
+            !droppedPending &&
             !_isHopUsedByOtherRoute(existing.id, mergedNodes)
         ? existing.id
         : RouteDraftState.newId();

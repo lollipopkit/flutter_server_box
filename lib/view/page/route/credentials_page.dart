@@ -32,7 +32,7 @@ IconData credentialKindIcon(rc.CredentialKind kind) => switch (kind) {
   rc.CredentialKind.cloudflare => Icons.cloud_outlined,
 };
 
-/// Settings page listing all shared SSH, Monitor, and Proxy credentials
+/// Settings page listing all shared SSH, Monitor, Proxy, and Cloudflare credentials
 /// (#2107 Credentials & Network).
 class SharedCredentialsPage extends ConsumerStatefulWidget {
   const SharedCredentialsPage({super.key});
@@ -313,7 +313,8 @@ final class SharedCredentialEditArgs {
   final VoidCallback? onDeleted;
 }
 
-/// Creates or edits one shared [rc.Credential] (SSH, Monitor, or Proxy).
+/// Creates or edits one shared [rc.Credential] (SSH, Monitor, Proxy, or
+/// Cloudflare service token).
 class SharedCredentialEditPage extends ConsumerStatefulWidget {
   const SharedCredentialEditPage({super.key, this.args});
 
@@ -728,5 +729,86 @@ class _SharedCredentialEditPageState
           n.type == ProxyType.socks5,
     );
     return !usedBySocks5 || SshProxy.isValidSocks5Auth(user, pwd);
+  }
+}
+
+/// Picks or creates the shared [rc.Credential] of [kind] a node uses.
+class SharedCredentialTile extends StatelessWidget {
+  const SharedCredentialTile({
+    super.key,
+    required this.kind,
+    required this.credentials,
+    required this.selectedId,
+    required this.onChanged,
+    this.required = false,
+    this.pendingId,
+    this.navTarget,
+  });
+
+  final rc.CredentialKind kind;
+
+  /// The shared credentials of [kind] to pick from.
+  final List<rc.Credential> credentials;
+  final String? selectedId;
+  final ValueChanged<String?> onChanged;
+  final bool required;
+
+  /// A credential synced in without its row yet.
+  final String? pendingId;
+
+  /// Where the editor opens; [NavTarget.root] from inside a sheet.
+  final NavTarget? navTarget;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = credentials.firstWhereOrNull((c) => c.id == selectedId);
+    final subtitle = current != null
+        ? current.displayName
+        : pendingId != null
+        ? '?$pendingId'
+        : (required ? libL10n.empty : libL10n.none);
+    return ListTile(
+      leading: const Icon(Icons.key_outlined),
+      title: Text(l10n.settingsCredentials),
+      subtitle: Text(subtitle, style: current == null ? UIs.text12Grey : null),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Btn.icon(
+            icon: const Icon(Icons.add),
+            text: libL10n.add,
+            onTap: () => _create(context),
+          ),
+          const Icon(Icons.keyboard_arrow_right),
+        ],
+      ),
+      onTap: () => choose(context),
+    ).cardx;
+  }
+
+  /// Opens the pick sheet, or the editor when there is nothing to pick.
+  Future<void> choose(BuildContext context) async {
+    if (credentials.isEmpty) return _create(context);
+    final current = credentials.firstWhereOrNull((c) => c.id == selectedId);
+    final picked = await context.showPickSheet<rc.Credential>(
+      title: l10n.sharedCredentials,
+      items: credentials,
+      display: (c) => c.displayName,
+      initial: current == null ? const [] : [current],
+      multi: false,
+      clearable: !required,
+    );
+    if (picked == null || !context.mounted) return;
+    onChanged(picked.firstOrNull?.id);
+  }
+
+  Future<void> _create(BuildContext context) async {
+    final created = await SharedCredentialEditPage.route.go(
+      context,
+      args: SharedCredentialEditArgs(initialKind: kind, lockKind: true),
+      target: navTarget,
+    );
+    if (created == null || created.kind != kind || !context.mounted) return;
+    onChanged(created.id);
   }
 }

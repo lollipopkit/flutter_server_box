@@ -1004,7 +1004,7 @@ final class CloudflareNodeDialer implements NodeDialer {
     failureClass: classifyDialFailure(e),
     error: SSHErr(
       type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
-      message: e.message,
+      message: e.messageWithDetail,
       cause: e,
       retryable: e.isRetryable,
     ),
