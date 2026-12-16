@@ -80,8 +80,8 @@ flate2 = "1"
 aws-lc-rs = { version = "1", features = ["prebuilt-nasm"] }
 # Desk app backends as components (`apps::runtime`): Cranelift, async with
 # epoch interruption, so a call yields and a loop is cut off.
-wasmtime = { version = "49", default-features = false, features = ["runtime", "cranelift", "component-model", "async", "std", "pooling-allocator", "call-hook"] }
-wasmtime-wasi = { version = "49", default-features = false, features = ["p2"] }
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "async", "std", "pooling-allocator", "call-hook"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
 base64 = "0.23"
 hex = "0.4"
 semver = "1.0"
