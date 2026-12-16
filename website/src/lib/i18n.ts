@@ -88,6 +88,7 @@ export function rememberSessionLocale(locale: Locales): void {
 }
 
 export function persistUserLocale(locale: Locales): void {
+  rememberSessionLocale(locale)
   try {
     localStorage.setItem(localeStorageKey, locale)
   } catch {
@@ -151,11 +152,11 @@ export function getInitialLocale(): Locales {
     return normalizeLocale(params.get('lang'))
   }
 
-  const storedLocale = readStoredLocale()
-  if (storedLocale) return storedLocale
-
   const sessionLocale = readSessionLocale()
   if (sessionLocale) return sessionLocale
+
+  const storedLocale = readStoredLocale()
+  if (storedLocale) return storedLocale
 
   // 1. Check Cloudflare edge-detected locale cookie (`Accept-Language` + `CF-IPCountry`).
   const cfLocale = matchLocaleTag(readCookie(cfCookieKey))

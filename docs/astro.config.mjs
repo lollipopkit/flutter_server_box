@@ -12,8 +12,8 @@ export default defineConfig({
 			description: 'ServerBox docs: server monitoring, SSH terminal, SFTP, Docker and Monitor for iOS, Android, macOS, Windows and Linux.',
 			head: [
 				{ tag: 'meta', attrs: { property: 'og:image', content: 'https://serverbox.lollipopkit.com/og.png' } },
-				{ tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
-				{ tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+				{ tag: 'meta', attrs: { property: 'og:image:width', content: '2400' } },
+				{ tag: 'meta', attrs: { property: 'og:image:height', content: '1260' } },
 				{ tag: 'meta', attrs: { name: 'twitter:image', content: 'https://serverbox.lollipopkit.com/og.png' } },
 			],
 			defaultLocale: 'root',

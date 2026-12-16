@@ -18,7 +18,7 @@ When paired with [ServerBox Monitor](/docs/advanced/monitor-apps/), you also gai
 
 - **40+ one-click Docker Compose apps** (such as Immich, Jellyfin, Gitea, and Home Assistant) deployable from the app or web panel.
 - **Scheduled container backups**: Archive container volumes as `.tar.gz` to local or mounted external disks, alongside `age`-encrypted WebDAV backups for [Monitor settings](/docs/advanced/monitor-backup/).
-- **Push alerts** when critical containers or host services stop unexpectedly.
+- **App health checks and desk notifications**: Monitor checks deployed apps every minute and surfaces web-desktop notifications when an app goes down or becomes unhealthy, recovers, or has a newer catalog version.
 
 ## Related guides
 

@@ -18,7 +18,7 @@ ServerBox 通过 SSH 或 [ServerBox Monitor](/docs/zh/advanced/monitor-agent/) �
 
 - **40+ 一键 Docker Compose 应用**（如 Immich、Jellyfin、Gitea、Home Assistant 等），可从 App 或网页端直接部署管理。
 - **定时容器卷备份**：自动将容器数据卷归档为 `.tar.gz` 保存到本地或外接挂载磁盘，同时支持通过 WebDAV 对 [Monitor 配置](/docs/zh/advanced/monitor-backup/)做 `age` 加密备份。
-- **异常推送告警**：关键容器或系统服务异常停止时及时推送通知。
+- **应用健康检查与桌面通知**：Monitor 每分钟检查已部署应用的容器状态，在应用宕机或异常、恢复正常或应用目录发布新版本时于网页桌面发出通知。
 
 ## 相关指南
 
