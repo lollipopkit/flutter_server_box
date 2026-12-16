@@ -50,12 +50,19 @@ extension _Widgets on _ServerEditPageState {
     if (!_methodOn(method)) return '';
     return switch (method) {
       _Method.monitorHttp => _monitor.addrCtrl.text.selfNotEmptyOrNull ?? '',
-      _Method.ssh => _ipController.text.trim().isNotEmpty
-          ? '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
-                '@${_ipController.text.trim()}'
-                ':${_portController.text.selfNotEmptyOrNull ?? '22'}'
-          : '',
+      _Method.ssh => _formatSimpleSshSummary(),
     };
+  }
+
+  String _formatSimpleSshSummary() {
+    final rawHost = _ipController.text.trim();
+    if (rawHost.isEmpty) return '';
+    final displayHost = _verifiedTailcatAddress(rawHost) != null
+        ? TailcatNode.displayHost
+        : rawHost;
+    return '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
+        '@$displayHost'
+        ':${_portController.text.selfNotEmptyOrNull ?? '22'}';
   }
 
   /// Connection header with Simple / Advanced mode toggle and body.
@@ -220,6 +227,7 @@ extension _Widgets on _ServerEditPageState {
   /// ordered and this is not, and while it is on they are not dialled at all.
   void _setLocal(bool v) {
     _local.value = v;
+    if (v) _cancelSimpleCloudflareProbe();
     if (!v && !_useSsh.value && !_useMonitorHttp.value) {
       if (_ipController.text.trim().isNotEmpty) {
         _useSsh.value = true;
@@ -365,7 +373,10 @@ extension _Widgets on _ServerEditPageState {
                   value: on,
                   onChanged: (val) => switch (method) {
                     _Method.monitorHttp => _useMonitorHttp.value = val,
-                    _Method.ssh => _useSsh.value = val,
+                    _Method.ssh => () {
+                      _useSsh.value = val;
+                      if (!val) _cancelSimpleCloudflareProbe();
+                    }(),
                   },
                 ),
               ],
@@ -1214,15 +1225,8 @@ extension _Widgets on _ServerEditPageState {
   /// for. What survives of the exclusivity is the order, which only has to be
   /// asked when there are two things to order.
   Widget _buildSshConnFields() {
-    final hostField = Input(
-      controller: _ipController,
-      type: TextInputType.url,
-      onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
-      node: _ipFocus,
-      label: libL10n.host,
-      icon: BoxIcons.bx_server,
-      hint: 'example.com',
-      suggestion: false,
+    final hasTailscaleAccounts = ref.watch(
+      tailscaleAccountProvider.select((s) => s.accounts.isNotEmpty),
     );
     final portField = Input(
       controller: _portController,
@@ -1234,35 +1238,281 @@ extension _Widgets on _ServerEditPageState {
       hint: '22',
       suggestion: false,
     );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _FieldPair(
-          first: hostField,
-          second: portField,
-          firstFlex: 5,
-          secondFlex: 3,
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _ipController,
+        _cfProbing,
+        _cfVerifiedApp,
+        _dismissedSshHintKey,
+      ]),
+      builder: (context, _) {
+        final verified = _cfVerifiedApp.value;
+        final probing = _cfProbing.value;
+        final hint = detectSshHostHint(
+          _ipController.text,
+          verifiedCloudflare: verified,
+          tailcatAvailable: _tailcatAvailable,
+          verifyTailcatAddress:
+              TailscaleManager.shared.verifyTailcatAddressIfAvailable,
+        );
+        final showHint = hint != null && _dismissedSshHintKey.value != hint.key;
+        final showProbeSuffix =
+            hint == null &&
+            (probing || isPublicCloudflareProbeHost(_ipController.text));
+        final theme = Theme.of(context);
+        // Keep the Theme wrapper unconditional so toggling `showProbeSuffix`
+        // never unmounts/remounts `Input` or drops text focus / IME state.
+        final hostField = Theme(
+          data: showProbeSuffix
+              ? theme.copyWith(
+                  inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+                    suffixIconConstraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                  ),
+                )
+              : theme,
+          child: Input(
+            controller: _ipController,
+            type: TextInputType.url,
+            onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
+            node: _ipFocus,
+            label: libL10n.host,
+            icon: BoxIcons.bx_server,
+            hint: 'example.com',
+            suggestion: false,
+            suffix: showProbeSuffix
+                ? _buildCloudflareProbeSuffix(probing: probing)
+                : null,
+          ),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _FieldPair(
+              first: hostField,
+              second: portField,
+              firstFlex: 5,
+              secondFlex: 3,
+            ),
+            if (showHint)
+              _buildSimpleHostHintCallout(
+                hint,
+                forMonitor: false,
+                hasTailscaleAccounts: hasTailscaleAccounts,
+                probing: probing,
+              ),
+            Input(
+              controller: _usernameController,
+              type: TextInputType.text,
+              node: _usernameFocus,
+              label: libL10n.user,
+              icon: Icons.account_box,
+              hint: 'root',
+              suggestion: false,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildCloudflareProbeSuffix({required bool probing}) {
+    if (probing) {
+      return const Padding(
+        padding: EdgeInsets.only(right: 6),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: SizedLoading(
+            16,
+            padding: 0,
+            builder: SizedLoading.circularBuilder,
+          ),
         ),
-        Input(
-          controller: _usernameController,
-          type: TextInputType.text,
-          node: _usernameFocus,
-          label: libL10n.user,
-          icon: Icons.account_box,
-          hint: 'root',
-          suggestion: false,
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 2),
+      child: Material(
+        color: scheme.secondaryContainer.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(7),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _probeSimpleCloudflareHost(_ipController.text),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  nodeKindIcon(NodeKind.cloudflare),
+                  size: 13,
+                  color: scheme.onSecondaryContainer,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  l10n.hostHintProbeCloudflare,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _buildSimpleHostHintCallout(
+    SimpleHostHint hint, {
+    required bool forMonitor,
+    required bool hasTailscaleAccounts,
+    required bool probing,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final (icon, title, body, primaryLabel) = switch (hint.kind) {
+      SimpleHostHintKind.tailscale => (
+        nodeKindIcon(NodeKind.tailscale),
+        l10n.hostHintTailscaleTitle,
+        l10n.hostHintTailscaleTip,
+        hasTailscaleAccounts
+            ? l10n.hostHintUseHop(l10n.tailscaleAccounts)
+            : l10n.hostHintSwitchAdvanced,
+      ),
+      SimpleHostHintKind.cloudflare => (
+        nodeKindIcon(NodeKind.cloudflare),
+        l10n.cloudflareSignInTitle,
+        switch ((hint.authDomain, hint.isCommand ? hint.extractedHost : null)) {
+          (final domain?, _) => '$domain\n${l10n.hostHintCloudflareTip}',
+          (null, final extracted?) =>
+            '$extracted\n${l10n.hostHintCloudflareTip}',
+          _ => l10n.hostHintCloudflareTip,
+        },
+        l10n.hostHintUseHop(l10n.sshRouteCloudflare),
+      ),
+      SimpleHostHintKind.tailcat => (
+        nodeKindIcon(NodeKind.tailcat),
+        l10n.tailcatAddress,
+        l10n.hostHintTailcatTip,
+        l10n.hostHintUseHop(l10n.sshRouteTailcat),
+      ),
+    };
+    final probeHost = !forMonitor ? hint.probeHost : null;
+
+    return CardX(
+      color: scheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.all(13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 19, color: scheme.primary),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Text(
+                        body,
+                        style: UIs.text12Grey.copyWith(height: 1.5),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  padding: EdgeInsets.zero,
+                  iconSize: 17,
+                  tooltip: libL10n.close,
+                  onPressed: () {
+                    if (forMonitor) {
+                      _dismissedMonHintKey.value = hint.key;
+                    } else {
+                      _dismissedSshHintKey.value = hint.key;
+                    }
+                  },
+                  icon: Icon(Icons.close, color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Padding(
+              padding: const EdgeInsets.only(left: 28),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    onPressed: () =>
+                        _applySimpleHostHint(hint, forMonitor: forMonitor),
+                    child: Text(primaryLabel),
+                  ),
+                  if (probeHost != null)
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      onPressed: probing
+                          ? null
+                          : () => _probeSimpleCloudflareHost(
+                              _ipController.text,
+                            ),
+                      child: probing
+                          ? const SizedLoading(
+                              14,
+                              padding: 0,
+                              builder: SizedLoading.circularBuilder,
+                            )
+                          : Text(l10n.hostHintProbeCloudflare),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildMonitorHttpFields() {
     const addr = 'https://127.0.0.1:3770';
+    final hasTailscaleAccounts = ref.watch(
+      tailscaleAccountProvider.select((s) => s.accounts.isNotEmpty),
+    );
     return ListenableBuilder(
-      listenable: _monitor.addrCtrl,
+      listenable: Listenable.merge([_monitor.addrCtrl, _dismissedMonHintKey]),
       builder: (_, _) {
         final plain =
             _monitor.addrCtrl.text.trim().toLowerCase().startsWith('http://');
+        final monHint = detectMonitorUrlHint(_monitor.addrCtrl.text);
+        final showMonHint =
+            monHint != null && _dismissedMonHintKey.value != monHint.key;
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1274,6 +1524,13 @@ extension _Widgets on _ServerEditPageState {
               hint: addr,
               suggestion: false,
             ),
+            if (showMonHint)
+              _buildSimpleHostHintCallout(
+                monHint,
+                forMonitor: true,
+                hasTailscaleAccounts: hasTailscaleAccounts,
+                probing: false,
+              ),
             Input(
               controller: _monitor.pwdCtrl,
               type: TextInputType.visiblePassword,

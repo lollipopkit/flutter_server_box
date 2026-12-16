@@ -2398,5 +2398,12 @@
   "cloudflareInvalidHost": "Nom d'hôte Cloudflare Tunnel invalide",
   "cloudflareInvalidCredential": "Jeton de service Cloudflare invalide",
   "cloudflareTunnelFailed": "Échec de la connexion Cloudflare Tunnel",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access ne peut transporter que SSH."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access ne peut transporter que SSH.",
+  "hostHintTailscaleTitle": "Adresse Tailscale",
+  "hostHintTailscaleTip": "La connexion directe nécessite un VPN système ; passez en mode Avancé pour utiliser un saut Tailscale.",
+  "hostHintCloudflareTip": "Passez en mode Avancé pour vous connecter via un saut Cloudflare Access.",
+  "hostHintTailcatTip": "Passez en mode Avancé pour utiliser cette adresse comme saut Tailcat.",
+  "hostHintUseHop": "Utiliser {hop}",
+  "hostHintSwitchAdvanced": "Passer en Avancé",
+  "hostHintProbeCloudflare": "Tester"
 }

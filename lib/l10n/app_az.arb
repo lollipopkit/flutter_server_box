@@ -2398,5 +2398,12 @@
   "cloudflareInvalidHost": "Yanlış Cloudflare Tunnel host adı",
   "cloudflareInvalidCredential": "Yanlış Cloudflare xidmət tokeni",
   "cloudflareTunnelFailed": "Cloudflare Tunnel bağlantısı uğursuz oldu",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access yalnız SSH daşıya bilər."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access yalnız SSH daşıya bilər.",
+  "hostHintTailscaleTitle": "Tailscale ünvanı",
+  "hostHintTailscaleTip": "Birbaşa qoşulma sistem VPN tələb edir; Tailscale keçidi üçün Qabaqcıl rejimə keçin.",
+  "hostHintCloudflareTip": "Cloudflare Access keçidi ilə qoşulmaq üçün Qabaqcıl rejimə keçin.",
+  "hostHintTailcatTip": "Bu ünvanı Tailcat keçidi kimi əlavə etmək üçün Qabaqcıl rejimə keçin.",
+  "hostHintUseHop": "{hop} istifadə et",
+  "hostHintSwitchAdvanced": "Qabaqcıl rejimə keç",
+  "hostHintProbeCloudflare": "Yoxla"
 }

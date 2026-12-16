@@ -2398,5 +2398,12 @@
   "cloudflareInvalidHost": "Cloudflare Tunnel 主機名稱無效",
   "cloudflareInvalidCredential": "Cloudflare 服務權杖無效",
   "cloudflareTunnelFailed": "Cloudflare Tunnel 連線失敗",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access 僅支援承載 SSH。"
+  "routeErrCloudflareOnlySsh": "Cloudflare Access 僅支援承載 SSH。",
+  "hostHintTailscaleTitle": "Tailscale 位址",
+  "hostHintTailscaleTip": "直連依賴系統 VPN；可切換至進階模式使用 Tailscale 跳板。",
+  "hostHintCloudflareTip": "請切換至進階模式新增 Cloudflare 跳板連線。",
+  "hostHintTailcatTip": "請切換至進階模式將其作為 Tailcat 跳板。",
+  "hostHintUseHop": "使用 {hop}",
+  "hostHintSwitchAdvanced": "切換至進階模式",
+  "hostHintProbeCloudflare": "探測"
 }

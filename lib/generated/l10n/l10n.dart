@@ -14530,6 +14530,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cloudflare Access can only carry SSH.'**
   String get routeErrCloudflareOnlySsh;
+
+  /// No description provided for @hostHintTailscaleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale address'**
+  String get hostHintTailscaleTitle;
+
+  /// No description provided for @hostHintTailscaleTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct connection requires a system VPN; switch to Advanced mode to use a Tailscale hop.'**
+  String get hostHintTailscaleTip;
+
+  /// No description provided for @hostHintCloudflareTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Advanced mode to connect through a Cloudflare Access hop.'**
+  String get hostHintCloudflareTip;
+
+  /// No description provided for @hostHintTailcatTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Advanced mode to attach this address as a Tailcat hop.'**
+  String get hostHintTailcatTip;
+
+  /// No description provided for @hostHintUseHop.
+  ///
+  /// In en, this message translates to:
+  /// **'Use {hop}'**
+  String hostHintUseHop(String hop);
+
+  /// No description provided for @hostHintSwitchAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Advanced'**
+  String get hostHintSwitchAdvanced;
+
+  /// No description provided for @hostHintProbeCloudflare.
+  ///
+  /// In en, this message translates to:
+  /// **'Probe'**
+  String get hostHintProbeCloudflare;
 }
 
 class _AppLocalizationsDelegate

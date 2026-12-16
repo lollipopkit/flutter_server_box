@@ -8569,4 +8569,30 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get routeErrCloudflareOnlySsh =>
       'Cloudflare Access підтримує лише SSH.';
+
+  @override
+  String get hostHintTailscaleTitle => 'Адреса Tailscale';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Пряме підключення потребує системного VPN; перейдіть у Розширений режим, щоб використати вузол Tailscale.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Перейдіть у Розширений режим для підключення через Cloudflare Access.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Перейдіть у Розширений режим, щоб додати цю адресу як вузол Tailcat.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return 'Використати $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'У Розширений';
+
+  @override
+  String get hostHintProbeCloudflare => 'Перевірити';
 }

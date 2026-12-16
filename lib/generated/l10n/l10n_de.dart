@@ -8619,4 +8619,30 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get routeErrCloudflareOnlySsh =>
       'Cloudflare Access kann nur SSH übertragen.';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale-Adresse';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Für eine direkte Verbindung ist ein System-VPN erforderlich; wechseln Sie in den Modus Erweitert, um einen Tailscale-Hop zu nutzen.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Wechseln Sie in den Modus Erweitert, um über einen Cloudflare Access-Hop zu verbinden.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Wechseln Sie in den Modus Erweitert, um diese Adresse als Tailcat-Hop hinzuzufügen.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '$hop verwenden';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Zu Erweitert wechseln';
+
+  @override
+  String get hostHintProbeCloudflare => 'Prüfen';
 }

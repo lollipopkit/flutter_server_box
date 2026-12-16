@@ -10229,5 +10229,19 @@
   "cloudflareInvalidHost": "Invalid Cloudflare Tunnel hostname",
   "cloudflareInvalidCredential": "Invalid Cloudflare service token",
   "cloudflareTunnelFailed": "Cloudflare Tunnel connection failed",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access can only carry SSH."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access can only carry SSH.",
+  "hostHintTailscaleTitle": "Tailscale address",
+  "hostHintTailscaleTip": "Direct connection requires a system VPN; switch to Advanced mode to use a Tailscale hop.",
+  "hostHintCloudflareTip": "Switch to Advanced mode to connect through a Cloudflare Access hop.",
+  "hostHintTailcatTip": "Switch to Advanced mode to attach this address as a Tailcat hop.",
+  "hostHintUseHop": "Use {hop}",
+  "@hostHintUseHop": {
+    "placeholders": {
+      "hop": {
+        "type": "String"
+      }
+    }
+  },
+  "hostHintSwitchAdvanced": "Switch to Advanced",
+  "hostHintProbeCloudflare": "Probe"
 }

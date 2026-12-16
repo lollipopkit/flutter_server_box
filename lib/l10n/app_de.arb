@@ -2398,5 +2398,12 @@
   "cloudflareInvalidHost": "Ungültiger Cloudflare-Tunnel-Hostname",
   "cloudflareInvalidCredential": "Ungültiges Cloudflare-Service-Token",
   "cloudflareTunnelFailed": "Cloudflare-Tunnel-Verbindung fehlgeschlagen",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access kann nur SSH übertragen."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access kann nur SSH übertragen.",
+  "hostHintTailscaleTitle": "Tailscale-Adresse",
+  "hostHintTailscaleTip": "Für eine direkte Verbindung ist ein System-VPN erforderlich; wechseln Sie in den Modus Erweitert, um einen Tailscale-Hop zu nutzen.",
+  "hostHintCloudflareTip": "Wechseln Sie in den Modus Erweitert, um über einen Cloudflare Access-Hop zu verbinden.",
+  "hostHintTailcatTip": "Wechseln Sie in den Modus Erweitert, um diese Adresse als Tailcat-Hop hinzuzufügen.",
+  "hostHintUseHop": "{hop} verwenden",
+  "hostHintSwitchAdvanced": "Zu Erweitert wechseln",
+  "hostHintProbeCloudflare": "Prüfen"
 }

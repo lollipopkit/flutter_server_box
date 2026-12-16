@@ -8587,4 +8587,30 @@ class AppLocalizationsNl extends AppLocalizations {
   @override
   String get routeErrCloudflareOnlySsh =>
       'Cloudflare Access ondersteunt alleen SSH.';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale-adres';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Directe verbinding vereist een systeem-VPN; schakel naar Geavanceerd om een Tailscale-hop te gebruiken.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Schakel naar Geavanceerd om via een Cloudflare Access-hop te verbinden.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Schakel naar Geavanceerd om dit adres als Tailcat-hop toe te voegen.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '$hop gebruiken';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Naar Geavanceerd';
+
+  @override
+  String get hostHintProbeCloudflare => 'Detecteren';
 }

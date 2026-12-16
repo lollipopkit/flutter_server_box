@@ -2398,5 +2398,12 @@
   "cloudflareInvalidHost": "Nama host Cloudflare Tunnel tidak valid",
   "cloudflareInvalidCredential": "Token layanan Cloudflare tidak valid",
   "cloudflareTunnelFailed": "Koneksi Cloudflare Tunnel gagal",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access hanya dapat membawa SSH."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access hanya dapat membawa SSH.",
+  "hostHintTailscaleTitle": "Alamat Tailscale",
+  "hostHintTailscaleTip": "Koneksi langsung memerlukan VPN sistem; beralih ke mode Lanjutan untuk menggunakan hop Tailscale.",
+  "hostHintCloudflareTip": "Beralih ke mode Lanjutan untuk terhubung melalui hop Cloudflare Access.",
+  "hostHintTailcatTip": "Beralih ke mode Lanjutan untuk melampirkan alamat ini sebagai hop Tailcat.",
+  "hostHintUseHop": "Gunakan {hop}",
+  "hostHintSwitchAdvanced": "Beralih ke Lanjutan",
+  "hostHintProbeCloudflare": "Deteksi"
 }
