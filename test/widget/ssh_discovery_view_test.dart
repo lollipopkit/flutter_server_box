@@ -1197,6 +1197,40 @@ void main() {
       },
       skip: unsupported,
     );
+
+    testWidgets(
+      'detects imported local server from node store even when routeNodesProvider snapshot is stale',
+      (tester) async {
+        await pump(
+          tester,
+          SshDiscoveryView.batch(
+            probe: _noKey,
+            sources: [_Source('cfg', const [])],
+          ),
+        );
+        expect(find.text(_l10n.thisDevice), findsOneWidget);
+        await tester.tap(find.text(_l10n.thisDevice));
+        await tester.pump();
+        expect(find.text(_l10n.discoverySelected(1)), findsOneWidget);
+
+        // Persist a local server into SQLite and serversProvider state WITHOUT
+        // reloading routeNodesProvider so its snapshot misses the new node.
+        final imported = seedLocalServer(id: 'imported-local', name: 'my-mac');
+        servers.injectWithoutReloadingNodes(imported);
+
+        // Tap Add before the next build hides the row: _addSelected must see
+        // the imported LocalNode from Stores.node and avoid saving a duplicate.
+        await tester.tap(find.text(_l10n.discoveryAddN(1)));
+        await tester.pump();
+
+        expect(
+          servers.state.servers.values.where(SpiRouteQuery.isLocalServer).length,
+          1,
+        );
+        expect(servers.state.servers.keys, contains('imported-local'));
+      },
+      skip: unsupported,
+    );
   });
 }
 
@@ -1277,6 +1311,13 @@ final class _Servers extends ServersNotifier {
       clearedPendingViaNodeIds: clearedPendingViaNodeIds,
     );
     ref.read(routeNodesProvider.notifier).reload();
+    state = state.copyWith(
+      servers: {...state.servers, spi.id: spi},
+      serverOrder: [...state.serverOrder, spi.id],
+    );
+  }
+
+  void injectWithoutReloadingNodes(Spi spi) {
     state = state.copyWith(
       servers: {...state.servers, spi.id: spi},
       serverOrder: [...state.serverOrder, spi.id],

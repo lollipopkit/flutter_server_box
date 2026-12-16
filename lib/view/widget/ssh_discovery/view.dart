@@ -410,8 +410,10 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
   Widget build(BuildContext context) {
     final ui = ref.watch(_sshDiscoveryProvider(_stateKey));
     final servers = ref.watch(serversProvider).servers.values;
-    final routeNodes = ref.watch(routeNodesProvider);
-    final nodesById = {for (final n in routeNodes) n.id: n};
+    final nodesById = SpiRouteQuery.nodesByIdFor(
+      servers,
+      ref.watch(routeNodesProvider),
+    );
     final localExists =
         _offersThisDevice &&
         servers.any((s) => SpiRouteQuery.isLocalServer(s, nodesById: nodesById));

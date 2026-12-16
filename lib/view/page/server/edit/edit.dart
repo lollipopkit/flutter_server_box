@@ -415,7 +415,10 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
       allTags: tagRegistry.allNameSet,
       onEdit: _onEditTags,
     ).cardx;
-    final nodesById = {for (final n in routeNodes) n.id: n};
+    final nodesById = SpiRouteQuery.nodesByIdFor(
+      servers.servers.values,
+      routeNodes,
+    );
     final otherIsLocal = servers.servers.values.any(
       (e) =>
           SpiRouteQuery.isLocalServer(e, nodesById: nodesById) &&
