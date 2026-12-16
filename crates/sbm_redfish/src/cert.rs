@@ -19,6 +19,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::WebPkiSupportedAlgorithms;
+use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{CertificateError, DigitallySignedStruct, SignatureScheme};
 use serde::{Deserialize, Serialize};
@@ -238,7 +239,7 @@ fn oneline(name: &x509_cert::name::Name) -> String {
 /// or not speaking TLS is a different problem from one whose certificate is
 /// unknown, and the caller has to be able to say which.
 pub async fn fetch_server_cert(host: &str, port: u16, timeout: Duration) -> Result<CertInfo, Error> {
-    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    let provider = default_provider();
     let seen = Arc::new(Mutex::new(None));
     let verifier = Arc::new(PinnedCertVerifier::capturing(
         seen.clone(),

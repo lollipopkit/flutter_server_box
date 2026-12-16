@@ -16,6 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use common::machine::{audit, call, server};
+use server_box_monitor::utils::http::crypto_provider;
 
 const LIST: &str = "/api/v1/bmc";
 
@@ -47,7 +48,7 @@ impl FakeBmc {
             .unwrap();
         let key = PrivateKeyDer::from_pem_file(fixture("redfish_test_key.pem")).unwrap();
         let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-            server_box_monitor::utils::http::crypto_provider(),
+            crypto_provider(),
         ))
         .with_safe_default_protocol_versions()
         .unwrap()

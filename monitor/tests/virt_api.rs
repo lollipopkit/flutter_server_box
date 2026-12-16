@@ -20,6 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use common::machine::{audit, call, server};
+use server_box_monitor::utils::http::crypto_provider;
 
 const UPID: &str = "UPID:pve:0001:0002:0003:qmshutdown:100:root@pam:";
 
@@ -49,7 +50,7 @@ impl FakePve {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         let key = PrivateKeyDer::from_pem_file(fixture("redfish_test_key.pem")).unwrap();
-        let config = rustls::ServerConfig::builder_with_provider(Arc::new(server_box_monitor::utils::http::crypto_provider()))
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(crypto_provider()))
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()

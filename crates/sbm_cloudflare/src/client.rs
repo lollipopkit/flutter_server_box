@@ -2,6 +2,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
+use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::{ClientConfig, RootCertStore};
 use url::Url;
 
@@ -17,7 +18,7 @@ fn default_tls_config() -> Result<Arc<ClientConfig>, Error> {
     }
     let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     // The provider is named, so no process-wide default is needed.
-    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    let provider = default_provider();
     let tls = Arc::new(
         ClientConfig::builder_with_provider(Arc::new(provider))
             .with_safe_default_protocol_versions()?

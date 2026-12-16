@@ -22,13 +22,14 @@ use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::api::ws::stream::stream_ws;
 use server_box_monitor::api::ws::ticket::Purpose;
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 fn ensure_crypto_provider() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        server_box_monitor::utils::http::install_crypto();
+        install_crypto();
     });
 }
 

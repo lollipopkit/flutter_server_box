@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 
+use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use base64::Engine as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -49,7 +50,7 @@ pub fn signer(files: &BTreeMap<String, Vec<u8>>) -> Result<Option<&'static str>,
     let key = engine.decode(key).map_err(|_| "badSignature")?;
     let signature = engine.decode(sig.signature.trim()).map_err(|_| "badSignature")?;
     let digest = Sha256::digest(listing(files).as_bytes());
-    aws_lc_rs::signature::UnparsedPublicKey::new(&aws_lc_rs::signature::ED25519, key).verify(&digest, &signature).map_err(|_| "badSignature")?;
+    UnparsedPublicKey::new(&ED25519, key).verify(&digest, &signature).map_err(|_| "badSignature")?;
     Ok(Some(id))
 }
 

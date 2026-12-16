@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use common::package::App;
 use serde_json::{Value, json};
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const UPSTREAM: u16 = 18980;
 const MARK: &str = "sbm-proxy-ok";
@@ -45,7 +46,7 @@ fn site(domain: &str, tls: bool, upstream: &str) -> Value {
 
 /// What a request for [host] gets through the proxy on this machine.
 async fn fetch(host: &str, https: bool) -> Option<String> {
-    server_box_monitor::utils::http::install_crypto();
+    install_crypto();
     let port = if https { 443 } else { 80 };
     let client = reqwest::Client::builder()
         .no_proxy()

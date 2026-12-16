@@ -12,10 +12,11 @@
 //! the proxy.
 
 use reqwest::{Client, ClientBuilder, Method, RequestBuilder};
+use rustls::crypto::{CryptoProvider, aws_lc_rs};
 
 /// Shared rustls crypto provider (aws-lc-rs).
-pub fn crypto_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::aws_lc_rs::default_provider()
+pub fn crypto_provider() -> CryptoProvider {
+    aws_lc_rs::default_provider()
 }
 
 /// reqwest is built without a crypto provider; aws-lc-rs is installed as the

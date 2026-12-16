@@ -16,6 +16,7 @@ use server_box_monitor::api::auth::generate_token;
 use server_box_monitor::agent_mode::config;
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const PLAIN: &str = "line one\nline two\nline three";
 const SECRET: &str = "test-secret-that-is-long-enough-32ch";
@@ -29,7 +30,7 @@ async fn server_on(db: sqlx::SqlitePool) -> TestServer {
 }
 
 async fn server_and_state(db: sqlx::SqlitePool) -> (TestServer, Arc<AppState>) {
-    server_box_monitor::utils::http::install_crypto();
+    install_crypto();
     let config = Config { jwt_secret: Some(SECRET.to_string()), ..Default::default() };
     common::add_owner(&db).await;
     let state: Arc<AppState> = AppState::new(Arc::new(config), db);

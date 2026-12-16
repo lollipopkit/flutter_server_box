@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use aws_lc_rs::digest::{SHA256, digest};
 use fl_lkc::{Client, DeviceAuthorization, DevicePoll, Failure, Tokens, User, now_ms, push};
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -567,7 +568,7 @@ fn thread_of(thread: &str) -> String {
     if fits {
         return thread.to_string();
     }
-    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, thread.as_bytes());
+    let digest = digest(&SHA256, thread.as_bytes());
     let hex: String = digest.as_ref()[..16].iter().map(|b| format!("{b:02x}")).collect();
     format!("h:{hex}")
 }
