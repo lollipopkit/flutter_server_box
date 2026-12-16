@@ -86,11 +86,9 @@ Future<TerminalSession?> showSnippetRun(
     actions: [
       ListenBuilder(
         listenable: running,
-        builder: () => TextButton(
-          onPressed: running.value
-              ? () => context.popSheet(true)
-              : null,
-          child: Text(l10n.continueInTerminal),
+        builder: () => Btn.text(
+          onTap: running.value ? () => context.popSheet(true) : null,
+          text: l10n.continueInTerminal,
         ),
       ),
       Btn.ok(onTap: () => context.popSheet(false)),
@@ -197,9 +195,9 @@ class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
         actions: [
           ListenBuilder(
             listenable: _running,
-            builder: () => TextButton(
-              onPressed: _running.value ? _continueInTerminal : null,
-              child: Text(l10n.continueInTerminal),
+            builder: () => Btn.text(
+              onTap: _running.value ? _continueInTerminal : null,
+              text: l10n.continueInTerminal,
             ),
           ),
         ],

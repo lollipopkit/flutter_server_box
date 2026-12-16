@@ -644,9 +644,9 @@ class _LargeFileViewerPageState extends ConsumerState<LargeFileViewerPage> {
                     text: libL10n.previous,
                     onTap: canPrev ? _prevChunk : null,
                   ),
-                  TextButton(
-                    onPressed: _promptJump,
-                    child: Text('$pct% · 0x${st.offset.toRadixString(16)}'),
+                  Btn.text(
+                    onTap: _promptJump,
+                    text: '$pct% · 0x${st.offset.toRadixString(16)}',
                   ),
                   Btn.icon(
                     icon: const Icon(Icons.chevron_right, size: 20),

@@ -54,7 +54,7 @@ final class BmcPowerActions extends ConsumerWidget {
         runSpacing: 7,
         children: [
           for (final intent in available)
-            OutlinedButton(
+            FilledButton.tonal(
               onPressed: busy
                   ? null
                   : () => runPower(context, ref, target, intent),
@@ -178,19 +178,19 @@ final class BmcManageActions extends ConsumerWidget {
         runSpacing: 7,
         children: [
           if (hasLogs)
-            OutlinedButton.icon(
+            FilledButton.tonalIcon(
               onPressed: () => BmcLogsPage.route.go(context, args),
               icon: const Icon(Icons.receipt_long, size: 17),
               label: Text(libL10n.logs),
             ),
           if (system.storage != null || system.simpleStorage != null)
-            OutlinedButton.icon(
+            FilledButton.tonalIcon(
               onPressed: () => BmcDrivesPage.route.go(context, args),
               icon: const Icon(Icons.storage, size: 17),
               label: Text(l10n.bmcDrives),
             ),
           if (boot != null && boot.settableTargets.isNotEmpty)
-            OutlinedButton.icon(
+            FilledButton.tonalIcon(
               onPressed: busy
                   ? null
                   : () => openBootSheet(context, ref, target, boot),
@@ -198,7 +198,7 @@ final class BmcManageActions extends ConsumerWidget {
               label: Text(l10n.bmcBoot),
             ),
           if (hasMedia)
-            OutlinedButton.icon(
+            FilledButton.tonalIcon(
               onPressed: busy ? null : () => openMediaSheet(context, ref, target),
               icon: const Icon(Icons.album, size: 17),
               label: Text(l10n.bmcVirtualMedia),
@@ -305,15 +305,15 @@ final class BmcManageActions extends ConsumerWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: slot.inserted
-                    ? TextButton(
-                        onPressed: () =>
+                    ? Btn.text(
+                        onTap: () =>
                             _eject(ctx, sheetRef, target.id, slot, expectedGen),
-                        child: Text(l10n.bmcEjectMedia),
+                        text: l10n.bmcEjectMedia,
                       )
-                    : TextButton(
-                        onPressed: () =>
+                    : Btn.text(
+                        onTap: () =>
                             _insert(ctx, sheetRef, target.id, slot, expectedGen),
-                        child: Text(l10n.bmcInsertMedia),
+                        text: l10n.bmcInsertMedia,
                       ),
               ),
           ],

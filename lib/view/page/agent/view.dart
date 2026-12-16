@@ -71,7 +71,7 @@ Widget agentHeaderButton({
   final drawn = badge == null
       ? glyph
       : Badge.count(count: badge, child: glyph);
-  return IconButton(tooltip: tooltip, onPressed: onTap, icon: drawn);
+  return Btn.icon(text: tooltip, onTap: onTap, icon: drawn);
 }
 
 /// How many hosts the Agent has open that are not configured servers.
@@ -116,9 +116,9 @@ void _showAdHocSessions(BuildContext context) {
                   session.id,
                   style: const TextStyle(fontFamily: 'monospace'),
                 ),
-                trailing: IconButton(
-                  tooltip: libL10n.close,
-                  onPressed: () => ref
+                trailing: Btn.icon(
+                  text: libL10n.close,
+                  onTap: () => ref
                       .read(adHocSshSessionsProvider.notifier)
                       .close(session.id),
                   icon: const Icon(Icons.link_off),

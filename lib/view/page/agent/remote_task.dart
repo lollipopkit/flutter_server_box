@@ -596,7 +596,10 @@ class _PendingCardState extends ConsumerState<_PendingCard> {
     final p = widget.pending;
     final scheme = Theme.of(context).colorScheme;
     final mono = TextStyle(fontFamily: 'monospace', fontSize: 13, color: scheme.onSurface);
-    final cancel = TextButton(onPressed: st.busy ? null : () => _go(const MonitorAgentCancelAnswer()), child: Text(libL10n.cancel));
+    final cancel = Btn.text(
+      onTap: st.busy ? null : () => _go(const MonitorAgentCancelAnswer()),
+      text: libL10n.cancel,
+    );
     final children = <Widget>[
       Text(p.title, style: const TextStyle(fontWeight: FontWeight.w600)),
       if (p.summary case final s? when s.isNotEmpty) Text(s),
@@ -615,7 +618,7 @@ class _PendingCardState extends ConsumerState<_PendingCard> {
             children: [
               FilledButton(onPressed: st.busy ? null : () => _go(const MonitorAgentRunAnswer()), child: Text(libL10n.run)),
               if (p.allowRule != null)
-                OutlinedButton(
+                FilledButton.tonal(
                   onPressed: st.busy ? null : () => _go(const MonitorAgentAlwaysAnswer()),
                   child: Text(context.l10n.agentRemoteAlways(p.allowRule!)),
                 ),
@@ -628,13 +631,16 @@ class _PendingCardState extends ConsumerState<_PendingCard> {
         children.addAll([
           if (p.command case final c?) SelectableText(c, style: mono),
           for (final (i, a) in p.alternatives.indexed)
-            OutlinedButton(
+            FilledButton.tonal(
               onPressed: st.busy ? null : () => _go(MonitorAgentAlternativeAnswer(i)),
-              child: Text(a, style: mono),
+              child: Text(
+                a,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+              ),
             ),
-          TextField(
+          Input(
             controller: _typed,
-            decoration: InputDecoration(labelText: context.l10n.agentRemoteTypeToRun(confirm), isDense: true),
+            label: context.l10n.agentRemoteTypeToRun(confirm),
             onChanged: notifier.setTyped,
           ),
           Wrap(
@@ -654,16 +660,13 @@ class _PendingCardState extends ConsumerState<_PendingCard> {
       case MonitorAgentAsk.sudo:
         children.addAll([
           if (p.command case final c?) SelectableText(c, style: mono),
-          TextField(
+          Input(
             controller: _typed,
             obscureText: true,
-            enableSuggestions: false,
-            autocorrect: false,
-            decoration: InputDecoration(
-              labelText: context.l10n.agentRemoteSudoFor(p.user ?? 'root'),
-              errorText: p.error == 'wrongPassword' ? context.l10n.agentRemoteSudoWrong : null,
-              isDense: true,
-            ),
+            suggestion: false,
+            autoCorrect: false,
+            label: context.l10n.agentRemoteSudoFor(p.user ?? 'root'),
+            errorText: p.error == 'wrongPassword' ? context.l10n.agentRemoteSudoWrong : null,
             onSubmitted: (v) => v.isEmpty ? null : _go(MonitorAgentPasswordAnswer(v, remember: st.remember)),
           ),
           CheckboxListTile(
@@ -688,7 +691,7 @@ class _PendingCardState extends ConsumerState<_PendingCard> {
       case MonitorAgentAsk.clarify:
         children.addAll([
           for (final (i, o) in p.options.indexed)
-            OutlinedButton(
+            FilledButton.tonal(
               onPressed: st.busy ? null : () => _go(MonitorAgentPickAnswer(i)),
               child: Text(o.hint == null ? o.label : '${o.label} — ${o.hint}'),
             ),

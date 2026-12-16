@@ -902,10 +902,13 @@ class SSHPageState extends ConsumerState<SSHPage>
             const SizedBox(height: 13),
             Text(l10n.termInFloatWindow, style: UIs.textGrey),
             const SizedBox(height: 7),
-            TextButton.icon(
-              onPressed: _terminalShell.hide,
-              icon: const Icon(Icons.open_in_full, size: 18),
-              label: Text(l10n.floatReturnToTab),
+            Btn.row(
+              mainAxisSize: MainAxisSize.min,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              onTap: _terminalShell.hide,
+              icon: Icon(Icons.open_in_full, size: 18, color: scheme.primary),
+              text: l10n.floatReturnToTab,
+              textStyle: TextStyle(color: scheme.primary),
             ),
           ],
         ),
@@ -1285,23 +1288,23 @@ class SSHPageState extends ConsumerState<SSHPage>
       // folding secondary actions into the overflow menu so narrow headers
       // keep enough room for the two-line title and OSC 7501 status row.
       if (widget.args.canReconnect)
-        IconButton(
-          onPressed: reconnect,
-          tooltip: l10n.reconnect,
+        Btn.icon(
+          onTap: reconnect,
+          text: l10n.reconnect,
           icon: const Icon(Icons.refresh),
         ),
       // The agent's tools all name a server, so on this device the button
       // would look tappable and do nothing.
       if (widget.args.spi != null)
-        IconButton(
-          onPressed: openAgent,
-          tooltip: l10n.askAi,
+        Btn.icon(
+          onTap: openAgent,
+          text: l10n.askAi,
           icon: const Icon(Icons.auto_awesome),
         ),
       if (reader)
-        IconButton(
-          onPressed: openTextView,
-          tooltip: l10n.termTextView,
+        Btn.icon(
+          onTap: openTextView,
+          text: l10n.termTextView,
           icon: const Icon(Icons.article_outlined),
         ),
       ContextMenuButton(

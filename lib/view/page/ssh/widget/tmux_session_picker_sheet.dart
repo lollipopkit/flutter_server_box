@@ -229,17 +229,13 @@ final class _TmuxNewSessionRow extends StatelessWidget {
         ),
       ),
       actionsBuilder: (dialogContext) => [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(),
-          child: Text(libL10n.cancel),
-        ),
+        Btn.cancel(onTap: () => Navigator.of(dialogContext).pop()),
         ValueListenableBuilder<String>(
           valueListenable: name,
-          builder: (context, value, _) => TextButton(
-            onPressed: isValid(value)
+          builder: (context, value, _) => Btn.ok(
+            onTap: isValid(value)
                 ? () => Navigator.of(dialogContext).pop(value.trim())
                 : null,
-            child: Text(libL10n.ok),
           ),
         ),
       ],

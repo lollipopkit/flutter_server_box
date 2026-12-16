@@ -199,10 +199,15 @@ extension on _MonitorApiTokensPageState {
       appBar: CustomAppBar(
         title: Text(l10n.monitorMcpAccess),
         actions: [
-          IconButton(
-            tooltip: l10n.monitorMcpNewToken,
-            icon: const Icon(Icons.add),
-            onPressed: (tokens != null && s.error == null) ? _create : null,
+          Btn.icon(
+            text: l10n.monitorMcpNewToken,
+            icon: Icon(
+              Icons.add,
+              color: (tokens != null && s.error == null)
+                  ? null
+                  : Theme.of(context).disabledColor,
+            ),
+            onTap: (tokens != null && s.error == null) ? _create : null,
           ),
         ],
       ),
@@ -213,7 +218,13 @@ extension on _MonitorApiTokensPageState {
               onRetry: notifier.load,
             )
           : tokens == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: SizedLoading(
+                36,
+                padding: 0,
+                builder: SizedLoading.circularBuilder,
+              ),
+            )
           : ListView(
               padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
               children: [

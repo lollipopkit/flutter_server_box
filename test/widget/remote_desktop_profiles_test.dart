@@ -210,7 +210,7 @@ void main() {
       );
       expect(find.byKey(ValueKey('server:$sid')), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(TextButton, libL10n.edit));
+      await tester.tap(find.widgetWithText(Btn, libL10n.edit));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -288,7 +288,7 @@ void main() {
     );
     await tester.tap(find.text('web'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, libL10n.edit));
+    await tester.tap(find.widgetWithText(Btn, libL10n.edit));
     await tester.pumpAndSettle();
 
     final container = ProviderScope.containerOf(
@@ -466,11 +466,11 @@ void main() {
       ),
     );
 
-    expect(find.widgetWithText(TextButton, en.connect), findsOneWidget);
-    expect(find.widgetWithText(TextButton, libL10n.edit), findsOneWidget);
+    expect(find.widgetWithText(Btn, en.connect), findsOneWidget);
+    expect(find.widgetWithText(Btn, libL10n.edit), findsOneWidget);
     expect(tester.getSize(find.byType(CardTile)).width, lessThanOrEqualTo(620));
 
-    await tester.tap(find.widgetWithText(TextButton, en.connect));
+    await tester.tap(find.widgetWithText(Btn, en.connect));
     await tester.pumpAndSettle();
     expect(find.text('RDP ${libL10n.pwd}'), findsOneWidget);
     expect(find.byType(RemoteDesktopProfileEditPage), findsNothing);
@@ -482,7 +482,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
       await pumpPage(tester, width: 1200);
-      await tester.tap(find.widgetWithText(TextButton, libL10n.edit));
+      await tester.tap(find.widgetWithText(Btn, libL10n.edit));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
 
@@ -503,7 +503,7 @@ void main() {
     tester,
   ) async {
     await pumpPage(tester, width: 1200);
-    await tester.tap(find.widgetWithText(TextButton, libL10n.edit));
+    await tester.tap(find.widgetWithText(Btn, libL10n.edit));
     await tester.pumpAndSettle();
 
     final port = find.byWidgetPredicate(
@@ -534,7 +534,7 @@ void main() {
 
   testWidgets('the form is not a dialog', (tester) async {
     await pumpPage(tester, width: 500);
-    await tester.tap(find.widgetWithText(TextButton, libL10n.edit));
+    await tester.tap(find.widgetWithText(Btn, libL10n.edit));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
@@ -570,7 +570,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.widgetWithText(CardTile, 'Screen'),
-        matching: find.widgetWithText(TextButton, libL10n.edit),
+        matching: find.widgetWithText(Btn, libL10n.edit),
       ),
     );
     await tester.pump();
@@ -621,7 +621,7 @@ void main() {
 
     await tester.tap(find.text('web'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, libL10n.edit));
+    await tester.tap(find.widgetWithText(Btn, libL10n.edit));
     await tester.pumpAndSettle();
     final hostInput = find.byWidgetPredicate(
       (widget) => widget is Input && widget.label == libL10n.host,

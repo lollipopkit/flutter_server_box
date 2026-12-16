@@ -323,11 +323,10 @@ class MonitorRowAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      icon: Icon(icon, size: 19),
-      tooltip: tooltip,
-      color: Theme.of(context).colorScheme.error,
-      onPressed: onPressed,
+    return Btn.icon(
+      icon: Icon(icon, size: 19, color: Theme.of(context).colorScheme.error),
+      text: tooltip,
+      onTap: onPressed,
     );
   }
 }

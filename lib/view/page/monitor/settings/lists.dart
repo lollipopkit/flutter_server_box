@@ -222,10 +222,10 @@ final class _MonitorRulesPageState extends ConsumerState<MonitorRulesPage> {
               leading: MonitorUi.index(idx),
               title: Text(rule.name.isEmpty ? libL10n.empty : rule.name),
               subtitle: Text(_summary(rule), style: UIs.textGrey),
-              trailing: IconButton(
-                tooltip: libL10n.delete,
+              trailing: Btn.icon(
+                text: libL10n.delete,
                 icon: const Icon(Icons.delete, size: 19),
-                onPressed: () => _emit(notifier.removeAt(idx)),
+                onTap: () => _emit(notifier.removeAt(idx)),
               ),
               onTap: () => _editRule(idx),
             ).cardx,
@@ -417,10 +417,10 @@ final class _MonitorPushListPageState
               leading: MonitorUi.index(idx),
               title: Text(entry.name.isEmpty ? libL10n.empty : entry.name),
               subtitle: Text(entry.pushType, style: UIs.textGrey),
-              trailing: IconButton(
-                tooltip: libL10n.delete,
+              trailing: Btn.icon(
+                text: libL10n.delete,
                 icon: const Icon(Icons.delete, size: 19),
-                onPressed: () => _removePush(idx),
+                onTap: () => _removePush(idx),
               ),
               onTap: () => _editPush(idx),
             ).cardx,
@@ -525,10 +525,10 @@ final class _MonitorCorsPageState extends ConsumerState<MonitorCorsPage> {
             ListTile(
               leading: MonitorUi.index(idx),
               title: Text(origin),
-              trailing: IconButton(
-                tooltip: libL10n.delete,
+              trailing: Btn.icon(
+                text: libL10n.delete,
                 icon: const Icon(Icons.delete, size: 19),
-                onPressed: () => _emit(notifier.removeAt(idx)),
+                onTap: () => _emit(notifier.removeAt(idx)),
               ),
             ).cardx,
           MonitorUi.addBtn(_addOrigin),

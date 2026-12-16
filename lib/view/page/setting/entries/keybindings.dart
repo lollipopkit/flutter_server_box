@@ -483,25 +483,19 @@ class _RecorderState extends ConsumerState<_Recorder> {
           UIs.height13,
           Row(
             children: [
-              TextButton(
-                onPressed: () {
+              Btn.text(
+                onTap: () {
                   ref
                       .read(keybindingsProvider.notifier)
                       .unbind(widget.command);
                   context.popSheet();
                 },
-                style: TextButton.styleFrom(foregroundColor: scheme.error),
-                child: Text(l10n.kbRemove),
+                textStyle: TextStyle(color: scheme.error),
+                text: l10n.kbRemove,
               ),
               const Spacer(),
-              TextButton(
-                onPressed: context.popSheet,
-                child: Text(libL10n.cancel),
-              ),
-              TextButton(
-                onPressed: chord == null ? null : _confirm,
-                child: Text(libL10n.ok),
-              ),
+              Btn.cancel(onTap: context.popSheet),
+              Btn.ok(onTap: chord == null ? null : _confirm),
             ],
           ),
         ],

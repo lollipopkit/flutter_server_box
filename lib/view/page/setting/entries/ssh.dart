@@ -199,22 +199,20 @@ extension SshSettingEntries on AppSettingsHost {
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: () async => await _pickFontFile(),
-                child: Text(libL10n.file),
+              Btn.text(
+                onTap: () async => await _pickFontFile(),
+                text: libL10n.file,
               ),
               if (currentPath.isNotEmpty)
-                TextButton(
-                  onPressed: () async {
+                Btn.text(
+                  onTap: () async {
                     await _clearCachedFont();
                     setting.fontPath.delete();
                     await TerminalFont.load('');
                     _refreshApp(closeDialog: true);
                   },
-                  child: Text(
-                    libL10n.clear,
-                    style: TextStyle(color: scheme.error),
-                  ),
+                  text: libL10n.clear,
+                  textStyle: TextStyle(color: scheme.error),
                 ),
             ],
           );
@@ -503,22 +501,20 @@ extension SshSettingEntries on AppSettingsHost {
                   )
                 : null,
             actions: [
-              TextButton(
-                onPressed: () async => await _pickBgImage(),
-                child: Text(libL10n.file),
+              Btn.text(
+                onTap: () async => await _pickBgImage(),
+                text: libL10n.file,
               ),
               if (currentPath.isNotEmpty)
-                TextButton(
-                  onPressed: () async {
+                Btn.text(
+                  onTap: () async {
                     final old = setting.sshBgImage.fetch();
                     setting.sshBgImage.delete();
                     await _deleteBgImage(old);
                     _refreshApp(closeDialog: true);
                   },
-                  child: Text(
-                    libL10n.clear,
-                    style: TextStyle(color: scheme.error),
-                  ),
+                  text: libL10n.clear,
+                  textStyle: TextStyle(color: scheme.error),
                 ),
             ],
           );
@@ -682,10 +678,10 @@ extension SshSettingEntries on AppSettingsHost {
                   contentPadding: EdgeInsets.zero,
                   title: Text(_hostCertAuthorityLabel(ca)),
                   subtitle: Text(ca.hosts, style: UIs.textGrey),
-                  trailing: IconButton(
-                    tooltip: libL10n.delete,
+                  trailing: Btn.icon(
+                    text: libL10n.delete,
                     icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _removeHostCertAuthority(index, ca),
+                    onTap: () => _removeHostCertAuthority(index, ca),
                   ),
                 ),
             ],

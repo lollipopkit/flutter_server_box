@@ -728,11 +728,10 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
               title: tab.name,
               subtitle: sub,
               selected: selected,
-              action: IconButton(
+              action: Btn.icon(
                 icon: const Icon(Icons.close, size: 18),
-                tooltip: libL10n.close,
-                onPressed: () =>
-                    Navigator.of(ctx).pop((id: tab.id, close: true)),
+                text: libL10n.close,
+                onTap: () => Navigator.of(ctx).pop((id: tab.id, close: true)),
               ),
               onTap: () => Navigator.of(ctx).pop((id: tab.id, close: false)),
             );

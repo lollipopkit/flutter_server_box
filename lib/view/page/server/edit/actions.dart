@@ -1203,18 +1203,18 @@ extension _Actions on _ServerEditPageState {
       ),
       actions: [
         if (_hasStoredSudoPassword.value == true)
-          TextButton(
-            onPressed: () async {
+          Btn.text(
+            text: libL10n.clear,
+            onTap: () async {
               _setPendingSudoPassword(null);
               if (!mounted) return;
               context.popSheet();
             },
-            child: Text(libL10n.clear),
           ),
-        TextButton(onPressed: context.popSheet, child: Text(libL10n.cancel)),
-        TextButton(
-          onPressed: () async => await _saveSudoPassword(controller.text),
-          child: Text(libL10n.save),
+        Btn.cancel(onTap: context.popSheet),
+        Btn.text(
+          text: libL10n.save,
+          onTap: () async => await _saveSudoPassword(controller.text),
         ),
       ],
     );
@@ -2105,11 +2105,10 @@ extension _Utils on _ServerEditPageState {
                     : const Icon(Icons.key),
                 title: pki.name,
                 selected: selected,
-                action: IconButton(
-                  tooltip: libL10n.edit,
+                action: Btn.icon(
+                  text: libL10n.edit,
                   icon: const Icon(Icons.edit_outlined, size: 18),
-                  onPressed: () =>
-                      Navigator.of(ctx).pop(_KeyPickEdit(pki)),
+                  onTap: () => Navigator.of(ctx).pop(_KeyPickEdit(pki)),
                 ),
                 onTap: () {
                   final next = List<String>.from(keyIds.value);
@@ -2135,15 +2134,12 @@ extension _Utils on _ServerEditPageState {
         keyIds.listenVal(
           (ids) => ids.isEmpty
               ? UIs.placeholder
-              : TextButton(
-                  onPressed: () => keyIds.value = const [],
-                  child: Text(libL10n.clear),
+              : Btn.text(
+                  onTap: () => keyIds.value = const [],
+                  text: libL10n.clear,
                 ),
         ),
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: Text(libL10n.ok),
-        ),
+        Btn.ok(onTap: () => Navigator.of(ctx).pop()),
       ],
     );
     if (picked == null || !mounted) return;

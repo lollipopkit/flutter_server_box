@@ -46,17 +46,11 @@ class MoshStatusBanner extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  iconSize: 16,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 28,
-                    minHeight: 28,
-                  ),
-                  tooltip: libL10n.retry,
-                  icon: const Icon(Icons.refresh),
-                  onPressed: onRebind,
+                Btn.icon(
+                  padding: const EdgeInsets.all(6),
+                  text: libL10n.retry,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  onTap: onRebind,
                 ),
               ],
             ),

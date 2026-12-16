@@ -253,9 +253,10 @@ final class _ScheduledTasksPageState extends ConsumerState<ScheduledTasksPage> {
           if (ui.busy)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 11),
-              child: SizedBox.square(
-                dimension: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
+              child: SizedLoading(
+                16,
+                padding: 0,
+                builder: SizedLoading.circularBuilder,
               ),
             )
           else
@@ -1322,10 +1323,7 @@ final class _TaskEditorState extends ConsumerState<_TaskEditor> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(libL10n.cancel),
-            ),
+            Btn.cancel(onTap: () => Navigator.of(context).pop()),
             const SizedBox(width: 7),
             FilledButton(
               onPressed: _submit,

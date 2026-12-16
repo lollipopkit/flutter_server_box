@@ -15,6 +15,7 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -146,7 +147,9 @@ void main() {
   testWidgets('bulkImportServers imports servers with PVE config and resolves duplicate ids', (
     tester,
   ) async {
-    final (ctx, _) = await pumpHost(tester);
+    final (ctx, ref) = await pumpHost(tester);
+    // Warm routeNodesProvider before import to verify bulkImportServers reloads it.
+    expect(ref.read(routeNodesProvider), isEmpty);
     const base = LegacySpiData(
       base: Spi(id: 'dup-id', name: 'srv-a'),
       ssh: SshCredential(ip: '10.0.0.1'),
@@ -182,6 +185,8 @@ void main() {
     expect(stored.map((e) => e.id), contains('dup-id'));
     expect(stored.map((e) => e.name), containsAll(['srv-a', 'srv-b']));
     expect(Stores.pve.fetch('dup-id'), isNotNull);
+    expect(ref.read(routeNodesProvider).length, 2);
+    expect(ref.read(routeCredentialsProvider).length, 2);
   });
 
   test(

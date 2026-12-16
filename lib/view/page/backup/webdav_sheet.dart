@@ -305,21 +305,18 @@ final class _WebdavSettingSheetState
         title: const Text('WebDAV'),
         actions: [
           if (_hasSaved)
-            TextButton(
-              onPressed: busy ? null : _remove,
-              child: Text(
-                libL10n.delete,
-                style: TextStyle(color: busy ? null : scheme.error),
-              ),
+            Btn.text(
+              onTap: busy ? null : _remove,
+              text: libL10n.delete,
+              textStyle: busy ? null : TextStyle(color: scheme.error),
             ),
-          TextButton(
-            onPressed: committing
+          Btn.cancel(
+            onTap: committing
                 ? null
                 : () {
                     _activeCancel?.cancel();
                     context.popSheet();
                   },
-            child: Text(libL10n.cancel),
           ),
           FilledButton.tonal(
             onPressed: busy ? null : _submit,

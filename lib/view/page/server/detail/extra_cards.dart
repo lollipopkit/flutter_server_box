@@ -108,7 +108,7 @@ extension on _ServerDetailPageState {
       title: title,
       child: child,
       actions: [
-        TextButton(onPressed: () => context.popSheet(), child: Text(libL10n.close)),
+        Btn.text(onTap: () => context.popSheet(), text: libL10n.close),
       ],
     );
   }

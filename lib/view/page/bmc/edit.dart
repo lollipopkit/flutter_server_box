@@ -332,9 +332,10 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
                           ? () => _testConnection(currentCred)
                           : null,
                       icon: s.testing
-                          ? const SizedBox.square(
-                              dimension: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                          ? const SizedLoading(
+                              14,
+                              padding: 0,
+                              builder: SizedLoading.circularBuilder,
                             )
                           : const Icon(Icons.bolt, size: 17),
                       label: Text(l10n.uptimerTest),
@@ -511,9 +512,10 @@ final class _BmcTargetEditPageState extends ConsumerState<BmcTargetEditPage> {
               ),
               title: Text(cred.name),
               subtitle: Text(cred.user, style: UIs.text12Grey),
-              trailing: IconButton(
+              trailing: Btn.icon(
+                text: libL10n.edit,
                 icon: const Icon(Icons.edit_outlined, size: 18),
-                onPressed: () async {
+                onTap: () async {
                   ctx.popSheet();
                   await BmcCredentialEditPage.route.go(
                     context,

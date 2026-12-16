@@ -75,11 +75,14 @@ extension _Actions on _SshDiscoveryViewState {
     var added = 0;
     try {
       if (_ui.selfSelected) {
-        final hasLocal = ref
-            .read(serversProvider)
-            .servers
-            .values
-            .any(SpiRouteQuery.isLocalServer);
+        final currentServers = ref.read(serversProvider).servers.values;
+        final nodesById = SpiRouteQuery.nodesByIdFor(
+          currentServers,
+          ref.read(routeNodesProvider),
+        );
+        final hasLocal = currentServers.any(
+          (s) => SpiRouteQuery.isLocalServer(s, nodesById: nodesById),
+        );
         var selfWasAdded = false;
         if (!hasLocal && await _addThisDevice(notifier)) {
           selfWasAdded = true;

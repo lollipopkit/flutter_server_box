@@ -156,7 +156,7 @@ final class BmcManageCard extends ConsumerWidget {
                     ),
                   ),
                 ),
-                Switch(value: lit, onChanged: busy ? null : toggleLocator),
+                SwitchX(value: lit, onChanged: busy ? null : toggleLocator),
               ],
             ),
           ),
@@ -399,16 +399,22 @@ final class BmcPowerBar extends ConsumerWidget {
     final hasOn = available.contains(PowerIntent.on_);
     final hasShutdown = available.contains(PowerIntent.gracefulShutdown);
     final hasRestart = available.contains(PowerIntent.restart);
-    const spinner = SizedBox.square(
-      dimension: 15,
-      child: CircularProgressIndicator(strokeWidth: 2),
+    final scheme = Theme.of(context).colorScheme;
+    const spinner = SizedLoading(
+      15,
+      padding: 0,
+      builder: SizedLoading.circularBuilder,
     );
-    Widget moreButton() => IconButton(
-      tooltip: libL10n.more,
-      onPressed: busy
+    Widget moreButton() => Btn.icon(
+      text: libL10n.more,
+      onTap: busy
           ? null
           : () => unawaited(BmcPowerActions.showAllSheet(context, ref, target)),
-      icon: const Icon(Icons.more_horiz, size: 19),
+      icon: Icon(
+        Icons.more_horiz,
+        size: 19,
+        color: busy ? Theme.of(context).disabledColor : null,
+      ),
     );
 
     final buttons = <Widget>[];
@@ -441,8 +447,10 @@ final class BmcPowerBar extends ConsumerWidget {
       }
       if (hasRestart) {
         buttons.add(
-          TextButton.icon(
-            onPressed: busy
+          Btn.row(
+            mainAxisSize: MainAxisSize.min,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            onTap: busy
                 ? null
                 : () => unawaited(
                     BmcPowerActions.runPower(
@@ -452,15 +460,18 @@ final class BmcPowerBar extends ConsumerWidget {
                       PowerIntent.restart,
                     ),
                   ),
-            icon: const Icon(Icons.restart_alt, size: 17),
-            label: Text(bmcIntentText(PowerIntent.restart)),
+            icon: Icon(Icons.restart_alt, size: 17, color: scheme.primary),
+            text: bmcIntentText(PowerIntent.restart),
+            textStyle: TextStyle(color: scheme.primary),
           ),
         );
       }
       if (hasShutdown) {
         buttons.add(
-          TextButton.icon(
-            onPressed: busy
+          Btn.row(
+            mainAxisSize: MainAxisSize.min,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            onTap: busy
                 ? null
                 : () => unawaited(
                     BmcPowerActions.runPower(
@@ -470,8 +481,13 @@ final class BmcPowerBar extends ConsumerWidget {
                       PowerIntent.gracefulShutdown,
                     ),
                   ),
-            icon: const Icon(Icons.power_off_outlined, size: 17),
-            label: Text(bmcIntentText(PowerIntent.gracefulShutdown)),
+            icon: Icon(
+              Icons.power_off_outlined,
+              size: 17,
+              color: scheme.primary,
+            ),
+            text: bmcIntentText(PowerIntent.gracefulShutdown),
+            textStyle: TextStyle(color: scheme.primary),
           ),
         );
       }

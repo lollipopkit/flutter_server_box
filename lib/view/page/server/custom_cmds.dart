@@ -168,9 +168,10 @@ final class CustomCmdsPage extends ConsumerWidget {
               if (s.saving)
                 const Padding(
                   padding: EdgeInsets.all(13),
-                  child: SizedBox.square(
-                    dimension: 17,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                  child: SizedLoading(
+                    17,
+                    padding: 0,
+                    builder: SizedLoading.circularBuilder,
                   ),
                 )
               else
@@ -240,10 +241,10 @@ extension on CustomCmdsPage {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              tooltip: libL10n.delete,
+            Btn.icon(
+              text: libL10n.delete,
               icon: const Icon(Icons.delete, size: 19),
-              onPressed: () => _onDelete(context, ref, idx),
+              onTap: () => _onDelete(context, ref, idx),
             ),
             ReorderableDragStartListener(
               index: idx,

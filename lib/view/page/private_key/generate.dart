@@ -202,10 +202,10 @@ class _PrivateKeyGeneratePageState
           leading: const Icon(Icons.public),
           title: Text(l10n.sshKeyPublicKey),
           subtitle: Text(l10n.sshKeyPublicKeyTip, style: UIs.textGrey),
-          trailing: IconButton(
-            tooltip: libL10n.copy,
+          trailing: Btn.icon(
+            text: libL10n.copy,
             icon: const Icon(Icons.copy),
-            onPressed: () async {
+            onTap: () async {
               await Clipboard.setData(ClipboardData(text: publicLine));
               Toast.success(libL10n.success);
             },

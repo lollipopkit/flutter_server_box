@@ -149,13 +149,18 @@ class _SchemaTooNewBody extends ConsumerWidget {
       label: Text(libL10n.backup),
     ),
     UIs.height13,
-    TextButton.icon(
-      onPressed: state.busy ? null : () => _onWipe(context, ref),
-      style: TextButton.styleFrom(
-        foregroundColor: Theme.of(context).colorScheme.error,
+    Btn.row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      onTap: state.busy ? null : () => _onWipe(context, ref),
+      icon: Icon(
+        Icons.delete_outline,
+        size: 18,
+        color: Theme.of(context).colorScheme.error,
       ),
-      icon: const Icon(Icons.delete_outline, size: 18),
-      label: Text(l10n.schemaTooNewWipe),
+      text: l10n.schemaTooNewWipe,
+      textStyle: TextStyle(color: Theme.of(context).colorScheme.error),
     ),
   ];
 

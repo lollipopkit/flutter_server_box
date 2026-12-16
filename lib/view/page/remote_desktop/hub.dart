@@ -502,13 +502,11 @@ class _DesktopCard extends ConsumerWidget {
                     ),
                   ),
                   if (onEdit != null) ...[
-                    IconButton(
+                    Btn.icon(
                       key: ValueKey('rd:hub:edit:${profile.id}'),
-                      tooltip: libL10n.edit,
-                      visualDensity: VisualDensity.compact,
-                      iconSize: 17,
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: onEdit,
+                      text: libL10n.edit,
+                      icon: const Icon(Icons.edit_outlined, size: 17),
+                      onTap: onEdit,
                     ),
                     const SizedBox(width: 2),
                   ],

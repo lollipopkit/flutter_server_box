@@ -536,7 +536,7 @@ class _PrivateKeyListState extends ConsumerState<PrivateKeysListPage>
                         icon: const Icon(Icons.vpn_key_outlined, size: 17),
                         label: Text(l10n.sshKeyGenerate),
                       ),
-                      OutlinedButton.icon(
+                      FilledButton.tonalIcon(
                         onPressed: () => _openImport(wide: wide),
                         icon: const Icon(Icons.file_open_outlined, size: 17),
                         label: Text(libL10n.import),

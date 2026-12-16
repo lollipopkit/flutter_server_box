@@ -187,10 +187,21 @@ class MonitorAuditView extends ConsumerWidget {
           child: Center(
             child: auditState.loading
                 ? UIs.smallLinearLoading
-                : TextButton.icon(
-                    icon: const Icon(Icons.expand_more),
-                    onPressed: () => unawaited(notifier.load()),
-                    label: Text(l10n.monitorLoadMore),
+                : Btn.row(
+                    mainAxisSize: MainAxisSize.min,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    icon: Icon(
+                      Icons.expand_more,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    onTap: () => unawaited(notifier.load()),
+                    text: l10n.monitorLoadMore,
+                    textStyle: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   ),
           ),
         ),

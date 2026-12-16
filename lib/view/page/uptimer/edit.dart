@@ -536,10 +536,15 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
         ),
         actions: [
           if (_isEditing)
-            IconButton(
-              tooltip: libL10n.delete,
-              onPressed: (s.saving || s.loadingConfig) ? null : _onDelete,
-              icon: const Icon(Icons.delete),
+            Btn.icon(
+              text: libL10n.delete,
+              onTap: (s.saving || s.loadingConfig) ? null : _onDelete,
+              icon: Icon(
+                Icons.delete,
+                color: (s.saving || s.loadingConfig)
+                    ? Theme.of(context).disabledColor
+                    : null,
+              ),
             ),
           _buildSaveBtn(s, minInterval),
         ],
@@ -897,9 +902,10 @@ final class _UptimerEditPageState extends ConsumerState<UptimerEditPage> {
                   FilledButton.tonalIcon(
                     onPressed: canProbe ? _runProbe : null,
                     icon: s.probing
-                        ? const SizedBox.square(
-                            dimension: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                        ? const SizedLoading(
+                            14,
+                            padding: 0,
+                            builder: SizedLoading.circularBuilder,
                           )
                         : const Icon(Icons.bolt, size: 17),
                     label: Text(l10n.uptimerTest),

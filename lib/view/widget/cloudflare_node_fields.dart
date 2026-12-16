@@ -158,7 +158,11 @@ class _CloudflareNodeFieldsState extends State<CloudflareNodeFields> {
               },
             )
           : signingIn
-          ? const SizedLoading(18, builder: SizedLoading.circularBuilder)
+          ? const SizedLoading(
+              18,
+              padding: 0,
+              builder: SizedLoading.circularBuilder,
+            )
           : Btn.text(
               text: l10n.tailscaleSignIn,
               onTap: () => _signIn(host),

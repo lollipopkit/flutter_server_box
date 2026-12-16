@@ -406,7 +406,7 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
 
   Widget _buildForm() {
     final servers = ref.watch(serversProvider);
-    ref.watch(routeNodesProvider);
+    final routeNodes = ref.watch(routeNodesProvider);
     ref.watch(routeCredentialsProvider);
     ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
     final tagRegistry = ref.watch(tagRegistryProvider(TagScope.server));
@@ -415,8 +415,14 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
       allTags: tagRegistry.allNameSet,
       onEdit: _onEditTags,
     ).cardx;
+    final nodesById = SpiRouteQuery.nodesByIdFor(
+      servers.servers.values,
+      routeNodes,
+    );
     final otherIsLocal = servers.servers.values.any(
-      (e) => SpiRouteQuery.isLocalServer(e) && e.id != _serverId,
+      (e) =>
+          SpiRouteQuery.isLocalServer(e, nodesById: nodesById) &&
+          e.id != _serverId,
     );
 
     final primaryColumn = Column(

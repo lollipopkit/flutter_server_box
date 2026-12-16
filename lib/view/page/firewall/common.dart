@@ -422,7 +422,7 @@ mixin FirewallView<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             ],
           ),
         ),
-        Switch(value: active, onChanged: onToggle),
+        SwitchX(value: active, onChanged: onToggle),
       ],
     ),
   );

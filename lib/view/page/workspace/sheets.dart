@@ -114,10 +114,7 @@ extension _Sheets on _WorkspaceTabState {
       ),
       actions: [
         Btn.cancel(),
-        TextButton(
-          onPressed: () => context.popSheet(ctrl.text.trim()),
-          child: Text(libL10n.ok),
-        ),
+        Btn.ok(onTap: () => context.popSheet(ctrl.text.trim())),
       ],
     );
     if (name != null && name.isNotEmpty) _ws.rename(index, name);

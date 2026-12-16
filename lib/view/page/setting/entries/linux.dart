@@ -94,34 +94,37 @@ extension LinuxSettingEntries on AppSettingsHost {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (Rootfs.isOutdated(profile))
-                  IconButton(
-                    iconSize: _linuxActionIconSize,
-                    icon: const Icon(Icons.update),
-                    tooltip: libL10n.update,
-                    onPressed: () async {
+                  Btn.icon(
+                    icon: const Icon(Icons.update, size: _linuxActionIconSize),
+                    text: libL10n.update,
+                    onTap: () async {
                       await installRootfs(context, into: profile);
                       refresh();
                     },
                   ),
-                IconButton(
-                  iconSize: _linuxActionIconSize,
-                  icon: const Icon(Icons.edit_outlined),
-                  tooltip: libL10n.rename,
-                  onPressed: () async {
+                Btn.icon(
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    size: _linuxActionIconSize,
+                  ),
+                  text: libL10n.rename,
+                  onTap: () async {
                     await _renameProfile(profile);
                     refresh();
                   },
                 ),
-                IconButton(
-                  iconSize: _linuxActionIconSize,
-                  icon: const Icon(Icons.delete_outline),
-                  tooltip: libL10n.delete,
+                Btn.icon(
                   // The one coloured thing on this page, and it means what it
                   // says: this deletes the system and everything installed in
                   // it. The confirmation is the guard; this is the warning
                   // before the tap.
-                  color: Theme.of(context).colorScheme.error,
-                  onPressed: () async {
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: _linuxActionIconSize,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  text: libL10n.delete,
+                  onTap: () async {
                     await removeRootfs(context, profile: profile);
                     refresh();
                   },

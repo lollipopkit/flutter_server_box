@@ -42,7 +42,7 @@ final class UptimerInlineError extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        TextButton(onPressed: onRetry, child: Text(libL10n.retry)),
+        Btn.text(onTap: onRetry, text: libL10n.retry),
       ],
     );
   }
@@ -176,14 +176,15 @@ final class UptimerOutagesCard extends StatelessWidget {
             const SizedBox(height: 10),
             Align(
               alignment: Alignment.center,
-              child: TextButton(
-                onPressed: detail.loadingMoreOutages || detail.isLoading
-                    ? null
-                    : onLoadMore,
-                child: detail.loadingMoreOutages
-                    ? kUptimerCircularLoading
-                    : Text(l10n.uptimerLoadMore),
-              ),
+              child: detail.loadingMoreOutages
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 11),
+                      child: kUptimerCircularLoading,
+                    )
+                  : Btn.text(
+                      onTap: detail.isLoading ? null : onLoadMore,
+                      text: l10n.uptimerLoadMore,
+                    ),
             ),
           ],
         ],

@@ -179,19 +179,19 @@ class _ArchivePreviewViewState extends ConsumerState<ArchivePreviewView> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Row(
               children: [
-                TextButton(
-                  onPressed: () => notifier.setCurrentDir(''),
-                  child: const Text('/'),
+                Btn.text(
+                  onTap: () => notifier.setCurrentDir(''),
+                  text: '/',
                 ),
                 for (var i = 0; i < segments.length; i++) ...[
                   Icon(Icons.chevron_right, size: 16, color: cs.onSurfaceVariant),
-                  TextButton(
-                    onPressed: i == segments.length - 1
+                  Btn.text(
+                    onTap: i == segments.length - 1
                         ? null
                         : () => notifier.setCurrentDir(
                             segments.take(i + 1).join('/'),
                           ),
-                    child: Text(segments[i]),
+                    text: segments[i],
                   ),
                 ],
               ],

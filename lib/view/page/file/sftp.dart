@@ -576,8 +576,9 @@ extension _Actions on _SftpPageState {
       child: Text('${l10n.dl2Local(entry.name)}\n${l10n.keepForeground}'),
       actions: [
         Btn.cancel(),
-        TextButton(
-          onPressed: () async {
+        Btn.text(
+          text: libL10n.download,
+          onTap: () async {
             context.popSheet();
             // The transfer worker creates the destination itself, but it runs
             // in an isolate — and on desktop the first write into
@@ -603,7 +604,6 @@ extension _Actions on _SftpPageState {
                   ),
                 );
           },
-          child: Text(libL10n.download),
         ),
       ],
     );

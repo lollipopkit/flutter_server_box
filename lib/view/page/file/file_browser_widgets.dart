@@ -204,12 +204,11 @@ extension _Widgets on _FileBrowserPageState {
               // there. Tapping the row goes to that directory, which is what
               // is wanted when it is the destination — and is not, when it is
               // one level of a path still being typed.
-              trailing: IconButton(
-                tooltip: libL10n.edit,
+              trailing: Btn.icon(
+                text: libL10n.edit,
                 // Points back at the field, which is where the text goes.
                 icon: const Icon(Icons.north_west, size: 16),
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _fillPath(option),
+                onTap: () => _fillPath(option),
               ),
             );
           },

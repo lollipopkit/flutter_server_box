@@ -309,11 +309,10 @@ class ServerFullScreenAction extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: label,
-    visualDensity: VisualDensity.compact,
+  Widget build(BuildContext context) => Btn.icon(
+    text: label,
     icon: Icon(icon, size: 21),
-    onPressed: onTap,
+    onTap: onTap,
   );
 }
 
