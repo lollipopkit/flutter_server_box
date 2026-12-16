@@ -1,6 +1,6 @@
 ---
 title: 构建指南
-description: 在不同平台构建 Server Box 和 Monitor
+description: 在不同平台构建 ServerBox 和 Monitor
 ---
 
 Flutter App 使用仓库提供的 `fl_build` 工具构建。Monitor 是独立的 Rust 服务，需要单独构建。

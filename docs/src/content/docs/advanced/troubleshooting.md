@@ -30,8 +30,8 @@ Try these steps:
    ClientAliveCountMax 3
    ```
 
-2. On Android, enable **Background running**, allow notifications, and exempt Server Box from battery optimization. MIUI/HyperOS may also require the battery policy **No restrictions**.
-3. iOS may suspend background connections. Return to Server Box and wait for it to reconnect.
+2. On Android, enable **Background running**, allow notifications, and exempt ServerBox from battery optimization. MIUI/HyperOS may also require the battery policy **No restrictions**.
+3. iOS may suspend background connections. Return to ServerBox and wait for it to reconnect.
 
 ## Input issues
 
@@ -48,7 +48,7 @@ Try these steps:
 An invalid value in the JSON settings editor can stop the App from starting.
 
 1. Restore a backup made before the setting was changed.
-2. Android: open **System Settings → Apps → Server Box → Storage** and clear the App data.
+2. Android: open **System Settings → Apps → ServerBox → Storage** and clear the App data.
 3. iOS: delete and reinstall the App, then restore the backup.
 
 Clearing app data or reinstalling removes anything that was not backed up. Use these steps only if you cannot recover another way.
@@ -94,7 +94,7 @@ SELECT name FROM sqlite_master;
 - Check the Monitor password, certificate, and `allowInsecure` setting in the App.
 - iOS decides when to refresh widgets. Wait for its next refresh, or remove and add the widget again.
 - On Android, tap the widget to refresh it. Open its configuration to confirm the selected server and metric.
-- The Watch App must be paired with an iPhone. After changing a server, open Server Box on the iPhone and wait for it to sync.
+- The Watch App must be paired with an iPhone. After changing a server, open ServerBox on the iPhone and wait for it to sync.
 
 ### A widget shows an error or no servers
 

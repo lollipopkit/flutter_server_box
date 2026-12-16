@@ -7,10 +7,29 @@ import { storeData } from './store-data.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
+const localizedHomePaths = new Set(['/zh', '/ja', '/ko', '/kr', '/fr', '/it', '/es'])
+
+function devLocaleFallback() {
+  return {
+    name: 'dev-locale-fallback',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url) {
+          const clean = req.url.split('?')[0].replace(/\/+$/, '')
+          if (localizedHomePaths.has(clean)) {
+            req.url = '/index.html'
+          }
+        }
+        next()
+      })
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   // `virtual:store`: the themes (and plugins) in ../store, for their sections.
-  plugins: [tailwindcss(), svelte(), storeData(path.resolve(__dirname, '../store'))],
+  plugins: [tailwindcss(), svelte(), storeData(path.resolve(__dirname, '../store')), devLocaleFallback()],
   // The site, the theme store at /themes/, and ServerBox Monitor at /monitor/.
   build: {
     rollupOptions: {

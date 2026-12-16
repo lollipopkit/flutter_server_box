@@ -4,25 +4,56 @@ import type { Locales } from '../i18n/i18n-types'
 type LocaleOption = {
   code: Locales
   label: string
+  slug: string
+  hreflang: string
+  ogLocale: string
 }
 
 export const defaultLocale = baseLocale
 
 const allLocales: LocaleOption[] = [
-  { code: 'en', label: 'English' },
-  { code: 'zh-CN', label: '简体中文' },
-  { code: 'fr', label: 'Français' },
-  { code: 'it', label: 'Italiano' },
-  { code: 'kr', label: '한국어' },
-  { code: 'ja', label: '日本語' },
-  { code: 'es', label: 'Español' },
+  { code: 'en', label: 'English', slug: '', hreflang: 'en', ogLocale: 'en_US' },
+  { code: 'zh-CN', label: '简体中文', slug: 'zh', hreflang: 'zh-CN', ogLocale: 'zh_CN' },
+  { code: 'fr', label: 'Français', slug: 'fr', hreflang: 'fr', ogLocale: 'fr_FR' },
+  { code: 'it', label: 'Italiano', slug: 'it', hreflang: 'it', ogLocale: 'it_IT' },
+  { code: 'kr', label: '한국어', slug: 'ko', hreflang: 'ko', ogLocale: 'ko_KR' },
+  { code: 'ja', label: '日本語', slug: 'ja', hreflang: 'ja', ogLocale: 'ja_JP' },
+  { code: 'es', label: 'Español', slug: 'es', hreflang: 'es', ogLocale: 'es_ES' },
 ]
 
 export const locales = allLocales.filter((locale) => generatedLocales.includes(locale.code))
 
+const slugToLocale = new Map<string, Locales>(
+  locales.filter((l) => l.slug).map((l) => [l.slug, l.code]),
+)
+// Legacy alias for Korean.
+slugToLocale.set('kr', 'kr')
+
+export function localeSlug(locale: Locales | undefined): string {
+  return locales.find((l) => l.code === locale)?.slug ?? ''
+}
+
+export function localeHreflang(locale: Locales | undefined): string {
+  return locales.find((l) => l.code === locale)?.hreflang ?? 'en'
+}
+
+export function getLocaleFromPath(pathname?: string): Locales | undefined {
+  const raw = pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '')
+  const seg = raw.replace(/^\/+/, '').split('/')[0]?.toLowerCase()
+  if (!seg) return undefined
+  return slugToLocale.get(seg)
+}
+
+export function homeHref(locale: Locales | undefined, hash = ''): string {
+  const slug = localeSlug(locale)
+  const base = slug ? `/${slug}/` : '/'
+  return hash ? `${base}#${hash.replace(/^#/, '')}` : base
+}
+
 // New key so old auto-written `serverbox.website.locale` entries do not override
 // browser/Cloudflare language detection when the user never manually chose one.
 export const localeStorageKey = 'serverbox.website.user_locale'
+const sessionLocaleKey = 'serverbox.website.session_locale'
 const userCookieKey = 'sb_locale'
 const cfCookieKey = 'sb_cf_locale'
 
@@ -32,11 +63,27 @@ function readCookie(name: string): string | undefined {
   return match ? decodeURIComponent(match[1]) : undefined
 }
 
-function readStoredLocale(): string | undefined {
+export function readStoredLocale(): Locales | undefined {
   try {
-    return localStorage.getItem(localeStorageKey) || readCookie(userCookieKey) || undefined
+    return matchLocaleTag(localStorage.getItem(localeStorageKey) || readCookie(userCookieKey) || undefined)
   } catch {
-    return readCookie(userCookieKey)
+    return matchLocaleTag(readCookie(userCookieKey))
+  }
+}
+
+export function readSessionLocale(): Locales | undefined {
+  try {
+    return matchLocaleTag(sessionStorage.getItem(sessionLocaleKey))
+  } catch {
+    return undefined
+  }
+}
+
+export function rememberSessionLocale(locale: Locales): void {
+  try {
+    sessionStorage.setItem(sessionLocaleKey, locale)
+  } catch {
+    // private mode
   }
 }
 
@@ -94,13 +141,21 @@ function guessLocaleFromTimezone(): Locales | undefined {
 }
 
 export function getInitialLocale(): Locales {
+  if (typeof window === 'undefined') return defaultLocale
+
+  const pathLocale = getLocaleFromPath(window.location.pathname)
+  if (pathLocale) return pathLocale
+
   const params = new URLSearchParams(window.location.search)
   if (params.has('lang')) {
     return normalizeLocale(params.get('lang'))
   }
 
-  const storedLocale = matchLocaleTag(readStoredLocale())
+  const storedLocale = readStoredLocale()
   if (storedLocale) return storedLocale
+
+  const sessionLocale = readSessionLocale()
+  if (sessionLocale) return sessionLocale
 
   // 1. Check Cloudflare edge-detected locale cookie (`Accept-Language` + `CF-IPCountry`).
   const cfLocale = matchLocaleTag(readCookie(cfCookieKey))
@@ -133,10 +188,11 @@ export function getInitialLocale(): Locales {
   return primaryBrowser ?? cfLocale ?? defaultLocale
 }
 
-export function syncLocaleToUrl(locale: Locales, force = false): void {
+export function stripLangQuery(): void {
+  if (typeof window === 'undefined') return
   const url = new URL(window.location.href)
-  if (force || url.searchParams.has('lang')) {
-    url.searchParams.set('lang', normalizeLocale(locale))
+  if (url.searchParams.has('lang')) {
+    url.searchParams.delete('lang')
     window.history.replaceState({}, '', url)
   }
 }

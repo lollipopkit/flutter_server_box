@@ -1,6 +1,6 @@
 English | [简体中文](README_zh.md)
 
-<h2 align="center">Flutter Server Box</h2>
+<h2 align="center">ServerBox</h2>
 
 <div align="center">
   <a href="https://discord.gg/SsVNbRhK7w"><img alt="discord" src="https://img.shields.io/badge/Discord-lpkt-purple?logo=discord&logoColor=white"></a>

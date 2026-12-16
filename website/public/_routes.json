@@ -2,6 +2,8 @@
   "version": 1,
   "include": [
     "/",
+    "/kr",
+    "/kr/",
     "/monitor",
     "/monitor/",
     "/os",

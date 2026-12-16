@@ -1,6 +1,6 @@
 ---
-title: Home Screen Widgets
-description: Add server status widgets to your home screen
+title: Server Monitoring Widgets for iOS, Android and macOS
+description: Add live CPU, memory, disk and network server monitoring widgets to your iOS, Android, or macOS home screen with ServerBox.
 ---
 
 Install the [Monitor](/docs/advanced/monitor-agent/) on the server, then add
@@ -24,7 +24,7 @@ iOS 17 or later is required.
 ### Setup
 
 1. Touch and hold the Home Screen, then tap **+**.
-2. Search for “Server Box”.
+2. Search for “ServerBox”.
 3. Choose the **Small** or **Medium** widget.
 4. After the widget appears, touch and hold it, then tap **Edit Widget**.
 5. Select the server to display.
@@ -47,7 +47,7 @@ on 13 the widgets are not offered.
 ### Setup
 
 1. Right-click the desktop or open Notification Center, then choose **Edit Widgets**.
-2. Search for “Server Box”.
+2. Search for “ServerBox”.
 3. Choose the **Small** or **Medium** widget.
 4. After the widget appears, right-click it and choose **Edit Widget**.
 5. Select the server to display.
@@ -57,9 +57,9 @@ The Lock Screen widgets and Live Activities are iOS only.
 
 ### Notes
 
-- A widget refreshes while Server Box is closed. It reads the Monitor itself, with the token the App stored the last time it ran.
+- A widget refreshes while ServerBox is closed. It reads the Monitor itself, with the token the App stored the last time it ran.
 - It calls only `/api/v1/metrics` and `/api/v1/metrics/history`, so a tunnel or proxy that exposes just `/api/v1` is enough.
-- Open Server Box once after adding or editing a server so the list the widget offers is up to date.
+- Open ServerBox once after adding or editing a server so the list the widget offers is up to date.
 - macOS chooses when widgets refresh; it does not guarantee a fixed interval.
 
 ## Android widgets
@@ -67,7 +67,7 @@ The Lock Screen widgets and Live Activities are iOS only.
 ### Setup
 
 1. Long-press the Home Screen and tap **Widgets**.
-2. Find “Server Box”, choose the Small or Medium type, and add it.
+2. Find “ServerBox”, choose the Small or Medium type, and add it.
 3. On the configuration page, select a server and leading metric.
 4. Tap Save.
 5. Tap the widget to refresh it manually when needed.
@@ -85,14 +85,14 @@ App. Those servers sync by default. To exclude one, open **iOS Settings → App
 
 ### Setup
 
-1. Open Server Box on the iPhone.
+1. Open ServerBox on the iPhone.
 2. Open **Settings → Application → iOS → Watch app**.
 3. Exclude any servers you do not want on the Watch; the remaining Monitor servers will sync.
 4. Wait for synchronization to finish.
 
 The Watch app sorts its server pages by name, regardless of the order in the
 App. To add a **Lock screen widget**, use the system widget gallery and select
-a server there; it has no separate setting in Server Box.
+a server there; it has no separate setting in ServerBox.
 
 ## Troubleshooting
 
@@ -102,7 +102,7 @@ a server there; it has no separate setting in Server Box.
 - Check the Monitor password, certificate, and `allowInsecure` setting in the App.
 - iOS and macOS control the refresh schedule. Wait for another refresh, or remove and add the widget again.
 - Tap an Android widget to refresh it. Open its configuration to confirm the selected server and metric.
-- Pair the Watch with an iPhone. After changing server settings, open Server Box on the iPhone and wait for sync.
+- Pair the Watch with an iPhone. After changing server settings, open ServerBox on the iPhone and wait for sync.
 
 ### A widget shows an error or no servers
 

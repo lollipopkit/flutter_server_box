@@ -8,8 +8,14 @@ export default defineConfig({
 	base: '/docs',
 	integrations: [
 		starlight({
-			title: 'Server Box',
-			description: 'A comprehensive cross-platform server management application built with Flutter',
+			title: 'ServerBox',
+			description: 'ServerBox docs: server monitoring, SSH terminal, SFTP, Docker and Monitor for iOS, Android, macOS, Windows and Linux.',
+			head: [
+				{ tag: 'meta', attrs: { property: 'og:image', content: 'https://serverbox.lollipopkit.com/og.png' } },
+				{ tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+				{ tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+				{ tag: 'meta', attrs: { name: 'twitter:image', content: 'https://serverbox.lollipopkit.com/og.png' } },
+			],
 			defaultLocale: 'root',
 			locales: {
 				root: {
@@ -29,6 +35,13 @@ export default defineConfig({
 			],
 			sidebar: [
 				{
+					label: 'ServerBox home',
+					translations: {
+						'zh-CN': 'ServerBox 首页',
+					},
+					link: 'https://serverbox.lollipopkit.com/',
+				},
+				{
 					label: 'Getting Started',
 					translations: {
 						'zh-CN': '开始使用',
@@ -38,6 +51,20 @@ export default defineConfig({
 						{ label: 'Installation', translations: { 'zh-CN': '安装' }, slug: 'installation' },
 						{ label: 'Quick Start', translations: { 'zh-CN': '快速开始' }, slug: 'quick-start' },
 						{ label: 'Changelog', translations: { 'zh-CN': '更新日志' }, slug: 'changelog' },
+					],
+				},
+				{
+					label: 'Guides',
+					translations: {
+						'zh-CN': '使用指南',
+					},
+					items: [
+						{ label: 'SSH Terminal', translations: { 'zh-CN': 'SSH 终端' }, slug: 'guides/ssh-terminal' },
+						{ label: 'SFTP File Manager', translations: { 'zh-CN': 'SFTP 文件管理' }, slug: 'guides/sftp-file-manager' },
+						{ label: 'Docker & Podman', translations: { 'zh-CN': 'Docker 与 Podman' }, slug: 'guides/docker-management' },
+						{ label: 'Proxmox VE & libvirt', translations: { 'zh-CN': 'Proxmox VE 与 libvirt' }, slug: 'guides/proxmox-ve' },
+						{ label: 'Disk Health & S.M.A.R.T.', translations: { 'zh-CN': '硬盘健康与 S.M.A.R.T.' }, slug: 'guides/smart-disk-health' },
+						{ label: 'ServerBox vs Termius & JuiceSSH', translations: { 'zh-CN': 'ServerBox 对比 Termius 与 JuiceSSH' }, slug: 'guides/serverbox-vs-termius-juicessh' },
 					],
 				},
 				{

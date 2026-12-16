@@ -3,7 +3,7 @@ title: Monitor
 description: 通过 Monitor 访问服务器
 ---
 
-Server Box Monitor 运行在服务器上，并将状态发送给 App。你无需开放 SSH 端口即可监控主机；即使 App 处于关闭状态，它也能继续为推送告警、主屏幕小组件和 Watch App 提供数据。
+ServerBox Monitor 运行在服务器上，并将状态发送给 App。你无需开放 SSH 端口即可监控主机；即使 App 处于关闭状态，它也能继续为推送告警、主屏幕小组件和 Watch App 提供数据。
 
 ## 给 AI agent 的 prompt
 

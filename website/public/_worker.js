@@ -83,6 +83,13 @@ export default {
       return Response.redirect(target.toString(), 301)
     }
 
+    // Normalize legacy /kr/ Korean path to standard ISO /ko/.
+    if (url.pathname === '/kr' || url.pathname === '/kr/') {
+      const target = new URL('/ko/', url.origin)
+      target.search = url.search
+      return Response.redirect(target.toString(), 301)
+    }
+
     const cookieHeader = request.headers.get('cookie') || ''
     const userLocale = matchTag(readCookie(cookieHeader, 'sb_locale'))
     const detectedLocale = userLocale || detectLocaleFromRequest(request)

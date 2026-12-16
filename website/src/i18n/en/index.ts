@@ -162,7 +162,7 @@ const en: BaseTranslation = {
     installReleasePrompt: '# Android, Linux, and Windows',
   },
   monitor: {
-    metaTitle: 'ServerBox Monitor — The server companion for ServerBox',
+    metaTitle: 'ServerBox Monitor — Web panel, Docker apps and alerts for your server',
     metaDescription:
       'ServerBox Monitor brings a browser desktop, 40+ one-click Docker apps, ZFS/RAID storage, AI Agent ops, alerts, and encrypted backups to your server.',
     heroTitle: 'ServerBox Monitor',

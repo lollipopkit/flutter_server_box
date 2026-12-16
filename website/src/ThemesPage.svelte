@@ -7,23 +7,34 @@
   import store from 'virtual:store'
   import LL, { setLocale } from './i18n/i18n-svelte'
   import { loadLocale } from './i18n/i18n-util.sync'
-  import { docsHref, getInitialLocale, locales, persistUserLocale, syncLocaleToUrl } from './lib/i18n'
+  import {
+    docsHref,
+    getInitialLocale,
+    homeHref,
+    locales,
+    persistUserLocale,
+    stripLangQuery,
+  } from './lib/i18n'
   import ThemePreview from './lib/ThemePreview.svelte'
   import LazyThemePreview from './lib/LazyThemePreview.svelte'
   import ThemeIcon from './lib/ThemeIcon.svelte'
   import { loadPreview } from './lib/previews.js'
 
-  const initialLocale = getInitialLocale()
+  let { ssrLocale = undefined } = $props()
+
+  // Hydrate against prerendered English HTML first, then apply saved/browser locale onMount.
+  // svelte-ignore state_referenced_locally
+  const initialLocale = ssrLocale ?? 'en'
   loadLocale(initialLocale)
   setLocale(initialLocale)
   let locale = $state(initialLocale)
 
-  function applyLocale(next) {
+  function applyLocale(next, persist = true) {
     locale = next
     loadLocale(next)
     setLocale(next)
-    persistUserLocale(next)
-    syncLocaleToUrl(next, true)
+    if (persist) persistUserLocale(next)
+    stripLangQuery()
   }
 
   $effect(() => {
@@ -144,7 +155,14 @@
   }
 
   onMount(() => {
-    syncLocaleToUrl(locale)
+    const explicitLang = new URLSearchParams(window.location.search).has('lang')
+    const resolved = getInitialLocale()
+    if (resolved !== locale) {
+      applyLocale(resolved, explicitLang)
+    } else {
+      if (explicitLang) persistUserLocale(resolved)
+      stripLangQuery()
+    }
     readHash()
     window.addEventListener('hashchange', readHash)
     return () => window.removeEventListener('hashchange', readHash)
@@ -183,16 +201,16 @@
 
 <main class="site">
   <header class="site-nav" id="top">
-    <a class="brand" href={`/?lang=${locale}`}>
+    <a class="brand" href={homeHref(locale)}>
       <img src="/app_icon.png" alt="" width="26" height="26" />
       ServerBox
     </a>
     <nav>
-      <a href={`/?lang=${locale}#features`}>{$LL.nav.features()}</a>
-      <a href={`/monitor/?lang=${locale}`}>{$LL.nav.monitor()}</a>
-      <a href={`/themes/?lang=${locale}`} aria-current="page">{$LL.nav.themes()}</a>
-      <a href={`/?lang=${locale}#download`}>{$LL.nav.download()}</a>
-      <a href={`/?lang=${locale}#other-apps`}>{$LL.nav.otherApps()}</a>
+      <a href={homeHref(locale, 'features')}>{$LL.nav.features()}</a>
+      <a href="/monitor/">{$LL.nav.monitor()}</a>
+      <a href="/themes/" aria-current="page">{$LL.nav.themes()}</a>
+      <a href={homeHref(locale, 'download')}>{$LL.nav.download()}</a>
+      <a href={homeHref(locale, 'other-apps')}>{$LL.nav.otherApps()}</a>
       <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
     </nav>
     <div class="nav-actions">
@@ -214,7 +232,7 @@
         <p>{$LL.themes.loadFailed()}</p>
         <div class="store-actions">
           <button type="button" class="download-icon-btn" onclick={() => attempt++}>{$LL.themes.retry()}</button>
-          <a class="download-icon-btn" href={`/themes/?lang=${locale}`} onclick={closeDetail}>{$LL.themes.back()}</a>
+          <a class="download-icon-btn" href="/themes/" onclick={closeDetail}>{$LL.themes.back()}</a>
         </div>
       </div>
     </section>
@@ -231,7 +249,7 @@
     {@const d = m.components.dialog ?? {}}
     {@const sh = m.components.sheet ?? {}}
     <section class="page-section store-detail">
-      <a class="download-icon-btn store-back" href={`/themes/?lang=${locale}`} onclick={closeDetail}>
+      <a class="download-icon-btn store-back" href="/themes/" onclick={closeDetail}>
         <ArrowLeft size={14} strokeWidth={1.8} aria-hidden="true" />
         <span>{$LL.themes.back()}</span>
       </a>
@@ -526,7 +544,7 @@
   <footer class="site-footer">
     <span>© 2026 lollipopkit</span>
     <div class="footer-links">
-      <a href={`/?lang=${locale}`}>ServerBox</a>
+      <a href={homeHref(locale)}>ServerBox</a>
       <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
       <a href="https://github.com/lollipopkit/flutter_server_box">GitHub</a>
       <a href="https://github.com/lollipopkit/flutter_server_box/tree/main/store">store/</a>

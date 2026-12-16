@@ -1,4 +1,4 @@
-import { mount } from 'svelte'
+import { hydrate, mount } from 'svelte'
 import './app.css'
 import MonitorPage from './MonitorPage.svelte'
 
@@ -8,4 +8,6 @@ if (!target) {
   throw new Error('ServerBox Monitor mount target #app was not found')
 }
 
-export default mount(MonitorPage, { target })
+export default target.firstElementChild
+  ? hydrate(MonitorPage, { target })
+  : mount(MonitorPage, { target })

@@ -4,7 +4,7 @@ description: View servers by location and manage the on-device location data
 ---
 
 The server tab offers two layouts: the server grid and an interactive globe.
-Select the globe icon above the server list to switch to it. Server Box opens
+Select the globe icon above the server list to switch to it. ServerBox opens
 the view you used most recently the next time you visit.
 
 Globe view is enabled by default. Turn off **Settings → Server → General →
@@ -14,15 +14,15 @@ the **City-level data** row.
 
 ## How a server gets a location
 
-Server Box checks these sources in order and uses the first available location:
+ServerBox checks these sources in order and uses the first available location:
 
 | Priority | Source | Requirement |
 |---|---|---|
 | 1 | Coordinates you entered | Set in the server editor under **More → Location** |
-| 2 | A public address reported by the server | Used when Server Box connects through a private address; the downloaded city dataset is still required |
+| 2 | A public address reported by the server | Used when ServerBox connects through a private address; the downloaded city dataset is still required |
 | 3 | The address used for the connection | The downloaded city dataset is required |
 
-Location lookups use the dataset stored on this device; Server Box does not
+Location lookups use the dataset stored on this device; ServerBox does not
 send server addresses to a geolocation API. A configured hostname may still be
 resolved through your device's DNS service, as it is when connecting to the
 server.
@@ -32,7 +32,7 @@ server.
 A VPS accessed through a VPN or internal hostname may still have a public IP
 on one of its network interfaces. The regular status poll already collects
 interface addresses over SSH or through a
-[Monitor](/docs/advanced/monitor-agent/). Server Box selects a public
+[Monitor](/docs/advanced/monitor-agent/). ServerBox selects a public
 address and looks it up in the local city dataset; it does not run an additional
 command or contact an external "what is my IP" service.
 
@@ -41,13 +41,13 @@ only a manually entered location can place it on the globe.
 
 ## Download city-level data
 
-Server Box does not bundle the city dataset or download it automatically. You
+ServerBox does not bundle the city dataset or download it automatically. You
 choose when to install it:
 
 1. Open the globe and tap **Download** beside the unplaced servers. You can
    also open **Settings → Server → General → Globe** and tap **Download**
    on the **City-level data** row.
-2. Server Box fetches a small manifest so it can show the current download
+2. ServerBox fetches a small manifest so it can show the current download
    size, installed size, source URL, and attribution.
 3. Review the confirmation dialog. The data files are downloaded only after you
    accept.
@@ -77,7 +77,7 @@ placed.
 Servers without a usable coordinate appear as chips along the bottom of the
 globe. Select a chip to edit that server's location.
 
-- **Private address** — Server Box connects through a LAN, loopback, or
+- **Private address** — ServerBox connects through a LAN, loopback, or
   link-local address, or through a hostname that resolves to one. Public
   geolocation datasets cannot locate these addresses.
 - **No location data** — The hostname could not be resolved, the installed
@@ -116,11 +116,11 @@ coordinate.
 
 ## When a location looks wrong
 
-Server Box does not cache lookup results. Each lookup uses the dataset
+ServerBox does not cache lookup results. Each lookup uses the dataset
 currently installed on the device, so updating the monthly dataset changes
 the displayed location immediately.
 
-For a server reached through a private address, Server Box may remember the
+For a server reached through a private address, ServerBox may remember the
 public interface address that the server reported for itself. Once that record
 is seven days old, a later ordinary status poll can refresh it. To correct a
 location immediately, set the coordinate in the server editor under **More →

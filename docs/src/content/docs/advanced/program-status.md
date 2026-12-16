@@ -3,15 +3,15 @@ title: Program Status
 description: See when a program in a terminal is waiting for you, has finished or has failed
 ---
 
-A program running in a terminal can tell Server Box what it is doing: running,
-waiting for you, finished or failed. Server Box shows that next to the
+A program running in a terminal can tell ServerBox what it is doing: running,
+waiting for you, finished or failed. ServerBox shows that next to the
 terminal's name and, when the terminal is out of sight, as a notification.
 
 No server-side software is required. The program writes a short escape
 sequence to its output, which reaches the App through SSH, a Monitor
 terminal, or a terminal on this device, alongside the rest of the output.
 
-## What Server Box reads
+## What ServerBox reads
 
 | Sequence | Sent by | What it says |
 |---|---|---|
@@ -68,7 +68,7 @@ several reports from one program, are in the
 
 ## tmux
 
-Server Box attaches to tmux in control mode, which passes every pane's output
+ServerBox attaches to tmux in control mode, which passes every pane's output
 through as it is, so reports from tmux panes need no tmux setting.
 
 The Monitor's web panel attaches a regular tmux client. tmux drops

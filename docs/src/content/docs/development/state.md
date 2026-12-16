@@ -1,9 +1,9 @@
 ---
 title: Riverpod Patterns
-description: Provider, asynchronous state, and resource-lifecycle patterns used by Server Box
+description: Provider, asynchronous state, and resource-lifecycle patterns used by ServerBox
 ---
 
-Server Box uses Riverpod and `riverpod_generator` to connect UI state,
+ServerBox uses Riverpod and `riverpod_generator` to connect UI state,
 asynchronous data, and services.
 
 ## Provider structure

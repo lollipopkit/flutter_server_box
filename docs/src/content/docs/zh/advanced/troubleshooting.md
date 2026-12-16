@@ -30,8 +30,8 @@ description: 常见问题及处理方法
    ClientAliveCountMax 3
    ```
 
-2. Android 上开启 **后台运行**、允许通知，并为 Server Box 关闭电池优化。MIUI/HyperOS 可能还需要将电池策略设为“无限制”。
-3. iOS 可能会暂停后台连接。返回 Server Box 并等待重新连接。
+2. Android 上开启 **后台运行**、允许通知，并为 ServerBox 关闭电池优化。MIUI/HyperOS 可能还需要将电池策略设为“无限制”。
+3. iOS 可能会暂停后台连接。返回 ServerBox 并等待重新连接。
 
 ## 输入问题
 
@@ -48,7 +48,7 @@ description: 常见问题及处理方法
 通过 JSON 编辑器写入无效设置可能导致 App 无法启动。
 
 1. 使用修改设置前创建的备份恢复。
-2. Android：打开 **系统设置 → 应用 → Server Box → 存储**，清除应用数据。
+2. Android：打开 **系统设置 → 应用 → ServerBox → 存储**，清除应用数据。
 3. iOS：删除并重新安装 App，然后从备份恢复。
 
 清除应用数据或重新安装会删除所有未备份的数据。只有其他恢复方式都不可用时再尝试。
@@ -93,7 +93,7 @@ SELECT name FROM sqlite_master;
 - 确认 Monitor 正在运行且配置的 URL 可访问，并检查 App 中的 Monitor HTTP 设置。
 - iOS 系统决定小组件的刷新时间。请等待下次刷新，或移除后重新添加小组件。
 - Android 上可点击小组件手动刷新，再打开其配置页面检查所选服务器和指标。
-- Watch App 必须与 iPhone 配对。修改服务器后，在 iPhone 上打开 Server Box 并等待同步。
+- Watch App 必须与 iPhone 配对。修改服务器后，在 iPhone 上打开 ServerBox 并等待同步。
 
 ### 小组件显示错误或没有服务器
 

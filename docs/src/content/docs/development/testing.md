@@ -1,6 +1,6 @@
 ---
 title: Testing
-description: Run and write tests for Server Box
+description: Run and write tests for ServerBox
 ---
 
 ## Running tests

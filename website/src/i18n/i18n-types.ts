@@ -379,7 +379,7 @@ type RootTranslation = {
 	}
 	monitor: {
 		/**
-		 * S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​ ​—​ ​T​h​e​ ​s​e​r​v​e​r​ ​c​o​m​p​a​n​i​o​n​ ​f​o​r​ ​S​e​r​v​e​r​B​o​x
+		 * S​e​r​v​e​r​B​o​x​ ​M​o​n​i​t​o​r​ ​—​ ​W​e​b​ ​p​a​n​e​l​,​ ​D​o​c​k​e​r​ ​a​p​p​s​ ​a​n​d​ ​a​l​e​r​t​s​ ​f​o​r​ ​y​o​u​r​ ​s​e​r​v​e​r
 		 */
 		metaTitle: string
 		/**
@@ -1249,7 +1249,7 @@ export type TranslationFunctions = {
 	}
 	monitor: {
 		/**
-		 * ServerBox Monitor — The server companion for ServerBox
+		 * ServerBox Monitor — Web panel, Docker apps and alerts for your server
 		 */
 		metaTitle: () => LocalizedString
 		/**

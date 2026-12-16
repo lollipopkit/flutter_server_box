@@ -16,7 +16,7 @@ when you send a message.
 
 ## Choose an Agent
 
-Server Box has two Agent entry points:
+ServerBox has two Agent entry points:
 
 - **Agent tab** can work across configured servers. It can also open a
   temporary SSH connection to a host that is not in your server list, and read
@@ -74,7 +74,7 @@ The Agent tab's tools:
 | **Write file** | Replaces a text file over the configured transport; with local execution enabled, it can replace a local file too |
 | **SSH connect** | Opens a temporary connection to a host not configured in the App |
 | **Disconnect SSH** | Closes a temporary SSH connection |
-| **Server Box** | Reads App state, including the server list and connection status |
+| **ServerBox** | Reads App state, including the server list and connection status |
 | **Memory** | Keeps notes on this device that later chats can read |
 | **Chat history** | Searches and reads your earlier Agent chats |
 | **Web fetch** | Reads a web page, from this device |
@@ -117,7 +117,7 @@ asks each source whether its skills changed and marks the ones that did;
 **Update all** installs them, and **Check for updates** asks right away.
 Nothing is installed without you.
 
-One skill comes with the App: **serverbox-help**, on how to use Server Box and
+One skill comes with the App: **serverbox-help**, on how to use ServerBox and
 run the Monitor, so the Agent can answer questions about the App itself —
 and set the Monitor up on a server, with your approval. It is updated with
 the App and can be switched off, but not removed.
@@ -182,7 +182,7 @@ any other: **Allow all** runs them unasked.
 
 The command target depends on the platform:
 
-- **Desktop:** the computer running Server Box, including its files.
+- **Desktop:** the computer running ServerBox, including its files.
 - **Android and iOS:** the Alpine Linux environment provided by the App. It
   cannot access the phone's own filesystem, App data, or user files. See
   [Terminal on This Device](/docs/advanced/local-terminal/).

@@ -595,6 +595,26 @@ body {
   }
 }
 
+.tour-body {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border-radius: 0 12px 12px 0;
+  transition: background 0.2s ease;
+}
+
+@media (hover: hover) {
+  .tour-body:hover {
+    background: color-mix(in srgb, var(--snow) 65%, transparent);
+  }
+}
+
+.tour-body:has(.tour-item.active) {
+  background: var(--snow);
+}
+
 .tour-item {
   width: 100%;
   display: grid;
@@ -607,17 +627,11 @@ body {
   border-radius: 0 12px 12px 0;
   padding: 1.15rem 1.25rem;
   cursor: pointer;
-  transition: border-color 0.25s ease, background 0.2s ease;
+  transition: border-color 0.25s ease;
 }
 
-@media (hover: hover) {
-  .tour-item:hover {
-    background: color-mix(in srgb, var(--snow) 65%, transparent);
-  }
-}
-
-.tour-item.active {
-  background: var(--snow);
+.tour-body:has(.tour-doc-link) .tour-item {
+  padding-bottom: 0.5rem;
 }
 
 .tour-item:focus-visible {
@@ -661,6 +675,23 @@ body {
 
 .tour-item.active .tour-desc {
   opacity: 1;
+}
+
+.tour-doc-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 1.25rem 1rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--stone);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.16s ease;
+}
+
+.tour-doc-link:hover {
+  color: var(--brand);
 }
 
 .tour-shot-inline {
@@ -1712,12 +1743,24 @@ body {
     flex: 0 0 min(88vw, 440px);
   }
 
+  .tour-body,
+  .tour-body:hover,
+  .tour-body:has(.tour-item.active) {
+    background: transparent;
+    border-radius: 0;
+  }
+
   .tour-item,
   .tour-item.active,
-  .tour-item:hover {
+  .tour-item:hover,
+  .tour-body:has(.tour-doc-link) .tour-item {
     padding: 0;
     background: transparent;
     cursor: default;
+  }
+
+  .tour-doc-link {
+    padding: 0.45rem 0 0;
   }
 
   .tour-item .tour-tag {

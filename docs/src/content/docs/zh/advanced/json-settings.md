@@ -69,7 +69,7 @@ late final settingName = propertyDefault('settingKey', defaultValue);
 如果修改后 App 无法启动，请按顺序尝试以下恢复方式：
 
 1. 优先从修改前的备份恢复。
-2. Android：在系统设置中清除 Server Box 的应用数据。
+2. Android：在系统设置中清除 ServerBox 的应用数据。
 3. iOS：删除并重新安装 App。
 4. 重新打开 App 后，再导入备份。
 
