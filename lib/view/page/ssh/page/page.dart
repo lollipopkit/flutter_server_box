@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/monitor/exec.dart';
 import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/exec.dart';
@@ -45,6 +46,7 @@ import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
 import 'package:server_box/data/terminal/terminal_status_alerts.dart';
+import 'package:server_box/data/terminal/tmux/tmux_control_shell_session.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
 import 'package:server_box/data/terminal/virtual_key_support.dart';
 import 'package:server_box/src/rust/api/files.dart';
@@ -398,9 +400,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   ShellSession? get _session => _sess.foreground;
 
   /// What stops each of the agent's own commands still running, on channels
-  /// separate from the terminal's session. SSH-only: the agent runs commands
-  /// with `exec`, which the monitor PTY cannot do — see
-  /// [ShellBackend.supportsExec].
+  /// separate from the terminal's session (SSH `exec` or Monitor `/api/v1/exec`).
   final _aiCommandStops = <Completer<void>>{};
 
   /// Takes this terminal out of reach of its Agent session, run on dispose.
@@ -517,6 +517,12 @@ class SSHPageState extends ConsumerState<SSHPage>
   late final int _sessionStartMs = DateTime.now().millisecondsSinceEpoch;
 
   Future<void> pickSnippet() => _pickSnippet();
+
+  /// Whether this terminal can currently open the tmux session switcher.
+  bool get canTmux => _tmuxPageController.canTmux && !_openingTerminal;
+
+  /// Opens the tmux session switcher (live control mode or discovery).
+  Future<void> showTmuxSwitcher() => _showTmuxSwitcher();
 
   /// Re-establishes the link of this terminal session.
   Future<void> reconnect() => _reconnectCoordinator.reconnectUser();
@@ -656,7 +662,6 @@ class SSHPageState extends ConsumerState<SSHPage>
     // Keep physical and virtual keyboard state in one notifier.
     _terminal.inputHandler = ref.read(virtualKeyboardProvider.notifier);
     _attachAgentHost();
-    _reloadVirtKeys();
     Stores.setting.virtualKeyRows.listenable().addListener(
       _handleVirtKeySettingsChanged,
     );
@@ -680,10 +685,14 @@ class SSHPageState extends ConsumerState<SSHPage>
     _sess.adopt(
       serverState?.client,
       granted: serverState?.agentAccess,
+      agentCapabilities: serverState?.agentCapabilities,
       activeTransport: serverState?.activeTransport,
       viaHop: serverState?.clientViaHop ?? false,
       activeRouteNodeId: serverState?.activeRouteNodeId,
     );
+    // Computed after `_sess.adopt` so adopted backends (SSH/Mosh/Monitor) are
+    // reflected on the first frame without waiting for settings changes.
+    _reloadVirtKeys();
     _sess.onForegroundDone = _foregroundDoneHandler;
     _sess.onSwitched = _followBottom;
     _sess.onMoshWriteError = _onMoshWriteError;
@@ -866,7 +875,7 @@ class SSHPageState extends ConsumerState<SSHPage>
   /// difference between a terminal that moved and one that broke.
   Widget _buildFloatedAway() {
     final scheme = Theme.of(context).colorScheme;
-    final dockBuilder = widget.args.notFromTab
+    final dockScope = widget.args.notFromTab
         ? null
         : TerminalSessionDockScope.maybeOf(context);
     return Scaffold(
@@ -900,9 +909,9 @@ class SSHPageState extends ConsumerState<SSHPage>
           ],
         ),
       ),
-      bottomNavigationBar: dockBuilder == null
+      bottomNavigationBar: dockScope?.dockBuilder == null
           ? null
-          : _buildScopedDock(dockBuilder, safeBottom: true),
+          : _buildScopedDock(dockScope!, safeBottom: true),
     );
   }
 
@@ -1153,9 +1162,10 @@ class SSHPageState extends ConsumerState<SSHPage>
       );
     }
 
-    final dockBuilder = widget.args.notFromTab
+    final dockScope = widget.args.notFromTab
         ? null
         : TerminalSessionDockScope.maybeOf(context);
+    final hasDock = dockScope?.dockBuilder != null;
     final hasVirtKeys = !isDesktop && _virtKeysHeight > 0;
 
     return Column(
@@ -1175,39 +1185,53 @@ class SSHPageState extends ConsumerState<SSHPage>
           onToggleZoom: _tmuxPageController.toggleZoom,
         ),
         Expanded(child: terminalContent),
-        // Under the terminal and above the session dock / virtual keys. With
-        // neither underneath it, it keeps clear of the home indicator itself.
+        // Under the terminal and above the session dock / virtual keys. When a
+        // dock is present it owns the bottom safe area (and only folds away for
+        // the software keyboard, where no home-indicator inset belongs).
         if (widget.args.spi case final spi?)
           TerminalMetricsBar(
             serverId: spi.id,
-            bottomInset: (!hasVirtKeys && dockBuilder == null)
+            bottomInset: (!hasVirtKeys && !hasDock)
                 ? _media.padding.bottom
                 : 0,
           ),
-        if (dockBuilder != null)
-          IgnorePointer(
-            ignoring: _introStep != null,
-            child: Opacity(
-              opacity: _introStep != null ? 0.35 : 1.0,
-              child: _buildScopedDock(dockBuilder, safeBottom: !hasVirtKeys),
-            ),
+        if (hasDock)
+          _buildScopedDock(
+            dockScope!,
+            safeBottom: !hasVirtKeys,
+            dimmed: _introStep != null,
           ),
       ],
     );
   }
 
   Widget _buildScopedDock(
-    TerminalSessionDockBuilder dockBuilder, {
+    TerminalSessionDockScope dockScope, {
     required bool safeBottom,
+    bool dimmed = false,
   }) {
+    final dockBuilder = dockScope.dockBuilder!;
+    final visible = dockScope.visible;
     final visibleListenable = widget.args.visibleListenable;
-    if (visibleListenable == null) {
-      return dockBuilder(context, safeBottom: safeBottom, active: true);
-    }
-    return ValueListenableBuilder<bool>(
-      valueListenable: visibleListenable,
-      builder: (context, visible, _) =>
-          dockBuilder(context, safeBottom: safeBottom, active: visible),
+    final dock = visibleListenable == null
+        ? dockBuilder(context, safeBottom: safeBottom, active: true)
+        : ValueListenableBuilder<bool>(
+            valueListenable: visibleListenable,
+            builder: (context, active, _) => dockBuilder(
+              context,
+              safeBottom: safeBottom,
+              active: active,
+            ),
+          );
+    return Reveal(
+      open: visible,
+      duration: Durations.short4,
+      children: [
+        IgnorePointer(
+          ignoring: dimmed || !visible,
+          child: Opacity(opacity: dimmed ? 0.35 : 1.0, child: dock),
+        ),
+      ],
     );
   }
 
@@ -1296,12 +1320,34 @@ class SSHPageState extends ConsumerState<SSHPage>
       fallbackUser: resolveTerminalFallbackUser(widget.args.spi),
       fallbackShellPath: resolveTerminalFallbackShellPath(widget.args.source),
     );
+    final spi = widget.args.spi;
+    final server = spi == null ? null : ref.readPresentServer(spi.id);
+    final shellUsesAgent =
+        _sess.backend is MonitorShellBackend ||
+        (spi != null &&
+            _sess.backend == null &&
+            serverShellUsesAgent(
+              spi,
+              server?.agentAccess,
+              activeTransport: server?.activeTransport,
+            ));
+    final canSudo = VirtualKey.sudo.worksOn(
+      widget.args.source,
+      shellUsesAgent: shellUsesAgent,
+      connectedSshUser: _sess.connectedSshUser,
+    );
     return [
       if (widget.args.detachInput != null)
         ContextMenuAction(
           icon: Icons.link_off,
           text: l10n.disconnect,
           onTap: detach,
+        ),
+      if (canTmux)
+        ContextMenuAction(
+          icon: Icons.window,
+          text: 'tmux',
+          onTap: showTmuxSwitcher,
         ),
       ContextMenuAction(
         icon: Icons.code,
@@ -1327,7 +1373,7 @@ class SSHPageState extends ConsumerState<SSHPage>
           sampleOscTitle: signals.oscTitle,
         ),
       ),
-      if (widget.args.spi != null && _sess.connectedSshUser != 'root')
+      if (canSudo)
         ContextMenuAction(
           icon: Icons.password,
           text: l10n.trySudo,

@@ -2166,19 +2166,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get unitDevices => '장치';
 
   @override
-  String get unitSensors => '센서';
-
-  @override
   String get unitBatteries => '배터리';
 
   @override
   String get unitCommands => '명령';
-
-  @override
-  String get unitReadings => '측정값';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => '최고';
@@ -2316,41 +2307,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get statusCollectionTip => '실행할 명령, 사용자 명령, 읽을 장치';
 
   @override
-  String get tagAllTags => '모든 태그';
-
-  @override
-  String get tagMatching => '일치';
-
-  @override
   String get tagNewHint => '새 태그';
 
   @override
   String tagCreateFmt(String tag) {
     return '#$tag 만들기';
   }
-
-  @override
-  String get tagOnThisServer => '이 서버';
-
-  @override
-  String tagServersFmt(int count) {
-    return '서버 $count대';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '이 서버에 $count개';
-  }
-
-  @override
-  String get tagMatchesTyped => '입력과 일치';
-
-  @override
-  String get tagEditorTip =>
-      '입력하면 목록이 좁혀집니다. 버튼은 태그를 만들어 이 서버에 바로 추가합니다. 연필은 이름 변경이며, 그 태그를 쓰는 모든 서버에 적용됩니다. 어느 서버도 쓰지 않는 태그는 저장할 때 사라집니다.';
-
-  @override
-  String get tagRenamesOnSave => '이름 변경은 저장할 때 적용됩니다';
 
   @override
   String get scheduledTasks => '예약 작업';
@@ -2654,9 +2616,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get groupByTag => '태그로 그룹화';
 
   @override
-  String get groupByTagTip => '태그는 서버 편집 페이지에서 설정합니다.';
-
-  @override
   String get connecting => '연결 중…';
 
   @override
@@ -2739,10 +2698,6 @@ class AppLocalizationsKo extends AppLocalizations {
       'Ctrl+Alt+Delete, 다시 연결 및 도구 모음에 들어가지 않는 제어 항목이 여기에 있습니다. 공간이 충분하면 전체 화면은 도구 모음의 별도 버튼으로 표시됩니다.';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      '손가락이 닿은 곳을 클릭하는 직접 포인터로도 여기서 전환할 수 있습니다.';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'VNC 클립보드는 Latin-1 텍스트만 지원합니다.';
 
@@ -2757,10 +2712,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => '원격 데스크톱 편집';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      '대상은 SSH 서버 또는 Monitor에서 확인됩니다. localhost는 해당 머신을 가리킵니다.';
 
   @override
   String get remoteDesktopDomain => '도메인(선택)';
@@ -5886,9 +5837,6 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
-  String get storageBusy => '다른 디스크 변경 작업이 진행 중입니다.';
-
-  @override
   String get storageHealthRead => '디스크 상태 읽기';
 
   @override
@@ -7350,12 +7298,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get uptimerOngoing => '진행 중';
 
   @override
-  String get uptimerIncidents => '사건';
-
-  @override
-  String get uptimerMaintenance => '점검';
-
-  @override
   String get uptimerUpcoming => '예정됨';
 
   @override
@@ -7678,9 +7620,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get tailscaleEphemeral => '임시 노드';
 
   @override
-  String get tailscaleSession => '세션';
-
-  @override
   String get tailscaleSignIn => '로그인';
 
   @override
@@ -7817,89 +7756,82 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsGroupConnections => '연결';
 
   @override
-  String get smartNoPerm => 'Permission required';
+  String get smartNoPerm => '권한 필요';
 
   @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+  String get smartStopSudo => '암호 없는 sudo 끄기';
 
   @override
-  String get smartTrySudo => 'Use passwordless sudo';
+  String get smartConfigure => '설정';
 
   @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+  String get smartPermSheetTitle => 'S.M.A.R.T. 접근 설정';
 
   @override
   String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+      'smartctl은 블록 장치를 읽을 권한이 필요합니다. sudo 경고 메일이 발생하지 않도록 권한을 주는 방법을 선택하세요:';
 
   @override
-  String get smartPermTabDisk => 'disk group';
+  String get smartPermTabDisk => 'disk 그룹';
 
   @override
   String get smartPermTabSudo => 'NOPASSWD';
 
   @override
   String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+      '계정을 disk 그룹에 추가하고 SSH를 다시 연결해 새 그룹이 바로 적용되게 합니다.';
 
   @override
   String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+      'Monitor 서비스 계정을 disk 그룹에 추가하고(SATA/SCSI만) Monitor 서비스를 다시 시작해 새 그룹이 적용되게 하세요.';
 
   @override
   String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+      '전용 sudoers 파일(/etc/sudoers.d/zz-serverbox-smartctl, 0440)을 쓰고 smartctl에 암호 없는 sudo를 켭니다.';
 
   @override
   String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+      'sudoers를 쓴 뒤 Monitor 서비스에 SBM_SMARTCTL_SUDO=1을 설정하고 다시 시작하세요.';
 
   @override
-  String get smartPermApply => 'Configure now';
+  String get smartPermApply => '지금 설정';
 
   @override
-  String get smartPermApplying => 'Configuring…';
+  String get smartPermApplying => '설정 중…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
+  String get smartPermApplied => 'S.M.A.R.T. 접근이 설정되었습니다';
 
   @override
-  String get smartPermFailed => 'Configuration failed';
+  String get smartPermFailed => '설정 실패';
 
   @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
+  String get smartPermEnableRecheck => '켜고 다시 확인';
 
   @override
-  String get smartPermRecheck => 'Recheck';
+  String get smartPermRecheck => '다시 확인';
 
   @override
-  String get smartOpenTerminal => 'Open SSH Terminal';
+  String get smartOpenTerminal => 'SSH 터미널 열기';
 
   @override
   String permGrantGroupTitle(String group) {
-    return 'Grant $group group access';
+    return '$group 그룹 접근 권한 부여';
   }
 
   @override
   String permGrantGroupSub(String group) {
-    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+    return '이 계정을 $group 그룹에 추가하고 SSH를 다시 연결하면 매번 sudo를 묻지 않고 접근할 수 있습니다.';
   }
 
   @override
   String permGrantGroupNote(String group) {
-    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+    return '계정을 $group 그룹에 추가하고 SSH를 다시 연결해 새 그룹이 바로 적용되게 합니다.';
   }
 
   @override
   String permGrantGroupApplied(String group) {
-    return 'Added to $group group';
+    return '$group 그룹에 추가됨';
   }
 
   @override

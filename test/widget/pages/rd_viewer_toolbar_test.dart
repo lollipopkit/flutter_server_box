@@ -92,6 +92,7 @@ void main() {
         locale: const Locale('en'),
         localizationsDelegates: app_locale.appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        builder: (_, child) => ToastHost(child: child!),
         home: Builder(
           builder: (context) {
             app_locale.l10n = AppLocalizations.of(context)!;
@@ -179,7 +180,7 @@ void main() {
       ),
     );
 
-    // VNC + non-Latin1 -> SnackBar, no sendClipboard
+    // VNC + non-Latin1 -> a toast, no sendClipboard
     clipboardText = 'hello 世界';
     await sendRemoteDesktopClipboard(
       ctx,

@@ -4,9 +4,14 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
+import 'package:server_box/data/model/server/port_forward.dart';
+import 'package:server_box/data/model/server/remote_desktop.dart';
 import 'package:server_box/data/model/server/snippet.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
+
+import '../../helpers/route_fixture.dart';
 
 String? _stampOf(String c, String id) => SqliteDb.instance
     .select('SELECT hlc FROM sync_record WHERE c = ? AND id = ?;', [c, id])
@@ -122,5 +127,43 @@ void main() {
     // The snapshot sync taking the same edit back from another device.
     SyncRecorder.applying(() => SyncRecorder.record('snippet', snippet.id, at: at));
     expect(_stampOf('snippet', snippet.id), own);
+  });
+
+  test("deleting a server records its forwards' and profiles' deletes for the log", () {
+    final spi = seedLocalServer(name: 'gone');
+    Stores.portForward.put(
+      PortForwardConfig(id: 'pf1', serverId: spi.id, name: 'web', type: PortForwardType.local, remotePort: 80),
+    );
+    Stores.remoteDesktop.put(
+      RemoteDesktopProfile(id: 'rd1', serverId: spi.id, name: 'desk', protocol: RemoteDesktopProtocol.vnc, port: 5900),
+    );
+    final before = SyncRecorder.pending('').map((p) => p.hlc).fold('', (a, b) => a.compareTo(b) > 0 ? a : b);
+
+    Stores.server.deleteByIdReturningAffected(spi.id);
+
+    final after = {for (final p in SyncRecorder.pending(before)) (p.c, p.id)};
+    expect(after, containsAll({('server', spi.id), ('port_forward', 'pf1'), ('remote_desktop_profile', 'rd1')}));
+    final tombstones = {
+      for (final r in SqliteDb.instance.select('SELECT tbl, row_id FROM tombstone;')) (r['tbl'] as String, r['row_id'] as String),
+    };
+    expect(tombstones, containsAll({('port_forward', 'pf1'), ('remote_desktop_profile', 'rd1')}));
+  });
+
+  test('a merged server delete leaves a tombstone for its remote desktop profile', () {
+    final spi = seedLocalServer(name: 'gone');
+    Stores.remoteDesktop.put(
+      RemoteDesktopProfile(id: 'rd2', serverId: spi.id, name: 'desk', protocol: RemoteDesktopProtocol.vnc, port: 5900),
+    );
+    final later = SyncClock.now() + 60000;
+    SyncRecorder.applying(
+      () => Stores.server.merge({
+        EntityStore.lastModKey: {spi.id: later},
+      }, force: false),
+    );
+    expect(Stores.server.fetchOneRaw(spi.id), isNull);
+    final row = SqliteDb.instance.select(
+      "SELECT deleted_at FROM tombstone WHERE tbl = 'remote_desktop_profile' AND row_id = 'rd2';",
+    );
+    expect(row.single['deleted_at'], later);
   });
 }

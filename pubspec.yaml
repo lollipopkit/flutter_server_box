@@ -12,7 +12,6 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  choice: ^2.3.2
   # The time `SessionKeepAlive` measures an idle session against. Read through
   # `clock` rather than `DateTime.now` so a test's fake time moves it too.
   # Already in the tree through flutter_test; named so the import is legal.

@@ -584,17 +584,18 @@ extension SshSettingEntries on AppSettingsHost {
   }
 
   Future<void> _showTmuxSessionNameDialog(String current) async {
-    withTextFieldController((ctrl) async {
-      ctrl.text = current;
-      void onSave() {
-        setting.tmuxSessionName.put(ctrl.text.trim());
-        // `popSheet`: `context` here is the settings page's, and the dialog
-        // is on the root navigator.
-        context.popSheet();
-      }
+    final ctrl = TextEditingController(text: current);
+    void onSave() {
+      setting.tmuxSessionName.put(ctrl.text.trim());
+      // `popSheet`: `context` here is the settings page's, and the dialog
+      // is on the root navigator.
+      context.popSheet();
+    }
 
-      await context.showSheet<bool>(
-        title: l10n.tmuxSessionName,
+    await context.showSheet<bool>(
+      title: l10n.tmuxSessionName,
+      child: DisposeWith(
+        notifiers: [ctrl],
         child: Input(
           controller: ctrl,
           autoFocus: true,
@@ -602,9 +603,9 @@ extension SshSettingEntries on AppSettingsHost {
           suggestion: false,
           onSubmitted: (_) => onSave(),
         ),
-        actions: Btn.ok(onTap: onSave).toList,
-      );
-    });
+      ),
+      actions: Btn.ok(onTap: onSave).toList,
+    );
   }
 
   SettingsRow _buildHostCertAuthorities() {
@@ -682,78 +683,73 @@ extension SshSettingEntries on AppSettingsHost {
     }
   }
 
-  void _addHostCertAuthority() {
-    withTextFieldController((keyCtrl) async {
-      // Not a second `withTextFieldController`: it returns nothing to await,
-      // so this callback would end at once and [keyCtrl] be disposed under an
-      // open dialog.
-      final hostsCtrl = TextEditingController(text: '*');
-      try {
-        // The dialog's own state, so nothing outlives it: a notifier disposed
-        // when this returns would still be listened to through its exit
-        // animation.
-        final stateKey = Object();
-        void onSave(BuildContext sheetCtx, WidgetRef sheetRef) {
-          final ca = HostCertAuthority.parse(
-            keyCtrl.text,
-            hosts: hostsCtrl.text,
-          );
-          final prop = setting.sshHostCertAuthorities;
-          final list = prop.get();
-          final keyError = ca.key == null
-              ? l10n.hostCertAuthorityInvalid
-              : list.any(ca.sameAs)
-              ? l10n.hostCertAuthorityExists
-              : null;
-          final hostsError = ca.hasHosts ? null : l10n.hostCertAuthorityNoHosts;
-          sheetRef
-              .read(_hostCaErrorsProvider(stateKey).notifier)
-              .set(key: keyError, hosts: hostsError);
-          if (keyError != null || hostsError != null) return;
-          prop.put([...list, ca]);
-          sheetCtx.popSheet();
-        }
+  Future<void> _addHostCertAuthority() async {
+    final keyCtrl = TextEditingController();
+    final hostsCtrl = TextEditingController(text: '*');
+    // The dialog's own state, so nothing outlives it: a notifier disposed
+    // when this returns would still be listened to through its exit
+    // animation.
+    final stateKey = Object();
+    void onSave(BuildContext sheetCtx, WidgetRef sheetRef) {
+      final ca = HostCertAuthority.parse(
+        keyCtrl.text,
+        hosts: hostsCtrl.text,
+      );
+      final prop = setting.sshHostCertAuthorities;
+      final list = prop.get();
+      final keyError = ca.key == null
+          ? l10n.hostCertAuthorityInvalid
+          : list.any(ca.sameAs)
+          ? l10n.hostCertAuthorityExists
+          : null;
+      final hostsError = ca.hasHosts ? null : l10n.hostCertAuthorityNoHosts;
+      sheetRef
+          .read(_hostCaErrorsProvider(stateKey).notifier)
+          .set(key: keyError, hosts: hostsError);
+      if (keyError != null || hostsError != null) return;
+      prop.put([...list, ca]);
+      sheetCtx.popSheet();
+    }
 
-        await context.showSheet(
-          title: libL10n.add,
-          child: Consumer(
-            builder: (sheetCtx, sheetRef, _) {
-              final errors = sheetRef.watch(_hostCaErrorsProvider(stateKey));
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Input(
-                    controller: keyCtrl,
-                    autoFocus: true,
-                    label: libL10n.key,
-                    hint: 'ssh-ed25519 AAAA... ca@example.com',
-                    maxLines: 3,
-                    suggestion: false,
-                    errorText: errors.key,
-                  ),
-                  Input(
-                    controller: hostsCtrl,
-                    label: libL10n.host,
-                    hint: '*.example.com,!bastion.example.com',
-                    suggestion: false,
-                    errorText: errors.hosts,
-                    onSubmitted: (_) => onSave(sheetCtx, sheetRef),
-                  ),
-                ],
-              );
-            },
-          ),
-          actions: [
-            Consumer(
-              builder: (btnCtx, actionRef, _) =>
-                  Btn.ok(onTap: () => onSave(btnCtx, actionRef)),
-            ),
-          ],
-        );
-      } finally {
-        disposeAfterExit(hostsCtrl);
-      }
-    });
+    await context.showSheet(
+      title: libL10n.add,
+      child: DisposeWith(
+        notifiers: [keyCtrl, hostsCtrl],
+        child: Consumer(
+          builder: (sheetCtx, sheetRef, _) {
+            final errors = sheetRef.watch(_hostCaErrorsProvider(stateKey));
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Input(
+                  controller: keyCtrl,
+                  autoFocus: true,
+                  label: libL10n.key,
+                  hint: 'ssh-ed25519 AAAA... ca@example.com',
+                  maxLines: 3,
+                  suggestion: false,
+                  errorText: errors.key,
+                ),
+                Input(
+                  controller: hostsCtrl,
+                  label: libL10n.host,
+                  hint: '*.example.com,!bastion.example.com',
+                  suggestion: false,
+                  errorText: errors.hosts,
+                  onSubmitted: (_) => onSave(sheetCtx, sheetRef),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+      actions: [
+        Consumer(
+          builder: (btnCtx, actionRef, _) =>
+              Btn.ok(onTap: () => onSave(btnCtx, actionRef)),
+        ),
+      ],
+    );
   }
 }
 

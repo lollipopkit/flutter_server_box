@@ -2113,19 +2113,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get unitDevices => '设备';
 
   @override
-  String get unitSensors => '传感器';
-
-  @override
   String get unitBatteries => '电池';
 
   @override
   String get unitCommands => '命令';
-
-  @override
-  String get unitReadings => '读数';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => '最热';
@@ -2263,41 +2254,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statusCollectionTip => '运行哪些命令、自定义命令、读取哪个设备';
 
   @override
-  String get tagAllTags => '全部标签';
-
-  @override
-  String get tagMatching => '匹配';
-
-  @override
   String get tagNewHint => '新标签';
 
   @override
   String tagCreateFmt(String tag) {
     return '新建 #$tag';
   }
-
-  @override
-  String get tagOnThisServer => '当前服务器';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count 台服务器';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '当前服务器已选 $count 个';
-  }
-
-  @override
-  String get tagMatchesTyped => '与输入匹配';
-
-  @override
-  String get tagEditorTip =>
-      '输入文字可筛选或新建标签；点击铅笔图标可全局重命名标签。未被任何服务器使用的标签会在保存后自动清理。';
-
-  @override
-  String get tagRenamesOnSave => '重命名在保存时生效';
 
   @override
   String get scheduledTasks => '计划任务';
@@ -2597,9 +2559,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get groupByTag => '按标签分组';
 
   @override
-  String get groupByTagTip => '可在服务器的编辑页面中添加和管理标签。';
-
-  @override
   String get connecting => '连接中…';
 
   @override
@@ -2680,9 +2639,6 @@ class AppLocalizationsZh extends AppLocalizations {
       'Ctrl+Alt+Delete、重新连接以及工具栏放不下的控制项都在这里。工具栏空间充足时，全屏按钮会直接显示在工具栏上。';
 
   @override
-  String get remoteDesktopGuidePointerTip => '这里也可以切换为直接指针：手指点到哪里就点击哪里。';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only => 'VNC 剪贴板仅支持 Latin-1 文本。';
 
   @override
@@ -2696,10 +2652,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => '编辑远程桌面';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      '目标地址由 SSH 服务器或 Monitor 解析，localhost 指向该服务器。';
 
   @override
   String get remoteDesktopDomain => '域（可选）';
@@ -5779,9 +5731,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get storageBusy => '另一项磁盘操作正在进行。';
-
-  @override
   String get storageHealthRead => '读取磁盘健康';
 
   @override
@@ -7231,12 +7180,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get uptimerOngoing => '进行中';
 
   @override
-  String get uptimerIncidents => '事件';
-
-  @override
-  String get uptimerMaintenance => '维护窗口';
-
-  @override
   String get uptimerUpcoming => '计划维护';
 
   @override
@@ -7556,9 +7499,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tailscaleEphemeral => '临时节点';
 
   @override
-  String get tailscaleSession => '连接状态';
-
-  @override
   String get tailscaleSignIn => '登录';
 
   @override
@@ -7695,13 +7635,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get smartNoPerm => '需要权限';
-
-  @override
-  String get smartNoPermTip =>
-      '当前账号无权读取块设备以运行 smartctl。请将账号加入 disk 组，或在 sudoers 中配置 NOPASSWD: /usr/sbin/smartctl 后再启用免密 sudo。';
-
-  @override
-  String get smartTrySudo => '启用免密 sudo';
 
   @override
   String get smartStopSudo => '停用免密 sudo';
@@ -10235,19 +10168,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get unitDevices => '裝置';
 
   @override
-  String get unitSensors => '感測器';
-
-  @override
   String get unitBatteries => '電池';
 
   @override
   String get unitCommands => '命令';
-
-  @override
-  String get unitReadings => '讀數';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => '最熱';
@@ -10384,41 +10308,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get statusCollectionTip => '執行哪些命令、自訂命令、讀取哪個裝置';
 
   @override
-  String get tagAllTags => '全部標籤';
-
-  @override
-  String get tagMatching => '符合';
-
-  @override
   String get tagNewHint => '新標籤';
 
   @override
   String tagCreateFmt(String tag) {
     return '新增 #$tag';
   }
-
-  @override
-  String get tagOnThisServer => '目前伺服器';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count 台伺服器';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '此伺服器上有 $count 個';
-  }
-
-  @override
-  String get tagMatchesTyped => '與輸入相符';
-
-  @override
-  String get tagEditorTip =>
-      '輸入文字可篩選或新增標籤；點選鉛筆圖示可全域重新命名標籤。未被任何伺服器使用的標籤會在儲存後自動清理。';
-
-  @override
-  String get tagRenamesOnSave => '重新命名在儲存時生效';
 
   @override
   String get scheduledTasks => '排程工作';
@@ -10718,9 +10613,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get groupByTag => '依標籤分組';
 
   @override
-  String get groupByTagTip => '可在伺服器的編輯頁面中新增與管理標籤。';
-
-  @override
   String get connecting => '連線中…';
 
   @override
@@ -10801,9 +10693,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       'Ctrl+Alt+Delete、重新連線以及工具列放不下的控制項都在這裡。工具列空間充足時，全螢幕按鈕會直接顯示在工具列上。';
 
   @override
-  String get remoteDesktopGuidePointerTip => '這裡也可以切換為直接指標：手指點到哪裡就點擊哪裡。';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only => 'VNC 剪貼簿僅支援 Latin-1 文字。';
 
   @override
@@ -10817,10 +10706,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get remoteDesktopEdit => '編輯遠端桌面';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      '目標由 SSH 伺服器或 Monitor 解析，localhost 指向該伺服器。';
 
   @override
   String get remoteDesktopDomain => '網域（選填）';
@@ -13905,9 +13790,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get storageBusy => '另一項磁碟操作正在進行。';
-
-  @override
   String get storageHealthRead => '讀取磁碟健康狀態';
 
   @override
@@ -15357,12 +15239,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get uptimerOngoing => '進行中';
 
   @override
-  String get uptimerIncidents => '事件';
-
-  @override
-  String get uptimerMaintenance => '維護時段';
-
-  @override
   String get uptimerUpcoming => '即將到來';
 
   @override
@@ -15682,9 +15558,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get tailscaleEphemeral => '臨時節點';
 
   @override
-  String get tailscaleSession => '連線狀態';
-
-  @override
   String get tailscaleSignIn => '登入';
 
   @override
@@ -15818,6 +15691,83 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get settingsGroupConnections => '連線';
+
+  @override
+  String get smartNoPerm => '需要權限';
+
+  @override
+  String get smartStopSudo => '停用免密碼 sudo';
+
+  @override
+  String get smartConfigure => '設定';
+
+  @override
+  String get smartPermSheetTitle => '設定 S.M.A.R.T. 讀取權限';
+
+  @override
+  String get smartPermSheetSub => 'smartctl 需要讀取區塊裝置。請選擇授權方式，以免觸發 sudo 警告郵件：';
+
+  @override
+  String get smartPermTabDisk => 'disk 群組';
+
+  @override
+  String get smartPermTabSudo => 'NOPASSWD';
+
+  @override
+  String get smartPermDiskNote => '將帳號加入 disk 群組並重新連線 SSH，使新群組立即生效。';
+
+  @override
+  String get smartPermMonitorDiskNote =>
+      '將 Monitor 服務帳號加入 disk 群組（僅限 SATA/SCSI），然後重新啟動 Monitor 服務使新群組生效。';
+
+  @override
+  String get smartPermSudoNote =>
+      '寫入獨立的 sudoers 檔案（/etc/sudoers.d/zz-serverbox-smartctl，權限 0440）並啟用 smartctl 免密碼 sudo。';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      '寫入 sudoers 後，在 Monitor 服務設定 SBM_SMARTCTL_SUDO=1 並重新啟動。';
+
+  @override
+  String get smartPermApply => '立即設定';
+
+  @override
+  String get smartPermApplying => '正在設定…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. 權限設定完成';
+
+  @override
+  String get smartPermFailed => '設定失敗';
+
+  @override
+  String get smartPermEnableRecheck => '啟用並重新檢測';
+
+  @override
+  String get smartPermRecheck => '重新檢測';
+
+  @override
+  String get smartOpenTerminal => '開啟 SSH 終端機';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return '加入 $group 權限群組';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return '將目前帳號加入 $group 群組並重新連線 SSH，之後不必每次都輸入 sudo 密碼。';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return '將帳號加入 $group 群組並重新連線 SSH，使新權限立即生效。';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return '已加入 $group 群組';
+  }
 
   @override
   String get routeDialMode => '連線策略';

@@ -138,17 +138,14 @@ abstract final class SyncRemotes {
           if (_get(key) != null) Stores.syncRemote.remove(key);
         }
       });
+      // The Gist sync's preferences and token are fl_lib's to remove
+      // (`SecureStoreProps.migrateLegacyPrefs`).
       for (final prop in <StoreProp<Object>>[
-        PrefProps.gistId,
-        // ignore: deprecated_member_use
-        PrefProps.githubToken,
-        PrefProps.gistSync,
         const PrefProp<bool>('monitor_sync'),
         const PrefProp<String>('monitor_sync_server'),
       ]) {
         await prop.remove();
       }
-      await SecureStoreProps.githubToken.write(null);
       await _droppedRetired.set(true);
     } catch (e, s) {
       Loggers.app.warning('Remove the retired Gist and monitor backup syncs', e, s);

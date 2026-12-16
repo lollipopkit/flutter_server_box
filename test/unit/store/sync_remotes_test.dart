@@ -93,18 +93,14 @@ void main() {
   test('what the retired Gist and monitor syncs left is removed, everywhere', () async {
     Stores.syncRemote.set('gistId', 'g1');
     Stores.syncRemote.set('githubToken', 'tok');
-    await PrefProps.gistSync.set(true);
     await const PrefPropDefault('monitor_sync', false).set(true);
-    await SecureStoreProps.githubToken.write('tok');
 
     await SyncRemotes.dropRetired();
 
     expect(Stores.syncRemote.get<String>('gistId'), isNull);
     expect(Stores.syncRemote.get<String>('githubToken'), isNull);
     expect(_stampOf('githubToken'), isNotNull, reason: 'a removal other devices take too');
-    expect(PrefProps.gistSync.get(), isFalse);
     expect(const PrefPropDefault('monitor_sync', false).get(), isFalse);
-    expect(await SecureStoreProps.githubToken.read(), isNull);
 
     // Brought back by a restore or another device: removed again.
     Stores.syncRemote.set('githubToken', 'tok');

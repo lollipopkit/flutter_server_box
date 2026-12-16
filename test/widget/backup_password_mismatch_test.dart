@@ -115,6 +115,10 @@ void main() {
     SyncRemotes.setWebdav(url: 'https://dav.example.com/', user: 'u', pwd: 'p');
     final webdavId = fileLog.storeIdOf(SyncRemotes.webdav)!;
     FlutterSecureStorage.setMockInitialValues({SecureStoreProps.bakPwd.key: 'same-pwd'});
+    // The sync the confirmation starts would dial the WebDAV server, which a
+    // widget test never answers, and stay running into the next test.
+    BakSyncer.keyForTest = (_) => Future.error(SyncKeyNotHere(webdavId));
+    addTearDown(() => BakSyncer.keyForTest = null);
 
     await pumpPage(tester);
     await PrefProps.webdavSync.set(true);

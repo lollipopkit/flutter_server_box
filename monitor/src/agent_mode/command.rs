@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 
 use fl_pi_llm::host::Cancel;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::mpsc;
+
+use crate::utils::process_group::Group;
 
 /// The longest line kept; the rest of it is dropped.
 const MAX_LINE: usize = 8 << 10;
@@ -81,21 +83,11 @@ pub async fn run(spec: Spec<'_>, lines: mpsc::UnboundedSender<(Stream, String)>,
         // Non-interactive: a command waiting on a terminal would wait out the
         // timeout. `DEBIAN_FRONTEND` keeps apt from asking.
         .env("DEBIAN_FRONTEND", "noninteractive")
-        .env("TERM", "dumb")
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    command.process_group(0);
+        .env("TERM", "dumb");
     // Dropped before the command ended (its caller's own timeout or cancel
     // dropped this future): the group goes too, not the leader alone.
-    #[cfg(not(windows))]
-    let leader = Leader { child: command.spawn()? };
-    #[cfg(windows)]
-    let leader = {
-        let (child, job) = crate::utils::job::spawn(&mut command, crate::utils::job::CREATE_NO_WINDOW)?;
-        Leader { child, job }
-    };
-    let mut group = Group(Some(leader));
-    let child = &mut group.0.as_mut().expect("just spawned").child;
+    let mut group = Group::spawn(&mut command)?;
+    let child = group.child();
 
     let stdin = child.stdin.take();
     let password = spec.sudo_password.map(|p| format!("{p}\n"));
@@ -109,8 +101,11 @@ pub async fn run(spec: Spec<'_>, lines: mpsc::UnboundedSender<(Stream, String)>,
 
     let work = async {
         feed.await;
-        let (_, _, status) = tokio::join!(out, err, child.wait());
-        status
+        // Drain stdout/stderr before reaping the leader so a background child
+        // holding the pipes open cannot leave `child.id()` cleared before
+        // `group.stop()` kills the process group on timeout or cancellation.
+        tokio::join!(out, err);
+        child.wait().await
     };
     enum End {
         Exited(std::io::Result<std::process::ExitStatus>),
@@ -125,49 +120,15 @@ pub async fn run(spec: Spec<'_>, lines: mpsc::UnboundedSender<(Stream, String)>,
     let (timed_out, cancelled) = match end {
         End::Exited(status) => {
             // Ended on its own and reaped: nothing left to stop.
-            group.0 = None;
+            group.reaped();
             let status = status?;
             return Ok(Finished { exit_code: status.code(), timed_out: false, cancelled: false, duration: started.elapsed() });
         }
         End::TimedOut => (true, false),
         End::Cancelled => (false, true),
     };
-    if let Some(leader) = group.0.take() {
-        stop(leader).await;
-    }
+    group.stop().await;
     Ok(Finished { exit_code: None, timed_out, cancelled, duration: started.elapsed() })
-}
-
-/// The process group a [run] leads, by its leader, ended when the run is
-/// dropped before it finished: `kill_on_drop` reaches the leader alone
-/// (`sudo`, the shell), and what they started would keep running.
-struct Group(Option<Leader>);
-
-impl Drop for Group {
-    fn drop(&mut self) {
-        let Some(leader) = self.0.take() else { return };
-        match tokio::runtime::Handle::try_current() {
-            Ok(rt) => {
-                rt.spawn(stop(leader));
-            }
-            // No runtime to wait on: the leader goes now, with the group, and
-            // is reaped when dropped.
-            Err(_) => {
-                #[cfg(unix)]
-                if let Some(pid) = leader.child.id() {
-                    // SAFETY: a signal to the process group this process
-                    // created; its leader is not reaped yet, so the id is
-                    // still that group's.
-                    unsafe {
-                        libc::kill(-(pid as i32), libc::SIGKILL);
-                    }
-                }
-                #[cfg(windows)]
-                leader.job.kill();
-                drop(leader);
-            }
-        }
-    }
 }
 
 /// Windows PowerShell running [script]: as `-EncodedCommand` (UTF-16LE,
@@ -195,49 +156,6 @@ fn powershell(script: &str) -> Command {
     c
 }
 
-/// The command a [run] spawned, and on Windows the job it and what it starts
-/// are in.
-struct Leader {
-    child: Child,
-    #[cfg(windows)]
-    job: crate::utils::job::Job,
-}
-
-/// Ends the process group [leader] leads: what the shell started goes with it.
-async fn stop(leader: Leader) {
-    // The tree under PowerShell: its job.
-    #[cfg(windows)]
-    {
-        leader.job.kill();
-        let mut child = leader.child;
-        let _ = child.wait().await;
-    }
-    #[cfg(not(windows))]
-    let Leader { child: mut leader } = leader;
-    #[cfg(not(windows))]
-    let pid = leader.id();
-    #[cfg(unix)]
-    if let Some(pid) = pid {
-        let pid = pid as i32;
-        // SAFETY: a signal to the process group this process created.
-        unsafe {
-            libc::kill(-pid, libc::SIGTERM);
-        }
-        // The leader stays unreaped until the group is sent SIGKILL: a
-        // process not yet waited for keeps its id, so the group's id cannot
-        // have been given to another group meanwhile.
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(3)).await;
-            // SAFETY: as above; a group already gone answers ESRCH.
-            unsafe {
-                libc::kill(-pid, libc::SIGKILL);
-            }
-            let _ = leader.wait().await;
-        });
-    }
-    #[cfg(not(any(unix, windows)))]
-    let _ = (pid, &mut leader);
-}
 
 async fn pump(reader: impl AsyncRead + Unpin, stream: Stream, tx: mpsc::UnboundedSender<(Stream, String)>) {
     let mut reader = BufReader::new(reader);
@@ -251,19 +169,38 @@ async fn pump(reader: impl AsyncRead + Unpin, stream: Stream, tx: mpsc::Unbounde
             Ok(_) => {}
         }
         let ended = buf.last() == Some(&b'\n');
-        if !ended && buf.len() > MAX_LINE {
-            // Drop the rest of an overlong line.
-            let mut rest = Vec::new();
-            if reader.read_until(b'\n', &mut rest).await.is_err() {
-                return;
-            }
-        }
         let text = String::from_utf8_lossy(&buf[..buf.len().min(MAX_LINE)]);
         let text = text.trim_end_matches(['\n', '\r']);
         // A carriage return redraws a line (a progress bar): its last state.
         let text = text.rsplit('\r').next().unwrap_or_default();
         if tx.send((stream, text.to_string())).is_err() {
             return;
+        }
+        // Send the kept prefix before discarding the rest so an unterminated
+        // stream still delivers its first MAX_LINE bytes before timing out.
+        if !ended && buf.len() > MAX_LINE && skip_line(&mut reader).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Drops the rest of the line [reader] is in, holding none of it: a line
+/// with no end (a binary stream) would otherwise be read whole into memory.
+async fn skip_line<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> std::io::Result<()> {
+    loop {
+        let chunk = reader.fill_buf().await?;
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        match chunk.iter().position(|&b| b == b'\n') {
+            Some(at) => {
+                reader.consume(at + 1);
+                return Ok(());
+            }
+            None => {
+                let n = chunk.len();
+                reader.consume(n);
+            }
         }
     }
 }
@@ -292,27 +229,77 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_timeout_stops_the_whole_group() {
-        let marker = std::env::temp_dir().join(format!("sbm-agent-cmd-{}", std::process::id()));
-        let cmd = format!("(sleep 2; touch {}) & sleep 30", marker.display());
-        let (done, _) = collect(&cmd, Duration::from_millis(300), &Cancel::new()).await;
-        assert!(done.timed_out);
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        assert!(!marker.exists(), "the background child was left running");
+    async fn an_overlong_line_is_cut_and_the_next_one_kept() {
+        // Bigger than the reader's buffer, so the rest is dropped in chunks.
+        let long = vec![b'x'; MAX_LINE * 64];
+        let input = [long.as_slice(), b"\nnext\n"].concat();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        pump(input.as_slice(), Stream::Out, tx).await;
+        let first = rx.recv().await.unwrap().1;
+        assert_eq!(first.len(), MAX_LINE);
+        assert_eq!(rx.recv().await.unwrap().1, "next");
+        assert!(rx.recv().await.is_none());
     }
 
-    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_stops_the_whole_group() {
+        use crate::utils::process_group::test_support::DescendantProbe;
+
+        let mut probe = DescendantProbe::new();
+        let cmd = format!("{} sleep 30", probe.spawn_snippet(false));
+        let (done, _) = collect(&cmd, Duration::from_millis(1200), &Cancel::new()).await;
+        assert!(done.timed_out);
+        probe.assert_terminated(Duration::from_secs(2)).await;
+    }
+
+    #[tokio::test]
+    async fn a_timeout_escalates_to_sigkill_for_sigterm_resistant_descendant() {
+        use crate::utils::process_group::test_support::{DescendantProbe, is_alive};
+
+        let mut probe = DescendantProbe::new();
+        let cmd = format!("{} sleep 30", probe.spawn_snippet(true));
+        let (done, _) = collect(&cmd, Duration::from_millis(1200), &Cancel::new()).await;
+        assert!(done.timed_out);
+        let pid = probe.wait_for_pid(Duration::from_secs(2)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(is_alive(pid), "SIGTERM-resistant descendant {pid} died before SIGKILL escalation");
+        // Group::stop waits 3s before escalating to SIGKILL.
+        probe.assert_terminated(Duration::from_secs(6)).await;
+    }
+
     #[tokio::test]
     async fn a_run_dropped_midway_stops_the_whole_group() {
-        let marker = std::env::temp_dir().join(format!("sbm-agent-cmd-drop-{}", std::process::id()));
-        let cmd = format!("(sleep 2; touch {}) & sleep 30", marker.display());
+        use crate::utils::process_group::test_support::{DescendantProbe, is_alive};
+
+        let mut normal = DescendantProbe::new();
+        let mut resistant = DescendantProbe::new();
+        let cmd = format!(
+            "{} {} sleep 30",
+            normal.spawn_snippet(false),
+            resistant.spawn_snippet(true),
+        );
         let (tx, _rx) = mpsc::unbounded_channel();
         let cancel = Cancel::new();
-        // The caller's own bound, as a desk app's call has: the run dropped.
-        let r = tokio::time::timeout(Duration::from_millis(300), run(Spec { command: &cmd, sudo_password: None, timeout: Duration::from_secs(60) }, tx, &cancel)).await;
-        assert!(r.is_err());
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        assert!(!marker.exists(), "the background child was left running");
+        // The caller's own bound, as a desk app's call has: drop the run future
+        // once both descendants are confirmed alive.
+        let resistant_pid = {
+            let fut = run(Spec { command: &cmd, sudo_password: None, timeout: Duration::from_secs(60) }, tx, &cancel);
+            tokio::pin!(fut);
+            let wait_ready = async {
+                normal.wait_for_pid(Duration::from_secs(5)).await;
+                resistant.wait_for_pid(Duration::from_secs(5)).await
+            };
+            tokio::select! {
+                res = &mut fut => panic!("run finished unexpectedly before drop: {res:?}"),
+                pid = wait_ready => pid,
+            }
+        };
+        normal.assert_terminated(Duration::from_secs(2)).await;
+        assert!(
+            is_alive(resistant_pid),
+            "SIGTERM-resistant descendant {resistant_pid} died before SIGKILL escalation"
+        );
+        resistant.assert_terminated(Duration::from_secs(6)).await;
     }
 
     #[tokio::test]

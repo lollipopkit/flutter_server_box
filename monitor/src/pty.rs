@@ -48,33 +48,68 @@ const NON_SHELLS: &[&str] = &["nologin", "false"];
 
 /// This process's account as the passwd database has it.
 #[cfg(unix)]
-struct Account {
-    name: String,
-    home: String,
-    shell: String,
+pub(crate) struct Account {
+    pub(crate) name: String,
+    pub(crate) home: String,
+    pub(crate) shell: String,
 }
 
 #[cfg(unix)]
 fn passwd_account() -> Option<Account> {
+    // SAFETY: no preconditions.
+    passwd_of(unsafe { libc::getuid() })
+}
+
+/// The account name this process actually runs as from the OS passwd database
+/// (not `$USER`, which can be overridden by the parent environment).
+pub fn current_account_name() -> Option<String> {
+    #[cfg(unix)]
+    {
+        passwd_account().map(|a| a.name).filter(|n| !n.is_empty())
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+/// [uid]'s passwd entry.
+#[cfg(unix)]
+pub(crate) fn passwd_of(uid: libc::uid_t) -> Option<Account> {
     use std::ffi::CStr;
 
-    // SAFETY: `getpwuid` returns a pointer into a static buffer owned by libc,
-    // valid until the next passwd call. It is read and copied out before
-    // anything else can touch it, and null is checked.
-    let entry = unsafe { libc::getpwuid(libc::getuid()) };
-    if entry.is_null() {
-        return None;
-    }
-    let field = |ptr: *const libc::c_char| -> String {
-        if ptr.is_null() {
-            return String::new();
-        }
-        // SAFETY: `ptr` is non-null and comes from a valid `passwd` entry.
-        unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+    // `getpwuid_r`, into buffers of this call's own: `getpwuid` answers in a
+    // static one that another thread's passwd lookup may be rewriting.
+    let mut size = match unsafe { libc::sysconf(libc::_SC_GETPW_R_SIZE_MAX) } {
+        n if n > 0 => n as usize,
+        _ => 1024,
     };
-    // SAFETY: as above; each field is a NUL-terminated string or null.
-    let (name, home, shell) = unsafe { (field((*entry).pw_name), field((*entry).pw_dir), field((*entry).pw_shell)) };
-    Some(Account { name, home, shell })
+    loop {
+        let mut buf = vec![0 as libc::c_char; size];
+        // SAFETY: zeroed is a valid `passwd` (null pointers, zero ids).
+        let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: every pointer is to this frame's memory, `buf` of `size`.
+        let rc = unsafe { libc::getpwuid_r(uid, &mut entry, buf.as_mut_ptr(), size, &mut found) };
+        if rc == libc::EINTR {
+            continue;
+        }
+        if rc == libc::ERANGE && size < 1 << 20 {
+            size *= 2;
+            continue;
+        }
+        if rc != 0 || found.is_null() {
+            return None;
+        }
+        let field = |ptr: *const libc::c_char| -> String {
+            if ptr.is_null() {
+                return String::new();
+            }
+            // SAFETY: non-null, NUL-terminated, into `buf`, alive here.
+            unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+        };
+        return Some(Account { name: field(entry.pw_name), home: field(entry.pw_dir), shell: field(entry.pw_shell) });
+    }
 }
 
 /// The user's login shell from the passwd database.

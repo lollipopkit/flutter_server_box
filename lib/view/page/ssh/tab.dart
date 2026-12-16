@@ -248,24 +248,32 @@ extension on SessionTabsController<_SshSession> {
     return null;
   }
 
-  /// Rebuilds [builder] whenever the tab list, any tab's session/lifecycle,
-  /// or any session's program status/tmux state changes.
+  /// Rebuilds [builder] whenever the tab list or any tab's session or
+  /// lifecycle changes. A row showing a tab's program status or tmux state
+  /// listens to that tab alone ([listenTab]): one tab's progress bar does not
+  /// rebuild the list.
   Widget listenSessions(Widget Function() builder) => ListenBuilder(
     listenable: this,
     builder: () => ListenBuilder(
       listenable: Listenable.merge([
         for (final tab in tabs) ...[tab.data.session, tab.data.lifecycle],
       ]),
-      builder: () => ListenBuilder(
-        listenable: Listenable.merge([
-          for (final tab in tabs) ...[
-            ?tab.data.session.value?.status,
-            ?tab.data.session.value?.tmux,
-          ],
-        ]),
-        builder: builder,
-      ),
+      builder: builder,
     ),
+  );
+}
+
+/// Rebuilds [builder] when [tab]'s program status or tmux state changes.
+Widget _listenTab(
+  SessionTab<_SshSession> tab,
+  Widget Function() builder, {
+  Key? key,
+}) {
+  final session = tab.data.session.value;
+  return ListenBuilder(
+    key: key,
+    listenable: Listenable.merge([?session?.status, ?session?.tmux]),
+    builder: builder,
   );
 }
 
@@ -490,9 +498,8 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
           body: ValueListenableBuilder<bool>(
             valueListenable: _platformKeyboardOpen,
             builder: (_, platformOpen, child) => TerminalSessionDockScope(
-              dockBuilder: showDock && !(mediaKeyboardOpen || platformOpen)
-                  ? _buildSessionDock
-                  : null,
+              dockBuilder: showDock ? _buildSessionDock : null,
+              visible: !(mediaKeyboardOpen || platformOpen),
               child: child!,
             ),
             child: tabsView,
@@ -1379,13 +1386,21 @@ extension _Actions on _SSHTabPageState {
   }) {
     final args = tab.data.page.args;
     final spi = args.spi;
+    final pageState = tab.data.pageKey.currentState;
     final canMove = tab.data.isReadyForHandOff;
+    final canTmux = pageState?.canTmux ?? false;
     return [
       if (args.canReconnect)
         ContextMenuAction(
           icon: Icons.refresh,
           text: l10n.reconnect,
           onTap: () => tab.data.pageKey.currentState?.reconnect(),
+        ),
+      if (canTmux)
+        ContextMenuAction(
+          icon: Icons.window,
+          text: 'tmux',
+          onTap: () => tab.data.pageKey.currentState?.showTmuxSwitcher(),
         ),
       if (!wide)
         ContextMenuAction(

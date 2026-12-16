@@ -28,6 +28,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 use super::server::AppState;
+use crate::utils::process_group::Group;
 use super::ws::audit::{Action, Event, Kind, Outcome};
 
 /// The bounds on one command — how long it may run and how much of it is kept.
@@ -134,15 +135,16 @@ pub(crate) async fn run(
         .arg(cmd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .stderr(Stdio::piped());
     // Added to the agent's own environment rather than replacing it: the
     // command still needs a `PATH`, and the caller is naming a few variables,
     // not describing the whole environment it wants.
     if let Some(env) = env {
         command.envs(env);
     }
-    let mut child = command.spawn()?;
+    // A timeout ends what the shell started too, not the shell alone.
+    let mut group = Group::spawn(&mut command)?;
+    let child = group.child();
 
     let pipe = child.stdin.take();
     let feed = async move {
@@ -167,24 +169,36 @@ pub(crate) async fn run(
     let stdout = child.stdout.take().expect("piped stdout");
     let stderr = child.stderr.take().expect("piped stderr");
     // All pipes must make progress together. Feeding stdin first can deadlock
-    // with a child that fills stdout before consuming its input.
+    // with a child that fills stdout before consuming its input. Reap the
+    // leader only after stdout/stderr close so a shell that exits early while
+    // a background child holds the pipes open cannot clear `child.id()` before
+    // `group.stop()` kills the process group on timeout.
     let output = match tokio::time::timeout(limits.timeout, async {
-        tokio::try_join!(
+        let (_, out, err) = tokio::try_join!(
             async {
                 feed.await;
                 Ok::<_, std::io::Error>(())
             },
             read_capped(stdout, limits.max_output_bytes),
             read_capped(stderr, limits.max_output_bytes),
-            child.wait(),
-        )
+        )?;
+        let status = child.wait().await?;
+        Ok::<_, std::io::Error>((out, err, status))
     })
     .await
     {
-        Ok(result) => result?,
+        Ok(Ok(output)) => {
+            group.reaped();
+            output
+        }
+        Ok(Err(e)) => {
+            group.stop().await;
+            return Err(e);
+        }
         Err(_) => {
-            // `kill_on_drop` handles the process; what is lost is whatever it
-            // had buffered, which is the price of not waiting forever.
+            // What is lost is whatever it had buffered, which is the price of
+            // not waiting forever.
+            group.stop().await;
             return Ok(ExecResponse {
                 exit_code: None,
                 stdout: String::new(),
@@ -195,7 +209,7 @@ pub(crate) async fn run(
         }
     };
 
-    let (_, (stdout, out_cut), (stderr, err_cut), status) = output;
+    let ((stdout, out_cut), (stderr, err_cut), status) = output;
     Ok(ExecResponse {
         exit_code: status.code(),
         stdout,
@@ -284,5 +298,51 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(result.unwrap(), ("x".repeat(32), true));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_stops_what_the_shell_started() {
+        use crate::utils::process_group::test_support::DescendantProbe;
+        use std::time::Duration;
+
+        let mut probe = DescendantProbe::new();
+        let cmd = format!("{} sleep 30", probe.spawn_snippet(false));
+        let limits = Limits { timeout: Duration::from_millis(1200), max_output_bytes: 1024, max_request_bytes: 1024 };
+        let resp = run(&cmd, None, None, &limits).await.unwrap();
+        assert!(resp.timed_out);
+        probe.assert_terminated(Duration::from_secs(2)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_stops_background_child_after_shell_exits() {
+        use crate::utils::process_group::test_support::DescendantProbe;
+        use std::time::Duration;
+
+        let mut probe = DescendantProbe::new();
+        let cmd = probe.spawn_snippet(false);
+        let limits = Limits { timeout: Duration::from_millis(1200), max_output_bytes: 1024, max_request_bytes: 1024 };
+        let resp = run(&cmd, None, None, &limits).await.unwrap();
+        assert!(resp.timed_out);
+        probe.assert_terminated(Duration::from_secs(2)).await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_timeout_escalates_to_sigkill_for_sigterm_resistant_descendant() {
+        use crate::utils::process_group::test_support::{DescendantProbe, is_alive};
+        use std::time::Duration;
+
+        let mut probe = DescendantProbe::new();
+        let cmd = format!("{} sleep 30", probe.spawn_snippet(true));
+        let limits = Limits { timeout: Duration::from_millis(1200), max_output_bytes: 1024, max_request_bytes: 1024 };
+        let resp = run(&cmd, None, None, &limits).await.unwrap();
+        assert!(resp.timed_out);
+        let pid = probe.wait_for_pid(Duration::from_secs(2)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(is_alive(pid), "SIGTERM-resistant descendant {pid} died before SIGKILL escalation");
+        // Group::stop waits 3s before escalating to SIGKILL.
+        probe.assert_terminated(Duration::from_secs(6)).await;
     }
 }

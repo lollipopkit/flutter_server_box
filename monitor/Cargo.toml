@@ -83,7 +83,7 @@ ring = "0.17"
 # epoch interruption, so a call yields and a loop is cut off.
 wasmtime = { version = "49", default-features = false, features = ["runtime", "cranelift", "component-model", "async", "std", "pooling-allocator", "call-hook"] }
 wasmtime-wasi = { version = "49", default-features = false, features = ["p2"] }
-base64 = "0.22"
+base64 = "0.23"
 hex = "0.4"
 semver = "1.0"
 
@@ -137,8 +137,6 @@ hostname = "0.4.2"
 async-stream = "0.3.6"
 futures = "0.3.34"
 url = "2"
-# Advisory process-wide lock for custom-command directory replacements.
-fs2 = "0.4"
 
 # Reading the user's login shell out of the passwd database. `$SHELL` is no
 # substitute for a service: it reports whatever launched the agent, not what

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/core/monitor/terminal.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/persistent_shell.dart';
@@ -173,7 +174,13 @@ final class TmuxPageController {
     if (plan.shouldLaunchTmux) {
       TmuxControlShellSession? shell;
       try {
-        shell = await openControlSession(plan.command!);
+        shell = await openControlSession(
+          plan.command!,
+          sessionId: plan.sessionId,
+          sessionName: plan.sessionName,
+          windowIndex: plan.windowIndex,
+          monitorNodeId: plan.monitorNodeId,
+        );
       } catch (e, st) {
         Loggers.app.warning('Failed to open foreground tmux session', e, st);
         if (_owned) session.tmux.clear();
@@ -207,13 +214,34 @@ final class TmuxPageController {
   /// Starts the foreground `tmux -CC` client and initializes its first state.
   ///
   /// The underlying session must have a PTY: without one tmux exits before
-  /// speaking control mode. [TerminalSession.execute] allocates one.
-  Future<TmuxControlShellSession?> openControlSession(String command) async {
-    final sshSession = await session.execute(command);
-    if (sshSession == null) return null;
+  /// speaking control mode. [TerminalSession.execute] allocates one for SSH /
+  /// local backends, and [MonitorShellBackend.openTmuxControl] opens a
+  /// structured control-mode target on Monitor agents.
+  Future<TmuxControlShellSession?> openControlSession(
+    String command, {
+    TmuxSessionId? sessionId,
+    String? sessionName,
+    int? windowIndex,
+    String? monitorNodeId,
+  }) async {
+    final ShellSession? rawSession;
+    final backend = session.backend;
+    if (backend is MonitorShellBackend) {
+      rawSession = await backend.openTmuxControl(
+        width: session.terminal.viewWidth,
+        height: session.terminal.viewHeight,
+        sessionId: sessionId?.value,
+        windowIndex: windowIndex,
+        newSessionName: sessionId == null ? sessionName : null,
+        onlyNodeId: monitorNodeId,
+      );
+    } else {
+      rawSession = await session.execute(command);
+    }
+    if (rawSession == null) return null;
 
     final controlClient = TmuxControlClient(
-      sshSession,
+      rawSession,
       maxScrollbackLines: session.terminal.maxLines,
     );
     controlClient.onCommandError = (failedCommand, error) {
@@ -222,7 +250,7 @@ final class TmuxPageController {
     controlClient.onStateError = (error) {
       Loggers.app.warning('tmux control state refresh failed', error);
     };
-    final tmuxShell = TmuxControlShellSession(controlClient, sshSession);
+    final tmuxShell = TmuxControlShellSession(controlClient, rawSession);
     try {
       await controlClient.initialize(captureActivePane: false);
       // Size this CC client's active window before capture so wide desktop
@@ -252,7 +280,13 @@ final class TmuxPageController {
     final oldSession = session.foreground;
     TmuxControlShellSession? tmuxShell;
     try {
-      tmuxShell = await openControlSession(plan.command!);
+      tmuxShell = await openControlSession(
+        plan.command!,
+        sessionId: plan.sessionId,
+        sessionName: plan.sessionName,
+        windowIndex: plan.windowIndex,
+        monitorNodeId: plan.monitorNodeId,
+      );
     } catch (e, st) {
       Loggers.app.warning(
         'Failed to replace foreground session with tmux',
@@ -346,13 +380,14 @@ final class TmuxPageController {
     if (session.backend != null && !session.backend!.supportsTmux) {
       return TmuxReattachResult.missing;
     }
-    final TmuxSession control;
+    final ({TmuxSession session, String? Function() nodeId}) discovery;
     try {
-      control = await _createDiscoverySession();
+      discovery = await _createDiscoverySession();
     } catch (e, st) {
       Loggers.app.warning('tmux discovery session on reconnect failed', e, st);
       return TmuxReattachResult.failed;
     }
+    final control = discovery.session;
     try {
       bool available;
       try {
@@ -411,7 +446,13 @@ final class TmuxPageController {
 
       final TmuxControlShellSession? tmuxShell;
       try {
-        tmuxShell = await openControlSession(command);
+        tmuxShell = await openControlSession(
+          command,
+          sessionId: restoredSession.id,
+          sessionName: sessionName,
+          windowIndex: windowIndex,
+          monitorNodeId: discovery.nodeId(),
+        );
       } catch (e, st) {
         Loggers.app.warning('tmux control reattach failed', e, st);
         return TmuxReattachResult.failed;
@@ -438,27 +479,35 @@ final class TmuxPageController {
     }
   }
 
-  Future<TmuxSession> _createDiscoverySession() async {
+  Future<({TmuxSession session, String? Function() nodeId})>
+  _createDiscoverySession() async {
     if (discoverySessionFactory case final factory?) {
-      return factory();
+      return (session: await factory(), nodeId: () => null);
+    }
+    final backend = session.backend;
+    if (backend is MonitorShellBackend) {
+      return backend.createTmuxDiscovery();
     }
     final sshClient = session.client;
-    return TmuxSession(
-      PersistentShell(
-        sshClient,
-        sessionFactory: () async {
-          if (sshClient != null) {
-            final sh = await sshClient.execute(
-              'sh',
-              environment: session.environment,
+    return (
+      session: TmuxSession(
+        PersistentShell(
+          sshClient,
+          sessionFactory: () async {
+            if (sshClient != null) {
+              final sh = await sshClient.execute(
+                'sh',
+                environment: session.environment,
+              );
+              return SshPersistentShellSession(sh);
+            }
+            return PtyPersistentShellSession.open(
+              (command) async => (await session.execute(command))!,
             );
-            return SshPersistentShellSession(sh);
-          }
-          return PtyPersistentShellSession.open(
-            (command) async => (await session.execute(command))!,
-          );
-        },
+          },
+        ),
       ),
+      nodeId: () => null,
     );
   }
 
@@ -474,20 +523,20 @@ final class TmuxPageController {
       return const TmuxLaunchPlan.none();
     }
 
-    final TmuxSession tmuxSession;
+    final ({TmuxSession session, String? Function() nodeId}) discovery;
     final listedOn = session.backend;
     var timedOut = false;
     final discoveryFuture = _createDiscoverySession();
     unawaited(
       discoveryFuture.then(
-        (lateSession) {
-          if (timedOut) unawaited(lateSession.dispose());
+        (lateDiscovery) {
+          if (timedOut) unawaited(lateDiscovery.session.dispose());
         },
         onError: (_) {},
       ),
     );
     try {
-      tmuxSession = await discoveryFuture.timeout(
+      discovery = await discoveryFuture.timeout(
         const Duration(seconds: 5),
       );
     } on TimeoutException catch (e, st) {
@@ -498,6 +547,7 @@ final class TmuxPageController {
       Loggers.app.warning('tmux control session creation failed', e, st);
       return const TmuxLaunchPlan.none();
     }
+    final tmuxSession = discovery.session;
 
     try {
       bool available;
@@ -521,13 +571,16 @@ final class TmuxPageController {
         sessions,
         tmuxBin: tmuxBin,
       );
-      if (restoredPlan.shouldLaunchTmux) return restoredPlan;
+      if (restoredPlan.shouldLaunchTmux) {
+        return restoredPlan.withMonitorNodeId(discovery.nodeId());
+      }
 
-      return await _buildInitialForegroundLaunchPlan(
+      final initialPlan = await _buildInitialForegroundLaunchPlan(
         sessions: sessions,
         tmuxBin: tmuxBin,
         listedOn: listedOn,
       );
+      return initialPlan.withMonitorNodeId(discovery.nodeId());
     } finally {
       await tmuxSession.dispose();
     }
@@ -634,7 +687,8 @@ final class TmuxPageController {
     }
 
     final listedOn = session.backend;
-    final tmuxSession = await _createDiscoverySession();
+    final discovery = await _createDiscoverySession();
+    final tmuxSession = discovery.session;
     try {
       final bool available;
       try {
@@ -657,12 +711,12 @@ final class TmuxPageController {
         return;
       }
 
-      final plan = await _pickDiscoveryLaunchPlan(
+      final plan = (await _pickDiscoveryLaunchPlan(
         sessions,
         tmuxBin: tmuxBin,
         defaultSessionName: _defaultSessionName(),
         listedOn: listedOn,
-      );
+      )).withMonitorNodeId(discovery.nodeId());
       if (!plan.shouldLaunchTmux) return;
       await _replaceForegroundWithLaunchPlan(plan);
     } finally {

@@ -940,14 +940,6 @@ extension on _StoragePageState {
     }
   }
 
-  void _disposeAfterExit(List<TextEditingController> controllers) {
-    Future<void>.delayed(const Duration(milliseconds: 350), () {
-      for (final controller in controllers) {
-        controller.dispose();
-      }
-    });
-  }
-
   void _syncHealthPoll() {
     _healthPoll?.cancel();
     final ui = _ui;
@@ -1141,9 +1133,10 @@ extension on _StoragePageState {
     String? confirmWord,
   ) async {
     final controller = TextEditingController();
-    try {
-      final ok = await context.showSheet<bool>(
-        title: title,
+    final ok = await context.showSheet<bool>(
+      title: title,
+      child: DisposeWith(
+        notifiers: [controller],
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1155,16 +1148,14 @@ extension on _StoragePageState {
             ],
           ],
         ),
-        actions: confirmWord == null ? Btnx.cancelOk : Btnx.cancelRedOk,
-      );
-      final typed = confirmWord == null || controller.text.trim() == confirmWord;
-      if (ok == true && !typed && mounted) {
-        Toast.error(l10n.storageConfirmationMismatch);
-      }
-      return ok == true && typed;
-    } finally {
-      Future<void>.delayed(const Duration(milliseconds: 350), controller.dispose);
+      ),
+      actions: confirmWord == null ? Btnx.cancelOk : Btnx.cancelRedOk,
+    );
+    final typed = confirmWord == null || controller.text.trim() == confirmWord;
+    if (ok == true && !typed && mounted) {
+      Toast.error(l10n.storageConfirmationMismatch);
     }
+    return ok == true && typed;
   }
 
   Future<void> _format(BlockDevice device) async {
@@ -1183,46 +1174,49 @@ extension on _StoragePageState {
     try {
       final form = await context.showSheet<bool>(
         title: l10n.storageFormat,
-        child: Consumer(
-          builder: (_, sheetRef, _) {
-            final state = sheetRef.watch(_formatFormProvider(formKey));
-            final notifier = sheetRef.read(
-              _formatFormProvider(formKey).notifier,
-            );
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(l10n.storageFormatBody(device.path)),
-                InputDropdown<String>(
-                  value: state.fs,
-                  items: options,
-                  itemText: (option) => option,
-                  label: l10n.storageFilesystem,
-                  onChanged: notifier.setFs,
-                ),
-                Input(controller: controllers[0], label: l10n.storageLabel),
-                if (hasCryptsetup)
-                  CheckboxListTile(
-                    value: state.encrypt,
-                    title: Text(l10n.storageEncrypt),
-                    onChanged: (value) => notifier.setEncrypt(value ?? false),
+        child: DisposeWith(
+          notifiers: controllers,
+          child: Consumer(
+            builder: (_, sheetRef, _) {
+              final state = sheetRef.watch(_formatFormProvider(formKey));
+              final notifier = sheetRef.read(
+                _formatFormProvider(formKey).notifier,
+              );
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(l10n.storageFormatBody(device.path)),
+                  InputDropdown<String>(
+                    value: state.fs,
+                    items: options,
+                    itemText: (option) => option,
+                    label: l10n.storageFilesystem,
+                    onChanged: notifier.setFs,
                   ),
-                if (state.encrypt) ...[
-                  Input(
-                    controller: controllers[1],
-                    label: l10n.storagePassphrase,
-                    obscureText: true,
-                    hint: l10n.storagePassphraseHint,
-                  ),
-                  Input(
-                    controller: controllers[2],
-                    label: l10n.storagePassphraseAgain,
-                    obscureText: true,
-                  ),
+                  Input(controller: controllers[0], label: l10n.storageLabel),
+                  if (hasCryptsetup)
+                    CheckboxListTile(
+                      value: state.encrypt,
+                      title: Text(l10n.storageEncrypt),
+                      onChanged: (value) => notifier.setEncrypt(value ?? false),
+                    ),
+                  if (state.encrypt) ...[
+                    Input(
+                      controller: controllers[1],
+                      label: l10n.storagePassphrase,
+                      obscureText: true,
+                      hint: l10n.storagePassphraseHint,
+                    ),
+                    Input(
+                      controller: controllers[2],
+                      label: l10n.storagePassphraseAgain,
+                      obscureText: true,
+                    ),
+                  ],
                 ],
-              ],
-            );
-          },
+              );
+            },
+          ),
         ),
         actions: Btnx.cancelOk,
       );
@@ -1230,7 +1224,6 @@ extension on _StoragePageState {
       final label = controllers[0].text;
       final key = controllers[1].text;
       final repeated = controllers[2].text;
-      _disposeAfterExit(controllers);
       if (form != true || !mounted) return;
       if (formState.encrypt && key != repeated) {
         Toast.error(l10n.storagePassphrasesDiffer);
@@ -1266,34 +1259,36 @@ extension on _StoragePageState {
     try {
       final ok = await context.showSheet<bool>(
         title: l10n.storageMount,
-        child: Consumer(
-          builder: (_, sheetRef, _) {
-            final state = sheetRef.watch(_mountFormProvider(formKey));
-            final notifier = sheetRef.read(_mountFormProvider(formKey).notifier);
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(device.path),
-                Input(controller: controller, label: l10n.storageMountpoint),
-                CheckboxListTile(
-                  value: state.persist,
-                  title: Text(l10n.storageMountPersist),
-                  onChanged: (value) => notifier.setPersist(value ?? false),
-                ),
-                CheckboxListTile(
-                  value: state.own,
-                  title: Text(l10n.storageMountOwn),
-                  onChanged: (value) => notifier.setOwn(value ?? false),
-                ),
-              ],
-            );
-          },
+        child: DisposeWith(
+          notifiers: [controller],
+          child: Consumer(
+            builder: (_, sheetRef, _) {
+              final state = sheetRef.watch(_mountFormProvider(formKey));
+              final notifier = sheetRef.read(_mountFormProvider(formKey).notifier);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(device.path),
+                  Input(controller: controller, label: l10n.storageMountpoint),
+                  CheckboxListTile(
+                    value: state.persist,
+                    title: Text(l10n.storageMountPersist),
+                    onChanged: (value) => notifier.setPersist(value ?? false),
+                  ),
+                  CheckboxListTile(
+                    value: state.own,
+                    title: Text(l10n.storageMountOwn),
+                    onChanged: (value) => notifier.setOwn(value ?? false),
+                  ),
+                ],
+              );
+            },
+          ),
         ),
         actions: Btnx.cancelOk,
       );
       final formState = sub.read();
       final mountpoint = controller.text.trim();
-      _disposeAfterExit([controller]);
       if (ok != true || !mounted) return;
       await _runAction(
         StorageAction.mount(
@@ -1314,15 +1309,17 @@ extension on _StoragePageState {
     final controller = TextEditingController();
     final ok = await context.showSheet<bool>(
       title: l10n.storageUnlock,
-      child: Input(
-        controller: controller,
-        label: l10n.storagePassphrase,
-        obscureText: true,
+      child: DisposeWith(
+        notifiers: [controller],
+        child: Input(
+          controller: controller,
+          label: l10n.storagePassphrase,
+          obscureText: true,
+        ),
       ),
       actions: Btnx.cancelOk,
     );
     final passphrase = controller.text;
-    _disposeAfterExit([controller]);
     if (ok != true || !mounted) return;
     await _runAction(
       StorageAction.unlock(device: device.path),
@@ -1374,54 +1371,57 @@ extension on _StoragePageState {
     try {
       final result = await context.showSheet<bool>(
         title: raid ? l10n.storageCreateRaid : l10n.storageCreatePool,
-        child: Consumer(
-          builder: (_, sheetRef, _) {
-            final state = sheetRef.watch(_createDraftFormProvider(formKey));
-            final notifier = sheetRef.read(
-              _createDraftFormProvider(formKey).notifier,
-            );
-            return SizedBox(
-              width: 480,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (poolName == null)
-                    Input(controller: name, label: l10n.storageName),
-                  InputDropdown<String>(
-                    value: state.layout,
-                    items: [for (final c in choices) c.value],
-                    itemText: (value) => raid ? 'RAID $value' : value,
-                    label: raid ? l10n.storageLevel : l10n.storageLayout,
-                    onChanged: notifier.setLayout,
-                  ),
-                  Text(l10n.storagePickDevices(minimum(state.layout))),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final device in free)
-                          CheckboxListTile(
-                            value: state.selected.contains(device.path),
-                            title: Text(
-                              '${device.path} · ${_bytes(device.size)}',
-                            ),
-                            onChanged:
-                                !state.selected.contains(device.path) &&
-                                    (view.overlaps[device.path] ?? const [])
-                                        .any(state.selected.contains)
-                                ? null
-                                : (value) => notifier.setSelected(
-                                    device.path,
-                                    value == true,
-                                  ),
-                          ),
-                      ],
+        child: DisposeWith(
+          notifiers: [name],
+          child: Consumer(
+            builder: (_, sheetRef, _) {
+              final state = sheetRef.watch(_createDraftFormProvider(formKey));
+              final notifier = sheetRef.read(
+                _createDraftFormProvider(formKey).notifier,
+              );
+              return SizedBox(
+                width: 480,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (poolName == null)
+                      Input(controller: name, label: l10n.storageName),
+                    InputDropdown<String>(
+                      value: state.layout,
+                      items: [for (final c in choices) c.value],
+                      itemText: (value) => raid ? 'RAID $value' : value,
+                      label: raid ? l10n.storageLevel : l10n.storageLayout,
+                      onChanged: notifier.setLayout,
                     ),
-                  ),
-                ],
-              ),
-            );
-          },
+                    Text(l10n.storagePickDevices(minimum(state.layout))),
+                    Flexible(
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final device in free)
+                            CheckboxListTile(
+                              value: state.selected.contains(device.path),
+                              title: Text(
+                                '${device.path} · ${_bytes(device.size)}',
+                              ),
+                              onChanged:
+                                  !state.selected.contains(device.path) &&
+                                      (view.overlaps[device.path] ?? const [])
+                                          .any(state.selected.contains)
+                                  ? null
+                                  : (value) => notifier.setSelected(
+                                      device.path,
+                                      value == true,
+                                    ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
         actions: Btnx.cancelOk,
       );
@@ -1431,7 +1431,6 @@ extension on _StoragePageState {
         formState.layout,
         formState.selected.toList(),
       );
-      _disposeAfterExit([name]);
       if (result != true || !mounted) return null;
       if (value.devices.length < minimum(formState.layout) ||
           value.name.isEmpty) {
@@ -1455,9 +1454,10 @@ extension on _StoragePageState {
       for (final device in free)
         device.path: '${device.path} · ${_bytes(device.size)}',
     };
-    try {
-      final ok = await context.showSheet<bool>(
-        title: title,
+    final ok = await context.showSheet<bool>(
+      title: title,
+      child: DisposeWith(
+        notifiers: [selected],
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1472,12 +1472,10 @@ extension on _StoragePageState {
             ),
           ],
         ),
-        actions: Btnx.cancelOk,
-      );
-      return ok == true ? selected.value : null;
-    } finally {
-      Future<void>.delayed(const Duration(milliseconds: 350), selected.dispose);
-    }
+      ),
+      actions: Btnx.cancelOk,
+    );
+    return ok == true ? selected.value : null;
   }
 
   Future<void> _pickDevice(MdArray array, {bool grow = false}) async {

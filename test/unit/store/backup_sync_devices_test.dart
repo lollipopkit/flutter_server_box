@@ -544,25 +544,30 @@ void main() {
   });
 
   test(
-    'force restore preserves higher deletion timestamps on SQLite KV stores',
+    'a force restore is stamped as an edit now, and a sync does not take it back',
     () async {
       await become(phone);
       Stores.history.set('deletedKey', 'local-v1');
       Stores.history.set('keptKey', 'local-old');
+      Stores.history.set('unchangedKey', 'restored');
       await _settle();
       Stores.history.set(Stores.history.lastUpdateTsKey, {
         'deletedKey': 4000,
         'keptKey': 500,
+        'unchangedKey': 1000,
       }, updateLastUpdateTsOnSet: false);
 
       final base = await BackupArchive.loadFromStore();
+      final before = SyncClock.now();
       await base
           .copyWith(
             history: {
               'keptKey': 'restored',
+              'unchangedKey': 'restored',
               Stores.history.lastUpdateTsKey: {
                 'deletedKey': 1000,
                 'keptKey': 1000,
+                'unchangedKey': 1000,
               },
             },
           )
@@ -570,25 +575,65 @@ void main() {
 
       expect(Stores.history.get<Object>('deletedKey'), isNull);
       expect(Stores.history.get<Object>('keptKey'), 'restored');
-      expect(Stores.history.lastUpdateTs?['deletedKey'], 4000);
-      expect(Stores.history.lastUpdateTs?['keptKey'], 1000);
+      expect(Stores.history.get<Object>('unchangedKey'), 'restored');
+      expect(Stores.history.lastUpdateTs?['deletedKey'], greaterThanOrEqualTo(before));
+      expect(Stores.history.lastUpdateTs?['keptKey'], greaterThanOrEqualTo(before));
+      expect(
+        Stores.history.lastUpdateTs?['unchangedKey'],
+        greaterThanOrEqualTo(before),
+      );
 
-      // A later normal backup carrying deletedKey @ 2000 must not resurrect it.
+      // The remote as it was before the restore, newer than the backup that
+      // was restored: the next sync's merge keeps the restore.
       await base
           .copyWith(
             history: {
-              'deletedKey': 'stale',
-              'keptKey': 'restored',
+              'deletedKey': 'remote',
+              'keptKey': 'remote',
+              'unchangedKey': 'remote',
               Stores.history.lastUpdateTsKey: {
                 'deletedKey': 2000,
-                'keptKey': 1000,
+                'keptKey': 2000,
+                'unchangedKey': 2000,
               },
             },
           )
           .merge(force: false);
       expect(Stores.history.get<Object>('deletedKey'), isNull);
+      expect(Stores.history.get<Object>('keptKey'), 'restored');
+      expect(Stores.history.get<Object>('unchangedKey'), 'restored');
     },
   );
+
+  test('a force restore of a server is not taken back by an older remote', () async {
+    await become(phone);
+    final spi = seedLocalServer(name: 'restored');
+    final exported = await BackupArchive.loadFromStore();
+    // The backup restored is an old one.
+    final base = exported.copyWith(
+      spis: {
+        ...exported.spis,
+        EntityStore.lastModKey: {spi.id: 1000},
+      },
+    );
+    Stores.server.deleteByIdReturningAffected(spi.id);
+    expect(Stores.server.fetchOneRaw(spi.id), isNull);
+
+    final before = SyncClock.now();
+    await base.merge(force: true);
+    expect(Stores.server.fetchOneRaw(spi.id), isNotNull);
+    expect(Stores.server.timestamps[spi.id], greaterThanOrEqualTo(before));
+
+    // The remote as it was before the restore: the delete, at 2000.
+    await base
+        .copyWith(
+          spis: {
+            EntityStore.lastModKey: {spi.id: 2000},
+          },
+        )
+        .merge(force: false);
+    expect(Stores.server.fetchOneRaw(spi.id), isNotNull);
+  });
 }
 
 const _deviceLocal = {

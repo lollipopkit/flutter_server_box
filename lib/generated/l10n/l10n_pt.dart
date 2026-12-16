@@ -2295,19 +2295,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get unitDevices => 'dispositivos';
 
   @override
-  String get unitSensors => 'sensores';
-
-  @override
   String get unitBatteries => 'baterias';
 
   @override
   String get unitCommands => 'comandos';
-
-  @override
-  String get unitReadings => 'leituras';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => 'o mais quente';
@@ -2455,41 +2446,12 @@ class AppLocalizationsPt extends AppLocalizations {
       'Quais comandos rodam, comandos próprios, qual dispositivo ler';
 
   @override
-  String get tagAllTags => 'Todas as tags';
-
-  @override
-  String get tagMatching => 'Correspondências';
-
-  @override
   String get tagNewHint => 'Nova tag';
 
   @override
   String tagCreateFmt(String tag) {
     return 'Criar #$tag';
   }
-
-  @override
-  String get tagOnThisServer => 'neste servidor';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count servidores';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '$count neste servidor';
-  }
-
-  @override
-  String get tagMatchesTyped => 'corresponde ao que você digitou';
-
-  @override
-  String get tagEditorTip =>
-      'Digitar filtra a lista; o botão cria a tag e a coloca neste servidor em um único passo. O lápis a renomeia em todos os servidores que a carregam. Uma tag que nenhum servidor carrega desaparece ao salvar.';
-
-  @override
-  String get tagRenamesOnSave => 'As renomeações são aplicadas ao salvar';
 
   @override
   String get scheduledTasks => 'Tarefas agendadas';
@@ -2815,9 +2777,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get groupByTag => 'Agrupar por tag';
 
   @override
-  String get groupByTagTip => 'As tags são definidas no editor do servidor.';
-
-  @override
   String get connecting => 'A ligar…';
 
   @override
@@ -2901,10 +2860,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Ctrl+Alt+Del, reconectar e os controles que não cabem na barra ficam aqui. Quando há espaço, tela cheia aparece como botão próprio na barra.';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      'Assim como o ponteiro direto, em que o dedo clica onde toca.';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'A área de transferência VNC só aceita texto Latin-1.';
 
@@ -2920,10 +2875,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => 'Editar área de trabalho remota';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      'O destino é resolvido pelo servidor SSH ou pelo Monitor. localhost refere-se a essa máquina.';
 
   @override
   String get remoteDesktopDomain => 'Domínio (opcional)';
@@ -6202,9 +6153,6 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get storageBusy => 'Já está a decorrer outra alteração aos discos.';
-
-  @override
   String get storageHealthRead => 'Ler estado do disco';
 
   @override
@@ -7710,12 +7658,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get uptimerOngoing => 'Em andamento';
 
   @override
-  String get uptimerIncidents => 'Incidentes';
-
-  @override
-  String get uptimerMaintenance => 'Manutenção';
-
-  @override
   String get uptimerUpcoming => 'Próxima';
 
   @override
@@ -8043,9 +7985,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get tailscaleEphemeral => 'Nó efêmero';
 
   @override
-  String get tailscaleSession => 'Sessão';
-
-  @override
   String get tailscaleSignIn => 'Entrar';
 
   @override
@@ -8189,89 +8128,82 @@ class AppLocalizationsPt extends AppLocalizations {
   String get settingsGroupConnections => 'Conexões';
 
   @override
-  String get smartNoPerm => 'Permission required';
+  String get smartNoPerm => 'Permissão necessária';
 
   @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+  String get smartStopSudo => 'Desativar sudo sem senha';
 
   @override
-  String get smartTrySudo => 'Use passwordless sudo';
+  String get smartConfigure => 'Configurar';
 
   @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+  String get smartPermSheetTitle => 'Configurar acesso S.M.A.R.T.';
 
   @override
   String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+      'O smartctl precisa ler os dispositivos de bloco. Escolha como conceder o acesso sem gerar e-mails de alerta do sudo:';
 
   @override
-  String get smartPermTabDisk => 'disk group';
+  String get smartPermTabDisk => 'grupo disk';
 
   @override
   String get smartPermTabSudo => 'NOPASSWD';
 
   @override
   String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+      'Adiciona a conta ao grupo disk e reconecta o SSH para que o novo grupo valha de imediato.';
 
   @override
   String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+      'Adicione a conta do serviço Monitor ao grupo disk (apenas SATA/SCSI) e reinicie o serviço Monitor para que o novo grupo valha.';
 
   @override
   String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+      'Grava um arquivo sudoers próprio (/etc/sudoers.d/zz-serverbox-smartctl, 0440) e ativa sudo sem senha para o smartctl.';
 
   @override
   String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+      'Depois de gravar o sudoers, defina SBM_SMARTCTL_SUDO=1 no serviço Monitor e reinicie-o.';
 
   @override
-  String get smartPermApply => 'Configure now';
+  String get smartPermApply => 'Configurar agora';
 
   @override
-  String get smartPermApplying => 'Configuring…';
+  String get smartPermApplying => 'Configurando…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
+  String get smartPermApplied => 'Acesso S.M.A.R.T. configurado';
 
   @override
-  String get smartPermFailed => 'Configuration failed';
+  String get smartPermFailed => 'Falha na configuração';
 
   @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
+  String get smartPermEnableRecheck => 'Ativar e verificar de novo';
 
   @override
-  String get smartPermRecheck => 'Recheck';
+  String get smartPermRecheck => 'Verificar de novo';
 
   @override
-  String get smartOpenTerminal => 'Open SSH Terminal';
+  String get smartOpenTerminal => 'Abrir terminal SSH';
 
   @override
   String permGrantGroupTitle(String group) {
-    return 'Grant $group group access';
+    return 'Conceder acesso do grupo $group';
   }
 
   @override
   String permGrantGroupSub(String group) {
-    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+    return 'Adicione esta conta ao grupo $group e reconecte o SSH para que o acesso funcione sem pedir sudo toda vez.';
   }
 
   @override
   String permGrantGroupNote(String group) {
-    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+    return 'Adiciona a conta ao grupo $group e reconecta o SSH para que o novo grupo valha de imediato.';
   }
 
   @override
   String permGrantGroupApplied(String group) {
-    return 'Added to $group group';
+    return 'Adicionada ao grupo $group';
   }
 
   @override

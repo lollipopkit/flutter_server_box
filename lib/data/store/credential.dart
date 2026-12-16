@@ -1,6 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/route/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/node.dart' show nodeDependants, serversRoutingThrough;
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -374,34 +375,5 @@ class CredentialStore extends EntityStore<Credential> {
   Credential decodeJson(Map<String, dynamic> json) => Credential.fromJson(json);
 }
 
-Set<String> _serversDependingOnNodes(Database db, Set<String> seedNodeIds) {
-  final closure = <String>{...seedNodeIds};
-  var frontier = <String>{...seedNodeIds};
-  while (frontier.isNotEmpty) {
-    final next = <String>{};
-    for (final nid in frontier) {
-      for (final row in db.select(
-        'SELECT n.id FROM node n '
-        'LEFT JOIN server s ON s.id = n.owner_server_id '
-        'WHERE n.via = ? AND n.held = 0 AND (s.id IS NULL OR s.held = 0);',
-        [nid],
-      )) {
-        final child = row['id'] as String;
-        if (closure.add(child)) next.add(child);
-      }
-    }
-    frontier = next;
-  }
-  final servers = <String>{};
-  for (final nid in closure) {
-    for (final row in db.select(
-      'SELECT sr.server_id FROM server_route sr '
-      'JOIN server s ON s.id = sr.server_id '
-      'WHERE sr.node_id = ? AND s.held = 0;',
-      [nid],
-    )) {
-      servers.add(row['server_id'] as String);
-    }
-  }
-  return servers;
-}
+Set<String> _serversDependingOnNodes(Database db, Set<String> seedNodeIds) =>
+    serversRoutingThrough(db, nodeDependants(db, seedNodeIds));

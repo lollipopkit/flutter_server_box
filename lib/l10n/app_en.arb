@@ -2952,10 +2952,6 @@
   "@unitDevices": {
     "description": "User-facing label or message for unit devices."
   },
-  "unitSensors": "sensors",
-  "@unitSensors": {
-    "description": "User-facing label or message for unit sensors."
-  },
   "unitBatteries": "batteries",
   "@unitBatteries": {
     "description": "User-facing label or message for unit batteries."
@@ -2963,14 +2959,6 @@
   "unitCommands": "commands",
   "@unitCommands": {
     "description": "User-facing label or message for unit commands."
-  },
-  "unitReadings": "readings",
-  "@unitReadings": {
-    "description": "User-facing label or message for unit readings."
-  },
-  "unitGpus": "GPUs",
-  "@unitGpus": {
-    "description": "User-facing label or message for unit gpus."
   },
   "hottest": "hottest",
   "@hottest": {
@@ -3165,14 +3153,6 @@
   "@statusCollectionTip": {
     "description": "Help text for the status collection setting or action."
   },
-  "tagAllTags": "All tags",
-  "@tagAllTags": {
-    "description": "User-facing label or message for tag all tags."
-  },
-  "tagMatching": "Matching",
-  "@tagMatching": {
-    "description": "User-facing label or message for tag matching."
-  },
   "tagNewHint": "New tag",
   "@tagNewHint": {
     "description": "Hint shown in the tag new field or section."
@@ -3185,40 +3165,6 @@
         "type": "String"
       }
     }
-  },
-  "tagOnThisServer": "On this server",
-  "@tagOnThisServer": {
-    "description": "User-facing label or message for tag on this server."
-  },
-  "tagServersFmt": "{count} servers",
-  "@tagServersFmt": {
-    "description": "Formatted user-facing message for tag servers; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "tagOnThisServerFmt": "{count} on this server",
-  "@tagOnThisServerFmt": {
-    "description": "Formatted user-facing message for tag on this server; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "tagMatchesTyped": "matches what you typed",
-  "@tagMatchesTyped": {
-    "description": "User-facing label or message for tag matches typed."
-  },
-  "tagEditorTip": "Typing filters the list; the button creates the tag and puts it on this server in one step. Renaming from the pencil renames it on every server that carries it. A tag no server carries disappears on save.",
-  "@tagEditorTip": {
-    "description": "Help text for the tag editor setting or action."
-  },
-  "tagRenamesOnSave": "Renames apply on save",
-  "@tagRenamesOnSave": {
-    "description": "User-facing label or message for tag renames on save."
   },
   "scheduledTasks": "Scheduled tasks",
   "@scheduledTasks": {
@@ -3647,10 +3593,6 @@
   "@groupByTag": {
     "description": "User-facing label or message for group by tag."
   },
-  "groupByTagTip": "Add and manage tags when editing a server.",
-  "@groupByTagTip": {
-    "description": "Help text for the group by tag setting or action."
-  },
   "connecting": "Connecting…",
   "@connecting": {
     "description": "Action label for connecting."
@@ -3752,10 +3694,6 @@
   "@remoteDesktopGuideMoreTip": {
     "description": "Help text for the remote desktop guide more setting or action."
   },
-  "remoteDesktopGuidePointerTip": "So is a direct pointer, where a finger clicks what it touches.",
-  "@remoteDesktopGuidePointerTip": {
-    "description": "Help text for the remote desktop guide pointer setting or action."
-  },
   "remoteDesktopVncClipboardLatin1Only": "VNC clipboard supports Latin-1 text only.",
   "@remoteDesktopVncClipboardLatin1Only": {
     "description": "User-facing label or message for remote desktop VNC clipboard latin 1 only."
@@ -3764,7 +3702,6 @@
   "remoteDesktopNoProfiles": "No remote desktop profiles",
   "remoteDesktopAdd": "Add remote desktop",
   "remoteDesktopEdit": "Edit remote desktop",
-  "remoteDesktopTargetTip": "The target is resolved from the SSH server or the Monitor. Localhost refers to that machine.",
   "remoteDesktopDomain": "Domain (optional)",
   "remoteDesktopPassword": "Password (optional)",
   "remoteDesktopSavePassword": "Save password",
@@ -7977,10 +7914,6 @@
   "@storageInUse": {
     "description": "Storage and sharing page text."
   },
-  "storageBusy": "Another change to the disks is running.",
-  "@storageBusy": {
-    "description": "Storage and sharing page text."
-  },
   "storageHealthRead": "Read disk health",
   "@storageHealthRead": {
     "description": "Storage and sharing page text."
@@ -9706,8 +9639,6 @@
   "uptimerOutages": "Outages",
   "uptimerNoOutages": "No outages",
   "uptimerOngoing": "Ongoing",
-  "uptimerIncidents": "Incidents",
-  "uptimerMaintenance": "Maintenance",
   "uptimerUpcoming": "Upcoming",
   "uptimerInterval": "Interval",
   "uptimerTimeout": "Timeout",
@@ -9892,7 +9823,6 @@
   "tailscaleControlUrl": "Control server URL",
   "tailscaleHostname": "Node hostname",
   "tailscaleEphemeral": "Ephemeral node",
-  "tailscaleSession": "Session",
   "tailscaleSignIn": "Sign in",
   "tailscaleConnect": "Connect",
   "tailscaleDisconnect": "Disconnect",
@@ -10019,8 +9949,6 @@
   "settingsNetwork": "Network",
   "settingsGroupConnections": "Connections",
   "smartNoPerm": "Permission required",
-  "smartNoPermTip": "This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.",
-  "smartTrySudo": "Use passwordless sudo",
   "smartStopSudo": "Disable passwordless sudo",
   "smartConfigure": "Configure",
   "smartPermSheetTitle": "Configure S.M.A.R.T. access",

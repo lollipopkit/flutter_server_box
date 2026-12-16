@@ -35,6 +35,7 @@
         "shares",
         "iperf",
         "tmux",
+        "tmux_control",
         "benchmark",
         "system_users",
         "snippets",

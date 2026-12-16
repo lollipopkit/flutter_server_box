@@ -757,7 +757,7 @@ final class _Link {
         if (!_running || gen != _connectGen) return;
         _backoff = const Duration(seconds: 1);
         RemoteAgentTasks._onEvent(serverId, e);
-        events.add(e);
+        if (!events.isClosed) events.add(e);
       },
       // An error ends the subscription without `onDone`: it reconnects too.
       onError: (Object e) {
@@ -811,5 +811,11 @@ final class _Link {
   /// [stop], and lets go of the route lease once the stream has let go of its
   /// response: released first, the client's forced close broke the response
   /// still being read, and that error had no listener left to go to.
-  void close() => unawaited(_stop().whenComplete(_holder.release));
+  /// [events] ends here too: a page still listening learns the link is gone.
+  void close() => unawaited(
+    _stop().whenComplete(() {
+      _holder.release();
+      return events.close();
+    }),
+  );
 }

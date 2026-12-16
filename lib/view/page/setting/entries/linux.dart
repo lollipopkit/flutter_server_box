@@ -201,12 +201,11 @@ extension LinuxSettingEntries on AppSettingsHost {
   }
 
   Future<void> _renameProfile(LinuxProfile profile) async {
-    // Owns its controller for the reason [_askProfileName] does: awaiting
-    // `withTextFieldController` returns before the dialog is answered.
     final ctrl = TextEditingController(text: profile.label);
-    try {
-      final ok = await context.showSheet<bool>(
-        title: libL10n.rename,
+    final ok = await context.showSheet<bool>(
+      title: libL10n.rename,
+      child: DisposeWith(
+        notifiers: [ctrl],
         child: Input(
           controller: ctrl,
           autoFocus: true,
@@ -215,17 +214,15 @@ extension LinuxSettingEntries on AppSettingsHost {
           suggestion: false,
           onSubmitted: (_) => context.popSheet(true),
         ),
-        actions: Btnx.cancelOk,
-      );
-      if (ok != true) return;
-      final label = ctrl.text.trim();
-      // An empty name would leave the row with nothing to show; the old one is
-      // a better answer than a blank.
-      if (label.isEmpty || label == profile.label) return;
-      await Rootfs.rename(profile, label);
-    } finally {
-      disposeAfterExit(ctrl);
-    }
+      ),
+      actions: Btnx.cancelOk,
+    );
+    if (ok != true) return;
+    final label = ctrl.text.trim();
+    // An empty name would leave the row with nothing to show; the old one is
+    // a better answer than a blank.
+    if (label.isEmpty || label == profile.label) return;
+    await Rootfs.rename(profile, label);
   }
 
   /// Adds another system, of whichever distribution.
@@ -270,16 +267,17 @@ extension LinuxSettingEntries on AppSettingsHost {
   /// [suggestion] is pre-filled and is what an empty field means, so accepting
   /// is one tap and nobody has to think of anything.
   Future<String?> _askProfileName(String suggestion) async {
-    // Not `withTextFieldController`: it returns `void`, so awaiting it (even
-    // wrapped in `Future.sync`) completes before the dialog is answered. This
-    // needs the answer, so it owns the controller and disposes it after.
+    // Freed with the sheet's body, not when this returns: `showSheet` answers
+    // as the route starts to leave, and the field is still built through the
+    // exit animation.
     final ctrl = TextEditingController(text: suggestion);
-    try {
-      // The buttons answer. `Btnx.cancelOk` pops a value of its own, so an
-      // `onTap` that also popped would have to know which navigator the dialog
-      // is on — the trap this project keeps walking into.
-      final ok = await context.showSheet<bool>(
-        title: libL10n.name,
+    // The buttons answer. `Btnx.cancelOk` pops a value of its own, so an
+    // `onTap` that also popped would have to know which navigator the dialog
+    // is on — the trap this project keeps walking into.
+    final ok = await context.showSheet<bool>(
+      title: libL10n.name,
+      child: DisposeWith(
+        notifiers: [ctrl],
         child: Input(
           controller: ctrl,
           autoFocus: true,
@@ -288,24 +286,13 @@ extension LinuxSettingEntries on AppSettingsHost {
           suggestion: false,
           onSubmitted: (_) => context.popSheet(true),
         ),
-        actions: Btnx.cancelOk,
-      );
-      if (ok != true) return null;
-      final typed = ctrl.text.trim();
-      return typed.isEmpty ? suggestion : typed;
-    } finally {
-      // Not disposed here. `showSheet` completes when the route is
-      // popped, and the field is still mounted and animating for a beat after
-      // that — disposing now leaves a live `TextField` holding a dead
-      // controller, which the framework reports as "tried to build dirty
-      // widget in the wrong build scope" from the input decorator. This is
-      // what `withTextFieldController`'s delay before disposing is for; that
-      // helper cannot be used here because it returns `void`, so awaiting it
-      // gives back nothing and does so before the dialog is answered.
-      disposeAfterExit(ctrl);
-    }
+      ),
+      actions: Btnx.cancelOk,
+    );
+    if (ok != true) return null;
+    final typed = ctrl.text.trim();
+    return typed.isEmpty ? suggestion : typed;
   }
-
 
   /// Which distribution to install, and then which release of it.
   ///
@@ -490,33 +477,34 @@ extension LinuxSettingEntries on AppSettingsHost {
   ///
   /// Not checked when nothing is installed: there is no tree to look in, and
   /// refusing a path because of that would be wrong rather than careful.
-  void _onTapLinuxShell() {
+  Future<void> _onTapLinuxShell() async {
     final root = Rootfs.root;
     if (root == null) return;
-    withTextFieldController((ctrl) async {
-      ctrl.text = linuxShell(root);
+    final ctrl = TextEditingController(text: linuxShell(root));
 
-      Future<void> save() async {
-        final typed = ctrl.text.trim();
-        context.popSheet();
-        // Empty is how the default is asked for, here as in the rows below.
-        final chosen = typed.isEmpty ? preferredDefaultShell(root) : typed;
-        if (!isShellPathValid(chosen) || !await shellExistsIn(root, chosen)) {
-          if (!mounted) return;
-          await context.showSheet(
-            title: libL10n.fail,
-            child: Text('${libL10n.invalid}: $chosen'),
-          );
-          return;
-        }
-        // The same file `chsh` writes, in the guest rather than in the app.
-        await setLinuxShell(root, chosen);
-        refresh();
-        Toast.success(libL10n.success);
+    Future<void> save() async {
+      final typed = ctrl.text.trim();
+      context.popSheet();
+      // Empty is how the default is asked for, here as in the rows below.
+      final chosen = typed.isEmpty ? preferredDefaultShell(root) : typed;
+      if (!isShellPathValid(chosen) || !await shellExistsIn(root, chosen)) {
+        if (!mounted) return;
+        await context.showSheet(
+          title: libL10n.fail,
+          child: Text('${libL10n.invalid}: $chosen'),
+        );
+        return;
       }
+      // The same file `chsh` writes, in the guest rather than in the app.
+      await setLinuxShell(root, chosen);
+      refresh();
+      Toast.success(libL10n.success);
+    }
 
-      await context.showSheet(
-        title: libL10n.terminal,
+    await context.showSheet(
+      title: libL10n.terminal,
+      child: DisposeWith(
+        notifiers: [ctrl],
         child: Input(
           controller: ctrl,
           autoFocus: true,
@@ -526,9 +514,9 @@ extension LinuxSettingEntries on AppSettingsHost {
           suggestion: false,
           onSubmitted: (_) => save(),
         ),
-        actions: Btn.ok(onTap: save).toList,
-      );
-    });
+      ),
+      actions: Btn.ok(onTap: save).toList,
+    );
   }
 
   void _onTapLinuxMirror() {
@@ -574,52 +562,53 @@ extension LinuxSettingEntries on AppSettingsHost {
   ///
   /// Pops before it validates, so that the failure dialog is not pushed under
   /// the one being closed — `showSheet` puts both on the root navigator.
-  void _showLinuxNetDialog({
+  Future<void> _showLinuxNetDialog({
     required String title,
     required String initial,
     required String hint,
     required IconData icon,
     required bool Function(String value) validate,
     required void Function(String value) onSave,
-  }) {
-    withTextFieldController((ctrl) async {
-      ctrl.text = initial;
+  }) async {
+    final ctrl = TextEditingController(text: initial);
 
-      Future<void> save() async {
-        final value = ctrl.text.trim();
-        context.popSheet();
-        if (!validate(value)) {
-          await context.showSheet(
-            title: libL10n.fail,
-            child: Text('${libL10n.invalid}: $value'),
-          );
-          return;
-        }
-        onSave(value);
-        // The setting is only half of it: what the package manager reads is
-        // the file, and that was written at install.
-        //
-        // Reported rather than left to escape from an async callback nobody
-        // awaits. The setting has to be written first — this reads it back —
-        // so a failure here is the store and the installed systems disagreeing,
-        // and saying "success" over it left the user with a mirror the guest
-        // does not use and no reason to think otherwise.
-        try {
-          await Rootfs.applyNetSettings();
-        } catch (e, s) {
-          Loggers.app.warning('Failed to apply the Linux net settings', e, s);
-          if (!context.mounted) return;
-          await context.showSheet(
-            title: libL10n.fail,
-            child: Text('$e'),
-          );
-          return;
-        }
-        Toast.success(libL10n.success);
+    Future<void> save() async {
+      final value = ctrl.text.trim();
+      context.popSheet();
+      if (!validate(value)) {
+        await context.showSheet(
+          title: libL10n.fail,
+          child: Text('${libL10n.invalid}: $value'),
+        );
+        return;
       }
+      onSave(value);
+      // The setting is only half of it: what the package manager reads is
+      // the file, and that was written at install.
+      //
+      // Reported rather than left to escape from an async callback nobody
+      // awaits. The setting has to be written first — this reads it back —
+      // so a failure here is the store and the installed systems disagreeing,
+      // and saying "success" over it left the user with a mirror the guest
+      // does not use and no reason to think otherwise.
+      try {
+        await Rootfs.applyNetSettings();
+      } catch (e, s) {
+        Loggers.app.warning('Failed to apply the Linux net settings', e, s);
+        if (!context.mounted) return;
+        await context.showSheet(
+          title: libL10n.fail,
+          child: Text('$e'),
+        );
+        return;
+      }
+      Toast.success(libL10n.success);
+    }
 
-      await context.showSheet(
-        title: title,
+    await context.showSheet(
+      title: title,
+      child: DisposeWith(
+        notifiers: [ctrl],
         child: Input(
           controller: ctrl,
           autoFocus: true,
@@ -630,8 +619,8 @@ extension LinuxSettingEntries on AppSettingsHost {
           suggestion: false,
           onSubmitted: (_) => save(),
         ),
-        actions: Btn.ok(onTap: save).toList,
-      );
-    });
+      ),
+      actions: Btn.ok(onTap: save).toList,
+    );
   }
 }

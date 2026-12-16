@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_lib/theme.dart';
@@ -88,7 +89,9 @@ abstract final class PickedFiles {
     if (path.isEmpty) return null;
     final file = File(path);
     if (!await file.exists()) return SyncRecords.silent;
-    return {'name': path.getFileName(), 'data': base64Encode(await file.readAsBytes())};
+    // A font or an image of several megabytes: read and encoded off this
+    // isolate, which draws frames.
+    return {'name': path.getFileName(), 'data': await _readBase64(path)};
   }
 
   /// Writes the files [ops] carry and points the settings at them; a null
@@ -110,8 +113,9 @@ abstract final class PickedFiles {
           };
           path = r.dir().joinPath(fileName);
           await Directory(r.dir()).create(recursive: true);
-          await File('$path.part').writeAsBytes(base64Decode(data), flush: true);
-          await File('$path.part').rename(path);
+          final part = '$path.part';
+          await _writeBase64(part, data);
+          await File(part).rename(path);
         }
         prop.store.set(prop.key, path, updateLastUpdateTsOnSet: false);
         SyncRecorder.see(c, op.id, _fingerprint(path));
@@ -143,3 +147,14 @@ abstract final class PickedFiles {
   @visibleForTesting
   static Iterable<String> get roles => _roles.keys;
 }
+
+// Top-level, so the closure sent to the isolate captures its arguments and
+// nothing of the caller's scope.
+Future<String> _readBase64(String path) =>
+    Isolate.run(() async => base64Encode(await File(path).readAsBytes()));
+
+Future<void> _writeBase64(String path, String data) => Isolate.run(
+  () async {
+    await File(path).writeAsBytes(base64Decode(data), flush: true);
+  },
+);

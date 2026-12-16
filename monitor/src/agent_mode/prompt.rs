@@ -106,13 +106,11 @@ pub fn os_name() -> String {
 fn whoami() -> String {
     #[cfg(unix)]
     {
-        // SAFETY: geteuid has no preconditions; getpwuid's result is read
-        // before any other call that could reuse its buffer.
-        unsafe {
-            let pw = libc::getpwuid(libc::geteuid());
-            if !pw.is_null() && !(*pw).pw_name.is_null() {
-                return std::ffi::CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned();
-            }
+        use crate::pty::passwd_of;
+        // SAFETY: no preconditions.
+        let euid = unsafe { libc::geteuid() };
+        if let Some(account) = passwd_of(euid).filter(|a| !a.name.is_empty()) {
+            return account.name;
         }
     }
     std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "unknown".into())

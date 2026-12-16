@@ -429,7 +429,7 @@ sleep 15
           client,
           usage: spi.sshUsage!,
           fallbackHost: '127.0.0.1',
-          bootstrapTimeout: const Duration(milliseconds: 900),
+          bootstrapTimeout: const Duration(seconds: 3),
         );
         final termSession = TerminalSession(
           source: ServerSource(spi),

@@ -4,9 +4,12 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/proxy_socket.dart';
 import 'package:server_box/core/ssh/socks5.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/node.dart' show ProxyType;
 import 'package:server_box/data/model/server/ssh_proxy.dart';
 
 Future<Uint8List> _readExact(StreamIterator<Uint8List> it, List<int> buf, int n) async {
@@ -144,7 +147,7 @@ void main() {
 
       final received = Completer<({int atyp, String host, int port, String payload})>();
       unawaited(() async {
-        final client = await server.first;
+        final client = await server.firstKeepingOpen();
         final it = StreamIterator(client);
         final buf = <int>[];
         try {
@@ -191,7 +194,7 @@ void main() {
         }
       }());
 
-      final sock = await ProxySocket.connect(
+      final sock = await _connect(
         proxy: SshProxy(
           id: 'p1',
           name: 's5',
@@ -223,7 +226,7 @@ void main() {
       addTearDown(server.close);
 
       unawaited(() async {
-        final client = await server.first;
+        final client = await server.firstKeepingOpen();
         final it = StreamIterator(client);
         final buf = <int>[];
         try {
@@ -269,7 +272,7 @@ void main() {
         }
       }());
 
-      final sock = await ProxySocket.connect(
+      final sock = await _connect(
         proxy: SshProxy(
           id: 'p1',
           name: 's5-auth',
@@ -293,7 +296,7 @@ void main() {
       addTearDown(server.close);
 
       unawaited(() async {
-        final client = await server.first;
+        final client = await server.firstKeepingOpen();
         final it = StreamIterator(client);
         final buf = <int>[];
         try {
@@ -314,7 +317,7 @@ void main() {
       }());
 
       await expectLater(
-        ProxySocket.connect(
+        _connect(
           proxy: SshProxy(
             id: 'p1',
             name: 's5',
@@ -327,7 +330,7 @@ void main() {
           port: 22,
         ),
         throwsA(
-          isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth),
+          isA<ProxyDenialException>(),
         ),
       );
     });
@@ -337,7 +340,7 @@ void main() {
       addTearDown(server.close);
 
       unawaited(() async {
-        final client = await server.first;
+        final client = await server.firstKeepingOpen();
         final it = StreamIterator(client);
         final buf = <int>[];
         try {
@@ -354,7 +357,7 @@ void main() {
       }());
 
       await expectLater(
-        ProxySocket.connect(
+        _connect(
           proxy: SshProxy(
             id: 'p1',
             name: 's5',
@@ -390,6 +393,8 @@ void main() {
           await _readExact(it, buf, 3);
           client.add(replies[idx++]);
           await client.flush();
+        } on StateError {
+          // A dial refused before its greeting: nothing to answer.
         } finally {
           await it.cancel();
           client.destroy();
@@ -405,20 +410,20 @@ void main() {
       );
 
       await expectLater(
-        ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
-        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+        _connect(proxy: proxy, host: '10.0.0.1', port: 22),
+        throwsA(isA<ProxyDenialException>()),
       );
       await expectLater(
-        ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
+        _connect(proxy: proxy, host: '10.0.0.1', port: 22),
         throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.connect)),
       );
       await expectLater(
-        ProxySocket.connect(
+        _connect(
           proxy: proxy.copyWith(user: () => 'a' * 256),
           host: '10.0.0.1',
           port: 22,
         ),
-        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+        throwsA(isA<ProxyDenialException>()),
       );
     });
   });
@@ -430,7 +435,7 @@ void main() {
 
       final reqCompleter = Completer<String>();
       unawaited(() async {
-        final client = await server.first;
+        final client = await server.firstKeepingOpen();
         final head = SocketHead(client);
         try {
           final raw = await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
@@ -450,7 +455,7 @@ void main() {
         }
       }());
 
-      final sock = await ProxySocket.connect(
+      final sock = await _connect(
         proxy: SshProxy(
           id: 'p2',
           name: 'corp',
@@ -484,7 +489,7 @@ void main() {
       addTearDown(server.close);
 
       unawaited(() async {
-        final client = await server.first;
+        final client = await server.firstKeepingOpen();
         final head = SocketHead(client);
         try {
           await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
@@ -499,7 +504,7 @@ void main() {
       }());
 
       await expectLater(
-        ProxySocket.connect(
+        _connect(
           proxy: SshProxy(
             id: 'p2',
             name: 'corp',
@@ -511,12 +516,12 @@ void main() {
           port: 22,
         ),
         throwsA(
-          isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth),
+          isA<ProxyDenialException>(),
         ),
       );
 
       await expectLater(
-        ProxySocket.connect(
+        _connect(
           proxy: SshProxy(
             id: 'p2',
             name: 'corp',
@@ -531,7 +536,7 @@ void main() {
       );
 
       await expectLater(
-        ProxySocket.connect(
+        _connect(
           proxy: SshProxy(
             id: 'p2',
             name: 'corp',
@@ -544,7 +549,7 @@ void main() {
           host: '10.0.0.1',
           port: 22,
         ),
-        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+        throwsA(isA<ProxyDenialException>()),
       );
     });
 
@@ -578,7 +583,7 @@ void main() {
         port: server.port,
       );
 
-      final sock = await ProxySocket.connect(
+      final sock = await _connect(
         proxy: proxy,
         host: '10.0.0.1',
         port: 22,
@@ -590,7 +595,7 @@ void main() {
       );
 
       await expectLater(
-        ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
+        _connect(proxy: proxy, host: '10.0.0.1', port: 22),
         throwsA(
           isA<SSHErr>().having(
             (e) => e.message?.length,
@@ -615,7 +620,7 @@ void main() {
       });
 
       await expectLater(
-        ProxySocket.connect(
+        _connect(
           proxy: SshProxy(
             id: 'p3',
             name: 'stall',
@@ -642,7 +647,7 @@ void main() {
 
       final reqCompleter = Completer<String>();
       unawaited(() async {
-        final client = await server.first;
+        final client = await server.firstKeepingOpen();
         final head = SocketHead(client);
         try {
           final raw = await head.takeUntil(const [13, 10, 13, 10], maxBytes: 4096);
@@ -655,7 +660,7 @@ void main() {
         }
       }());
 
-      final sock = await ProxySocket.connect(
+      final sock = await _connect(
         proxy: SshProxy(
           id: 'p4',
           name: 'http',
@@ -734,37 +739,31 @@ void main() {
         expect(SshProxy.isValidSocks5Auth('bob', 'p' * 256), isFalse);
         expect(SshProxy.isValidSocks5Auth('bob', 'secret'), isTrue);
 
-        // Reject before dialing even on an unreachable port.
-        await expectLater(
-          ProxySocket.connect(
-            proxy: const SshProxy(
-              id: 'p-partial-u',
-              name: 'partial-u',
-              type: SshProxyType.socks5,
-              host: '127.0.0.1',
-              port: 1,
-              user: 'only-user',
+        // Refused before the handshake: the proxy reads nothing.
+        final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(server.close);
+        final received = <int>[];
+        server.listen((c) => c.listen(received.addAll, onError: (_) {}));
+        for (final (user, pwd) in [('only-user', null), (null, 'only-pwd')]) {
+          await expectLater(
+            _connect(
+              proxy: SshProxy(
+                id: 'p-partial',
+                name: 'partial',
+                type: SshProxyType.socks5,
+                host: InternetAddress.loopbackIPv4.address,
+                port: server.port,
+                user: user,
+                pwd: pwd,
+              ),
+              host: '10.0.0.1',
+              port: 22,
             ),
-            host: '10.0.0.1',
-            port: 22,
-          ),
-          throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
-        );
-        await expectLater(
-          ProxySocket.connect(
-            proxy: const SshProxy(
-              id: 'p-partial-p',
-              name: 'partial-p',
-              type: SshProxyType.socks5,
-              host: '127.0.0.1',
-              port: 1,
-              pwd: 'only-pwd',
-            ),
-            host: '10.0.0.1',
-            port: 22,
-          ),
-          throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
-        );
+            throwsA(isA<ProxyDenialException>()),
+          );
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(received, isEmpty);
       },
     );
 
@@ -837,7 +836,7 @@ void main() {
           port: server.port,
         );
 
-        final sock = await ProxySocket.connect(
+        final sock = await _connect(
           proxy: proxy,
           host: '10.0.0.1',
           port: 22,
@@ -849,11 +848,11 @@ void main() {
         );
 
         await expectLater(
-          ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
-          throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+          _connect(proxy: proxy, host: '10.0.0.1', port: 22),
+          throwsA(isA<ProxyDenialException>()),
         );
 
-        final sockSingle9k = await ProxySocket.connect(
+        final sockSingle9k = await _connect(
           proxy: proxy,
           host: '10.0.0.1',
           port: 22,
@@ -865,7 +864,7 @@ void main() {
         );
 
         await expectLater(
-          ProxySocket.connect(proxy: proxy, host: '10.0.0.1', port: 22),
+          _connect(proxy: proxy, host: '10.0.0.1', port: 22),
           throwsA(
             isA<SSHErr>()
                 .having((e) => e.type, 'type', SSHErrType.connect)
@@ -906,8 +905,8 @@ void main() {
       );
       for (final _ in statuses) {
         await expectLater(
-          ProxySocket.connect(proxy: httpProxy, host: '10.0.0.1', port: 22),
-          throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+          _connect(proxy: httpProxy, host: '10.0.0.1', port: 22),
+          throwsA(isA<ProxyDenialException>()),
         );
       }
 
@@ -940,9 +939,46 @@ void main() {
         port: socksServer.port,
       );
       await expectLater(
-        ProxySocket.connect(proxy: socksProxy, host: '10.0.0.1', port: 22),
-        throwsA(isA<SSHErr>().having((e) => e.type, 'type', SSHErrType.auth)),
+        _connect(proxy: socksProxy, host: '10.0.0.1', port: 22),
+        throwsA(isA<ProxyDenialException>()),
       );
     });
   });
+}
+
+/// [proxy] dialled directly, then its handshake to [host]:[port]: what a
+/// route with a proxy hop does over its own transport.
+Future<RouteTransport> _connect({
+  required SshProxy proxy,
+  required String host,
+  required int port,
+  Duration? timeout,
+}) async {
+  final socket = await Socket.connect(proxy.host, proxy.port);
+  return ProxySocket.connectOverTransport(
+    SocketRouteTransport(socket),
+    type: ProxyType.fromLegacy(proxy.type),
+    user: proxy.user,
+    pwd: proxy.pwd,
+    host: host,
+    port: port,
+    timeout: timeout,
+  );
+}
+
+extension on ServerSocket {
+  /// The first connection, the socket still accepting: `first` closes it, and
+  /// a later dial in the same test would be refused before its own check ran.
+  /// Later connections are closed at once.
+  Future<Socket> firstKeepingOpen() {
+    final first = Completer<Socket>();
+    listen((client) {
+      if (first.isCompleted) {
+        client.destroy();
+      } else {
+        first.complete(client);
+      }
+    });
+    return first.future;
+  }
 }

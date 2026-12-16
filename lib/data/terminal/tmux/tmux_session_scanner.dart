@@ -16,16 +16,26 @@ final class TmuxProbeFailed implements Exception {
   String toString() => 'TmuxProbeFailed: tmux lookup ended without a status';
 }
 
+/// Command runner used by [TmuxSessionScanner] before attaching a control-mode
+/// client (a [PersistentShell.run] for SSH/local or Monitor `/api/v1/exec`).
+typedef TmuxCommandRunner =
+    Future<PersistentShellCommandResult> Function(
+      String command, {
+      Duration? timeout,
+    });
+
 /// Discovers tmux before the foreground control-mode client is attached.
 final class TmuxSessionScanner {
-  final PersistentShell _shell;
+  final TmuxCommandRunner _run;
   String? _tmuxBin;
   String? get tmuxBin => _tmuxBin;
 
-  TmuxSessionScanner(this._shell);
+  TmuxSessionScanner(PersistentShell shell) : _run = shell.run;
+
+  TmuxSessionScanner.runner(this._run);
 
   Future<String?> _findTmuxBin() async {
-    final result = await _shell.run(
+    final result = await _run(
       TmuxCommandBuilder.findTmux,
       timeout: const Duration(seconds: 5),
     );
@@ -52,7 +62,7 @@ final class TmuxSessionScanner {
   Future<List<TmuxSessionInfo>?> tryListSessions() async {
     try {
       if (!await _ensureTmuxResolved()) return const [];
-      final result = await _shell.run(
+      final result = await _run(
         TmuxCommandBuilder.listSessionsCmd(tmuxBin: _tmuxBin!),
         timeout: const Duration(seconds: 5),
       );
@@ -90,7 +100,7 @@ final class TmuxSessionScanner {
   Future<List<TmuxWindowInfo>?> tryListWindows(String sessionTarget) async {
     try {
       if (!await _ensureTmuxResolved()) return null;
-      final result = await _shell.run(
+      final result = await _run(
         TmuxCommandBuilder.listWindows(sessionTarget, tmuxBin: _tmuxBin!),
         timeout: const Duration(seconds: 5),
       );

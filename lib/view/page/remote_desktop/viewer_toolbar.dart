@@ -347,11 +347,7 @@ Future<void> sendRemoteDesktopClipboard(
     final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
     if (text != null && text.runes.any((rune) => rune > 0xff)) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.l10n.remoteDesktopVncClipboardLatin1Only),
-          ),
-        );
+        Toast.warn(context.l10n.remoteDesktopVncClipboardLatin1Only);
       }
       return;
     }

@@ -17,6 +17,7 @@ import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
+import 'package:server_box/view/page/ssh/widget/mosh_status_banner.dart';
 import 'package:server_box/view/widget/terminal_look_scope.dart';
 import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
@@ -38,11 +39,13 @@ Future<TerminalSession?> showSnippetRun(
 }) async {
   final server = ref.read(serverProvider(spi.id));
   final granted = server.agentAccess;
+  final agentCapabilities = server.agentCapabilities;
   final activeTransport = server.activeTransport;
   final session = TerminalSession(source: ServerSource(spi))
     ..adopt(
       server.client,
       granted: granted,
+      agentCapabilities: agentCapabilities,
       activeTransport: activeTransport,
       viaHop: server.clientViaHop,
       activeRouteNodeId: server.activeRouteNodeId,
@@ -63,6 +66,7 @@ Future<TerminalSession?> showSnippetRun(
         snippet: snippet,
         spi: spi,
         granted: granted,
+        agentCapabilities: agentCapabilities,
         activeTransport: activeTransport,
         onAgentCapabilities: (caps) {
           if (!context.mounted) return;
@@ -127,6 +131,7 @@ class SnippetRunPage extends ConsumerStatefulWidget {
 
 class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
   late final MonitorAccess? _granted;
+  late final MonitorCapabilities? _agentCapabilities;
   late final ServerTransport? _activeTransport;
   late final TerminalSession _session;
   final _running = ValueNotifier(false);
@@ -141,11 +146,13 @@ class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
     super.initState();
     final server = ref.read(serverProvider(widget.args.spi.id));
     _granted = server.agentAccess;
+    _agentCapabilities = server.agentCapabilities;
     _activeTransport = server.activeTransport;
     _session = TerminalSession(source: ServerSource(widget.args.spi))
       ..adopt(
         server.client,
         granted: _granted,
+        agentCapabilities: _agentCapabilities,
         activeTransport: _activeTransport,
         viaHop: server.clientViaHop,
         activeRouteNodeId: server.activeRouteNodeId,
@@ -202,6 +209,7 @@ class _SnippetRunPageState extends ConsumerState<SnippetRunPage> {
         snippet: widget.args.snippet,
         spi: widget.args.spi,
         granted: _granted,
+        agentCapabilities: _agentCapabilities,
         activeTransport: _activeTransport,
         onAgentCapabilities: (caps) {
           if (!mounted) return;
@@ -229,6 +237,7 @@ class _SnippetRunView extends StatefulWidget {
     required this.snippet,
     required this.spi,
     required this.granted,
+    this.agentCapabilities,
     this.activeTransport,
     this.onAgentCapabilities,
     this.onTransportConnected,
@@ -245,6 +254,7 @@ class _SnippetRunView extends StatefulWidget {
   final Spi spi;
 
   final MonitorAccess? granted;
+  final MonitorCapabilities? agentCapabilities;
   final ServerTransport? activeTransport;
   final void Function(MonitorCapabilities caps)? onAgentCapabilities;
   final void Function(ServerTransport transport)? onTransportConnected;
@@ -303,6 +313,7 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
         _sess.writeLn(l10n.waitConnection);
         await _sess.connect(
           granted: widget.granted,
+          agentCapabilities: widget.agentCapabilities,
           activeTransport: widget.activeTransport,
           context: mounted ? context : null,
           onAgentCapabilities: widget.onAgentCapabilities,
@@ -343,6 +354,7 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
         _sess.writeLn(l10n.waitConnection);
         await _sess.connect(
           granted: widget.granted,
+          agentCapabilities: widget.agentCapabilities,
           activeTransport: widget.activeTransport,
           excludeTransports: {failedTransport},
           context: mounted ? context : null,
@@ -413,21 +425,38 @@ class _SnippetRunViewState extends State<_SnippetRunView> {
             borderRadius: BorderRadius.circular(widget.expand ? 0 : 7),
             child: ColoredBox(
               color: look.opaqueBackground,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-                child: TerminalView(
-                  _sess.terminal,
-                  controller: _controller,
-                  focusNode: _focusNode,
-                  textStyle: TerminalLook.styleOf(context),
-                  theme: look.theme,
-                  backgroundOpacity: 0,
-                  keyboardType: TextInputType.text,
-                  keyboardAppearance: look.brightness,
-                  deleteDetection: isMobile,
-                  autofocus: false,
-                  hideScrollBar: false,
-                ),
+              child: Stack(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 5,
+                    ),
+                    child: TerminalView(
+                      _sess.terminal,
+                      controller: _controller,
+                      focusNode: _focusNode,
+                      textStyle: TerminalLook.styleOf(context),
+                      theme: look.theme,
+                      backgroundOpacity: 0,
+                      keyboardType: TextInputType.text,
+                      keyboardAppearance: look.brightness,
+                      deleteDetection: isMobile,
+                      autofocus: false,
+                      hideScrollBar: false,
+                      predictionOverlay: _sess.predictionOverlay,
+                    ),
+                  ),
+                  Positioned(
+                    top: 6,
+                    left: 8,
+                    right: 8,
+                    child: MoshStatusBanner(
+                      linkStatus: _sess.moshLinkStatus,
+                      onRebind: () => _sess.moshSession?.rebind(),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

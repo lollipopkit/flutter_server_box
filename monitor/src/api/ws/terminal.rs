@@ -135,13 +135,24 @@ enum TerminalTarget {
     /// out of range is refused by `sbm_parser::iperf` — with a code the panel
     /// phrases — instead of failing to deserialize into a generic bad request.
     Iperf { host: String, port: u32 },
-    /// A tmux session, by its `$` id, attached with tmux's own UI.
+    /// A tmux session, by its `$` id.
     ///
-    /// The panel's xterm.js cannot decode control mode, so this is the plain
-    /// client where the app's attach commands use `-CC`.
-    Tmux { session: String },
+    /// Defaults to tmux's own UI for the panel's xterm.js; `control: true`
+    /// attaches in `-CC` control mode for the app, optionally targeting a
+    /// specific window index.
+    Tmux {
+        session: String,
+        #[serde(default)]
+        window: Option<u32>,
+        #[serde(default)]
+        control: bool,
+    },
     /// A tmux session attached, created when the name does not exist yet.
-    TmuxNew { name: String },
+    TmuxNew {
+        name: String,
+        #[serde(default)]
+        control: bool,
+    },
 }
 
 /// How the shell is opened. One kind, kept as a field so that a frame naming
@@ -173,6 +184,9 @@ enum ServerMsg<'a> {
     Ready {
         session: &'a str,
         since: u64,
+        /// The OS account this shell runs as, omitted when unknown.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        user: Option<&'a str>,
     },
     Error {
         code: &'a str,
@@ -447,18 +461,14 @@ async fn open_local(
         return Some(not_permitted(why));
     }
 
+    // Container shells run under the container's own account rather than the
+    // host agent's account, so omit `ready.user` for them.
+    let report_host_user = !matches!(target, Some(TerminalTarget::Container { .. }));
+
     // What the audit row calls this session, and what the target contributes
     // to it. Never the command line.
-    let detail = match &target {
-        None => "shell".to_owned(),
-        Some(TerminalTarget::Container { id }) => format!("container {id}"),
-        Some(TerminalTarget::Iperf { host, port }) => format!("iperf {host}:{port}"),
-        Some(TerminalTarget::Tmux { session }) => format!("tmux {session}"),
-        Some(TerminalTarget::TmuxNew { name }) => format!("tmux new {name}"),
-    };
-
-    let started = match target {
-        None => LocalShell::spawn(&term, cols, rows),
+    let (detail, started) = match target {
+        None => ("shell".to_owned(), LocalShell::spawn(&term, cols, rows)),
         Some(TerminalTarget::Container { id }) => {
             if let Err(issue) = sbm_parser::container::validate_identifier(&id) {
                 Event::new(Kind::Terminal, Action::Denied, Outcome::Denied)
@@ -469,7 +479,11 @@ async fn open_local(
                 reset_opening(phase);
                 return Some(error_frame("bad_request", &issue.to_string()));
             }
-            match crate::api::containers::detect_runtime(&ctx.state.remote_access.exec).await {
+            let started = match crate::api::containers::detect_runtime(
+                &ctx.state.remote_access.exec,
+            )
+            .await
+            {
                 Some(runtime) => LocalShell::spawn_command(
                     &term,
                     cols,
@@ -488,7 +502,8 @@ async fn open_local(
                         "This machine has no container runtime to run a shell in",
                     ));
                 }
-            }
+            };
+            (format!("container {id}"), started)
         }
         Some(TerminalTarget::Iperf { host, port }) => {
             // The port first, then the host: `client_command` takes the `u16`
@@ -496,7 +511,7 @@ async fn open_local(
             let command = sbm_parser::iperf::valid_port(&port.to_string())
                 .ok_or(sbm_parser::iperf::IperfError::InvalidPort)
                 .and_then(|port| sbm_parser::iperf::client_command(&host, port));
-            match command {
+            let started = match command {
                 Ok(command) => LocalShell::spawn_command(&term, cols, rows, &command),
                 Err(issue) => {
                     Event::new(Kind::Terminal, Action::Denied, Outcome::Denied)
@@ -513,40 +528,77 @@ async fn open_local(
                         issue.code(),
                     ));
                 }
-            }
+            };
+            (format!("iperf {host}:{port}"), started)
         }
-        Some(TerminalTarget::Tmux { session }) => {
+        Some(TerminalTarget::Tmux {
+            session,
+            window,
+            control,
+        }) => {
+            if window.is_some() && !control {
+                Event::new(Kind::Terminal, Action::Denied, Outcome::Denied)
+                    .remote_ip(ctx.remote_ip.clone())
+                    .detail("tmux: window_requires_control")
+                    .record(&ctx.state.db)
+                    .await;
+                reset_opening(phase);
+                return Some(error_frame(
+                    "bad_request",
+                    "tmux window selection is only supported in control mode",
+                ));
+            }
             // The id is checked before tmux is looked for, so a malformed one
             // is refused as itself rather than as "tmux is not installed".
             if let Err(issue) = sbm_parser::tmux::validate_session_id(&session) {
                 return tmux_refused(ctx, phase, "tmux", issue).await;
             }
-            match find_tmux(&ctx.state.remote_access.exec).await {
-                Some(bin) => LocalShell::spawn_command(
-                    &term,
-                    cols,
-                    rows,
-                    &sbm_parser::tmux::attach_session_plain_command(&bin, &session),
-                ),
+            let started = match find_tmux(&ctx.state.remote_access.exec).await {
+                Some(bin) => {
+                    let command = match (control, window) {
+                        (true, Some(w)) => {
+                            sbm_parser::tmux::attach_window_command(&bin, &session, i64::from(w))
+                        }
+                        (true, None) => sbm_parser::tmux::attach_session_command(&bin, &session),
+                        (false, _) => {
+                            sbm_parser::tmux::attach_session_plain_command(&bin, &session)
+                        }
+                    };
+                    LocalShell::spawn_command(&term, cols, rows, &command)
+                }
                 None => return no_tmux(ctx, phase).await,
-            }
+            };
+            let detail = match (control, window) {
+                (true, Some(w)) => format!("tmux -CC {session}:{w}"),
+                (true, None) => format!("tmux -CC {session}"),
+                (false, _) => format!("tmux {session}"),
+            };
+            (detail, started)
         }
-        Some(TerminalTarget::TmuxNew { name }) => {
-            // The trimmed value is what reaches the command, so the check and
-            // the command cannot disagree about what the name is.
+        Some(TerminalTarget::TmuxNew { name, control }) => {
+            // The trimmed value is what reaches the command, so the check, the
+            // audit row, and the command cannot disagree about what the name is.
             let name = match sbm_parser::tmux::normalize_session_name(&name) {
                 Ok(name) => name,
                 Err(issue) => return tmux_refused(ctx, phase, "tmux new", issue).await,
             };
-            match find_tmux(&ctx.state.remote_access.exec).await {
-                Some(bin) => LocalShell::spawn_command(
-                    &term,
-                    cols,
-                    rows,
-                    &sbm_parser::tmux::new_session_plain_command(&bin, &name),
-                ),
+            let started = match find_tmux(&ctx.state.remote_access.exec).await {
+                Some(bin) => {
+                    let command = if control {
+                        sbm_parser::tmux::new_session_or_attach_command(&bin, &name)
+                    } else {
+                        sbm_parser::tmux::new_session_plain_command(&bin, &name)
+                    };
+                    LocalShell::spawn_command(&term, cols, rows, &command)
+                }
                 None => return no_tmux(ctx, phase).await,
-            }
+            };
+            let detail = if control {
+                format!("tmux -CC new {name}")
+            } else {
+                format!("tmux new {name}")
+            };
+            (detail, started)
         }
     };
 
@@ -571,6 +623,9 @@ async fn open_local(
         INPUT_QUEUE,
     );
     session.since = ctx.since;
+    session.shell_user = report_host_user
+        .then(|| known_user(&user).map(str::to_owned))
+        .flatten();
     session.what = detail.clone();
     session.remote_ip = ctx.remote_ip.clone();
     let inserted = match ctx.state.sessions.insert(session) {
@@ -637,6 +692,7 @@ async fn open_local(
             ServerMsg::Ready {
                 session: &handle,
                 since: 0,
+                user: session.shell_user.as_deref(),
             }
             .frame(),
         )
@@ -699,11 +755,18 @@ async fn no_tmux(ctx: &Rc<WsCallerCtx>, phase: &Rc<RefCell<Phase>>) -> Option<Me
     ))
 }
 
-/// The account an SSH-less shell runs as, for the audit log.
+/// The account an SSH-less shell runs as, resolved from the OS account
+/// database first (matching [`LocalShell`] login setup) and falling back to
+/// environment variables on platforms without passwd entries.
 fn local_user() -> String {
-    std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "unknown".to_string())
+    crate::pty::current_account_name()
+        .or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
+        .or_else(|| std::env::var("USERNAME").ok().filter(|u| !u.is_empty()))
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+fn known_user(user: &str) -> Option<&str> {
+    (!user.is_empty() && user != "unknown").then_some(user)
 }
 
 /// Moves bytes between the session and a local shell.
@@ -819,6 +882,7 @@ async fn attach(
             ServerMsg::Ready {
                 session: handle,
                 since: resume_at,
+                user: session.shell_user.as_deref(),
             }
             .frame(),
         )
@@ -1119,7 +1183,35 @@ mod tests {
         ) else {
             panic!("expected open");
         };
-        assert!(matches!(target, Some(TerminalTarget::Tmux { session }) if session == "$3"));
+        assert!(matches!(
+            target,
+            Some(TerminalTarget::Tmux {
+                session,
+                window: None,
+                control: false,
+            }) if session == "$3"
+        ));
+
+        // Control mode and optional window targeting for the app's native tmux UI.
+        let ClientMsg::Open { target, .. } = parse(
+            r#"{"type":"open","user":"","auth":{"kind":"local"},"target":{"kind":"tmux","session":"$3","window":2,"control":true}}"#,
+        ) else {
+            panic!("expected open");
+        };
+        assert!(matches!(
+            target,
+            Some(TerminalTarget::Tmux {
+                session,
+                window: Some(2),
+                control: true,
+            }) if session == "$3"
+        ));
+
+        // Negative window indices are refused at deserialization time.
+        assert!(serde_json::from_str::<ClientMsg>(
+            r#"{"type":"open","user":"","auth":{"kind":"local"},"target":{"kind":"tmux","session":"$3","window":-1,"control":true}}"#
+        )
+        .is_err());
 
         // A new session is its own kind, since `-A` attaches to an existing
         // one rather than failing.
@@ -1128,11 +1220,34 @@ mod tests {
         ) else {
             panic!("expected open");
         };
-        assert!(matches!(target, Some(TerminalTarget::TmuxNew { name }) if name == "work"));
+        assert!(matches!(
+            target,
+            Some(TerminalTarget::TmuxNew {
+                name,
+                control: false,
+            }) if name == "work"
+        ));
+
+        let ClientMsg::Open { target, .. } = parse(
+            r#"{"type":"open","user":"","auth":{"kind":"local"},"target":{"kind":"tmux_new","name":"work","control":true}}"#,
+        ) else {
+            panic!("expected open");
+        };
+        assert!(matches!(
+            target,
+            Some(TerminalTarget::TmuxNew {
+                name,
+                control: true,
+            }) if name == "work"
+        ));
 
         // The same rule as the other targets: no free-form command.
         assert!(serde_json::from_str::<ClientMsg>(
             r#"{"type":"open","user":"","auth":{"kind":"local"},"target":{"kind":"tmux","session":"$3","cmd":"rm -rf /"}}"#
+        )
+        .is_err());
+        assert!(serde_json::from_str::<ClientMsg>(
+            r#"{"type":"open","user":"","auth":{"kind":"local"},"target":{"kind":"tmux_new","name":"work","control":true,"cmd":"rm -rf /"}}"#
         )
         .is_err());
     }
@@ -1142,10 +1257,19 @@ mod tests {
         let ready = ServerMsg::Ready {
             session: "a.b",
             since: 42,
+            user: Some("sbm"),
         };
         let json = serde_json::to_string(&ready).unwrap();
         assert!(json.contains(r#""type":"ready""#));
         assert!(json.contains(r#""since":42"#));
+        assert!(json.contains(r#""user":"sbm""#));
+
+        let ready_no_user = ServerMsg::Ready {
+            session: "a.b",
+            since: 0,
+            user: known_user("unknown"),
+        };
+        assert!(!serde_json::to_string(&ready_no_user).unwrap().contains("user"));
 
         let error = ServerMsg::Error {
             code: "no_tmux",
