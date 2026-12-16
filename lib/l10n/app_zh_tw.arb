@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "Cloudflare Tunnel 主機名稱無效",
   "cloudflareInvalidCredential": "Cloudflare 服務權杖無效",
   "cloudflareTunnelFailed": "Cloudflare Tunnel 連線失敗",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access 僅支援承載 SSH。"
+  "routeErrCloudflareOnlySsh": "Cloudflare Access 僅支援承載 SSH。",
+  "localShell": "本機預設 Shell",
+  "localShellNotFound": "找不到 Shell 執行檔"
 }

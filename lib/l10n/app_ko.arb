@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "잘못된 Cloudflare Tunnel 호스트 이름",
   "cloudflareInvalidCredential": "잘못된 Cloudflare 서비스 토큰",
   "cloudflareTunnelFailed": "Cloudflare Tunnel 연결 실패",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access는 SSH만 지원합니다."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access는 SSH만 지원합니다.",
+  "localShell": "로컬 셸",
+  "localShellNotFound": "셸 실행 파일을 찾을 수 없습니다"
 }

@@ -35,16 +35,22 @@ String _spiProtocol(Spi spi, {ServerTransport? effectiveTransport}) {
   return 'SSH';
 }
 
-/// Shortens long local shell paths (such as Homebrew Cellar paths) so tiles
-/// remain legible without premature truncation.
+/// Shortens long local shell paths (such as Homebrew Cellar or Windows Program
+/// Files paths) so tiles remain legible without premature truncation.
 String _shortShellLabel(String path) {
   final trimmed = path.trim();
   if (trimmed.length <= 24) return trimmed;
-  final parts = trimmed.split('/').where((p) => p.isNotEmpty).toList();
+  final parts = trimmed
+      .split(RegExp(r'[/\\]'))
+      .where((p) => p.isNotEmpty)
+      .toList();
   if (parts.isEmpty) return trimmed;
   final bin = parts.last;
   if (trimmed.contains('/Cellar/')) return '$bin · Homebrew';
-  if (parts.length >= 2) return '$bin · …/${parts[parts.length - 2]}/$bin';
+  final sep = trimmed.contains(r'\') && !trimmed.contains('/') ? r'\' : '/';
+  if (parts.length >= 2) {
+    return '$bin · …$sep${parts[parts.length - 2]}$sep$bin';
+  }
   return bin;
 }
 
@@ -337,23 +343,28 @@ class _Launchpad extends StatelessWidget {
     return _GroupedCardList(
       children: [
         if (LocalShellBackend.isSupported)
-          ListTile(
-            leading: const SideRowMark(
-              size: 26,
-              child: Icon(Icons.terminal, size: 15),
+          Stores.setting.localShell.listenable().listenVal(
+            (_) => ListTile(
+              leading: const SideRowMark(
+                size: 26,
+                child: Icon(Icons.terminal, size: 15),
+              ),
+              title: Text(
+                libL10n.device,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              subtitle: Text(
+                _shortShellLabel(LocalShellBackend.shellPath),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
+              ),
+              trailing: Icon(Icons.chevron_right, size: 18, color: muted),
+              onTap: onLocal,
             ),
-            title: Text(
-              libL10n.device,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-            ),
-            subtitle: Text(
-              _shortShellLabel(LocalShellBackend.shellPath),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: UIs.text12Grey.copyWith(fontFamily: 'monospace'),
-            ),
-            trailing: Icon(Icons.chevron_right, size: 18, color: muted),
-            onTap: onLocal,
           ),
         if (Rootfs.isAvailable) ...[
           for (final profile in Rootfs.profiles)
@@ -397,12 +408,14 @@ class _Launchpad extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final cards = <Widget>[
       if (LocalShellBackend.isSupported)
-        _QuickLaunchCard(
-          leading: const Icon(Icons.terminal, size: 15),
-          title: libL10n.device,
-          subtitle: _shortShellLabel(LocalShellBackend.shellPath),
-          badge: const _ProtoPill(label: 'Local'),
-          onTap: onLocal,
+        Stores.setting.localShell.listenable().listenVal(
+          (_) => _QuickLaunchCard(
+            leading: const Icon(Icons.terminal, size: 15),
+            title: libL10n.device,
+            subtitle: _shortShellLabel(LocalShellBackend.shellPath),
+            badge: const _ProtoPill(label: 'Local'),
+            onTap: onLocal,
+          ),
         ),
       if (Rootfs.isAvailable) ...[
         for (final profile in Rootfs.profiles)
@@ -634,15 +647,17 @@ class _SideBar extends StatelessWidget {
                     padding: EdgeInsets.fromLTRB(8, tabs.isEmpty ? 2 : 12, 8, 6),
                   ),
                   if (LocalShellBackend.isSupported)
-                    _buildRailTile(
-                      context,
-                      leading: const Icon(Icons.terminal, size: 14),
-                      title: libL10n.device,
-                      subtitle: _shortShellLabel(LocalShellBackend.shellPath),
-                      hoverActionIcon: Icons.add,
-                      hoverActionTooltip: libL10n.device,
-                      onHoverAction: onLocal,
-                      onTap: onLocal,
+                    Stores.setting.localShell.listenable().listenVal(
+                      (_) => _buildRailTile(
+                        context,
+                        leading: const Icon(Icons.terminal, size: 14),
+                        title: libL10n.device,
+                        subtitle: _shortShellLabel(LocalShellBackend.shellPath),
+                        hoverActionIcon: Icons.add,
+                        hoverActionTooltip: libL10n.device,
+                        onHoverAction: onLocal,
+                        onTap: onLocal,
+                      ),
                     ),
                   if (Rootfs.isAvailable) ...[
                     for (final profile in Rootfs.profiles)

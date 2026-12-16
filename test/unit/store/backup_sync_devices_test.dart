@@ -657,6 +657,7 @@ const _deviceLocal = {
   'bgRun',
   'linuxProfile',
   'linuxDns',
+  'localShell',
   'textFactor',
   'termFontSize',
   'editorFontSize',

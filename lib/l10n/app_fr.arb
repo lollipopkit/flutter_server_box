@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "Nom d'hôte Cloudflare Tunnel invalide",
   "cloudflareInvalidCredential": "Jeton de service Cloudflare invalide",
   "cloudflareTunnelFailed": "Échec de la connexion Cloudflare Tunnel",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access ne peut transporter que SSH."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access ne peut transporter que SSH.",
+  "localShell": "Shell local",
+  "localShellNotFound": "Exécutable du shell introuvable"
 }

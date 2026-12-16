@@ -10229,5 +10229,13 @@
   "cloudflareInvalidHost": "Invalid Cloudflare Tunnel hostname",
   "cloudflareInvalidCredential": "Invalid Cloudflare service token",
   "cloudflareTunnelFailed": "Cloudflare Tunnel connection failed",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access can only carry SSH."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access can only carry SSH.",
+  "localShell": "Local shell",
+  "@localShell": {
+    "description": "Setting label for choosing the default interactive shell for local desktop terminals."
+  },
+  "localShellNotFound": "Shell executable not found",
+  "@localShellNotFound": {
+    "description": "Error shown when a custom local shell executable path cannot be found."
+  }
 }

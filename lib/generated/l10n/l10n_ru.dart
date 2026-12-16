@@ -8572,4 +8572,10 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get routeErrCloudflareOnlySsh =>
       'Cloudflare Access поддерживает только SSH.';
+
+  @override
+  String get localShell => 'Локальная оболочка';
+
+  @override
+  String get localShellNotFound => 'Исполняемый файл оболочки не найден';
 }

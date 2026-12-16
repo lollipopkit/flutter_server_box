@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "Yanlış Cloudflare Tunnel host adı",
   "cloudflareInvalidCredential": "Yanlış Cloudflare xidmət tokeni",
   "cloudflareTunnelFailed": "Cloudflare Tunnel bağlantısı uğursuz oldu",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access yalnız SSH daşıya bilər."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access yalnız SSH daşıya bilər.",
+  "localShell": "Yerli Shell",
+  "localShellNotFound": "Shell icra faylı tapılmadı"
 }

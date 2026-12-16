@@ -36,6 +36,9 @@ final class _Settings implements FlTtySettings {
   String get dns => Stores.setting.linuxDns.fetch();
 
   @override
+  String get localShell => Stores.setting.localShell.fetch();
+
+  @override
   int get manifestSerial => Stores.setting.rootfsManifestSerial.fetch();
   @override
   set manifestSerial(int value) => Stores.setting.rootfsManifestSerial.put(value);

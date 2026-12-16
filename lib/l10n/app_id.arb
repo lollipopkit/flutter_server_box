@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "Nama host Cloudflare Tunnel tidak valid",
   "cloudflareInvalidCredential": "Token layanan Cloudflare tidak valid",
   "cloudflareTunnelFailed": "Koneksi Cloudflare Tunnel gagal",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access hanya dapat membawa SSH."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access hanya dapat membawa SSH.",
+  "localShell": "Shell lokal",
+  "localShellNotFound": "File eksekusi shell tidak ditemukan"
 }

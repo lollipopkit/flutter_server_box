@@ -8503,4 +8503,10 @@ class AppLocalizationsTr extends AppLocalizations {
   @override
   String get routeErrCloudflareOnlySsh =>
       'Cloudflare Access yalnızca SSH taşıyabilir.';
+
+  @override
+  String get localShell => 'Yerel kabuk';
+
+  @override
+  String get localShellNotFound => 'Kabuk çalıştırılabilir dosyası bulunamadı';
 }

@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "Недопустимое имя хоста Cloudflare Tunnel",
   "cloudflareInvalidCredential": "Недопустимый сервисный токен Cloudflare",
   "cloudflareTunnelFailed": "Не удалось подключиться к Cloudflare Tunnel",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access поддерживает только SSH."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access поддерживает только SSH.",
+  "localShell": "Локальная оболочка",
+  "localShellNotFound": "Исполняемый файл оболочки не найден"
 }

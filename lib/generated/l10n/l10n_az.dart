@@ -8504,4 +8504,10 @@ class AppLocalizationsAz extends AppLocalizations {
   @override
   String get routeErrCloudflareOnlySsh =>
       'Cloudflare Access yalnız SSH daşıya bilər.';
+
+  @override
+  String get localShell => 'Yerli Shell';
+
+  @override
+  String get localShellNotFound => 'Shell icra faylı tapılmadı';
 }

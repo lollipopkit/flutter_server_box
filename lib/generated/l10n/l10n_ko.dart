@@ -8198,4 +8198,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get routeErrCloudflareOnlySsh => 'Cloudflare Access는 SSH만 지원합니다.';
+
+  @override
+  String get localShell => '로컬 셸';
+
+  @override
+  String get localShellNotFound => '셸 실행 파일을 찾을 수 없습니다';
 }

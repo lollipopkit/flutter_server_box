@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "Недійсне ім'я хоста Cloudflare Tunnel",
   "cloudflareInvalidCredential": "Недійсний сервісний токен Cloudflare",
   "cloudflareTunnelFailed": "Не вдалося підключитися до Cloudflare Tunnel",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access підтримує лише SSH."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access підтримує лише SSH.",
+  "localShell": "Локальна оболонка",
+  "localShellNotFound": "Виконуваний файл оболонки не знайдено"
 }

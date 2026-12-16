@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "Cloudflare Tunnel 主机名无效",
   "cloudflareInvalidCredential": "Cloudflare 服务令牌无效",
   "cloudflareTunnelFailed": "Cloudflare Tunnel 连接失败",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access 仅支持承载 SSH。"
+  "routeErrCloudflareOnlySsh": "Cloudflare Access 仅支持承载 SSH。",
+  "localShell": "本机默认 Shell",
+  "localShellNotFound": "未找到 Shell 可执行文件"
 }

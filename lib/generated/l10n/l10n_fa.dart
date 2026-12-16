@@ -8559,4 +8559,10 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String get routeErrCloudflareOnlySsh =>
       'Cloudflare Access فقط از SSH پشتیبانی می‌کند.';
+
+  @override
+  String get localShell => 'پوسته محلی';
+
+  @override
+  String get localShellNotFound => 'فایل اجرایی پوسته یافت نشد';
 }

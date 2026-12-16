@@ -2409,5 +2409,7 @@
   "cloudflareInvalidHost": "نام میزبان Cloudflare Tunnel نامعتبر است",
   "cloudflareInvalidCredential": "توکن سرویس Cloudflare نامعتبر است",
   "cloudflareTunnelFailed": "اتصال Cloudflare Tunnel ناموفق بود",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access فقط از SSH پشتیبانی می‌کند."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access فقط از SSH پشتیبانی می‌کند.",
+  "localShell": "پوسته محلی",
+  "localShellNotFound": "فایل اجرایی پوسته یافت نشد"
 }

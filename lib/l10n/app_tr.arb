@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "Geçersiz Cloudflare Tunnel ana bilgisayar adı",
   "cloudflareInvalidCredential": "Geçersiz Cloudflare hizmet belirteci",
   "cloudflareTunnelFailed": "Cloudflare Tunnel bağlantısı başarısız",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access yalnızca SSH taşıyabilir."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access yalnızca SSH taşıyabilir.",
+  "localShell": "Yerel kabuk",
+  "localShellNotFound": "Kabuk çalıştırılabilir dosyası bulunamadı"
 }

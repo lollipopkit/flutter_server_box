@@ -2398,5 +2398,7 @@
   "cloudflareInvalidHost": "Ungültiger Cloudflare-Tunnel-Hostname",
   "cloudflareInvalidCredential": "Ungültiges Cloudflare-Service-Token",
   "cloudflareTunnelFailed": "Cloudflare-Tunnel-Verbindung fehlgeschlagen",
-  "routeErrCloudflareOnlySsh": "Cloudflare Access kann nur SSH übertragen."
+  "routeErrCloudflareOnlySsh": "Cloudflare Access kann nur SSH übertragen.",
+  "localShell": "Lokale Shell",
+  "localShellNotFound": "Shell-Ausführungsdatei nicht gefunden"
 }

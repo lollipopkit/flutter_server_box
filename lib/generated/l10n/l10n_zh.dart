@@ -8072,6 +8072,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get routeErrCloudflareOnlySsh => 'Cloudflare Access 仅支持承载 SSH。';
+
+  @override
+  String get localShell => '本机默认 Shell';
+
+  @override
+  String get localShellNotFound => '未找到 Shell 可执行文件';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -16145,4 +16151,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get routeErrCloudflareOnlySsh => 'Cloudflare Access 僅支援承載 SSH。';
+
+  @override
+  String get localShell => '本機預設 Shell';
+
+  @override
+  String get localShellNotFound => '找不到 Shell 執行檔';
 }
