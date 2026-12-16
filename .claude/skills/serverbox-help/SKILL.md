@@ -88,8 +88,8 @@ memory; otherwise give the user the link.
 
 ## Reporting a problem
 
-Recurring problems are collected in the wiki:
-<https://github.com/lollipopkit/ServerBox/wiki>. A bug report goes to
+Recurring problems are collected in the troubleshooting docs:
+<https://serverbox.lollipopkit.com/docs/advanced/troubleshooting/>. A bug report goes to
 <https://github.com/lollipopkit/ServerBox/issues> and should carry the
 whole app log (the log button is at the top of the settings page) — check it
 for server names and addresses the user would rather not publish first.

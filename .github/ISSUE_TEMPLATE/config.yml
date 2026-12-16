@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: ServerBox Documentation
+    url: https://serverbox.lollipopkit.com/docs/
+    about: User guides, installation, troubleshooting, and Monitor setup.
+  - name: Discord Community
+    url: https://discord.gg/SsVNbRhK7w
+    about: Ask questions and chat with other ServerBox users.
+  - name: Telegram Group
+    url: https://t.me/lpktg
+    about: Community chat on Telegram.

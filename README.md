@@ -13,9 +13,7 @@ English | [简体中文](README_zh.md)
 <p align="center">
 A Flutter+Rust project which provides charts to display Linux, Unix and Windows server status and tools to manage servers.
 <br>
-Read the <a href="https://serverbox.lollipopkit.com/docs/">documentation site</a> for user guides, architecture notes, and development instructions.
-<br>
-<sub>Formerly <code>lollipopkit/flutter_server_box</code> (previous links redirect automatically).</sub>
+Visit the <a href="https://serverbox.lollipopkit.com">website</a> and <a href="https://serverbox.lollipopkit.com/docs/">documentation site</a> for an overview, user guides, architecture notes, and development instructions.
 </p>
 
 ## Acknowledgements
@@ -236,13 +234,17 @@ Download packages only from sources you trust.
   - [`serverbox-theme`](.claude/skills/serverbox-theme): making a theme package (`.fsbt`), validating it and publishing it to the theme store.
   - [`serverbox-webapp`](.claude/skills/serverbox-webapp): packaging a self-hosted web service as a Docker Compose Monitor web app (`store/apps/`) and validating it for the catalog.
 
-  Their source is in this repository, so you can read what they will tell your Monitor before installing them.
+  Their source is in this repository, so you can read what they will tell your agent before installing them.
 
-Before opening an issue, please:
+Bug reports, feature requests, and suggestions all go directly to [GitHub Issues](https://github.com/lollipopkit/ServerBox/issues) — no need to post in Discussions. Before opening an issue, please:
 
-1. Use the bug report template.
+1. Use the appropriate issue template (for bug reports, include reproduction details).
 2. Confirm that the issue is caused by ServerBox.
 3. Concrete, constructive feedback is welcome. Subjective requests, such as preferring another UI, may not be accepted.
+
+## History
+
+ServerBox started in September 2021 as `lollipopkit/flutter_server_box`, a lightweight Flutter app for viewing Linux server status charts and opening SSH sessions on mobile. Through continuous maintenance since 2021, it grew across iOS, Android, macOS, Windows, and Linux into a full server operations workspace — adding SFTP, Docker/Podman, virtualization (Proxmox VE / libvirt), BMC, a Rust core, and the self-hosted **ServerBox Monitor** daemon and web desktop. In 2026, the repository was renamed to `lollipopkit/ServerBox` to match the product name and its Flutter + Rust architecture.
 
 ## Contributions
 
