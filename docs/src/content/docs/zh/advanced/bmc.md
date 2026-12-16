@@ -13,7 +13,7 @@ BMC（Baseboard Management Controller）是服务器主板上的一台小型计�
 网络连接。即使主机关机、无响应或尚未安装操作系统，BMC 仍可能可访问。SSH 和 Monitor
 依赖主机运行，因此这些情况下无法提供连接。
 
-Server Box 通过 **Redfish** 连接 BMC。Redfish 是企业服务器使用的 HTTPS 管理 API。仅支持
+ServerBox 通过 **Redfish** 连接 BMC。Redfish 是企业服务器使用的 HTTPS 管理 API。仅支持
 IPMI 的 BMC 暂不支持。
 
 ## 可用功能
@@ -45,7 +45,7 @@ BMC 账户作为独立记录保存，无需在每台服务器中重复输入用�
 
 ## 证书验证
 
-BMC 设备大多使用自签名证书，没有公共证书颁发机构签名。由于 BMC 拥有底层电源控制权限，关闭证书校验会让目标地址上的任意服务轻易冒充 BMC，因此 Server Box 不提供“忽略证书”选项。
+BMC 设备大多使用自签名证书，没有公共证书颁发机构签名。由于 BMC 拥有底层电源控制权限，关闭证书校验会让目标地址上的任意服务轻易冒充 BMC，因此 ServerBox 不提供“忽略证书”选项。
 
 应用采用类似 SSH 主机密钥的首次使用信任（TOFU）机制：
 

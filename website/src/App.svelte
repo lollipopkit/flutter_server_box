@@ -10,15 +10,22 @@
   import LL, { setLocale } from './i18n/i18n-svelte'
   import { loadLocale } from './i18n/i18n-util.sync'
   import {
+    compareHref,
     docsHref,
     getInitialLocale,
+    getLocaleFromPath,
+    homeHref,
     locales,
+    normalizeLocale,
     persistUserLocale,
-    syncLocaleToUrl,
+    rememberSessionLocale,
+    stripLangQuery,
   } from './lib/i18n'
   // store/ at build time: see store-data.js.
   import store from 'virtual:store'
   import LazyThemePreview from './lib/LazyThemePreview.svelte'
+
+  let { ssrLocale = undefined } = $props()
 
   // TODO: show once the plugin system ships in the app; until then a plugin
   // listed here would be one nobody can install.
@@ -35,27 +42,27 @@
 
   const features = [
     { key: 'list', shot: 'home', tag: 'ssh · monitor' },
-    { key: 'charts', shot: 'server-details', tag: '/proc · /sys' },
-    { key: 'terminal', shot: 'terminal', tag: 'ssh · mosh' },
-    { key: 'files', shot: 'files', tag: 'sftp · scp' },
-    { key: 'workspace', shot: 'workspace', tag: 'split panes' },
-    { key: 'remoteDesktop', shot: 'remote-desktop', tag: 'rdp · vnc' },
-    { key: 'containers', shot: 'container', tag: 'docker · podman' },
+    { key: 'charts', shot: 'server-details', tag: '/proc · /sys', doc: 'advanced/widgets/' },
+    { key: 'terminal', shot: 'terminal', tag: 'ssh · mosh', doc: 'guides/ssh-terminal/' },
+    { key: 'files', shot: 'files', tag: 'sftp · scp', doc: 'guides/sftp-file-manager/' },
+    { key: 'workspace', shot: 'workspace', tag: 'split panes', doc: 'advanced/workspace/' },
+    { key: 'remoteDesktop', shot: 'remote-desktop', tag: 'rdp · vnc', doc: 'advanced/remote-desktop/' },
+    { key: 'containers', shot: 'container', tag: 'docker · podman', doc: 'guides/docker-management/' },
     { key: 'processes', shot: 'process', tag: 'ps' },
     { key: 'services', shot: 'services', tag: 'systemctl' },
     { key: 'users', shot: 'users', tag: '/etc/passwd' },
-    { key: 'storage', shot: 'storage', tag: 'disks · raid · zfs' },
+    { key: 'storage', shot: 'storage', tag: 'disks · raid · zfs', doc: 'guides/smart-disk-health/' },
     { key: 'shares', shot: 'shares', tag: 'smb · nfs' },
     { key: 'firewall', shot: 'firewall', tag: 'ufw · firewalld' },
     { key: 'scheduledTasks', shot: 'scheduled-tasks', tag: 'crontab' },
-    { key: 'virt', shot: 'virt', tag: 'libvirt · pve' },
+    { key: 'virt', shot: 'virt', tag: 'libvirt · pve', doc: 'guides/proxmox-ve/' },
     { key: 'bench', shot: 'bench', tag: 'yabs' },
-    { key: 'agent', shot: 'agent', tag: 'llm · mcp' },
-    { key: 'monitor', shot: 'monitor', tag: 'https · alerts' },
+    { key: 'agent', shot: 'agent', tag: 'llm · mcp', doc: 'advanced/agent/' },
+    { key: 'monitor', shot: 'monitor', tag: 'https · alerts', doc: 'advanced/monitor-agent/' },
     { key: 'snippets', shot: 'snippets', tag: 'scripts' },
     { key: 'portForward', shot: 'port-forward', tag: 'ssh tunnels' },
-    { key: 'globe', shot: 'globe', tag: '3d geo' },
-    { key: 'themes', shot: 'themes', tag: '.fsbt' },
+    { key: 'globe', shot: 'globe', tag: '3d geo', doc: 'advanced/globe/' },
+    { key: 'themes', shot: 'themes', tag: '.fsbt', doc: 'advanced/theme-packages/' },
     { key: 'settings', shot: 'settings', tag: 'sync · security' },
   ]
 
@@ -190,8 +197,10 @@
     return 'mac'
   }
 
-  const currentPlatform = detectPlatform()
-  let activeDevice = $state(detectInitialDevice())
+  // Keep SSR and initial client hydration state identical (`mac` / no platform
+  // highlight); update from navigator/viewport once mounted on the client.
+  let currentPlatform = $state(undefined)
+  let activeDevice = $state('mac')
   let userSelectedDevice = false
   let activeHeroShot = $state(0)
   let heroViewportEl = $state(undefined)
@@ -352,12 +361,14 @@
     },
   ]
 
-  const orderedDownloadGroups = currentPlatform
-    ? [
-        ...downloadGroups.filter((g) => g.key === currentPlatform),
-        ...downloadGroups.filter((g) => g.key !== currentPlatform),
-      ]
-    : downloadGroups
+  const orderedDownloadGroups = $derived(
+    currentPlatform
+      ? [
+          ...downloadGroups.filter((g) => g.key === currentPlatform),
+          ...downloadGroups.filter((g) => g.key !== currentPlatform),
+        ]
+      : downloadGroups,
+  )
 
   const stackMotion = spring(
     { x: 0, y: 0 },
@@ -367,18 +378,14 @@
     },
   )
 
-  function getLocaleBeforeRender() {
-    if (typeof window === 'undefined') return undefined
+  // Resolve initial locale from SSR prop or URL path prefix so client
+  // hydration matches the prerendered HTML without a mismatch.
+  const pathLocale = typeof window !== 'undefined' ? getLocaleFromPath(window.location.pathname) : undefined
+  // svelte-ignore state_referenced_locally
+  const initialLocale = ssrLocale ?? pathLocale ?? 'en'
 
-    return getInitialLocale()
-  }
-
-  const initialLocale = getLocaleBeforeRender()
-
-  if (initialLocale) {
-    loadLocale(initialLocale)
-    setLocale(initialLocale)
-  }
+  loadLocale(initialLocale)
+  setLocale(initialLocale)
 
   let locale = $state(initialLocale)
   let copiedCommand = $state(undefined)
@@ -391,9 +398,36 @@
   }
 
   onMount(() => {
-    const nextLocale = locale || getInitialLocale()
-    applyLocale(nextLocale)
-    syncLocaleToUrl(nextLocale)
+    currentPlatform = detectPlatform()
+    const detectedDevice = detectInitialDevice()
+    if (!userSelectedDevice && detectedDevice !== activeDevice) {
+      activeDevice = detectedDevice
+    }
+
+    const params = new URLSearchParams(window.location.search)
+    if (params.has('lang')) {
+      const targetLocale = normalizeLocale(params.get('lang'))
+      persistUserLocale(targetLocale)
+      rememberSessionLocale(targetLocale)
+      const dest = homeHref(targetLocale, window.location.hash)
+      if (window.location.pathname !== dest.split('#')[0]) {
+        window.location.replace(dest)
+        return
+      }
+      applyLocale(targetLocale)
+      stripLangQuery()
+      return
+    }
+
+    if (pathLocale) {
+      rememberSessionLocale(pathLocale)
+    } else {
+      const resolved = getInitialLocale()
+      if (resolved !== locale) {
+        applyLocale(resolved)
+      }
+      rememberSessionLocale(resolved)
+    }
   })
 
   $effect(() => {
@@ -408,9 +442,14 @@
 
   function handleLocaleChange(event) {
     const nextLocale = event.currentTarget.value
-    applyLocale(nextLocale)
     persistUserLocale(nextLocale)
-    syncLocaleToUrl(nextLocale, true)
+    const dest = homeHref(nextLocale, window.location.hash)
+    if (window.location.pathname !== dest.split('#')[0]) {
+      window.location.assign(dest)
+      return
+    }
+    applyLocale(nextLocale)
+    stripLangQuery()
   }
 
   function handleStackMove(event) {
@@ -468,19 +507,18 @@
 {#if locale}
   <main class="site">
     <header class="site-nav" id="top" use:syncNavOffset>
-      <a class="brand" href="#top" onclick={(event) => scrollToSection(event, 'top')}>
+      <a class="brand" href={homeHref(locale)} onclick={(event) => scrollToSection(event, 'top')}>
         <img src="/app_icon.png" alt="" width="26" height="26" />
         ServerBox
       </a>
       <nav>
         <a href="#features" onclick={(event) => scrollToSection(event, 'features')}>{$LL.nav.features()}</a>
-        <a href={`/monitor/?lang=${locale}`}>{$LL.nav.monitor()}</a>
+        <a href="/monitor/">{$LL.nav.monitor()}</a>
         <a href="#themes" onclick={(event) => scrollToSection(event, 'themes')}>{$LL.nav.themes()}</a>
         {#if showPlugins}
           <a href="#plugins" onclick={(event) => scrollToSection(event, 'plugins')}>{$LL.nav.plugins()}</a>
         {/if}
-        <a href="#download" onclick={(event) => scrollToSection(event, 'download')}>{$LL.nav.download()}</a>
-        <a href="#other-apps" onclick={(event) => scrollToSection(event, 'other-apps')}>{$LL.nav.otherApps()}</a>
+        <a href={compareHref(locale)}>{$LL.footer.compare()}</a>
         <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
       </nav>
       <div class="nav-actions">
@@ -512,7 +550,7 @@
           <Button href="#download" onclick={(event) => scrollToSection(event, 'download')}>{$LL.hero.primaryAction()}</Button>
           <Button variant="secondary" href="#features" onclick={(event) => scrollToSection(event, 'features')}>{$LL.hero.secondaryAction()}</Button>
         </div>
-        <a class="hero-monitor-pill" href={`/monitor/?lang=${locale}`}>
+        <a class="hero-monitor-pill" href="/monitor/">
           <span class="hero-monitor-pill-badge">{$LL.nav.monitor()}</span>
           <span class="hero-monitor-pill-meta">{$LL.monitor.tagline()}</span>
           <span class="hero-monitor-pill-arrow" aria-hidden="true">→</span>
@@ -632,20 +670,28 @@
         <ol class="tour-list">
           {#each features as feature, index}
             <li bind:this={featureItems[index]} class={`tour-card--${activeDevice}`}>
-              <button
-                type="button"
-                class="tour-item"
-                class:active={index === activeFeature}
-                aria-pressed={index === activeFeature}
-                onclick={() => {
-                  activeFeature = index
-                  featureItems[index]?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
-                }}
-              >
-                <span class="tour-tag">{String(index + 1).padStart(2, '0')} · {feature.tag}</span>
-                <span class="tour-title">{$LL.features[feature.key].title()}</span>
-                <span class="tour-desc">{$LL.features[feature.key].description()}</span>
-              </button>
+              <div class="tour-body">
+                <button
+                  type="button"
+                  class="tour-item"
+                  class:active={index === activeFeature}
+                  aria-pressed={index === activeFeature}
+                  onclick={() => {
+                    activeFeature = index
+                    featureItems[index]?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
+                  }}
+                >
+                  <span class="tour-tag">{String(index + 1).padStart(2, '0')} · {feature.tag}</span>
+                  <span class="tour-title">{$LL.features[feature.key].title()}</span>
+                  <span class="tour-desc">{$LL.features[feature.key].description()}</span>
+                </button>
+                {#if feature.doc}
+                  <a class="tour-doc-link" href={docsHref(locale, feature.doc)}>
+                    <span>{$LL.nav.docs()}</span>
+                    <ExternalLink size={12} strokeWidth={1.8} aria-hidden="true" />
+                  </a>
+                {/if}
+              </div>
               <!-- Phones get the picture beside its text; wider screens, the
                    one device frame. -->
               <img
@@ -695,7 +741,7 @@
              the rest: search, every mode, icons, components. -->
         <div class="theme-strip">
           {#each store.themes.slice(0, 4) as theme (theme.id)}
-            <a class="theme-strip-item" href={`/themes/?lang=${locale}#${theme.id}`}>
+            <a class="theme-strip-item" href={`/themes/#${theme.id}`}>
               <LazyThemePreview theme={theme.variants[0]} mode={theme.modes.includes('dark') ? 'dark' : theme.modes[0]} scale={0.72} />
               <span>{theme.name}</span>
             </a>
@@ -717,15 +763,15 @@
           <p>{$LL.pride.description()}</p>
         </div>
         <div class="pride-variants">
-          <a class="pride-chip" href={`/themes/?lang=${locale}#serverbox.pride~rainbow`}>
+          <a class="pride-chip" href="/themes/#serverbox.pride~rainbow">
             <span class="pride-swatch pride-swatch--rainbow" aria-hidden="true"></span>
             <span>{$LL.pride.rainbow()}</span>
           </a>
-          <a class="pride-chip" href={`/themes/?lang=${locale}#serverbox.pride~trans`}>
+          <a class="pride-chip" href="/themes/#serverbox.pride~trans">
             <span class="pride-swatch pride-swatch--trans" aria-hidden="true"></span>
             <span>{$LL.pride.trans()}</span>
           </a>
-          <a class="pride-chip" href={`/themes/?lang=${locale}#serverbox.pride~nonbinary`}>
+          <a class="pride-chip" href="/themes/#serverbox.pride~nonbinary">
             <span class="pride-swatch pride-swatch--nonbinary" aria-hidden="true"></span>
             <span>{$LL.pride.nonbinary()}</span>
           </a>
@@ -739,7 +785,7 @@
             <span>{$LL.themes.authoring()}</span>
             <ExternalLink size={14} strokeWidth={1.8} aria-hidden="true" />
           </a>
-          <Button href={`/themes/?lang=${locale}`}>{$LL.themes.browse()}</Button>
+          <Button href="/themes/">{$LL.themes.browse()}</Button>
         </div>
       </div>
     </section>
@@ -889,8 +935,9 @@
       <span>© 2026 lollipopkit</span>
       <div class="footer-links">
         <a href="#features" onclick={(event) => scrollToSection(event, 'features')}>{$LL.footer.features()}</a>
-        <a href={`/monitor/?lang=${locale}`}>{$LL.nav.monitor()}</a>
+        <a href="/monitor/">{$LL.nav.monitor()}</a>
         <a href="#themes" onclick={(event) => scrollToSection(event, 'themes')}>{$LL.nav.themes()}</a>
+        <a href={compareHref(locale)}>{$LL.footer.compare()}</a>
         <a href="#other-apps" onclick={(event) => scrollToSection(event, 'other-apps')}>{$LL.nav.otherApps()}</a>
         <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
         <a href="https://github.com/lollipopkit/flutter_server_box">GitHub</a>

@@ -1,6 +1,6 @@
 ---
 title: Building
-description: Build Server Box and Monitor for different platforms
+description: Build ServerBox and Monitor for different platforms
 ---
 
 Build the Flutter App with the repository's `fl_build` tool. The Monitor

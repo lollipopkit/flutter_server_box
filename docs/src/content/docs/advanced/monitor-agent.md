@@ -3,7 +3,7 @@ title: Monitor
 description: Reach a server through the Monitor
 ---
 
-Server Box Monitor runs on a server and sends its status to the App. You can
+ServerBox Monitor runs on a server and sends its status to the App. You can
 monitor a host without exposing SSH, and keep push alerts, home-screen widgets,
 and the Watch app up to date while the App is closed.
 

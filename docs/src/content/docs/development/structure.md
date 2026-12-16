@@ -1,6 +1,6 @@
 ---
 title: Project Structure
-description: Understand the Server Box codebase
+description: Understand the ServerBox codebase
 ---
 
 The repository is a monorepo. The Flutter App is at the root, alongside the

@@ -1,6 +1,6 @@
 ---
 title: 实现架构
-description: Server Box 的 Flutter、存储、连接和原生层实现细节
+description: ServerBox 的 Flutter、存储、连接和原生层实现细节
 ---
 
 本文按源码目录说明 App 各部分的实现位置。
