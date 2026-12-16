@@ -47,7 +47,7 @@ impl Drop for Ollama {
 }
 
 async fn start_ollama() -> Ollama {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    server_box_monitor::utils::http::install_crypto();
     sh(&format!("docker rm -f {OLLAMA}"));
     let out = sh(&format!("docker run -d --name {OLLAMA} -p 127.0.0.1:{PORT}:11434 ollama/ollama:0.35.1"));
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

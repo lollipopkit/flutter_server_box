@@ -580,7 +580,7 @@ pub(crate) fn load_rustls_config(tls: &crate::core::config::TlsConfig) -> Result
         .map_err(|e| anyhow::anyhow!("TLS private key {}: {e}", tls.key_path))?;
 
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        crate::utils::http::crypto_provider(),
     ))
     .with_safe_default_protocol_versions()
     .map_err(|e| anyhow::anyhow!("TLS protocol config: {e}"))?

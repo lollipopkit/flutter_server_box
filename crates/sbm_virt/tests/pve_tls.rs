@@ -48,6 +48,7 @@ struct Server {
 async fn server() -> Server {
     let key_pem = std::fs::read(dir().join("leaf.key")).unwrap();
     let key: PrivateKeyDer<'static> = PrivateKeyDer::from_pem_slice(&key_pem).unwrap();
+    #[allow(deprecated)]
     let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
         .unwrap()

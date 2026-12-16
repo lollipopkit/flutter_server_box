@@ -217,6 +217,8 @@ impl TlsConnector {
 impl Connector for TlsConnector {
     fn http(&self, config: &Config) -> Result<Arc<dyn Http>, Error> {
         let base = config.base_uri()?;
+        // TODO: remove allow once workspace migrates from ring to aws-lc-rs.
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         // No roots, no CA check: only the pin decides.
         let webpki = if self.roots.is_empty() {

@@ -238,6 +238,8 @@ fn oneline(name: &x509_cert::name::Name) -> String {
 /// or not speaking TLS is a different problem from one whose certificate is
 /// unknown, and the caller has to be able to say which.
 pub async fn fetch_server_cert(host: &str, port: u16, timeout: Duration) -> Result<CertInfo, Error> {
+    // TODO: remove allow once workspace migrates from ring to aws-lc-rs.
+    #[allow(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
     let seen = Arc::new(Mutex::new(None));
     let verifier = Arc::new(PinnedCertVerifier::capturing(

@@ -45,7 +45,7 @@ fn site(domain: &str, tls: bool, upstream: &str) -> Value {
 
 /// What a request for [host] gets through the proxy on this machine.
 async fn fetch(host: &str, https: bool) -> Option<String> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    server_box_monitor::utils::http::install_crypto();
     let port = if https { 443 } else { 80 };
     let client = reqwest::Client::builder()
         .no_proxy()

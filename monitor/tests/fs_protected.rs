@@ -210,7 +210,7 @@ mod over_http {
     fn ensure_crypto_provider() {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            server_box_monitor::utils::http::install_crypto();
         });
     }
 

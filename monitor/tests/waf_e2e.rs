@@ -39,7 +39,7 @@ fn upstream() {
 
 /// The status a request for [path] on e2e.test gets through the proxy.
 async fn status(path: &str) -> u16 {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    server_box_monitor::utils::http::install_crypto();
     let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(10)).build().unwrap();
     match client.get(format!("http://127.0.0.1{path}")).header("Host", "e2e.test").send().await {
         Ok(r) => r.status().as_u16(),

@@ -36,7 +36,7 @@ impl Fetch for Memory {
 }
 
 async fn setup(pages: HashMap<String, String>) -> (Arc<AppState>, Arc<Memory>, TestServer) {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    server_box_monitor::utils::http::install_crypto();
     let db = common::database().await;
     common::add_owner(&db).await;
     let state = AppState::new(Arc::new(Config { jwt_secret: Some(SECRET.into()), ..Default::default() }), db);

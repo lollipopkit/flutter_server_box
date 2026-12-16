@@ -226,6 +226,8 @@ impl Client {
             return Err(Error::new(Failure::CertNotReviewed));
         }
 
+        // TODO: remove allow once workspace migrates from ring to aws-lc-rs.
+        #[allow(deprecated)]
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let verifier = Arc::new(PinnedCertVerifier::pinned(
             pin,

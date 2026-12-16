@@ -21,7 +21,6 @@ use std::sync::{Arc, Once, OnceLock};
 use ntex::service::map_state_factory;
 use ntex::web::App;
 use ntex::web::test::{self as web_test, TestServer};
-use rustls::crypto::ring;
 use serde_json::{Value, json};
 use server_box_monitor::api::auth::generate_token;
 use server_box_monitor::api::server::{Agent, AppState, configure_api};
@@ -35,7 +34,7 @@ const HOOK_HEADER: &str = "Bearer hook-token-not-to-be-disclosed";
 fn ensure_crypto_provider() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = ring::default_provider().install_default();
+        server_box_monitor::utils::http::install_crypto();
     });
 }
 
