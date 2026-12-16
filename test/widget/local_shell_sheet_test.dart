@@ -42,17 +42,15 @@ void main() {
             app_locale.l10n = AppLocalizations.of(context)!;
             context.setLibL10n();
             return Scaffold(
-              body: SingleChildScrollView(
-                child: LocalShellSheetBody(
-                  key: key,
-                  initialValue: initialValue,
-                  defaultShellPath: defaultShellPath,
-                  detected: detected,
-                  onSelected: onSelected,
-                  resolveExecutable: resolveExecutable,
-                  pickFile: pickFile,
-                  isWindows: isWindows,
-                ),
+              body: LocalShellSheetBody(
+                key: key,
+                initialValue: initialValue,
+                defaultShellPath: defaultShellPath,
+                detected: detected,
+                onSelected: onSelected,
+                resolveExecutable: resolveExecutable,
+                pickFile: pickFile,
+                isWindows: isWindows,
               ),
             );
           },
@@ -132,4 +130,76 @@ void main() {
 
     expect(selected, r'"C:\Program Files\PowerShell\7\pwsh.exe"');
   });
+
+  testWidgets(
+    'scrolls without overflow in short SheetScaffold with many shells',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(480, 320);
+      addTearDown(tester.view.reset);
+
+      String? selected;
+      final many = List.generate(
+        12,
+        (i) => DetectedLocalShell(name: 'Shell $i', path: '/usr/bin/shell$i'),
+      );
+      final key = GlobalKey<LocalShellSheetBodyState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: const [
+            ...app_locale.appLocalizationsDelegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              app_locale.l10n = AppLocalizations.of(context)!;
+              context.setLibL10n();
+              return Scaffold(
+                body: SheetScaffold(
+                  title: Text(en.localShell),
+                  actions: [
+                    Btn.cancel(),
+                    Btn.ok(onTap: () => key.currentState?.submit()),
+                  ],
+                  child: LocalShellSheetBody(
+                    key: key,
+                    initialValue: '',
+                    defaultShellPath: '/bin/zsh',
+                    detected: many,
+                    onSelected: (v) => selected = v,
+                    resolveExecutable: (exec) =>
+                        exec == '/usr/bin/shell11' ? exec : null,
+                    isWindows: false,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final scrollFinder = find.byType(SingleChildScrollView);
+      final scrollableState = tester.state<ScrollableState>(
+        find
+            .descendant(of: scrollFinder, matching: find.byType(Scrollable))
+            .first,
+      );
+      expect(scrollableState.position.maxScrollExtent, greaterThan(0));
+
+      final inputFinder = find.byType(TextField);
+      await tester.drag(scrollFinder, const Offset(0, -800));
+      await tester.pumpAndSettle();
+      expect(scrollableState.position.pixels, greaterThan(0));
+
+      await tester.tap(inputFinder);
+      await tester.pump();
+      await tester.enterText(inputFinder, '/usr/bin/shell11');
+      await tester.tap(find.text(libL10n.ok));
+      await tester.pump();
+      expect(selected, '/usr/bin/shell11');
+    },
+  );
 }

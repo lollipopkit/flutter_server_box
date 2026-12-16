@@ -69,7 +69,9 @@ class LocalShellSheetBodyState extends State<LocalShellSheetBody> {
       (exec) => LocalShellSpec.resolveExecutable(exec, isWindows: _isWindows);
 
   bool Function(String path)? get _customFileExists =>
-      widget.resolveExecutable != null ? (path) => _resolver(path) != null : null;
+      widget.resolveExecutable != null
+      ? (path) => _resolver(path) != null
+      : null;
 
   @override
   void initState() {
@@ -118,9 +120,8 @@ class LocalShellSheetBodyState extends State<LocalShellSheetBody> {
       final picker = widget.pickFile ?? Pfs.pickFilePath;
       final path = await picker();
       if (path == null || !mounted) return;
-      _ctrl.text = LocalShellSpec(
-        executable: path,
-      ).toCommandLine(isWindows: _isWindows);
+      _ctrl.text = LocalShellSpec(executable: path)
+          .toCommandLine(isWindows: _isWindows);
       if (_errorText != null) {
         setState(() => _errorText = null);
       }
@@ -157,77 +158,80 @@ class LocalShellSheetBodyState extends State<LocalShellSheetBody> {
     final monoSubtitle = UIs.text12Grey.copyWith(fontFamily: 'monospace');
     final isSystem = widget.initialValue.isEmpty;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        CardX(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                dense: true,
-                title: Text(libL10n.system),
-                subtitle: Text(
-                  widget.defaultShellPath,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: monoSubtitle,
-                ),
-                trailing: isSystem
-                    ? Icon(Icons.check, size: 18, color: scheme.primary)
-                    : null,
-                onTap: () => _selectOnce(''),
-              ),
-              for (final shell in widget.detected) ...[
-                Divider(
-                  height: Hairline.thickness,
-                  thickness: Hairline.thickness,
-                  color: Hairline.color(context),
-                ),
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CardX(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 ListTile(
                   dense: true,
-                  title: Text(shell.name),
+                  title: Text(libL10n.system),
                   subtitle: Text(
-                    shell.spec.toCommandLine(isWindows: _isWindows),
+                    widget.defaultShellPath,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: monoSubtitle,
                   ),
-                  trailing: _matchesShell(shell)
+                  trailing: isSystem
                       ? Icon(Icons.check, size: 18, color: scheme.primary)
                       : null,
-                  onTap: () =>
-                      _selectOnce(shell.spec.toCommandLine(isWindows: _isWindows)),
+                  onTap: () => _selectOnce(''),
                 ),
+                for (final shell in widget.detected) ...[
+                  Divider(
+                    height: Hairline.thickness,
+                    thickness: Hairline.thickness,
+                    color: Hairline.color(context),
+                  ),
+                  ListTile(
+                    dense: true,
+                    title: Text(shell.name),
+                    subtitle: Text(
+                      shell.spec.toCommandLine(isWindows: _isWindows),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: monoSubtitle,
+                    ),
+                    trailing: _matchesShell(shell)
+                        ? Icon(Icons.check, size: 18, color: scheme.primary)
+                        : null,
+                    onTap: () => _selectOnce(
+                      shell.spec.toCommandLine(isWindows: _isWindows),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
-        UIs.height13,
-        Input(
-          controller: _ctrl,
-          label: libL10n.custom,
-          hint: _isWindows
-              ? r'C:\Program Files\PowerShell\7\pwsh.exe'
-              : Platform.isMacOS
-              ? '/opt/homebrew/bin/fish'
-              : '/usr/bin/zsh',
-          errorText: _errorText,
-          action: TextInputAction.done,
-          onChanged: (_) {
-            if (_errorText != null) {
-              setState(() => _errorText = null);
-            }
-          },
-          onSubmitted: (_) => submit(),
-          suffix: Btn.icon(
-            icon: const Icon(Icons.folder_open),
-            text: libL10n.file,
-            onTap: _pickFile,
+          UIs.height13,
+          Input(
+            controller: _ctrl,
+            label: libL10n.custom,
+            hint: _isWindows
+                ? r'C:\Program Files\PowerShell\7\pwsh.exe'
+                : Platform.isMacOS
+                ? '/opt/homebrew/bin/fish'
+                : '/usr/bin/zsh',
+            errorText: _errorText,
+            action: TextInputAction.done,
+            onChanged: (_) {
+              if (_errorText != null) {
+                setState(() => _errorText = null);
+              }
+            },
+            onSubmitted: (_) => submit(),
+            suffix: Btn.icon(
+              icon: const Icon(Icons.folder_open),
+              text: libL10n.file,
+              onTap: _pickFile,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
