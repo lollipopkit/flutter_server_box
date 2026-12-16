@@ -8199,6 +8199,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get routeErrCloudflareOnlySsh => 'Cloudflare Access は SSH のみに対応しています。';
 
   @override
+  String get localShell => 'ローカルシェル';
+
+  @override
+  String get localShellNotFound => 'シェルの実行ファイルが見つかりません';
+
+  @override
   String get hostHintTailscaleTitle => 'Tailscale アドレス';
 
   @override

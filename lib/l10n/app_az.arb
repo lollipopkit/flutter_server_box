@@ -2399,6 +2399,8 @@
   "cloudflareInvalidCredential": "Yanlış Cloudflare xidmət tokeni",
   "cloudflareTunnelFailed": "Cloudflare Tunnel bağlantısı uğursuz oldu",
   "routeErrCloudflareOnlySsh": "Cloudflare Access yalnız SSH daşıya bilər.",
+  "localShell": "Yerli Shell",
+  "localShellNotFound": "Shell icra faylı tapılmadı",
   "hostHintTailscaleTitle": "Tailscale ünvanı",
   "hostHintTailscaleTip": "Birbaşa qoşulma sistem VPN tələb edir; Tailscale keçidi üçün Qabaqcıl rejimə keçin.",
   "hostHintCloudflareTip": "Cloudflare Access keçidi ilə qoşulmaq üçün Qabaqcıl rejimə keçin.",

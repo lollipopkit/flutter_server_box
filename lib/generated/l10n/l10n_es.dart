@@ -8630,6 +8630,12 @@ class AppLocalizationsEs extends AppLocalizations {
       'Cloudflare Access solo puede transportar SSH.';
 
   @override
+  String get localShell => 'Shell local';
+
+  @override
+  String get localShellNotFound => 'No se encontró el ejecutable del shell';
+
+  @override
   String get hostHintTailscaleTitle => 'Dirección de Tailscale';
 
   @override

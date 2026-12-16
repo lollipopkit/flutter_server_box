@@ -8512,6 +8512,12 @@ class AppLocalizationsId extends AppLocalizations {
       'Cloudflare Access hanya dapat membawa SSH.';
 
   @override
+  String get localShell => 'Shell lokal';
+
+  @override
+  String get localShellNotFound => 'File eksekusi shell tidak ditemukan';
+
+  @override
   String get hostHintTailscaleTitle => 'Alamat Tailscale';
 
   @override

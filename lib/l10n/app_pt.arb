@@ -2399,6 +2399,8 @@
   "cloudflareInvalidCredential": "Token de serviço do Cloudflare inválido",
   "cloudflareTunnelFailed": "Falha na conexão do Cloudflare Tunnel",
   "routeErrCloudflareOnlySsh": "Cloudflare Access só pode transportar SSH.",
+  "localShell": "Shell local",
+  "localShellNotFound": "Executável do shell não encontrado",
   "hostHintTailscaleTitle": "Endereço Tailscale",
   "hostHintTailscaleTip": "A conexão direta requer uma VPN do sistema; mude para o modo Avançado para usar um salto Tailscale.",
   "hostHintCloudflareTip": "Mude para o modo Avançado para conectar através de um salto Cloudflare Access.",

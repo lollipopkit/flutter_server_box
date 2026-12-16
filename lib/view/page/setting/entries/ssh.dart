@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:fl_tty/fl_tty.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/terminal/terminal_title.dart';
+import 'package:server_box/view/page/setting/entries/local_shell_sheet.dart';
 import 'package:server_box/view/page/setting/entries/terminal_palette_studio.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
@@ -31,6 +33,7 @@ extension SshSettingEntries on AppSettingsHost {
   List<SettingsGroup> buildSshSettings() {
     return [
       SettingsGroup(libL10n.general, [
+        if (isDesktop && LocalShellBackend.isSupported) _buildLocalShell(),
         _buildTermTitleFormat(),
         _buildLetterCache(),
         _buildSSHWakeLock(),
@@ -63,6 +66,43 @@ extension SshSettingEntries on AppSettingsHost {
         _buildTmuxSessionName(),
       ]),
     ];
+  }
+
+  SettingsRow _buildLocalShell() {
+    final label = l10n.localShell;
+    return SettingsRow(
+      label,
+      () => ListTile(
+        leading: const Icon(Icons.terminal),
+        title: Text(label),
+        trailing: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 180),
+          child: setting.localShell.listenable().listenVal((val) {
+            final trimmed = val.trim();
+            if (trimmed.isEmpty) {
+              return Text(
+                libL10n.system,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: UIs.text15,
+              );
+            }
+            final spec = LocalShellSpec.parse(trimmed);
+            final display = spec == null
+                ? trimmed
+                : LocalShellDetector.friendlyNameFor(spec.executable);
+            return Text(
+              display,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: UIs.text15,
+            );
+          }),
+        ),
+        onTap: () => showLocalShellSheet(context),
+      ),
+      keywords: 'local shell pwsh powershell cmd bash zsh fish wsl terminal',
+    );
   }
 
   SettingsRow _buildTermTitleFormat() {

@@ -2399,6 +2399,8 @@
   "cloudflareInvalidCredential": "Ongeldig Cloudflare-servicetoken",
   "cloudflareTunnelFailed": "Cloudflare Tunnel-verbinding mislukt",
   "routeErrCloudflareOnlySsh": "Cloudflare Access ondersteunt alleen SSH.",
+  "localShell": "Lokale shell",
+  "localShellNotFound": "Uitvoerbaar shell-bestand niet gevonden",
   "hostHintTailscaleTitle": "Tailscale-adres",
   "hostHintTailscaleTip": "Directe verbinding vereist een systeem-VPN; schakel naar Geavanceerd om een Tailscale-hop te gebruiken.",
   "hostHintCloudflareTip": "Schakel naar Geavanceerd om via een Cloudflare Access-hop te verbinden.",

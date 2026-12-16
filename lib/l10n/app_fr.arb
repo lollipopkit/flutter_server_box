@@ -2399,6 +2399,8 @@
   "cloudflareInvalidCredential": "Jeton de service Cloudflare invalide",
   "cloudflareTunnelFailed": "Échec de la connexion Cloudflare Tunnel",
   "routeErrCloudflareOnlySsh": "Cloudflare Access ne peut transporter que SSH.",
+  "localShell": "Shell local",
+  "localShellNotFound": "Exécutable du shell introuvable",
   "hostHintTailscaleTitle": "Adresse Tailscale",
   "hostHintTailscaleTip": "La connexion directe nécessite un VPN système ; passez en mode Avancé pour utiliser un saut Tailscale.",
   "hostHintCloudflareTip": "Passez en mode Avancé pour vous connecter via un saut Cloudflare Access.",

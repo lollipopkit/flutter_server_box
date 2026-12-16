@@ -812,6 +812,7 @@ class SSHPageState extends ConsumerState<SSHPage>
                           resolveTerminalFallbackUser(widget.args.spi),
                       fallbackShellPath: resolveTerminalFallbackShellPath(
                         widget.args.source,
+                        session: _ensureHeaderSession().value,
                       ),
                       paneLabel: tmuxPaneLabel,
                     ),
@@ -1318,7 +1319,10 @@ class SSHPageState extends ConsumerState<SSHPage>
     final signals = resolveTerminalTitleSignals(
       _sess,
       fallbackUser: resolveTerminalFallbackUser(widget.args.spi),
-      fallbackShellPath: resolveTerminalFallbackShellPath(widget.args.source),
+      fallbackShellPath: resolveTerminalFallbackShellPath(
+        widget.args.source,
+        session: _sess,
+      ),
     );
     final spi = widget.args.spi;
     final server = spi == null ? null : ref.readPresentServer(spi.id);

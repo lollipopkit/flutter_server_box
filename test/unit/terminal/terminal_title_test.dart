@@ -95,6 +95,12 @@ void main() {
         ),
         'zsh',
       );
+      expect(
+        TerminalTitleFormat.resolveBinaryName(
+          fallbackShellPath: r'C:\Program Files\PowerShell\7\pwsh.exe',
+        ),
+        'pwsh.exe',
+      );
     });
 
     test('skips path and user@host OSC titles', () {
@@ -112,6 +118,14 @@ void main() {
       );
       expect(
         TerminalTitleFormat.extractBinaryFromOscTitle('proj/server_box'),
+        isNull,
+      );
+      expect(
+        TerminalTitleFormat.extractBinaryFromOscTitle(r'proj\server_box'),
+        isNull,
+      );
+      expect(
+        TerminalTitleFormat.extractBinaryFromOscTitle(r'\Windows\System32'),
         isNull,
       );
       expect(

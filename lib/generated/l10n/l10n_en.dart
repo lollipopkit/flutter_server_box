@@ -8509,6 +8509,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Cloudflare Access can only carry SSH.';
 
   @override
+  String get localShell => 'Local shell';
+
+  @override
+  String get localShellNotFound => 'Shell executable not found';
+
+  @override
   String get hostHintTailscaleTitle => 'Tailscale address';
 
   @override

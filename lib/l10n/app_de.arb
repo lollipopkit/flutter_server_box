@@ -2399,6 +2399,8 @@
   "cloudflareInvalidCredential": "Ungültiges Cloudflare-Service-Token",
   "cloudflareTunnelFailed": "Cloudflare-Tunnel-Verbindung fehlgeschlagen",
   "routeErrCloudflareOnlySsh": "Cloudflare Access kann nur SSH übertragen.",
+  "localShell": "Lokale Shell",
+  "localShellNotFound": "Shell-Ausführungsdatei nicht gefunden",
   "hostHintTailscaleTitle": "Tailscale-Adresse",
   "hostHintTailscaleTip": "Für eine direkte Verbindung ist ein System-VPN erforderlich; wechseln Sie in den Modus Erweitert, um einen Tailscale-Hop zu nutzen.",
   "hostHintCloudflareTip": "Wechseln Sie in den Modus Erweitert, um über einen Cloudflare Access-Hop zu verbinden.",

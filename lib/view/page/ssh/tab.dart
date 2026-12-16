@@ -138,7 +138,8 @@ class _SshSession {
 
   /// Local shell executable path used as a fallback `{bin}` value for local
   /// non-rootfs terminals when no foreground command is reported.
-  String? get fallbackShellPath => resolveTerminalFallbackShellPath(source);
+  String? get fallbackShellPath =>
+      resolveTerminalFallbackShellPath(source, session: held);
 
   /// Configured SSH username fallback for `~` shortening before the session
   /// reports a connected SSH user.
@@ -155,6 +156,11 @@ class _SshSession {
   Color? protocolColor(ColorScheme scheme) =>
       _protocolColor(protocolLabel, scheme);
 
+  String get _localShellPath => switch (held?.backend) {
+    final LocalShellBackend local when !local.inRootfs => local.activeShellPath,
+    _ => LocalShellBackend.shellPath,
+  };
+
   /// Address or local shell path shown when no program status headline is set.
   String? get addressLabel => switch (source) {
     ServerSource(:final spi) => SpiRouteQuery.displayAddrOf(spi),
@@ -165,14 +171,14 @@ class _SshSession {
       final name = profile?.distro.label ?? Rootfs.nextDistro.label;
       return '$name · rootfs';
     }(),
-    LocalSource() => LocalShellBackend.shellPath,
+    LocalSource() => _localShellPath,
     ConsoleSource() => null,
   };
 
   /// Compact address label for narrow sidebar rows and phone cards.
   String? get shortAddressLabel => switch (source) {
     ServerSource(:final spi) => _shortServerAddr(spi),
-    LocalSource(rootfs: false) => _shortShellLabel(LocalShellBackend.shellPath),
+    LocalSource(rootfs: false) => _shortShellLabel(_localShellPath),
     _ => addressLabel,
   };
 

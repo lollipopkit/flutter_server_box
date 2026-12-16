@@ -8505,6 +8505,12 @@ class AppLocalizationsTr extends AppLocalizations {
       'Cloudflare Access yalnızca SSH taşıyabilir.';
 
   @override
+  String get localShell => 'Yerel kabuk';
+
+  @override
+  String get localShellNotFound => 'Kabuk çalıştırılabilir dosyası bulunamadı';
+
+  @override
   String get hostHintTailscaleTitle => 'Tailscale adresi';
 
   @override

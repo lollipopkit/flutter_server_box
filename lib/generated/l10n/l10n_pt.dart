@@ -8598,6 +8598,12 @@ class AppLocalizationsPt extends AppLocalizations {
       'Cloudflare Access só pode transportar SSH.';
 
   @override
+  String get localShell => 'Shell local';
+
+  @override
+  String get localShellNotFound => 'Executável do shell não encontrado';
+
+  @override
   String get hostHintTailscaleTitle => 'Endereço Tailscale';
 
   @override

@@ -2399,6 +2399,8 @@
   "cloudflareInvalidCredential": "Geçersiz Cloudflare hizmet belirteci",
   "cloudflareTunnelFailed": "Cloudflare Tunnel bağlantısı başarısız",
   "routeErrCloudflareOnlySsh": "Cloudflare Access yalnızca SSH taşıyabilir.",
+  "localShell": "Yerel kabuk",
+  "localShellNotFound": "Kabuk çalıştırılabilir dosyası bulunamadı",
   "hostHintTailscaleTitle": "Tailscale adresi",
   "hostHintTailscaleTip": "Doğrudan bağlantı için sistem VPN gerekir; Tailscale atlaması kullanmak için Gelişmiş moda geçin.",
   "hostHintCloudflareTip": "Cloudflare Access atlaması ile bağlanmak için Gelişmiş moda geçin.",

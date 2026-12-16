@@ -2399,6 +2399,8 @@
   "cloudflareInvalidCredential": "Cloudflare 服务令牌无效",
   "cloudflareTunnelFailed": "Cloudflare Tunnel 连接失败",
   "routeErrCloudflareOnlySsh": "Cloudflare Access 仅支持承载 SSH。",
+  "localShell": "本机默认 Shell",
+  "localShellNotFound": "未找到 Shell 可执行文件",
   "hostHintTailscaleTitle": "Tailscale 地址",
   "hostHintTailscaleTip": "直连依赖系统 VPN；可切换到高级模式使用 Tailscale 跳板。",
   "hostHintCloudflareTip": "请切换到高级模式添加 Cloudflare 跳板连接。",

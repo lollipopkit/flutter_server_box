@@ -2410,6 +2410,8 @@
   "cloudflareInvalidCredential": "توکن سرویس Cloudflare نامعتبر است",
   "cloudflareTunnelFailed": "اتصال Cloudflare Tunnel ناموفق بود",
   "routeErrCloudflareOnlySsh": "Cloudflare Access فقط از SSH پشتیبانی می‌کند.",
+  "localShell": "پوسته محلی",
+  "localShellNotFound": "فایل اجرایی پوسته یافت نشد",
   "hostHintTailscaleTitle": "نشانی Tailscale",
   "hostHintTailscaleTip": "اتصال مستقیم به VPN سیستم نیاز دارد؛ برای استفاده از گذرگاه Tailscale به حالت پیشرفته بروید.",
   "hostHintCloudflareTip": "برای اتصال از طریق گذرگاه Cloudflare Access به حالت پیشرفته بروید.",
