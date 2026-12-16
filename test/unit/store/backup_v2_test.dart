@@ -1342,9 +1342,13 @@ void main() {
         Stores.node.dropCache();
 
         expect(Stores.credential.fetchOneRaw('cred-1')?.name, 'ProxyAuth');
-        expect(Stores.credential.fetchOneRaw('cred-2')?.name, isNot('ProxyAuth'));
+        final incomingCred = Stores.credential.fetchOneRaw('cred-2');
+        expect(incomingCred, isNotNull);
+        expect(incomingCred!.name, isNot('ProxyAuth'));
         expect(Stores.node.fetchOneRaw('node-1')?.name, 'Bastion');
-        expect(Stores.node.fetchOneRaw('node-2')?.name, isNot('Bastion'));
+        final incomingNode = Stores.node.fetchOneRaw('node-2');
+        expect(incomingNode, isNotNull);
+        expect(incomingNode!.name, isNot('Bastion'));
       },
     );
 
