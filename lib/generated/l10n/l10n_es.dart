@@ -8634,4 +8634,30 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get localShellNotFound => 'No se encontró el ejecutable del shell';
+
+  @override
+  String get hostHintTailscaleTitle => 'Dirección de Tailscale';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'La conexión directa requiere una VPN del sistema; cambia al modo Avanzado para usar un salto de Tailscale.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Cambia al modo Avanzado para conectarte mediante un salto de Cloudflare Access.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Cambia al modo Avanzado para usar esta dirección como salto de Tailcat.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return 'Usar $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Cambiar a Avanzado';
+
+  @override
+  String get hostHintProbeCloudflare => 'Comprobar';
 }

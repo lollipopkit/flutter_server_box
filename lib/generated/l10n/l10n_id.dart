@@ -8516,4 +8516,30 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get localShellNotFound => 'File eksekusi shell tidak ditemukan';
+
+  @override
+  String get hostHintTailscaleTitle => 'Alamat Tailscale';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Koneksi langsung memerlukan VPN sistem; beralih ke mode Lanjutan untuk menggunakan hop Tailscale.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Beralih ke mode Lanjutan untuk terhubung melalui hop Cloudflare Access.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Beralih ke mode Lanjutan untuk melampirkan alamat ini sebagai hop Tailcat.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return 'Gunakan $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Beralih ke Lanjutan';
+
+  @override
+  String get hostHintProbeCloudflare => 'Deteksi';
 }

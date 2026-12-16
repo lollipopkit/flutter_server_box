@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Cloudflare Tunnel の接続に失敗しました",
   "routeErrCloudflareOnlySsh": "Cloudflare Access は SSH のみに対応しています。",
   "localShell": "ローカルシェル",
-  "localShellNotFound": "シェルの実行ファイルが見つかりません"
+  "localShellNotFound": "シェルの実行ファイルが見つかりません",
+  "hostHintTailscaleTitle": "Tailscale アドレス",
+  "hostHintTailscaleTip": "直接接続にはシステム VPN が必要です。詳細モードに切り替えて Tailscale ホップを使用できます。",
+  "hostHintCloudflareTip": "詳細モードに切り替えて Cloudflare Access ホップ経由で接続してください。",
+  "hostHintTailcatTip": "詳細モードに切り替えてこのアドレスを Tailcat ホップとして設定してください。",
+  "hostHintUseHop": "{hop} を使用",
+  "hostHintSwitchAdvanced": "詳細モードに切替",
+  "hostHintProbeCloudflare": "検出"
 }

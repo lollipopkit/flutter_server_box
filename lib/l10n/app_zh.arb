@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Cloudflare Tunnel 连接失败",
   "routeErrCloudflareOnlySsh": "Cloudflare Access 仅支持承载 SSH。",
   "localShell": "本机默认 Shell",
-  "localShellNotFound": "未找到 Shell 可执行文件"
+  "localShellNotFound": "未找到 Shell 可执行文件",
+  "hostHintTailscaleTitle": "Tailscale 地址",
+  "hostHintTailscaleTip": "直连依赖系统 VPN；可切换到高级模式使用 Tailscale 跳板。",
+  "hostHintCloudflareTip": "请切换到高级模式添加 Cloudflare 跳板连接。",
+  "hostHintTailcatTip": "请切换到高级模式将其作为 Tailcat 跳板。",
+  "hostHintUseHop": "使用 {hop}",
+  "hostHintSwitchAdvanced": "切换到高级模式",
+  "hostHintProbeCloudflare": "探测"
 }

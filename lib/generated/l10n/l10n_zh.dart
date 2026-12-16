@@ -8078,6 +8078,29 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get localShellNotFound => '未找到 Shell 可执行文件';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale 地址';
+
+  @override
+  String get hostHintTailscaleTip => '直连依赖系统 VPN；可切换到高级模式使用 Tailscale 跳板。';
+
+  @override
+  String get hostHintCloudflareTip => '请切换到高级模式添加 Cloudflare 跳板连接。';
+
+  @override
+  String get hostHintTailcatTip => '请切换到高级模式将其作为 Tailcat 跳板。';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '使用 $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => '切换到高级模式';
+
+  @override
+  String get hostHintProbeCloudflare => '探测';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -16157,4 +16180,27 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get localShellNotFound => '找不到 Shell 執行檔';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale 位址';
+
+  @override
+  String get hostHintTailscaleTip => '直連依賴系統 VPN；可切換至進階模式使用 Tailscale 跳板。';
+
+  @override
+  String get hostHintCloudflareTip => '請切換至進階模式新增 Cloudflare 跳板連線。';
+
+  @override
+  String get hostHintTailcatTip => '請切換至進階模式將其作為 Tailcat 跳板。';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '使用 $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => '切換至進階模式';
+
+  @override
+  String get hostHintProbeCloudflare => '探測';
 }

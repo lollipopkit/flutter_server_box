@@ -307,13 +307,14 @@ extension _Discovery on _ServerEditPageState {
       controlPath: viaNodeId == null ? controlPath : null,
       alias: ssh.node.alias,
     );
-    _routeDraft.value = baseDraft.copyWith(
-      routes: [...baseDraft.routes, ServerRoute(nodeId: nodeId)],
-      ownedNodes: ownedNodes,
-      ownedCredentials: ownedCreds,
-      pendingTailscaleNodes: pendingTs,
+    _commitAdvancedDraft(
+      baseDraft.copyWith(
+        routes: [...baseDraft.routes, ServerRoute(nodeId: nodeId)],
+        ownedNodes: ownedNodes,
+        ownedCredentials: ownedCreds,
+        pendingTailscaleNodes: pendingTs,
+      ),
     );
-    _advancedMode.value = true;
     if (_nameController.text.isEmpty) {
       _nameController.text = found.server.name;
     }
@@ -493,6 +494,48 @@ extension _Actions on _ServerEditPageState {
     return !_routeDraft.value.hasDirectSshRoute(storeNodes);
   }
 
+  /// Extracts and verifies a Tailcat `tc...` address from [raw] when Tailcat
+  /// is available on this platform, returning `null` otherwise.
+  String? _verifiedTailcatAddress(String raw) {
+    if (!_tailcatAvailable) return null;
+    final parsed = TailcatAddress.extractFromQr(raw);
+    if (parsed == null) return null;
+    if (!TailscaleManager.shared.verifyTailcatAddressIfAvailable(parsed)) {
+      return null;
+    }
+    return parsed;
+  }
+
+  /// Validates Simple-mode SSH port and Monitor URL before materializing into
+  /// Advanced mode so malformed or schemeless fields are never silently dropped.
+  bool _validateSimpleBeforeAdvanced({bool allowSchemelessMonitor = false}) {
+    if (!_local.value && _useSsh.value) {
+      final rawPort = _portController.text.trim();
+      if (rawPort.isNotEmpty) {
+        final parsed = int.tryParse(rawPort);
+        if (parsed == null || parsed < 1 || parsed > 65535) {
+          Toast.show('${libL10n.invalid}: ${libL10n.port}');
+          return false;
+        }
+      }
+    }
+    if (!_local.value && _useMonitorHttp.value) {
+      final rawUrl = _monitor.addrCtrl.text.trim();
+      if (rawUrl.isNotEmpty) {
+        final uri = allowSchemelessMonitor
+            ? parseMonitorCandidateUri(rawUrl)
+            : Uri.tryParse(rawUrl);
+        if (uri == null ||
+            (uri.scheme != 'http' && uri.scheme != 'https') ||
+            uri.host.isEmpty) {
+          Toast.show(libL10n.invalidUrl);
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   /// Switches between Simple and Advanced route editing modes.
   void _switchMode(bool toAdvanced) {
     if (toAdvanced == _advancedMode.value) return;
@@ -500,31 +543,8 @@ extension _Actions on _ServerEditPageState {
     final storeCreds = {for (final c in Stores.credential.fetch()) c.id: c};
 
     if (toAdvanced) {
-      if (!_local.value && _useSsh.value) {
-        final rawPort = _portController.text.trim();
-        if (rawPort.isNotEmpty) {
-          final parsed = int.tryParse(rawPort);
-          if (parsed == null || parsed < 1 || parsed > 65535) {
-            Toast.show('${libL10n.invalid}: ${libL10n.port}');
-            return;
-          }
-        }
-      }
-      if (!_local.value && _useMonitorHttp.value) {
-        final rawUrl = _monitor.addrCtrl.text.trim();
-        if (rawUrl.isNotEmpty) {
-          final uri = Uri.tryParse(rawUrl);
-          if (uri == null ||
-              (uri.scheme != 'http' && uri.scheme != 'https') ||
-              uri.host.isEmpty) {
-            Toast.show(libL10n.invalidUrl);
-            return;
-          }
-        }
-      }
-      final draft = _materializeSimpleDraftLenient();
-      _routeDraft.value = draft;
-      _advancedMode.value = true;
+      if (!_validateSimpleBeforeAdvanced()) return;
+      _commitAdvancedDraft(_materializeSimpleDraftLenient());
       return;
     }
 
@@ -553,6 +573,280 @@ extension _Actions on _ServerEditPageState {
     _advancedMode.value = false;
   }
 
+  String? _currentCloudflareTargetHost() {
+    final text = _ipController.text;
+    return parseCloudflaredCommand(text)?.host ??
+        normalizeCloudflareProbeHost(text);
+  }
+
+  void _onSshHostChanged() {
+    final current = _currentCloudflareTargetHost();
+    if (_cfVerifiedApp.value case final verified? when verified.host != current) {
+      _cfVerifiedApp.value = null;
+    }
+    if (_cfProbing.value && _cfProbingHost != current) {
+      _cancelSimpleCloudflareProbe();
+    }
+    final dismissed = _dismissedSshHintKey.value;
+    if (dismissed != null) {
+      final hint = detectSshHostHint(
+        _ipController.text,
+        verifiedCloudflare: _cfVerifiedApp.value,
+        tailcatAvailable: _tailcatAvailable,
+        verifyTailcatAddress:
+            TailscaleManager.shared.verifyTailcatAddressIfAvailable,
+      );
+      if (hint?.key != dismissed) {
+        _dismissedSshHintKey.value = null;
+      }
+    }
+  }
+
+  void _onMonitorAddrChanged() {
+    final dismissed = _dismissedMonHintKey.value;
+    if (dismissed != null) {
+      final hint = detectMonitorUrlHint(_monitor.addrCtrl.text);
+      if (hint?.key != dismissed) {
+        _dismissedMonHintKey.value = null;
+      }
+    }
+  }
+
+  void _cancelSimpleCloudflareProbe() {
+    _cfProbeSeq++;
+    _cfProbingHost = null;
+    if (_cfProbing.value) _cfProbing.value = false;
+  }
+
+  Future<void> _probeSimpleCloudflareHost(String rawHost) async {
+    if (_cfProbing.value) return;
+    final cmdHost = parseCloudflaredCommand(rawHost)?.host;
+    final host = cmdHost ?? normalizeCloudflareProbeHost(rawHost);
+    if (host == null || !isPublicCloudflareProbeHost(host)) return;
+
+    final seq = ++_cfProbeSeq;
+    _cfProbingHost = host;
+    _cfProbing.value = true;
+    try {
+      final discover =
+          ServerEditPage.cloudflareDiscoverOverride ??
+          CloudflareAccessManager.shared.discover;
+      final app = await discover(host);
+      if (!mounted ||
+          seq != _cfProbeSeq ||
+          _advancedMode.value ||
+          _local.value ||
+          !_useSsh.value) {
+        return;
+      }
+      if (app != null) {
+        final authDomain = app.authDomain.trim().toLowerCase();
+        _cfVerifiedApp.value = (
+          host: host,
+          authDomain: authDomain.isNotEmpty ? authDomain : host,
+        );
+        _dismissedSshHintKey.value = null;
+      } else {
+        Toast.info(l10n.cloudflareNoPolicy);
+      }
+    } on CloudflareAccessErr catch (e) {
+      if (!mounted ||
+          seq != _cfProbeSeq ||
+          _advancedMode.value ||
+          _local.value ||
+          !_useSsh.value) {
+        return;
+      }
+      Toast.error(e.messageWithDetail);
+    } catch (e, s) {
+      Loggers.app.warning('Simple host Cloudflare probe failed', e, s);
+      if (!mounted ||
+          seq != _cfProbeSeq ||
+          _advancedMode.value ||
+          _local.value ||
+          !_useSsh.value) {
+        return;
+      }
+      Toast.error(libL10n.fail);
+    } finally {
+      if (mounted && seq == _cfProbeSeq) {
+        _cfProbingHost = null;
+        _cfProbing.value = false;
+      }
+    }
+  }
+
+  void _ensureMonitorUrlScheme() {
+    final trimmed = _monitor.addrCtrl.text.trim();
+    if (trimmed.isEmpty || trimmed.contains('://')) return;
+    final uri = parseMonitorCandidateUri(trimmed);
+    if (uri != null) {
+      _monitor.addrCtrl.text = uri.toString();
+    }
+  }
+
+  /// Commits a materialized Simple -> Advanced [draft] and only then clears any
+  /// pasted Tailcat capability token from `_ipController`, so aborted callers
+  /// (such as a failing SSH discovery jump save) never lose the pasted token.
+  void _commitAdvancedDraft(RouteDraftState draft) {
+    _cancelSimpleCloudflareProbe();
+    if (_verifiedTailcatAddress(_ipController.text) != null &&
+        draft.ownedNodes.values.any((n) => n is TailcatNode)) {
+      _ipController.text = TailcatNode.displayHost;
+    }
+    _routeDraft.value = draft;
+    _advancedMode.value = true;
+  }
+
+  Future<void> _applySimpleHostHint(
+    SimpleHostHint hint, {
+    required bool forMonitor,
+  }) async {
+    if (!_validateSimpleBeforeAdvanced(allowSchemelessMonitor: forMonitor)) {
+      return;
+    }
+
+    switch (hint.kind) {
+      case SimpleHostHintKind.tailscale:
+        final accounts = ref.read(tailscaleAccountProvider).accounts;
+        if (accounts.isEmpty) {
+          if (forMonitor) {
+            _ensureMonitorUrlScheme();
+          } else {
+            _ipController.text = SshProxy.stripBrackets(_ipController.text);
+          }
+          _commitAdvancedDraft(_materializeSimpleDraftLenient());
+          return;
+        }
+        final TailscaleAccount selected;
+        if (accounts.length == 1) {
+          selected = accounts.first;
+        } else {
+          final picked = await context.showPickSheet<TailscaleAccount>(
+            title: l10n.tailscaleAccount,
+            items: accounts,
+            display: (a) => a.name,
+            multi: false,
+            clearable: false,
+          );
+          if (picked == null || picked.isEmpty || !mounted) return;
+          selected = picked.first;
+        }
+        if (forMonitor) {
+          _ensureMonitorUrlScheme();
+        } else {
+          _ipController.text = SshProxy.stripBrackets(_ipController.text);
+        }
+        final pendingTs = <String, TailscaleNode>{};
+        final viaId = _stageTailscaleHop(
+          selected.id,
+          accountName: selected.name,
+          pendingTs: pendingTs,
+        );
+        final base = _materializeSimpleDraftLenient();
+        final ownedNodes = Map<String, Node>.from(base.ownedNodes);
+        final targetId = forMonitor ? _simpleMonitorNodeId : _simpleSshNodeId;
+        if (targetId != null) {
+          final current = ownedNodes[targetId];
+          if (forMonitor && current is MonitorNode) {
+            ownedNodes[targetId] = current.copyWith(via: () => viaId);
+          } else if (!forMonitor && current is SshNode) {
+            ownedNodes[targetId] = current.copyWith(
+              host: SshProxy.stripBrackets(current.host),
+              via: () => viaId,
+            );
+          }
+        }
+        _commitAdvancedDraft(
+          base.copyWith(
+            ownedNodes: ownedNodes,
+            pendingTailscaleNodes: {
+              ...base.pendingTailscaleNodes,
+              ...pendingTs,
+            },
+          ),
+        );
+
+      case SimpleHostHintKind.cloudflare:
+        final cleanHost = hint.isCommand
+            ? (hint.extractedHost ?? '')
+            : hint.host;
+        _cancelSimpleCloudflareProbe();
+        _ipController.text = cleanHost;
+        final base = _materializeSimpleDraftLenient();
+        final ownedNodes = Map<String, Node>.from(base.ownedNodes);
+        final ownedCreds = Map<String, rc.Credential>.from(
+          base.ownedCredentials,
+        );
+        final routes = List<ServerRoute>.from(base.routes);
+        final cfId = RouteDraftState.newId();
+        ownedNodes[cfId] = CloudflareNode(id: cfId, ownerServerId: _serverId);
+        final existingSshId = _simpleSshNodeId;
+        if (existingSshId != null && ownedNodes[existingSshId] is SshNode) {
+          ownedNodes[existingSshId] = (ownedNodes[existingSshId]! as SshNode)
+              .copyWith(host: cleanHost, via: () => cfId);
+        } else {
+          final cid = _simpleSshCredId ??= RouteDraftState.newId();
+          final nid = _simpleSshNodeId ??= RouteDraftState.newId();
+          final port = (int.tryParse(_portController.text.trim()) ?? 22).clamp(
+            1,
+            65535,
+          );
+          ownedCreds[cid] = _buildSimpleSshCredential(cid);
+          ownedNodes[nid] = SshNode(
+            id: nid,
+            ownerServerId: _serverId,
+            host: cleanHost,
+            port: port,
+            credentialId: cid,
+            via: cfId,
+            alias: _simpleSshAlias,
+          );
+          final sshRoute = ServerRoute(
+            nodeId: nid,
+            enabled: !_local.value && _useSsh.value,
+          );
+          if (!_preferMonitorHttp.value) {
+            final insertAt = _local.value ? 1 : 0;
+            routes.insert(insertAt.clamp(0, routes.length), sshRoute);
+          } else {
+            routes.add(sshRoute);
+          }
+        }
+        _commitAdvancedDraft(
+          base.copyWith(
+            routes: routes,
+            ownedNodes: ownedNodes,
+            ownedCredentials: ownedCreds,
+          ),
+        );
+
+      case SimpleHostHintKind.tailcat:
+        final tcAddr = hint.tailcatAddress;
+        if (tcAddr == null || tcAddr.isEmpty) return;
+        _commitAdvancedDraft(_materializeSimpleDraftLenient());
+    }
+  }
+
+  rc.SshCredential _buildSimpleSshCredential(String cid) {
+    final user = _usernameController.text.trim().selfNotEmptyOrNull ?? 'root';
+    return rc.SshCredential(
+      id: cid,
+      ownerServerId: _serverId,
+      user: user,
+      pwd: _passwordController.text.selfNotEmptyOrNull,
+      keyIds: _useKeyAuth.value ? _keyIds.value : const [],
+      identityFiles:
+          _useKeyAuth.value && _keyIds.value.isEmpty && _keyPath.value != null
+          ? _simpleIdentityFiles
+          : const [],
+      identityAgent: _identityAgent,
+      forwardAgent: sshAgentSupported
+          ? (_useAgent.value ? _forwardAgent.value : false)
+          : _forwardAgent.value,
+    );
+  }
+
   /// Builds a [RouteDraftState] from the Simple form without rejecting
   /// half-typed fields, used when switching Simple -> Advanced.
   RouteDraftState _materializeSimpleDraftLenient() {
@@ -575,30 +869,27 @@ extension _Actions on _ServerEditPageState {
           final port = int.tryParse(_portController.text.trim()) ?? 22;
           final cid = _simpleSshCredId ??= RouteDraftState.newId();
           final nid = _simpleSshNodeId ??= RouteDraftState.newId();
-          final user = _usernameController.text.trim().selfNotEmptyOrNull ?? 'root';
-          ownedCreds[cid] = rc.SshCredential(
-            id: cid,
-            ownerServerId: _serverId,
-            user: user,
-            pwd: _passwordController.text.selfNotEmptyOrNull,
-            keyIds: _useKeyAuth.value ? _keyIds.value : const [],
-            identityFiles:
-                _useKeyAuth.value &&
-                    _keyIds.value.isEmpty &&
-                    _keyPath.value != null
-                ? _simpleIdentityFiles
-                : const [],
-            identityAgent: _identityAgent,
-            forwardAgent: sshAgentSupported
-                ? (_useAgent.value ? _forwardAgent.value : false)
-                : _forwardAgent.value,
-          );
+          ownedCreds[cid] = _buildSimpleSshCredential(cid);
+          final tcAddr = _verifiedTailcatAddress(host);
+          String? viaId;
+          var effectiveHost = host;
+          if (tcAddr != null) {
+            final tcId = RouteDraftState.newId();
+            ownedNodes[tcId] = TailcatNode(
+              id: tcId,
+              ownerServerId: _serverId,
+              address: tcAddr,
+            );
+            viaId = tcId;
+            effectiveHost = TailcatNode.displayHost;
+          }
           ownedNodes[nid] = SshNode(
             id: nid,
             ownerServerId: _serverId,
-            host: host,
+            host: effectiveHost,
             port: port.clamp(1, 65535),
             credentialId: cid,
+            via: viaId,
             alias: _simpleSshAlias,
           );
           routes.add(
@@ -1015,6 +1306,7 @@ extension _Actions on _ServerEditPageState {
     }
 
     SshNode? builtSshNode;
+    TailcatNode? builtParkedTailcatNode;
     rc.SshCredential? builtSshCred;
     final hasParkedSsh = !useSsh && _ipController.text.trim().isNotEmpty;
     if (useSsh || hasParkedSsh) {
@@ -1030,6 +1322,11 @@ extension _Actions on _ServerEditPageState {
       final host = _ipController.text.trim();
       if (useSsh && host.isEmpty) {
         Toast.show('${libL10n.empty} ${libL10n.host}');
+        return null;
+      }
+      final verifiedTailcat = _verifiedTailcatAddress(host);
+      if (useSsh && verifiedTailcat != null) {
+        Toast.show(l10n.hostHintTailcatTip);
         return null;
       }
       if (useSsh && !_hostReg.hasMatch(host)) {
@@ -1063,10 +1360,10 @@ extension _Actions on _ServerEditPageState {
       }
 
       if (host.isNotEmpty &&
-          _hostReg.hasMatch(host) &&
           port != null &&
           port >= 1 &&
-          port <= 65535) {
+          port <= 65535 &&
+          (verifiedTailcat != null || _hostReg.hasMatch(host))) {
         final cid = _simpleSshCredId ??= RouteDraftState.newId();
         final nid = _simpleSshNodeId ??= RouteDraftState.newId();
         final user = _usernameController.text.trim().selfNotEmptyOrNull ?? 'root';
@@ -1082,12 +1379,23 @@ extension _Actions on _ServerEditPageState {
               ? (_useAgent.value ? _forwardAgent.value : false)
               : _forwardAgent.value,
         );
+        String? parkedViaId;
+        if (verifiedTailcat != null) {
+          final tcId = RouteDraftState.newId();
+          builtParkedTailcatNode = TailcatNode(
+            id: tcId,
+            ownerServerId: _serverId,
+            address: verifiedTailcat,
+          );
+          parkedViaId = tcId;
+        }
         builtSshNode = SshNode(
           id: nid,
           ownerServerId: _serverId,
-          host: host,
+          host: verifiedTailcat != null ? TailcatNode.displayHost : host,
           port: port,
           credentialId: cid,
+          via: parkedViaId,
           alias: _simpleSshAlias,
         );
       }
@@ -1132,6 +1440,9 @@ extension _Actions on _ServerEditPageState {
       switch (method) {
         case _Method.ssh:
           if (builtSshNode != null && builtSshCred != null) {
+            if (builtParkedTailcatNode != null) {
+              ownedNodes[builtParkedTailcatNode.id] = builtParkedTailcatNode;
+            }
             ownedCreds[builtSshCred.id] = builtSshCred;
             ownedNodes[builtSshNode.id] = builtSshNode;
             routes.add(ServerRoute(nodeId: builtSshNode.id, enabled: useSsh));

@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Не удалось подключиться к Cloudflare Tunnel",
   "routeErrCloudflareOnlySsh": "Cloudflare Access поддерживает только SSH.",
   "localShell": "Локальная оболочка",
-  "localShellNotFound": "Исполняемый файл оболочки не найден"
+  "localShellNotFound": "Исполняемый файл оболочки не найден",
+  "hostHintTailscaleTitle": "Адрес Tailscale",
+  "hostHintTailscaleTip": "Для прямого подключения нужен системный VPN; переключитесь в Расширенный режим, чтобы использовать узел Tailscale.",
+  "hostHintCloudflareTip": "Переключитесь в Расширенный режим для подключения через Cloudflare Access.",
+  "hostHintTailcatTip": "Переключитесь в Расширенный режим, чтобы добавить этот адрес как узел Tailcat.",
+  "hostHintUseHop": "Использовать {hop}",
+  "hostHintSwitchAdvanced": "В Расширенный",
+  "hostHintProbeCloudflare": "Проверить"
 }

@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Cloudflare Tunnel 연결 실패",
   "routeErrCloudflareOnlySsh": "Cloudflare Access는 SSH만 지원합니다.",
   "localShell": "로컬 셸",
-  "localShellNotFound": "셸 실행 파일을 찾을 수 없습니다"
+  "localShellNotFound": "셸 실행 파일을 찾을 수 없습니다",
+  "hostHintTailscaleTitle": "Tailscale 주소",
+  "hostHintTailscaleTip": "직접 연결에는 시스템 VPN이 필요합니다. 고급 모드로 전환하여 Tailscale 홉을 사용할 수 있습니다.",
+  "hostHintCloudflareTip": "고급 모드로 전환하여 Cloudflare Access 홉을 통해 연결하세요.",
+  "hostHintTailcatTip": "고급 모드로 전환하여 이 주소를 Tailcat 홉으로 연결하세요.",
+  "hostHintUseHop": "{hop} 사용",
+  "hostHintSwitchAdvanced": "고급 모드로 전환",
+  "hostHintProbeCloudflare": "탐지"
 }

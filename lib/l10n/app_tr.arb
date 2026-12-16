@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Cloudflare Tunnel bağlantısı başarısız",
   "routeErrCloudflareOnlySsh": "Cloudflare Access yalnızca SSH taşıyabilir.",
   "localShell": "Yerel kabuk",
-  "localShellNotFound": "Kabuk çalıştırılabilir dosyası bulunamadı"
+  "localShellNotFound": "Kabuk çalıştırılabilir dosyası bulunamadı",
+  "hostHintTailscaleTitle": "Tailscale adresi",
+  "hostHintTailscaleTip": "Doğrudan bağlantı için sistem VPN gerekir; Tailscale atlaması kullanmak için Gelişmiş moda geçin.",
+  "hostHintCloudflareTip": "Cloudflare Access atlaması ile bağlanmak için Gelişmiş moda geçin.",
+  "hostHintTailcatTip": "Bu adresi Tailcat atlaması olarak eklemek için Gelişmiş moda geçin.",
+  "hostHintUseHop": "{hop} kullan",
+  "hostHintSwitchAdvanced": "Gelişmiş moda geç",
+  "hostHintProbeCloudflare": "Algıla"
 }

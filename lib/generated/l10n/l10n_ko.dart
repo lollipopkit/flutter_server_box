@@ -8204,4 +8204,29 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get localShellNotFound => '셸 실행 파일을 찾을 수 없습니다';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale 주소';
+
+  @override
+  String get hostHintTailscaleTip =>
+      '직접 연결에는 시스템 VPN이 필요합니다. 고급 모드로 전환하여 Tailscale 홉을 사용할 수 있습니다.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      '고급 모드로 전환하여 Cloudflare Access 홉을 통해 연결하세요.';
+
+  @override
+  String get hostHintTailcatTip => '고급 모드로 전환하여 이 주소를 Tailcat 홉으로 연결하세요.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '$hop 사용';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => '고급 모드로 전환';
+
+  @override
+  String get hostHintProbeCloudflare => '탐지';
 }

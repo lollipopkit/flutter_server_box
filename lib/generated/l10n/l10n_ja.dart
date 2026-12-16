@@ -8203,4 +8203,29 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get localShellNotFound => 'シェルの実行ファイルが見つかりません';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale アドレス';
+
+  @override
+  String get hostHintTailscaleTip =>
+      '直接接続にはシステム VPN が必要です。詳細モードに切り替えて Tailscale ホップを使用できます。';
+
+  @override
+  String get hostHintCloudflareTip =>
+      '詳細モードに切り替えて Cloudflare Access ホップ経由で接続してください。';
+
+  @override
+  String get hostHintTailcatTip => '詳細モードに切り替えてこのアドレスを Tailcat ホップとして設定してください。';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '$hop を使用';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => '詳細モードに切替';
+
+  @override
+  String get hostHintProbeCloudflare => '検出';
 }

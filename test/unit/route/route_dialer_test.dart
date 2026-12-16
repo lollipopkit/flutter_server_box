@@ -2046,4 +2046,28 @@ void main() {
       });
     }
   });
+
+  group('TailscaleNodeDialer', () {
+    test('strips surrounding brackets from IPv6 targets before dialing', () async {
+      final hooks = _RecordingDialHooks();
+      SshDialHooks.current = hooks;
+      addTearDown(() => SshDialHooks.current = null);
+
+      const tsAcc = TailscaleAccount(id: 'ts-acc', name: 'home');
+      const tsNode = TailscaleNode(id: 'ts1', accountId: 'ts-acc');
+      final transport = await const TailscaleNodeDialer().open(
+        tsNode,
+        next: const DialTarget(host: '[fd7a:115c:a1e0::1]', port: 22),
+        context: RouteDialContext(
+          spi: const Spi(id: 's', name: 's'),
+          nodesById: const {'ts1': tsNode},
+          credentialsById: const {},
+          tailscaleAccountsById: const {'ts-acc': tsAcc},
+        ),
+        cancel: DialCancel(),
+      );
+      transport.destroy();
+      expect(hooks.events, ['open:tailscale:fd7a:115c:a1e0::1:22']);
+    });
+  });
 }

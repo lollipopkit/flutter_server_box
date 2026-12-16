@@ -8509,4 +8509,30 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get localShellNotFound => 'Kabuk çalıştırılabilir dosyası bulunamadı';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale adresi';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Doğrudan bağlantı için sistem VPN gerekir; Tailscale atlaması kullanmak için Gelişmiş moda geçin.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Cloudflare Access atlaması ile bağlanmak için Gelişmiş moda geçin.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Bu adresi Tailcat atlaması olarak eklemek için Gelişmiş moda geçin.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '$hop kullan';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Gelişmiş moda geç';
+
+  @override
+  String get hostHintProbeCloudflare => 'Algıla';
 }

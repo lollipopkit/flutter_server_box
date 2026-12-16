@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Cloudflare Tunnel bağlantısı uğursuz oldu",
   "routeErrCloudflareOnlySsh": "Cloudflare Access yalnız SSH daşıya bilər.",
   "localShell": "Yerli Shell",
-  "localShellNotFound": "Shell icra faylı tapılmadı"
+  "localShellNotFound": "Shell icra faylı tapılmadı",
+  "hostHintTailscaleTitle": "Tailscale ünvanı",
+  "hostHintTailscaleTip": "Birbaşa qoşulma sistem VPN tələb edir; Tailscale keçidi üçün Qabaqcıl rejimə keçin.",
+  "hostHintCloudflareTip": "Cloudflare Access keçidi ilə qoşulmaq üçün Qabaqcıl rejimə keçin.",
+  "hostHintTailcatTip": "Bu ünvanı Tailcat keçidi kimi əlavə etmək üçün Qabaqcıl rejimə keçin.",
+  "hostHintUseHop": "{hop} istifadə et",
+  "hostHintSwitchAdvanced": "Qabaqcıl rejimə keç",
+  "hostHintProbeCloudflare": "Yoxla"
 }

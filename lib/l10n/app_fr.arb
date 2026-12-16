@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Échec de la connexion Cloudflare Tunnel",
   "routeErrCloudflareOnlySsh": "Cloudflare Access ne peut transporter que SSH.",
   "localShell": "Shell local",
-  "localShellNotFound": "Exécutable du shell introuvable"
+  "localShellNotFound": "Exécutable du shell introuvable",
+  "hostHintTailscaleTitle": "Adresse Tailscale",
+  "hostHintTailscaleTip": "La connexion directe nécessite un VPN système ; passez en mode Avancé pour utiliser un saut Tailscale.",
+  "hostHintCloudflareTip": "Passez en mode Avancé pour vous connecter via un saut Cloudflare Access.",
+  "hostHintTailcatTip": "Passez en mode Avancé pour utiliser cette adresse comme saut Tailcat.",
+  "hostHintUseHop": "Utiliser {hop}",
+  "hostHintSwitchAdvanced": "Passer en Avancé",
+  "hostHintProbeCloudflare": "Tester"
 }

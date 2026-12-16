@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Cloudflare Tunnel-verbinding mislukt",
   "routeErrCloudflareOnlySsh": "Cloudflare Access ondersteunt alleen SSH.",
   "localShell": "Lokale shell",
-  "localShellNotFound": "Uitvoerbaar shell-bestand niet gevonden"
+  "localShellNotFound": "Uitvoerbaar shell-bestand niet gevonden",
+  "hostHintTailscaleTitle": "Tailscale-adres",
+  "hostHintTailscaleTip": "Directe verbinding vereist een systeem-VPN; schakel naar Geavanceerd om een Tailscale-hop te gebruiken.",
+  "hostHintCloudflareTip": "Schakel naar Geavanceerd om via een Cloudflare Access-hop te verbinden.",
+  "hostHintTailcatTip": "Schakel naar Geavanceerd om dit adres als Tailcat-hop toe te voegen.",
+  "hostHintUseHop": "{hop} gebruiken",
+  "hostHintSwitchAdvanced": "Naar Geavanceerd",
+  "hostHintProbeCloudflare": "Detecteren"
 }

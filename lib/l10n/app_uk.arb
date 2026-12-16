@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Не вдалося підключитися до Cloudflare Tunnel",
   "routeErrCloudflareOnlySsh": "Cloudflare Access підтримує лише SSH.",
   "localShell": "Локальна оболонка",
-  "localShellNotFound": "Виконуваний файл оболонки не знайдено"
+  "localShellNotFound": "Виконуваний файл оболонки не знайдено",
+  "hostHintTailscaleTitle": "Адреса Tailscale",
+  "hostHintTailscaleTip": "Пряме підключення потребує системного VPN; перейдіть у Розширений режим, щоб використати вузол Tailscale.",
+  "hostHintCloudflareTip": "Перейдіть у Розширений режим для підключення через Cloudflare Access.",
+  "hostHintTailcatTip": "Перейдіть у Розширений режим, щоб додати цю адресу як вузол Tailcat.",
+  "hostHintUseHop": "Використати {hop}",
+  "hostHintSwitchAdvanced": "У Розширений",
+  "hostHintProbeCloudflare": "Перевірити"
 }

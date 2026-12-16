@@ -8565,4 +8565,30 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get localShellNotFound => 'فایل اجرایی پوسته یافت نشد';
+
+  @override
+  String get hostHintTailscaleTitle => 'نشانی Tailscale';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'اتصال مستقیم به VPN سیستم نیاز دارد؛ برای استفاده از گذرگاه Tailscale به حالت پیشرفته بروید.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'برای اتصال از طریق گذرگاه Cloudflare Access به حالت پیشرفته بروید.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'برای افزودن این نشانی به‌عنوان گذرگاه Tailcat به حالت پیشرفته بروید.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return 'استفاده از $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'رفتن به پیشرفته';
+
+  @override
+  String get hostHintProbeCloudflare => 'بررسی';
 }

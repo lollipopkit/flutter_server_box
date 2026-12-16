@@ -8513,4 +8513,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get localShellNotFound => 'Shell executable not found';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale address';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Direct connection requires a system VPN; switch to Advanced mode to use a Tailscale hop.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Switch to Advanced mode to connect through a Cloudflare Access hop.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Switch to Advanced mode to attach this address as a Tailcat hop.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return 'Use $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Switch to Advanced';
+
+  @override
+  String get hostHintProbeCloudflare => 'Probe';
 }

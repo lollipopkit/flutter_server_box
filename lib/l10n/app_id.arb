@@ -2400,5 +2400,12 @@
   "cloudflareTunnelFailed": "Koneksi Cloudflare Tunnel gagal",
   "routeErrCloudflareOnlySsh": "Cloudflare Access hanya dapat membawa SSH.",
   "localShell": "Shell lokal",
-  "localShellNotFound": "File eksekusi shell tidak ditemukan"
+  "localShellNotFound": "File eksekusi shell tidak ditemukan",
+  "hostHintTailscaleTitle": "Alamat Tailscale",
+  "hostHintTailscaleTip": "Koneksi langsung memerlukan VPN sistem; beralih ke mode Lanjutan untuk menggunakan hop Tailscale.",
+  "hostHintCloudflareTip": "Beralih ke mode Lanjutan untuk terhubung melalui hop Cloudflare Access.",
+  "hostHintTailcatTip": "Beralih ke mode Lanjutan untuk melampirkan alamat ini sebagai hop Tailcat.",
+  "hostHintUseHop": "Gunakan {hop}",
+  "hostHintSwitchAdvanced": "Beralih ke Lanjutan",
+  "hostHintProbeCloudflare": "Deteksi"
 }

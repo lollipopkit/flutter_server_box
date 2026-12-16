@@ -8510,4 +8510,30 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get localShellNotFound => 'Shell icra faylı tapılmadı';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale ünvanı';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Birbaşa qoşulma sistem VPN tələb edir; Tailscale keçidi üçün Qabaqcıl rejimə keçin.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Cloudflare Access keçidi ilə qoşulmaq üçün Qabaqcıl rejimə keçin.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Bu ünvanı Tailcat keçidi kimi əlavə etmək üçün Qabaqcıl rejimə keçin.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '$hop istifadə et';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Qabaqcıl rejimə keç';
+
+  @override
+  String get hostHintProbeCloudflare => 'Yoxla';
 }
