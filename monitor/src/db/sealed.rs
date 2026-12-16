@@ -1,4 +1,4 @@
-//! Credentials at rest ([`FIELDS`]): AES-256-GCM (ring) under the key in
+//! Credentials at rest ([`FIELDS`]): AES-256-GCM (aws-lc-rs) under the key in
 //! `credentials.key` beside the database (0600, made on first use, never
 //! replaced), each value bound to its column, so a sealed value moved to
 //! another column does not open.
@@ -24,7 +24,7 @@ use std::sync::{Mutex, OnceLock};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use sqlx::{SqliteConnection, SqlitePool};
 use zeroize::Zeroizing;
 
@@ -110,7 +110,7 @@ pub struct Sealer {
     loading: Mutex<()>,
 }
 
-/// The key as read, and as ring takes it.
+/// The key as read, and as aws-lc-rs takes it.
 struct Keys {
     raw: Zeroizing<[u8; KEY_LEN]>,
     aead: LessSafeKey,

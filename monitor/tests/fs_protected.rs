@@ -202,6 +202,7 @@ mod over_http {
     use server_box_monitor::api::auth::generate_token;
     use server_box_monitor::api::server::{Agent, AppState, configure_api};
     use server_box_monitor::core::config::{Config, ServerConfig, TlsConfig};
+    use server_box_monitor::utils::http::install_crypto;
 
     use super::common;
 
@@ -210,7 +211,7 @@ mod over_http {
     fn ensure_crypto_provider() {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
-            server_box_monitor::utils::http::install_crypto();
+            install_crypto();
         });
     }
 

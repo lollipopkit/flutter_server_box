@@ -12,16 +12,14 @@
 //! the proxy.
 
 use reqwest::{Client, ClientBuilder, Method, RequestBuilder};
+use rustls::crypto::{CryptoProvider, aws_lc_rs};
 
-/// The agent's rustls crypto provider (ring).
-///
-/// TODO: remove allow once monitor migrates from ring to aws-lc-rs.
-#[allow(deprecated)]
-pub fn crypto_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
+/// Shared rustls crypto provider (aws-lc-rs).
+pub fn crypto_provider() -> CryptoProvider {
+    aws_lc_rs::default_provider()
 }
 
-/// reqwest is built without a crypto provider; the agent's is ring, made the
+/// reqwest is built without a crypto provider; aws-lc-rs is installed as the
 /// process default before any client is built (two rustls providers cannot
 /// both be). An error says it is installed already.
 pub fn install_crypto() {

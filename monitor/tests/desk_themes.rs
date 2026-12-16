@@ -22,6 +22,7 @@ use server_box_monitor::api::desk::{self};
 use server_box_monitor::api::desk_themes::{self, Fetch};
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 
@@ -64,7 +65,7 @@ fn pride(salt: &str) -> Vec<u8> {
 }
 
 async fn state() -> Arc<AppState> {
-    server_box_monitor::utils::http::install_crypto();
+    install_crypto();
     let db = common::database().await;
     let config = Config { jwt_secret: Some(SECRET.to_string()), ..Default::default() };
     common::add_owner(&db).await;

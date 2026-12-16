@@ -15,13 +15,14 @@ use serde_json::{Value, json};
 use server_box_monitor::api::auth::generate_token;
 use server_box_monitor::api::server::{Agent, AppState, configure_api};
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 
 fn ensure_crypto_provider() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        server_box_monitor::utils::http::install_crypto();
+        install_crypto();
     });
 }
 

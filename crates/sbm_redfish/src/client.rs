@@ -28,6 +28,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use reqwest::header::{HeaderMap, HeaderValue};
 use reqwest::{Method, StatusCode};
+use rustls::crypto::aws_lc_rs::default_provider;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -226,9 +227,7 @@ impl Client {
             return Err(Error::new(Failure::CertNotReviewed));
         }
 
-        // TODO: remove allow once workspace migrates from ring to aws-lc-rs.
-        #[allow(deprecated)]
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(default_provider());
         let verifier = Arc::new(PinnedCertVerifier::pinned(
             pin,
             provider.signature_verification_algorithms,
