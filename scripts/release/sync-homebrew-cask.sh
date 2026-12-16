@@ -9,7 +9,7 @@ CASK_NAME="${CASK_NAME:-server-box}"
 CASK_SUBDIR="${CASK_SUBDIR:-${CASK_NAME:0:1}}"
 CASK_DISPLAY_NAME="${CASK_DISPLAY_NAME:-ServerBox}"
 CASK_DESC="${CASK_DESC:-App for monitoring server status with SSH terminal, SFTP, Container management}"
-APP_REPO_SLUG="${APP_REPO_SLUG:-lollipopkit/flutter_server_box}"
+APP_REPO_SLUG="${APP_REPO_SLUG:-lollipopkit/ServerBox}"
 # What the leftovers under ~/Library are keyed by. `PRODUCT_BUNDLE_IDENTIFIER`
 # in macos/Runner.xcodeproj.
 APP_BUNDLE_ID="${APP_BUNDLE_ID:-com.lollipopkit.toolbox}"

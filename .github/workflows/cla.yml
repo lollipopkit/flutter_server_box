@@ -38,7 +38,7 @@ jobs:
     # without spinning up a runner. The action re-checks the comment body
     # strictly; `contains` here is only a cheap pre-filter.
     if: >-
-      github.repository == 'lollipopkit/flutter_server_box' &&
+      github.repository == 'lollipopkit/ServerBox' &&
       (github.event_name == 'pull_request_target' ||
        (github.event.issue.pull_request != null &&
         (contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA') ||

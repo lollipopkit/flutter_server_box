@@ -7,11 +7,11 @@ Monitor apps are Docker Compose packages under `store/apps/<publisher>.<name>/`.
 The Monitor reads their `manifest.toml` and Compose files, and the desk shows
 installed apps in a window.
 
-Start with the [`serverbox-webapp` skill](https://github.com/lollipopkit/flutter_server_box/blob/main/.claude/skills/serverbox-webapp/SKILL.md)
+Start with the [`serverbox-webapp` skill](https://github.com/lollipopkit/ServerBox/blob/main/.claude/skills/serverbox-webapp/SKILL.md)
 when creating or changing an app. Its
-[manifest reference](https://github.com/lollipopkit/flutter_server_box/blob/main/.claude/skills/serverbox-webapp/references/manifest.md)
+[manifest reference](https://github.com/lollipopkit/ServerBox/blob/main/.claude/skills/serverbox-webapp/references/manifest.md)
 describes each field. The editor schema is
-[`docs/schemas/monitor-app.schema.json`](https://github.com/lollipopkit/flutter_server_box/blob/main/docs/schemas/monitor-app.schema.json);
+[`docs/schemas/monitor-app.schema.json`](https://github.com/lollipopkit/ServerBox/blob/main/docs/schemas/monitor-app.schema.json);
 the skill's `scripts/validate.py` also checks rules that the schema cannot
 express, and can run Compose validation.
 

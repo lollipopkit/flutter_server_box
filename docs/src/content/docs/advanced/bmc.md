@@ -15,7 +15,7 @@ reachable when the host is off, unresponsive, or has no operating system. SSH
 and Monitor depend on the host, so they cannot provide access in those
 states.
 
-Server Box connects to the BMC through **Redfish**, an HTTPS management API
+ServerBox connects to the BMC through **Redfish**, an HTTPS management API
 used by enterprise servers. BMCs that expose only IPMI are not supported.
 
 ## What it provides
@@ -54,7 +54,7 @@ Deleting an account does not delete the servers that reference it. Those servers
 
 ## Certificate verification
 
-BMCs commonly use self-signed certificates. Server Box does not provide an “ignore certificate” option here: a BMC has power-control authority, and disabling verification would allow another service at that address to impersonate it.
+BMCs commonly use self-signed certificates. ServerBox does not provide an “ignore certificate” option here: a BMC has power-control authority, and disabling verification would allow another service at that address to impersonate it.
 
 The App uses a trust-on-first-use flow similar to SSH host-key verification:
 

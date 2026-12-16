@@ -1,6 +1,6 @@
 English | [简体中文](README_zh.md)
 
-<h2 align="center">Flutter Server Box</h2>
+<h2 align="center">ServerBox</h2>
 
 <div align="center">
   <a href="https://discord.gg/SsVNbRhK7w"><img alt="discord" src="https://img.shields.io/badge/Discord-lpkt-purple?logo=discord&logoColor=white"></a>
@@ -14,6 +14,8 @@ English | [简体中文](README_zh.md)
 A Flutter+Rust project which provides charts to display Linux, Unix and Windows server status and tools to manage servers.
 <br>
 Read the <a href="https://serverbox.lollipopkit.com/docs/">documentation site</a> for user guides, architecture notes, and development instructions.
+<br>
+<sub>Formerly <code>lollipopkit/flutter_server_box</code> (previous links redirect automatically).</sub>
 </p>
 
 ## Acknowledgements
@@ -176,11 +178,11 @@ Thanks to <a href="https://openai.com">OpenAI</a> for providing six months of Ch
 
 | Platform | Download |
 | --- | --- |
-| iOS | [AppStore](https://apps.apple.com/app/id1586449703) / [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) (`_NoSign.ipa`, unsigned, you need to sign it yourself) |
-| macOS | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) (architecture-specific `.dmg`) / `brew install --cask server-box` |
-| Android | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) / [F-Droid](https://f-droid.org/packages/tech.lolli.toolbox) / [OpenAPK](https://www.openapk.net/serverbox/tech.lolli.toolbox/) |
-| Windows | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) (`.exe` installer & portable `.zip`) / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
-| Linux | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) (`.deb`, `.rpm`, `.AppImage`, portable `.tar.gz`) |
+| iOS | [AppStore](https://apps.apple.com/app/id1586449703) / [GitHub](https://github.com/lollipopkit/ServerBox/releases) (`_NoSign.ipa`, unsigned, you need to sign it yourself) |
+| macOS | [GitHub](https://github.com/lollipopkit/ServerBox/releases) (architecture-specific `.dmg`) / `brew install --cask server-box` |
+| Android | [GitHub](https://github.com/lollipopkit/ServerBox/releases) / [F-Droid](https://f-droid.org/packages/tech.lolli.toolbox) / [OpenAPK](https://www.openapk.net/serverbox/tech.lolli.toolbox/) |
+| Windows | [GitHub](https://github.com/lollipopkit/ServerBox/releases) (`.exe` installer & portable `.zip`) / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
+| Linux | [GitHub](https://github.com/lollipopkit/ServerBox/releases) (`.deb`, `.rpm`, `.AppImage`, portable `.tar.gz`) |
 
 Download packages only from sources you trust.
 
@@ -222,11 +224,11 @@ Download packages only from sources you trust.
 
 ## Help
 
-- [ServerBox Monitor](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor) is a component you install on your servers. It is required for features that need to work while the app is closed — **push notifications**, **home-screen widgets**, and the **watch app**. It also offers another way to add a server: the app can connect to it over HTTP instead of SSH, which suits hosts whose SSH port you prefer not to expose, and gives charts historical data from before the app's first connection. Monitor also serves its own web panel.
+- [ServerBox Monitor](https://github.com/lollipopkit/ServerBox/tree/main/monitor) is a component you install on your servers. It is required for features that need to work while the app is closed — **push notifications**, **home-screen widgets**, and the **watch app**. It also offers another way to add a server: the app can connect to it over HTTP instead of SSH, which suits hosts whose SSH port you prefer not to expose, and gives charts historical data from before the app's first connection. Monitor also serves its own web panel.
 - **Agent skills:** This repository includes four skills for AI agents. Add them with
 
   ```sh
-  npx skills add lollipopkit/flutter_server_box
+  npx skills add lollipopkit/ServerBox
   ```
 
   - [`serverbox-help`](.claude/skills/serverbox-help): using the app and deploying and configuring the Monitor — adding servers, why a feature is missing for a server, permissions, alerts, widgets, backups. The app's own Agent ships with it.

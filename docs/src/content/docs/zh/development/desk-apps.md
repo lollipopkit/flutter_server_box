@@ -15,7 +15,7 @@ description: 使用 serverbox-desk 为 Monitor 面板的桌面开发第三方应
 
 ## 从模板开始
 
-[`monitor/sdk/template`](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor/sdk/template)
+[`monitor/sdk/template`](https://github.com/lollipopkit/ServerBox/tree/main/monitor/sdk/template)
 中的模板使用 vite 和 [`serverbox-desk`](https://www.npmjs.com/package/serverbox-desk)
 包（Apache-2.0，基于它开发的应用可以使用自己的许可证，包括闭源）。复制该目录后，把依赖
 改为已发布的包：
@@ -132,7 +132,7 @@ await desk.storage.set('count', count + 1)
 ## 后端（`wasm`）
 
 `backend.wasm` 是一个 WebAssembly component（`wasm32-wasip2`）。它的 world 包含
-`sbm:app/imports`（[`monitor/wit/app.wit`](https://github.com/lollipopkit/flutter_server_box/blob/main/monitor/wit/app.wit)），
+`sbm:app/imports`（[`monitor/wit/app.wit`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/wit/app.wit)），
 并导出应用自己的服务。服务用 WIT 描述，类似 gRPC 用 protobuf 描述服务：`api` 是 frame 调用并等待结果的函数，
 `jobs` 是较长的任务，由 Monitor 作为该应用的 job 运行（同一时间只有一个），日志逐行推送给 frame。
 每个函数都返回 `result<T, error>`；`error` 是 gRPC 的标准状态码，frame 收到的是 `DeskError`，
@@ -178,9 +178,9 @@ Monitor 使用 wasmtime 运行它，每次调用或 job 使用新的实例；应
 总时长 60 秒；job 一直运行到返回或被取消。`process` 和 `root` 遵循 Monitor 的传输规则：需要 HTTPS
 或同机调用方，除非设置了 `[remote_access] allow_insecure`。
 
-[`monitor/examples/desk-app-uptime`](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor/examples/desk-app-uptime)
+[`monitor/examples/desk-app-uptime`](https://github.com/lollipopkit/ServerBox/tree/main/monitor/examples/desk-app-uptime)
 是一个简单的 Rust 示例（wit-bindgen），
-[`monitor/apps/cleanup`](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor/apps/cleanup)
+[`monitor/apps/cleanup`](https://github.com/lollipopkit/ServerBox/tree/main/monitor/apps/cleanup)
 是一个包含 job 和 root 的完整示例：
 
 ```sh
@@ -189,7 +189,7 @@ cp target/wasm32-wasip2/release/desk_app_uptime.wasm backend.wasm
 COPYFILE_DISABLE=1 tar -czf example.uptime.fsba manifest.json backend.wasm ui
 ```
 
-[`monitor/examples/desk-app-hello`](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor/examples/desk-app-hello)
+[`monitor/examples/desk-app-hello`](https://github.com/lollipopkit/ServerBox/tree/main/monitor/examples/desk-app-hello)
 是一个无需构建的 `web` 应用。
 
 ## 测试

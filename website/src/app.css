@@ -595,6 +595,26 @@ body {
   }
 }
 
+.tour-body {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border-radius: 0 12px 12px 0;
+  transition: background 0.2s ease;
+}
+
+@media (hover: hover) {
+  .tour-body:hover {
+    background: color-mix(in srgb, var(--snow) 65%, transparent);
+  }
+}
+
+.tour-body:has(.tour-item.active) {
+  background: var(--snow);
+}
+
 .tour-item {
   width: 100%;
   display: grid;
@@ -607,17 +627,11 @@ body {
   border-radius: 0 12px 12px 0;
   padding: 1.15rem 1.25rem;
   cursor: pointer;
-  transition: border-color 0.25s ease, background 0.2s ease;
+  transition: border-color 0.25s ease;
 }
 
-@media (hover: hover) {
-  .tour-item:hover {
-    background: color-mix(in srgb, var(--snow) 65%, transparent);
-  }
-}
-
-.tour-item.active {
-  background: var(--snow);
+.tour-body:has(.tour-doc-link) .tour-item {
+  padding-bottom: 0.5rem;
 }
 
 .tour-item:focus-visible {
@@ -661,6 +675,23 @@ body {
 
 .tour-item.active .tour-desc {
   opacity: 1;
+}
+
+.tour-doc-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 1.25rem 1rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--stone);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.16s ease;
+}
+
+.tour-doc-link:hover {
+  color: var(--brand);
 }
 
 .tour-shot-inline {
@@ -1712,12 +1743,24 @@ body {
     flex: 0 0 min(88vw, 440px);
   }
 
+  .tour-body,
+  .tour-body:hover,
+  .tour-body:has(.tour-item.active) {
+    background: transparent;
+    border-radius: 0;
+  }
+
   .tour-item,
   .tour-item.active,
-  .tour-item:hover {
+  .tour-item:hover,
+  .tour-body:has(.tour-doc-link) .tour-item {
     padding: 0;
     background: transparent;
     cursor: default;
+  }
+
+  .tour-doc-link {
+    padding: 0.45rem 0 0;
   }
 
   .tour-item .tour-tag {
@@ -2181,6 +2224,128 @@ body {
 
 @media (max-width: 768px) {
   .other-apps-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Compare page */
+.compare-hero {
+  padding-top: clamp(2.5rem, 6vw, 4.5rem);
+  padding-bottom: 1.5rem;
+}
+
+.compare-hero h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2.1rem, 4.5vw, 3.4rem);
+  font-weight: 800;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  color: var(--black);
+  max-width: 24ch;
+}
+
+.compare-hero .hero-subtitle {
+  margin-top: 1rem;
+  max-width: 62ch;
+}
+
+.compare-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 20px;
+  border: 1px solid var(--light-gray);
+  background: var(--white);
+}
+
+.compare-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.compare-table thead th {
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--black);
+  background: var(--snow);
+  padding: 1rem 1.1rem;
+  border-bottom: 1px solid var(--light-gray);
+  white-space: nowrap;
+}
+
+.compare-table tbody th,
+.compare-table tbody td {
+  padding: 0.9rem 1.1rem;
+  border-bottom: 1px solid var(--light-gray);
+  vertical-align: top;
+}
+
+.compare-table tbody tr:last-child th,
+.compare-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.compare-table tbody th {
+  font-weight: 600;
+  color: var(--near-black);
+  width: 22%;
+}
+
+.compare-table tbody td {
+  color: var(--stone);
+  width: 19.5%;
+}
+
+.compare-table thead th.compare-col-brand {
+  color: var(--brand);
+  background: var(--brand-tint);
+}
+
+.compare-table tbody td.compare-col-brand {
+  color: var(--black);
+  font-weight: 500;
+  background: color-mix(in srgb, var(--brand-tint) 42%, var(--white));
+}
+
+.compare-fit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+.compare-fit-card h2 {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--black);
+  margin-bottom: 0.75rem;
+}
+
+.compare-fit-card--brand {
+  border-color: color-mix(in srgb, var(--brand) 30%, var(--light-gray));
+  background: color-mix(in srgb, var(--brand-tint) 32%, var(--white));
+}
+
+.compare-fit-card ul {
+  list-style: disc;
+  padding-left: 1.15rem;
+  display: grid;
+  gap: 0.75rem;
+  color: var(--stone);
+  line-height: 1.6;
+}
+
+.compare-fit-card--brand ul {
+  color: var(--near-black);
+}
+
+@media (max-width: 768px) {
+  .compare-fit-grid {
     grid-template-columns: 1fr;
   }
 }

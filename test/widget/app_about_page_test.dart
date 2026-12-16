@@ -140,6 +140,7 @@ void main() {
         );
         expect(find.textContaining('mfuse.lollipopkit.com'), findsNothing);
         expect(find.textContaining('flutter_server_box'), findsNothing);
+        expect(find.textContaining('lollipopkit/ServerBox'), findsNothing);
 
         // Exactly 3 groups: Other apps, Acknowledgements, Map data.
         expect(find.byType(GroupTitle), findsNWidgets(3));

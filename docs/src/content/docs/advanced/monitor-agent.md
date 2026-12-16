@@ -3,7 +3,7 @@ title: Monitor
 description: Reach a server through the Monitor
 ---
 
-Server Box Monitor runs on a server and sends its status to the App. You can
+ServerBox Monitor runs on a server and sends its status to the App. You can
 monitor a host without exposing SSH, and keep push alerts, home-screen widgets,
 and the Watch app up to date while the App is closed.
 
@@ -23,7 +23,7 @@ Replace every placeholder in angle brackets before sending a prompt.
 Install the ServerBox Monitor on <host> via SSH.
 
 The installer is
-https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh
+https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh
 It detects the init system automatically. When piped to `sh`, it installs a
 `systemctl --user` service for my user. On Alpine, use `sudo sh` so it can
 write to /etc/init.d; the Monitor still runs as the user who invoked sudo.
@@ -170,14 +170,14 @@ The installer detects the init system automatically:
 
 ```sh
 # systemd: install a `systemctl --user` service running as the current user
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sh -s -- install
 
 # No downloadable release, or an offline installation
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | SBM_INSTALL_PKG=/path/to/server-box-monitor sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | SBM_INSTALL_PKG=/path/to/server-box-monitor sh -s -- install
 
 # OpenRC (Alpine): writing /etc/init.d needs root, but the Monitor runs as
 # the user who invoked sudo
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sudo sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sudo sh -s -- install
 ```
 
 Arguments after `sh -s --` are passed to the installer; use the same pattern
@@ -189,7 +189,7 @@ the commands above.
 The Monitor runs as an ordinary user by default. Whoever signs in may do what that user may do, so the account the Monitor runs as sets the limit; see [Access](#access). Adding `--system` (with `sudo`) installs it as root instead, and signing in then means a root shell.
 
 The Monitor reads `config.toml` from the directory beside its binary. See
-[`config.example.toml`](https://github.com/lollipopkit/flutter_server_box/blob/main/monitor/config.example.toml)
+[`config.example.toml`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/config.example.toml)
 for every available option. By default, the Monitor listens on `0.0.0.0:3770`.
 If `frontend/dist` is present, it also serves the web panel from that address.
 
@@ -225,7 +225,7 @@ again for review.
 Run this on the server as the account the Monitor was installed from:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sh -s -- upgrade
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sh -s -- upgrade
 ```
 
 It installs the newest `monitor-v*` release and keeps `config.toml` and the
@@ -509,7 +509,7 @@ App does not need to stay in the foreground:
 A `[[push]]` entry has a `name`, a `push_type` and that type's settings.
 `{{message}}` and `{{name}}` (this server's name) are replaced in the text
 fields. Every type is listed in
-[`config.example.toml`](https://github.com/lollipopkit/flutter_server_box/blob/main/monitor/config.example.toml).
+[`config.example.toml`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/config.example.toml).
 
 | `push_type` | Required | Optional |
 | --- | --- | --- |

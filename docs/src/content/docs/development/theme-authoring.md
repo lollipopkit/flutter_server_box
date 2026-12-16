@@ -10,7 +10,7 @@ Format version 1 contains UI colors, in-app icons, a background, component
 radii, and a splash screen. Launcher icons and fonts are managed separately and
 are not accepted in a theme package.
 
-The [Aurora example](https://github.com/lollipopkit/flutter_server_box/blob/main/docs/examples/aurora/manifest.toml)
+The [Aurora example](https://github.com/lollipopkit/ServerBox/blob/main/docs/examples/aurora/manifest.toml)
 demonstrates the package format. To preview a theme while developing on
 desktop, select **Install theme → Folder** and choose
 its source directory. The app validates and copies the files; select the folder
@@ -127,16 +127,16 @@ tables and fields, out-of-range values, unsupported icon keys, and icon file
 names that do not match their keys as you edit:
 
 ```text
-https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/fsbt-manifest.schema.json
+https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/fsbt-manifest.schema.json
 ```
 
 TOML editors that support the Taplo schema directive, including Taplo, Even
 Better TOML for VS Code, and Tombi, read the schema from the first line of the
-file. The [example](https://github.com/lollipopkit/flutter_server_box/blob/main/docs/examples/aurora/manifest.toml)
+file. The [example](https://github.com/lollipopkit/ServerBox/blob/main/docs/examples/aurora/manifest.toml)
 uses this directive:
 
 ```toml
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/fsbt-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/fsbt-manifest.schema.json
 ```
 
 For editors that associate schemas by file name, configure the same URL in the
@@ -487,7 +487,7 @@ tarball. Git repositories are fetched from
 without assuming its name.
 
 The bundled catalog lists the official repository, which is the
-[`store/`](https://github.com/lollipopkit/flutter_server_box/tree/main/store)
+[`store/`](https://github.com/lollipopkit/ServerBox/tree/main/store)
 folder of this repository served as a tarball by the website. To offer an
 official theme, see [Themes](/docs/development/themes/#official-themes).
 

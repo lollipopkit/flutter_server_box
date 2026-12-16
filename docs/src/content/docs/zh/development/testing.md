@@ -1,6 +1,6 @@
 ---
 title: 测试指南
-description: 运行和编写 Server Box 测试
+description: 运行和编写 ServerBox 测试
 ---
 
 ## 运行测试

@@ -1,6 +1,6 @@
 ---
 title: Implementation Architecture
-description: Implementation details for Server Box's Flutter, storage, connection, and native layers
+description: Implementation details for ServerBox's Flutter, storage, connection, and native layers
 ---
 
 Use this page to find where features live in the source tree.

@@ -1,9 +1,9 @@
 ---
 title: Riverpod 实践
-description: Server Box 使用的 provider、异步状态和资源生命周期写法
+description: ServerBox 使用的 provider、异步状态和资源生命周期写法
 ---
 
-Server Box 使用 Riverpod 和 `riverpod_generator` 管理 UI 状态、异步数据与 service。
+ServerBox 使用 Riverpod 和 `riverpod_generator` 管理 UI 状态、异步数据与 service。
 
 ## Provider 结构
 

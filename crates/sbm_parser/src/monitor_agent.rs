@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 /// `monitor/install.sh` on the default branch: the address its own messages
 /// give for running it again.
 pub const INSTALLER_URL: &str =
-    "https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh";
+    "https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh";
 
 /// A shell command that upgrades the agent `install.sh` installed here, run as
 /// the account that signs in.
@@ -133,7 +133,7 @@ pub fn read_update_log(text: &str) -> UpdateLog {
 /// This repository's releases, newest first, 100 to a page (the most GitHub
 /// gives). `page` starts at 1.
 pub fn releases_url(page: u32) -> String {
-    format!("https://api.github.com/repos/lollipopkit/flutter_server_box/releases?per_page={PAGE_SIZE}&page={page}")
+    format!("https://api.github.com/repos/lollipopkit/ServerBox/releases?per_page={PAGE_SIZE}&page={page}")
 }
 
 const PAGE_SIZE: usize = 100;

@@ -14,7 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// the one an app of this build would pick.
 ///
 /// ```sh
-/// SBM_E2E_THEME_CATALOG=https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/assets/catalog/repos.toml \
+/// SBM_E2E_THEME_CATALOG=https://raw.githubusercontent.com/lollipopkit/ServerBox/main/assets/catalog/repos.toml \
 /// flutter test test/e2e/theme_repo_live_test.dart
 /// ```
 ///

@@ -58,4 +58,4 @@ https://example.com/{DIST}-{BRIGHT}.png
 
 debian、ubuntu、centos、fedora、opensuse、kali、alpine、arch、rocky、deepin、armbian、wrt、coreelec
 
-完整列表请参阅 [`dist.dart`](https://github.com/lollipopkit/flutter_server_box/blob/main/lib/data/model/server/dist.dart)。
+完整列表请参阅 [`dist.dart`](https://github.com/lollipopkit/ServerBox/blob/main/lib/data/model/server/dist.dart)。

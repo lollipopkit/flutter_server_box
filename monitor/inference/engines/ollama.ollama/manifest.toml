@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/monitor-app.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/monitor-app.schema.json
 # Ollama, a model server: deployed with Docker Compose from the files beside
 # this one, its OpenAI-compatible API offered to Agent mode. The Inference app
 # pulls and removes its models.

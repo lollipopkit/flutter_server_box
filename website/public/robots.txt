@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://serverbox.lollipopkit.com/sitemap.xml
+Sitemap: https://serverbox.lollipopkit.com/docs/sitemap-index.xml

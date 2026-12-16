@@ -327,9 +327,123 @@ const zhCN: Translation = {
       action: 'mfuse.lollipopkit.com',
     },
   },
+  compare: {
+    metaTitle: 'ServerBox 对比 Termius、ServerCat 与 JuiceSSH',
+    metaDescription:
+      '从开源协议、定价、支持平台、SSH/Mosh 终端、SFTP、实时监控与 Docker 管理等维度客观对比 ServerBox、Termius、ServerCat 与 JuiceSSH。',
+    title: 'ServerBox 对比 Termius、ServerCat 与 JuiceSSH',
+    subtitle:
+      '从开源协议、跨平台支持、终端、SFTP、实时监控、Docker 与自托管运维能力出发的客观对比。',
+    capability: '能力维度',
+    rows: {
+      license: {
+        label: '开源协议',
+        serverbox: '开源（AGPL-3.0）',
+        termius: '闭源商业软件',
+        servercat: '闭源商业软件',
+        juicessh: '闭源商业软件',
+      },
+      pricing: {
+        label: '核心定价',
+        serverbox: '免费开源',
+        termius: '基础免费，同步、端口转发与团队协作等功能订阅制',
+        servercat: '监控免费，Pro 订阅或买断',
+        juicessh: '基础免费，Pro 一次性解锁',
+      },
+      platforms: {
+        label: '支持平台',
+        serverbox: 'iOS、Android、macOS、Windows、Linux',
+        termius: 'iOS、Android、macOS、Windows、Linux',
+        servercat: '仅 iOS、iPadOS、macOS',
+        juicessh: '仅 Android',
+      },
+      terminal: {
+        label: 'SSH 与 Mosh 终端',
+        serverbox: '支持',
+        termius: '支持',
+        servercat: 'SSH（Pro）；不支持 Mosh',
+        juicessh: '支持',
+      },
+      sftp: {
+        label: '内置 SFTP 与代码编辑器',
+        serverbox: '内置免费',
+        termius: '支持 SFTP（Starter 免费版包含）',
+        servercat: 'SFTP（Pro）',
+        juicessh: '依赖插件 / 功能有限',
+      },
+      monitoring: {
+        label: '服务器实时监控图表',
+        serverbox: '支持（CPU、内存、磁盘、网络、GPU、温度、S.M.A.R.T.）',
+        termius: '不支持',
+        servercat: '支持（CPU、内存、磁盘、网络、GPU）',
+        juicessh: '不支持',
+      },
+      containers: {
+        label: 'Docker 与 Podman 管理',
+        serverbox: '支持',
+        termius: '不支持',
+        servercat: 'Docker（查看免费，管理需 Pro）',
+        juicessh: '不支持',
+      },
+      hostOps: {
+        label: 'systemd、进程、防火墙与定时任务',
+        serverbox: '支持',
+        termius: '不支持',
+        servercat: '基础主机与进程查看',
+        juicessh: '不支持',
+      },
+      virt: {
+        label: 'Proxmox VE / libvirt 与 BMC',
+        serverbox: '支持',
+        termius: '不支持',
+        servercat: '不支持',
+        juicessh: '不支持',
+      },
+      webDesktop: {
+        label: '自托管 Monitor 与网页桌面',
+        serverbox: '支持（ServerBox Monitor）',
+        termius: '不支持',
+        servercat: '不支持',
+        juicessh: '不支持',
+      },
+      sync: {
+        label: '跨设备加密同步',
+        serverbox: '支持（WebDAV / iCloud 端到端加密）',
+        termius: '云端订阅同步',
+        servercat: 'iCloud（Pro，仅苹果设备）',
+        juicessh: '云端同步（Pro）',
+      },
+      widgets: {
+        label: '主屏幕监控小组件',
+        serverbox: '支持（iOS、Android、macOS）',
+        termius: '不支持',
+        servercat: '支持（iOS、macOS）',
+        juicessh: '不支持',
+      },
+    },
+    fitServerboxTitle: '适合选择 ServerBox 的场景',
+    fitServerbox1:
+      '希望在 iOS、Android、macOS、Windows 和 Linux 全平台用一个原生应用完成实时监控、SSH/Mosh、SFTP、Docker/Podman、systemd、S.M.A.R.T. 与 Proxmox VE 管理，且无需持续订阅。',
+    fitServerbox2:
+      '看重 AGPL-3.0 开源透明与数据自主权，希望凭据和端到端加密备份保存在自己的 WebDAV 或 iCloud 上。',
+    fitServerbox3:
+      '运维 Homelab 或 Linux 主机，按需搭配 ServerBox Monitor 获得网页桌面、一键 Docker 应用、历史指标与告警通知。',
+    fitOthersTitle: '适合选择其他工具的场景',
+    fitTermius:
+      'Termius 适合明确需要商业化托管团队凭据库、SSO/SCIM 企业级权限管理与付费 SaaS 支持的团队。',
+    fitServerCat:
+      'ServerCat 适合只使用苹果生态（iPhone、iPad、Mac），只需要 SSH 监控与 Docker 管理、不涉及 Android / Windows / Linux、Podman 或 Proxmox VE 的用户。',
+    fitJuiceSSH:
+      'JuiceSSH 适合仅在 Android 上使用轻量纯 SSH 终端、不需要桌面端或 iOS 同步的用户。',
+    ctaTitle: '立即在你的设备上使用 ServerBox。',
+    ctaSubtitle: 'AGPL-3.0 免费开源，支持移动端与桌面端，也可阅读完整文档。',
+    ctaDownload: '下载 ServerBox',
+    ctaMonitor: '了解 Monitor',
+  },
   footer: {
     features: '功能',
     capabilities: '能力',
+    compare: '对比',
     releases: '版本发布',
   },
 }

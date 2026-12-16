@@ -1,24 +1,48 @@
 <script>
   // ServerBox Monitor: the lightweight server-side daemon and web desktop for
   // ServerBox.
+  import { onMount } from 'svelte'
   import { Button } from '@serverbox/webui'
   import { ExternalLink } from '@lucide/svelte'
   import LL, { setLocale } from './i18n/i18n-svelte'
   import { loadLocale } from './i18n/i18n-util.sync'
-  import { docsHref, getInitialLocale, locales, persistUserLocale, syncLocaleToUrl } from './lib/i18n'
+  import {
+    compareHref,
+    docsHref,
+    getInitialLocale,
+    homeHref,
+    locales,
+    persistUserLocale,
+    stripLangQuery,
+  } from './lib/i18n'
 
-  const initialLocale = getInitialLocale()
+  let { ssrLocale = undefined } = $props()
+
+  // Hydrate against prerendered English HTML first, then apply saved/browser locale onMount.
+  // svelte-ignore state_referenced_locally
+  const initialLocale = ssrLocale ?? 'en'
   loadLocale(initialLocale)
   setLocale(initialLocale)
   let locale = $state(initialLocale)
 
-  function applyLocale(next) {
+  function applyLocale(next, persist = true) {
     locale = next
     loadLocale(next)
     setLocale(next)
-    persistUserLocale(next)
-    syncLocaleToUrl(next, true)
+    if (persist) persistUserLocale(next)
+    stripLangQuery()
   }
+
+  onMount(() => {
+    const explicitLang = new URLSearchParams(window.location.search).has('lang')
+    const resolved = getInitialLocale()
+    if (resolved !== locale) {
+      applyLocale(resolved, explicitLang)
+    } else {
+      if (explicitLang) persistUserLocale(resolved)
+      stripLangQuery()
+    }
+  })
 
   $effect(() => {
     document.documentElement.lang = $LL.meta.lang()
@@ -26,13 +50,13 @@
     document.querySelector('meta[name="description"]')?.setAttribute('content', $LL.monitor.metaDescription())
   })
 
-  const releases = 'https://github.com/lollipopkit/flutter_server_box/releases'
+  const releases = 'https://github.com/lollipopkit/ServerBox/releases'
 
   // Shown as its thumbnail until played, so YouTube is reached only by someone
   // who asks for the video.
   const video = 'ecMRqXkWqCg'
   let playing = $state(false)
-  const script = 'https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh'
+  const script = 'https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh'
 
   // Each key selects its localized title and description.
   const points = ['desk', 'apps', 'storage', 'agent', 'alerts', 'backups', 'security', 'app']
@@ -76,7 +100,7 @@
       <a href="#features" onclick={(event) => scrollTo(event, 'features')}>{$LL.nav.features()}</a>
       <a href="#install" onclick={(event) => scrollTo(event, 'install')}>{$LL.monitor.navInstall()}</a>
       <a href={docsHref(locale, 'advanced/monitor-agent/')}>{$LL.monitor.docs()}</a>
-      <a href={`/?lang=${locale}`}>{$LL.monitor.navApp()}</a>
+      <a href={homeHref(locale)}>{$LL.monitor.navApp()}</a>
     </nav>
     <div class="nav-actions">
       <label class="language-switcher">
@@ -172,7 +196,7 @@
           <span>{$LL.monitor.docs()}</span>
           <ExternalLink size={14} strokeWidth={1.8} aria-hidden="true" />
         </a>
-        <Button href={`/?lang=${locale}#download`}>{$LL.monitor.appAction()}</Button>
+        <Button href={homeHref(locale, 'download')}>{$LL.monitor.appAction()}</Button>
       </div>
     </div>
   </section>
@@ -180,8 +204,9 @@
   <footer class="site-footer">
     <span>© 2026 lollipopkit</span>
     <div class="footer-links">
-      <a href={`/?lang=${locale}`}>ServerBox</a>
-      <a href="https://github.com/lollipopkit/flutter_server_box/tree/main/monitor">monitor/</a>
+      <a href={homeHref(locale)}>ServerBox</a>
+      <a href={compareHref(locale)}>{$LL.footer.compare()}</a>
+      <a href="https://github.com/lollipopkit/ServerBox/tree/main/monitor">monitor/</a>
       <a href={releases}>{$LL.footer.releases()}</a>
     </div>
   </footer>

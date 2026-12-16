@@ -1,13 +1,13 @@
 ---
 title: Host Keys and Certificates
-description: How Server Box verifies a server, and how to trust a host certificate authority
+description: How ServerBox verifies a server, and how to trust a host certificate authority
 ---
 
-Server Box verifies every SSH server before it sends a password or key.
+ServerBox verifies every SSH server before it sends a password or key.
 
 ## First connection
 
-The first time you connect to a server, Server Box shows the host key type and
+The first time you connect to a server, ServerBox shows the host key type and
 its fingerprint (`SHA256:...`) and asks whether to trust it. Compare the
 fingerprint with the one the server reports:
 
@@ -15,16 +15,16 @@ fingerprint with the one the server reports:
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-After you accept, Server Box remembers the key for that server. If the server
-later presents a different key, Server Box warns you before it connects.
+After you accept, ServerBox remembers the key for that server. If the server
+later presents a different key, ServerBox warns you before it connects.
 
 ## Host certificates
 
 A server can present an OpenSSH host certificate
 (`ssh-ed25519-cert-v01@openssh.com` and similar) instead of a plain host key.
-Server Box supports Ed25519, ECDSA and RSA certificates.
+ServerBox supports Ed25519, ECDSA and RSA certificates.
 
-Without a trusted certificate authority, Server Box handles a certificate as
+Without a trusted certificate authority, ServerBox handles a certificate as
 OpenSSH does: it uses the key inside the certificate and asks about it on the
 first connection, as described above. The fingerprint is the one of that key,
 which matches the `Server host certificate: ... SHA256:...` line of `ssh -v`.
@@ -49,7 +49,7 @@ Open **Settings → SSH → General → Host certificate authorities** and selec
 A server connects without a prompt when its certificate is signed by a matching
 CA and is valid: a host certificate, within its validity period, without
 critical options, not signed with SHA-1 (`ssh-rsa`), and listing the server
-among its principals. Principals are compared with the address Server Box
+among its principals. Principals are compared with the address ServerBox
 connected to and with the address configured for the server; a certificate
 without principals is valid for any host, and a principal may contain `*` and
 `?`.

@@ -27,7 +27,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lollipopkit/flutter_server_box.git",
+    "url": "git+https://github.com/lollipopkit/ServerBox.git",
     "directory": "monitor/sdk/serverbox-desk"
   },
   "homepage": "https://serverbox.lollipopkit.com/docs/development/desk-app-reference/",

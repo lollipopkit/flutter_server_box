@@ -161,7 +161,7 @@ existing = {el.get("version") for el in releases.findall("release")}
 if version not in existing:
     rel = ET.Element("release", {"version": version, "date": rel_date, "type": "stable"})
     url = ET.SubElement(rel, "url", {"type": "details"})
-    url.text = f"https://github.com/lollipopkit/flutter_server_box/releases/tag/v{version}"
+    url.text = f"https://github.com/lollipopkit/ServerBox/releases/tag/v{version}"
     releases.append(rel)
 
 def ver_key(el: ET.Element) -> tuple[int, ...]:
