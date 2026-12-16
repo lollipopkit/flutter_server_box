@@ -751,9 +751,15 @@ jobs:
       - name: Build (unsigned)
         shell: bash
         run: |
-          flutter build ios --release --no-codesign \
+          set -o pipefail
+          log="$RUNNER_TEMP/flutter-build-ios.log"
+          if ! flutter build ios --release --no-codesign -v \
             --build-number="${BUILD_NUMBER}" \
-            --build-name="1.0.${BUILD_NUMBER}"
+            --build-name="1.0.${BUILD_NUMBER}" > "$log" 2>&1; then
+            tail -n 250 "$log"
+            exit 1
+          fi
+          tail -n 40 "$log"
       # The engine is on by default: fl_tty's hook fetches the libraries the
       # fork published for the revision its gitlink names and links them into
       # fl_tty.framework. This is what says it arrived — a build without it
