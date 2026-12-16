@@ -1292,6 +1292,9 @@ extension _Widgets on _ServerEditPageState {
                 duration: motionDuration,
                 switchInCurve: Curves.easeOutCubic,
                 switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: _nonInteractiveOutgoingLayout(
+                  Alignment.centerRight,
+                ),
                 transitionBuilder: (child, anim) => FadeTransition(
                   opacity: anim,
                   child: ScaleTransition(
@@ -2105,6 +2108,9 @@ final class _HostHintRevealState extends State<_HostHintReveal> {
                 duration: duration,
                 switchInCurve: Curves.easeOutCubic,
                 switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: _nonInteractiveOutgoingLayout(
+                  Alignment.topCenter,
+                ),
                 child: KeyedSubtree(
                   key: ValueKey(active.key),
                   child: widget.builder(context, active),
@@ -2115,6 +2121,21 @@ final class _HostHintRevealState extends State<_HostHintReveal> {
       ],
     );
   }
+}
+
+/// `AnimatedSwitcher` layout builder that keeps outgoing children non-tappable
+/// and unfocusable while they animate out, leaving [currentChild] interactive.
+AnimatedSwitcherLayoutBuilder _nonInteractiveOutgoingLayout(
+  AlignmentGeometry alignment,
+) {
+  return (Widget? currentChild, List<Widget> previousChildren) => Stack(
+    alignment: alignment,
+    children: [
+      for (final prev in previousChildren)
+        IgnorePointer(child: ExcludeFocus(child: prev)),
+      ?currentChild,
+    ],
+  );
 }
 
 final class _FieldPair extends StatelessWidget {

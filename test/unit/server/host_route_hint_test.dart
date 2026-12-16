@@ -92,6 +92,15 @@ void main() {
           'ssh -o ProxyCommand="cloudflared access ssh --hostname jump.example.com" root@jump',
           'jump.example.com',
         ),
+        (
+          'cloudflared access tcp --url 127.0.0.1:9210 --hostname tcp.example.com',
+          'tcp.example.com',
+        ),
+        (
+          'cloudflared access tcp --url https://local.example.com --hostname remote.example.com',
+          'remote.example.com',
+        ),
+        ('cloudflared access tcp --url 127.0.0.1:9210', null),
         ('cloudflared access ssh --hostname %h', null),
         ('ProxyCommand cloudflared access ssh --hostname %n', null),
         ('cloudflared access ssh --hostname <your-host.example.com>', null),

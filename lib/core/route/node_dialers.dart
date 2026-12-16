@@ -732,6 +732,7 @@ final class TailscaleNodeDialer implements NodeDialer {
       );
     }
 
+    final host = SshProxy.stripBrackets(next.host);
     if (SshDialHooks.current case final hooks?) {
       final server = next.hookServer ?? context.spi;
       try {
@@ -739,7 +740,7 @@ final class TailscaleNodeDialer implements NodeDialer {
           SshDialAttempt(
             via: SshDialVia.tailscale,
             server: server,
-            host: next.host,
+            host: host,
             port: next.port,
             through: account.id,
           ),
@@ -771,7 +772,7 @@ final class TailscaleNodeDialer implements NodeDialer {
     try {
       final sockFuture = TailscaleManager.shared.connectSsh(
         account,
-        next.host,
+        host,
         next.port,
         timeout: dialTimeout,
         stateRoot: context.tailscaleStateRoot,

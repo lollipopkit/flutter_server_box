@@ -545,14 +545,6 @@ extension _Actions on _ServerEditPageState {
     if (toAdvanced) {
       if (!_validateSimpleBeforeAdvanced()) return;
       _cancelSimpleCloudflareProbe();
-      final tcAddr = !_local.value
-          ? _verifiedTailcatAddress(_ipController.text)
-          : null;
-      if (tcAddr != null) {
-        _routeDraft.value = _materializeTailcatDraft(tcAddr);
-        _advancedMode.value = true;
-        return;
-      }
       final draft = _materializeSimpleDraftLenient();
       _routeDraft.value = draft;
       _advancedMode.value = true;
@@ -631,10 +623,9 @@ extension _Actions on _ServerEditPageState {
 
   Future<void> _probeSimpleCloudflareHost(String rawHost) async {
     if (_cfProbing.value) return;
-    final host =
-        parseCloudflaredCommand(rawHost)?.host ??
-        normalizeCloudflareProbeHost(rawHost);
-    if (host == null || host.isEmpty) return;
+    final cmdHost = parseCloudflaredCommand(rawHost)?.host;
+    final host = cmdHost ?? normalizeCloudflareProbeHost(rawHost);
+    if (host == null || !isPublicCloudflareProbeHost(host)) return;
 
     final seq = ++_cfProbeSeq;
     _cfProbingHost = host;
@@ -695,26 +686,6 @@ extension _Actions on _ServerEditPageState {
     if (uri != null) {
       _monitor.addrCtrl.text = uri.toString();
     }
-  }
-
-  RouteDraftState _materializeTailcatDraft(String tcAddr) {
-    final base = _materializeSimpleDraftLenient();
-    final ownedNodes = Map<String, Node>.from(base.ownedNodes);
-    final tcId = RouteDraftState.newId();
-    ownedNodes[tcId] = TailcatNode(
-      id: tcId,
-      ownerServerId: _serverId,
-      address: tcAddr,
-    );
-    if (_simpleSshNodeId case final nid? when ownedNodes[nid] is SshNode) {
-      ownedNodes[nid] = (ownedNodes[nid]! as SshNode).copyWith(
-        host: TailcatNode.displayHost,
-        via: () => tcId,
-      );
-    }
-    // Keep the secret capability token out of the plain host controller.
-    _ipController.text = TailcatNode.displayHost;
-    return base.copyWith(ownedNodes: ownedNodes);
   }
 
   Future<void> _applySimpleHostHint(
@@ -834,7 +805,7 @@ extension _Actions on _ServerEditPageState {
         final tcAddr = hint.tailcatAddress;
         if (tcAddr == null || tcAddr.isEmpty) return;
         _cancelSimpleCloudflareProbe();
-        _routeDraft.value = _materializeTailcatDraft(tcAddr);
+        _routeDraft.value = _materializeSimpleDraftLenient();
         _advancedMode.value = true;
     }
   }
@@ -881,12 +852,28 @@ extension _Actions on _ServerEditPageState {
           final cid = _simpleSshCredId ??= RouteDraftState.newId();
           final nid = _simpleSshNodeId ??= RouteDraftState.newId();
           ownedCreds[cid] = _buildSimpleSshCredential(cid);
+          final tcAddr = _verifiedTailcatAddress(host);
+          String? viaId;
+          var effectiveHost = host;
+          if (tcAddr != null) {
+            final tcId = RouteDraftState.newId();
+            ownedNodes[tcId] = TailcatNode(
+              id: tcId,
+              ownerServerId: _serverId,
+              address: tcAddr,
+            );
+            viaId = tcId;
+            effectiveHost = TailcatNode.displayHost;
+            // Keep the secret capability token out of the plain host controller.
+            _ipController.text = TailcatNode.displayHost;
+          }
           ownedNodes[nid] = SshNode(
             id: nid,
             ownerServerId: _serverId,
-            host: host,
+            host: effectiveHost,
             port: port.clamp(1, 65535),
             credentialId: cid,
+            via: viaId,
             alias: _simpleSshAlias,
           );
           routes.add(
@@ -1303,6 +1290,7 @@ extension _Actions on _ServerEditPageState {
     }
 
     SshNode? builtSshNode;
+    TailcatNode? builtParkedTailcatNode;
     rc.SshCredential? builtSshCred;
     final hasParkedSsh = !useSsh && _ipController.text.trim().isNotEmpty;
     if (useSsh || hasParkedSsh) {
@@ -1320,7 +1308,8 @@ extension _Actions on _ServerEditPageState {
         Toast.show('${libL10n.empty} ${libL10n.host}');
         return null;
       }
-      if (useSsh && _verifiedTailcatAddress(host) != null) {
+      final verifiedTailcat = _verifiedTailcatAddress(host);
+      if (useSsh && verifiedTailcat != null) {
         Toast.show(l10n.hostHintTailcatTip);
         return null;
       }
@@ -1355,11 +1344,10 @@ extension _Actions on _ServerEditPageState {
       }
 
       if (host.isNotEmpty &&
-          _verifiedTailcatAddress(host) == null &&
-          _hostReg.hasMatch(host) &&
           port != null &&
           port >= 1 &&
-          port <= 65535) {
+          port <= 65535 &&
+          (verifiedTailcat != null || _hostReg.hasMatch(host))) {
         final cid = _simpleSshCredId ??= RouteDraftState.newId();
         final nid = _simpleSshNodeId ??= RouteDraftState.newId();
         final user = _usernameController.text.trim().selfNotEmptyOrNull ?? 'root';
@@ -1375,12 +1363,23 @@ extension _Actions on _ServerEditPageState {
               ? (_useAgent.value ? _forwardAgent.value : false)
               : _forwardAgent.value,
         );
+        String? parkedViaId;
+        if (verifiedTailcat != null) {
+          final tcId = RouteDraftState.newId();
+          builtParkedTailcatNode = TailcatNode(
+            id: tcId,
+            ownerServerId: _serverId,
+            address: verifiedTailcat,
+          );
+          parkedViaId = tcId;
+        }
         builtSshNode = SshNode(
           id: nid,
           ownerServerId: _serverId,
-          host: host,
+          host: verifiedTailcat != null ? TailcatNode.displayHost : host,
           port: port,
           credentialId: cid,
+          via: parkedViaId,
           alias: _simpleSshAlias,
         );
       }
@@ -1425,6 +1424,9 @@ extension _Actions on _ServerEditPageState {
       switch (method) {
         case _Method.ssh:
           if (builtSshNode != null && builtSshCred != null) {
+            if (builtParkedTailcatNode != null) {
+              ownedNodes[builtParkedTailcatNode.id] = builtParkedTailcatNode;
+            }
             ownedCreds[builtSshCred.id] = builtSshCred;
             ownedNodes[builtSshNode.id] = builtSshNode;
             routes.add(ServerRoute(nodeId: builtSshNode.id, enabled: useSsh));

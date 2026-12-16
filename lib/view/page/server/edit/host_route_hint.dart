@@ -152,7 +152,8 @@ const _localDomainSuffixes = [
   if (cfIdx < 0 || cfIdx + 1 >= tokens.length) return null;
 
   var sawAccessOrTargetFlag = false;
-  String? extracted;
+  String? hostnameHost;
+  String? urlHost;
   for (var i = cfIdx + 1; i < tokens.length; i++) {
     final token = tokens[i];
     final lower = token.toLowerCase();
@@ -161,19 +162,25 @@ const _localDomainSuffixes = [
       continue;
     }
     String? rawValue;
-    if (lower == '--hostname' ||
-        lower == '-hostname' ||
-        lower == '--url' ||
-        lower == '-url') {
+    var isHostnameFlag = false;
+    if (lower == '--hostname' || lower == '-hostname') {
+      sawAccessOrTargetFlag = true;
+      isHostnameFlag = true;
+      if (i + 1 < tokens.length) {
+        rawValue = tokens[++i];
+      }
+    } else if (lower == '--url' || lower == '-url') {
       sawAccessOrTargetFlag = true;
       if (i + 1 < tokens.length) {
         rawValue = tokens[++i];
       }
     } else if (lower.startsWith('--hostname=')) {
       sawAccessOrTargetFlag = true;
+      isHostnameFlag = true;
       rawValue = token.substring('--hostname='.length);
     } else if (lower.startsWith('-hostname=')) {
       sawAccessOrTargetFlag = true;
+      isHostnameFlag = true;
       rawValue = token.substring('-hostname='.length);
     } else if (lower.startsWith('--url=')) {
       sawAccessOrTargetFlag = true;
@@ -184,12 +191,15 @@ const _localDomainSuffixes = [
     }
     if (rawValue == null) continue;
     final clean = _extractConcreteHost(rawValue);
-    if (clean != null && extracted == null) {
-      extracted = clean;
+    if (clean == null) continue;
+    if (isHostnameFlag) {
+      hostnameHost ??= clean;
+    } else {
+      urlHost ??= clean;
     }
   }
   if (!sawAccessOrTargetFlag) return null;
-  return (host: extracted);
+  return (host: hostnameHost ?? urlHost);
 }
 
 /// Whether [raw] matches a known Cloudflare Tunnel / Access hostname suffix
@@ -425,7 +435,7 @@ String? _extractConcreteHost(String raw) {
   final norm = CloudflareNode.normalizeHostname(trimmed);
   if (norm.isEmpty ||
       _whitespaceRe.hasMatch(norm) ||
-      !_dnsHostnameRe.hasMatch(norm)) {
+      !_isPublicDomainHost(norm)) {
     return null;
   }
   return norm;

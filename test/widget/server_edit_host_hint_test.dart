@@ -506,6 +506,56 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'outgoing Probe button and outgoing hint callout ignore pointer input mid-transition',
+      (tester) async {
+        var discoverCalls = 0;
+        ServerEditPage.cloudflareDiscoverOverride = (_) async {
+          discoverCalls++;
+          return null;
+        };
+        await pumpEditor(tester);
+
+        // 1. Show Probe suffix for `example.com`, then switch to ineligible `printer`.
+        await enterTextVisible(tester, libL10n.host, 'example.com');
+        await tester.pumpAndSettle();
+        expect(find.text(app_locale.l10n.hostHintProbeCloudflare), findsOneWidget);
+
+        await enterTextVisible(tester, libL10n.host, 'printer');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        // Outgoing Probe button is still fading out, so tapping it must not fire discover.
+        final fadingProbe = find.text(app_locale.l10n.hostHintProbeCloudflare);
+        if (fadingProbe.evaluate().isNotEmpty) {
+          await tester.tap(fadingProbe, warnIfMissed: false);
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+        expect(discoverCalls, 0);
+
+        // 2. Replace a Cloudflare callout with a Tailscale callout: outgoing
+        // Cloudflare callout must be wrapped in IgnorePointer + ExcludeFocus.
+        await enterTextVisible(
+          tester,
+          libL10n.host,
+          'cloudflared access ssh --hostname old.example.com',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(app_locale.l10n.cloudflareSignInTitle), findsOneWidget);
+
+        await enterTextVisible(tester, libL10n.host, '100.64.9.9');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        final outgoingCf = find.text(app_locale.l10n.cloudflareSignInTitle);
+        expect(outgoingCf, findsOneWidget);
+        final ignoreAncestors = tester.widgetList<IgnorePointer>(
+          find.ancestor(of: outgoingCf, matching: find.byType(IgnorePointer)),
+        );
+        expect(ignoreAncestors.any((w) => w.ignoring), isTrue);
+        await tester.pumpAndSettle();
+      },
+    );
   });
 
   group('Simple-mode Tailcat hint and dismiss behavior', () {
@@ -631,6 +681,95 @@ void main() {
 
         final saved = Stores.server.fetch().where((s) => s.name == 'ManualAdvTc').single;
         final ssh = Stores.node.fetchOneRaw(saved.routes.single.nodeId)! as SshNode;
+        expect(ssh.host, TailcatNode.displayHost);
+        final via = Stores.node.fetchOneRaw(ssh.via!)! as TailcatNode;
+        expect(via.address, sampleTailcatAddr);
+      },
+    );
+
+    testWidgets(
+      'applying Monitor Tailscale hint while SSH holds a Tailcat token converts SSH to TailcatNode without leaking',
+      (tester) async {
+        Stores.tailscaleAccount.put(
+          const TailscaleAccount(id: 'ts-mon2', name: 'MonNet2'),
+        );
+        await pumpEditor(tester);
+
+        await enterTextVisible(tester, libL10n.host, sampleTailcatAddr);
+        final monRow = find.ancestor(
+          of: find.text(app_locale.l10n.monitorAgent),
+          matching: find.byType(Row),
+        );
+        await tapVisible(
+          tester,
+          find.descendant(of: monRow.last, matching: find.byType(SwitchX)),
+        );
+        await tester.pumpAndSettle();
+        await enterTextVisible(tester, 'URL', 'https://100.64.8.8:3770');
+        await tester.pumpAndSettle();
+
+        final useTsBtn = app_locale.l10n.hostHintUseHop(
+          app_locale.l10n.tailscaleAccounts,
+        );
+        await tapVisible(tester, find.text(useTsBtn));
+        await tester.pumpAndSettle();
+
+        await saveServer(tester, 'DualTcAndTsMon');
+        final saved = Stores.server
+            .fetch()
+            .where((s) => s.name == 'DualTcAndTsMon')
+            .single;
+        expect(saved.routes, hasLength(2));
+        final nodes = [
+          for (final r in saved.routes) Stores.node.fetchOneRaw(r.nodeId)!,
+        ];
+        final ssh = nodes.whereType<SshNode>().single;
+        final mon = nodes.whereType<MonitorNode>().single;
+        expect(ssh.host, TailcatNode.displayHost);
+        expect(Stores.node.fetchOneRaw(ssh.via!), isA<TailcatNode>());
+        expect((Stores.node.fetchOneRaw(ssh.via!)! as TailcatNode).address, sampleTailcatAddr);
+        expect((Stores.node.fetchOneRaw(mon.via!)! as TailscaleNode).accountId, 'ts-mon2');
+      },
+    );
+
+    testWidgets(
+      'parked disabled SSH with Tailcat token is preserved as a disabled TailcatNode route on save',
+      (tester) async {
+        await pumpEditor(tester);
+
+        await enterTextVisible(tester, libL10n.host, sampleTailcatAddr);
+        // Turn SSH off and Monitor on so SSH is parked disabled.
+        final sshRow = find.ancestor(
+          of: find.text('SSH').first,
+          matching: find.byType(Row),
+        );
+        await tapVisible(
+          tester,
+          find.descendant(of: sshRow.last, matching: find.byType(SwitchX)),
+        );
+        final monRow = find.ancestor(
+          of: find.text(app_locale.l10n.monitorAgent),
+          matching: find.byType(Row),
+        );
+        await tapVisible(
+          tester,
+          find.descendant(of: monRow.last, matching: find.byType(SwitchX)),
+        );
+        await tester.pumpAndSettle();
+        await enterTextVisible(tester, 'URL', 'https://agent.example.com:3770');
+        await tester.pumpAndSettle();
+
+        await saveServer(tester, 'ParkedTcServer');
+        final saved = Stores.server
+            .fetch()
+            .where((s) => s.name == 'ParkedTcServer')
+            .single;
+        expect(saved.routes, hasLength(2));
+        final sshRoute = saved.routes.firstWhere(
+          (r) => Stores.node.fetchOneRaw(r.nodeId) is SshNode,
+        );
+        expect(sshRoute.enabled, isFalse);
+        final ssh = Stores.node.fetchOneRaw(sshRoute.nodeId)! as SshNode;
         expect(ssh.host, TailcatNode.displayHost);
         final via = Stores.node.fetchOneRaw(ssh.via!)! as TailcatNode;
         expect(via.address, sampleTailcatAddr);
