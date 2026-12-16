@@ -51,7 +51,7 @@ Extreme values can make parts of the interface unusable.
 ## Find other settings
 
 The setting keys and their defaults are declared in
-[`setting.dart`](https://github.com/lollipopkit/flutter_server_box/blob/main/lib/data/store/setting.dart).
+[`setting.dart`](https://github.com/lollipopkit/ServerBox/blob/main/lib/data/store/setting.dart).
 
 Search for declarations in this form:
 
@@ -79,7 +79,7 @@ If an edit prevents the App from starting, try these recovery options in
 order:
 
 1. Restore the backup created before the change if possible.
-2. Android: clear Server Box app data in system settings.
+2. Android: clear ServerBox app data in system settings.
 3. iOS: delete and reinstall the App.
 4. Open the App and restore the backup.
 

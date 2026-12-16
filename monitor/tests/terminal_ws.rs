@@ -18,7 +18,6 @@ use ntex::web::test::{self as web_test, TestServer};
 use ntex::web::{self, App};
 use ntex::ws::error::WsClientError;
 use ntex::ws::{self, WsClient, WsClientConfig, WsConnection};
-use rustls::crypto::ring;
 use server_box_monitor::api::authz::end_account;
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::api::ws::session::Replay;
@@ -26,11 +25,12 @@ use server_box_monitor::api::ws::terminal::terminal_ws;
 use server_box_monitor::api::ws::ticket::Purpose;
 use server_box_monitor::core::config::Config;
 use server_box_monitor::core::remote_access::RemoteAccessConfig;
+use server_box_monitor::utils::http::install_crypto;
 
 fn ensure_crypto_provider() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = ring::default_provider().install_default();
+        install_crypto();
     });
 }
 
@@ -1031,4 +1031,133 @@ async fn a_session_nobody_comes_back_for_is_reaped() {
         "a session detached past its grace period must be collected"
     );
     assert_eq!(sessions.len(), 0);
+}
+
+#[ntex::test]
+async fn ready_frame_reports_local_user_when_known() {
+    let state = app_state().await;
+    let ticket = state.tickets.issue(Purpose::Terminal).unwrap();
+    let srv = test_server(state).await;
+    let (io, codec) = open_terminal(&srv, &ticket).await;
+
+    io.send(
+        ws::Message::Text(ByteString::from(
+            serde_json::json!({
+                "type": "open",
+                "user": "",
+                "auth": {"kind": "local"}
+            })
+            .to_string(),
+        )),
+        &codec,
+    )
+    .await
+    .unwrap();
+
+    let ready = next_control(&io, &codec).await;
+    assert_eq!(ready["type"], "ready");
+    let expected = server_box_monitor::pty::current_account_name()
+        .or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
+        .or_else(|| std::env::var("USERNAME").ok().filter(|u| !u.is_empty()))
+        .filter(|u| u != "unknown");
+    assert_eq!(ready.get("user").and_then(|v| v.as_str()), expected.as_deref());
+
+    io.send(
+        ws::Message::Text(ByteString::from(r#"{"type":"close"}"#)),
+        &codec,
+    )
+    .await
+    .unwrap();
+}
+
+#[ntex::test]
+async fn tmux_window_selection_requires_control_mode() {
+    let state = app_state().await;
+    let ticket = state.tickets.issue(Purpose::Terminal).unwrap();
+    let srv = test_server(state).await;
+    let (io, codec) = open_terminal(&srv, &ticket).await;
+
+    io.send(
+        ws::Message::Text(ByteString::from(
+            serde_json::json!({
+                "type": "open",
+                "user": "",
+                "auth": {"kind": "local"},
+                "target": {
+                    "kind": "tmux",
+                    "session": "$0",
+                    "window": 1
+                }
+            })
+            .to_string(),
+        )),
+        &codec,
+    )
+    .await
+    .unwrap();
+
+    let err = next_control(&io, &codec).await;
+    assert_eq!(err["type"], "error");
+    assert_eq!(err["code"], "bad_request");
+}
+
+#[ntex::test]
+async fn tmux_control_targets_validate_inputs_end_to_end() {
+    let state = app_state().await;
+    let tickets = state.tickets.clone();
+    let srv = test_server(state).await;
+
+    // `control: true` with `window` passes the control-mode gate and reaches
+    // session id validation (`invalid_input` / `invalid_session_id`).
+    let t1 = tickets.issue(Purpose::Terminal).unwrap();
+    let (io1, codec1) = open_terminal(&srv, &t1).await;
+    io1.send(
+        ws::Message::Text(ByteString::from(
+            serde_json::json!({
+                "type": "open",
+                "user": "",
+                "auth": {"kind": "local"},
+                "target": {
+                    "kind": "tmux",
+                    "session": "not-an-id",
+                    "window": 0,
+                    "control": true
+                }
+            })
+            .to_string(),
+        )),
+        &codec1,
+    )
+    .await
+    .unwrap();
+    let err1 = next_control(&io1, &codec1).await;
+    assert_eq!(err1["type"], "error");
+    assert_eq!(err1["code"], "invalid_input");
+    assert_eq!(err1["issue"], "invalid_session_id");
+
+    // `tmux_new` with `control: true` validates the session name.
+    let t2 = tickets.issue(Purpose::Terminal).unwrap();
+    let (io2, codec2) = open_terminal(&srv, &t2).await;
+    io2.send(
+        ws::Message::Text(ByteString::from(
+            serde_json::json!({
+                "type": "open",
+                "user": "",
+                "auth": {"kind": "local"},
+                "target": {
+                    "kind": "tmux_new",
+                    "name": "bad:name",
+                    "control": true
+                }
+            })
+            .to_string(),
+        )),
+        &codec2,
+    )
+    .await
+    .unwrap();
+    let err2 = next_control(&io2, &codec2).await;
+    assert_eq!(err2["type"], "error");
+    assert_eq!(err2["code"], "invalid_input");
+    assert_eq!(err2["issue"], "name_separator");
 }

@@ -11,6 +11,7 @@ import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/sync/backup_restore.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/failure.dart';
+import 'package:server_box/core/sync/remotes.dart';
 import 'package:server_box/core/sync/sync.dart';
 import 'package:server_box/data/model/app/bak/backup.dart';
 import 'package:server_box/data/model/app/bak/backup2.dart';
@@ -701,6 +702,45 @@ void main() {
 
     expect(rs.downloads, 0);
     expect(rs.uploads, 0);
+  });
+
+  test('a sync asked for while paused opens no key', () async {
+    // A reset wipes the remote's key under `runPaused`; an edit's sync
+    // making it again meanwhile raced the wipe.
+    var keyAsked = 0;
+    BakSyncer.keyForTest = (_) {
+      keyAsked++;
+      return keyOf(keyFile);
+    };
+    final rs = _FileRemote(remote);
+    await bakSync.runPaused(() => bakSync.sync(throttleMilli: 0, rs: rs));
+
+    expect(keyAsked, 0);
+    expect(rs.downloads, 0);
+    expect(rs.uploads, 0);
+  });
+
+  test("a sync with another remote than the configured one opens that remote's key", () async {
+    // Switching destinations syncs with the new one before it is configured.
+    Stores.setting.timeout.put(17);
+    await write('remote.json');
+    await becomeAnotherDevice();
+    SyncRemotes.setWebdav(url: 'https://dav.example.com/', user: 'u', pwd: 'p');
+    await PrefProps.webdavSync.set(true);
+    addTearDown(() => PrefProps.webdavSync.set(false));
+    expect(bakSync.remoteStorage, isNotNull);
+    final rs = _FileRemote(remote);
+    final asked = <RemoteStorage<Object?>>[];
+    BakSyncer.keyForTest = (r) {
+      asked.add(r);
+      return keyOf(keyFile);
+    };
+
+    await bakSync.sync(throttleMilli: 0, rs: rs);
+
+    expect(Stores.setting.timeout.fetch(), 17);
+    expect(asked, isNotEmpty);
+    expect(asked, everyElement(same(rs)));
   });
 
   test('a remote from a newer build is recorded and not uploaded over', () async {

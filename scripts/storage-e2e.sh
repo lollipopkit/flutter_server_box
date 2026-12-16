@@ -38,7 +38,7 @@ if [ -n "${SBM_E2E_BUILD_IMAGE:-}" ]; then
   # target directory the tree's own (removed with `docker run … rm -rf`).
   cargo="docker run --rm -e http_proxy -e https_proxy -e HTTP_PROXY -e HTTPS_PROXY -e no_proxy -e NO_PROXY \
     -v sbm-e2e-cargo:/usr/local/cargo/registry -v \"\$PWD:/src\" -w /src $SBM_E2E_BUILD_IMAGE \
-    sh -c 'apk add -q musl-dev >/dev/null 2>&1; $cargo'"
+    sh -c 'apk add -q musl-dev linux-headers >/dev/null 2>&1; $cargo'"
 fi
 remote "[ ! -f \"\$HOME/.cargo/env\" ] || . \"\$HOME/.cargo/env\"; cd ~/$src && $cargo 2>&1 | sed -n 's/.*Executable .*(\(.*\))/\1/p'" > "$work/tests"
 storage_test="$src/$(grep storage_e2e "$work/tests")"

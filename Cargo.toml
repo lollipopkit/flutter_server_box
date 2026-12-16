@@ -5,13 +5,14 @@
 # - crates/sbm_redfish: Redfish (BMC) client shared by monitor and the app
 # - crates/sbm_virt:   virtualization (libvirt command layer) shared by monitor and the app
 # - crates/sbm_fs:     filesystem steps std lacks (no-replace rename), shared by monitor and the app
-# - crates/sbm_ffi:    flutter_rust_bridge binding layer + cargokit Flutter plugin shell (one directory)
+# - crates/sbm_ffi:    flutter_rust_bridge binding layer, built by the app's build hook
 # - monitor:           server-side monitoring (service + web frontend)
 # - packages/cmd_rules: command permission rules (submodule), for sbm_mcp and fl_pi_llm
 # - packages/mosh.rs:   clean-room Mosh client library (submodule), for sbm_ffi
+# - crates/sbm_cloudflare: native Cloudflare Access / Tunnel client (Access discovery, browser login, WebSocket tunnel), for sbm_ffi
 [workspace]
 resolver = "2"
-members = ["crates/sbm_parser", "crates/sbm_fs", "crates/sbm_native", "crates/sbm_redfish", "crates/sbm_virt", "crates/sbm_mcp", "crates/sbm_plugin_sdk", "crates/sbm_app_runtime", "crates/sbm_ffi", "monitor", "packages/cmd_rules", "packages/mosh.rs"]
+members = ["crates/sbm_parser", "crates/sbm_fs", "crates/sbm_native", "crates/sbm_redfish", "crates/sbm_virt", "crates/sbm_mcp", "crates/sbm_cloudflare", "crates/sbm_plugin_sdk", "crates/sbm_app_runtime", "crates/sbm_ffi", "monitor", "packages/cmd_rules", "packages/mosh.rs"]
 exclude = ["third_party/ironrdp", "packages/fl_pi_llm/fl_pi_llm/rust", ".pub-cache"]
 
 [profile.release]

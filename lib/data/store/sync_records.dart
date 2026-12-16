@@ -218,7 +218,7 @@ final class EntityRecords implements SyncTableRecords {
       });
     }
 
-    // Pass 2: link edges (`node.via`, `ProxyNode.credentialId`, `server_route`,
+    // Pass 2: link edges (`node.via`, optional `node.credentialId`, `server_route`,
     // `credential_key`, etc.) now that every row in the batch exists.
     // Link nodes before servers so server_route sees newly linked nodes.
     linked.sort(
@@ -1064,7 +1064,7 @@ final class EntityRecords implements SyncTableRecords {
   }
 
   /// Resolves pending synced/restored credentials, nodes, `node.via`,
-  /// `ProxyNode.credentialId`, and `server_route` entries in a fixed-point
+  /// optional node credentials, and `server_route` entries in a fixed-point
   /// loop until no further progress can be made.
   ///
   /// Returns the set of entity table names modified.
@@ -1242,15 +1242,22 @@ final class EntityRecords implements SyncTableRecords {
         }
       }
 
-      // 4. Resolve pending `ProxyNode.credentialId`.
+      // 4. Resolve pending optional `credentialId`s (proxy, cloudflare).
       for (final entry in PendingRefs.allNodeCreds(db).entries) {
         final nodeId = entry.key;
         final rawTarget = entry.value;
-        final nodeExists = db.select(
-          "SELECT 1 FROM node WHERE id = ? AND kind = 'proxy' AND held = 0;",
-          [nodeId],
-        ).isNotEmpty;
-        if (!nodeExists) {
+        final nodeKind = NodeKind.tryFromName(
+          db
+              .select(
+                'SELECT kind FROM node WHERE id = ? AND held = 0;',
+                [nodeId],
+              )
+              .firstOrNull?['kind'],
+        );
+        final credKind = nodeKind != null && nodeKind.credentialOptional
+            ? nodeKind.credentialKind!.name
+            : null;
+        if (credKind == null) {
           PendingRefs.clearNodeCred(db, nodeId);
           continue;
         }
@@ -1259,12 +1266,13 @@ final class EntityRecords implements SyncTableRecords {
           'credential',
           rawTarget,
           extraCredAliases,
-          extraWhere: " AND kind = 'proxy'",
+          extraWhere: ' AND kind = ?',
+          extraArgs: [credKind],
         );
         if (resolved != null) {
           db.execute(
-            "UPDATE node SET credential_id = ?, credential_kind = 'proxy' WHERE id = ?;",
-            [resolved, nodeId],
+            'UPDATE node SET credential_id = ?, credential_kind = ? WHERE id = ?;',
+            [resolved, credKind, nodeId],
           );
           PendingRefs.clearNodeCred(db, nodeId);
           touched.add(Stores.node.table);
@@ -1320,6 +1328,7 @@ final class EntityRecords implements SyncTableRecords {
     String rawId,
     Map<String, String> extraAliases, {
     String extraWhere = '',
+    List<Object?> extraArgs = const [],
   }) {
     final extra = extraAliases[rawId];
     final syncAlias = _aliasOf(table, rawId);
@@ -1335,7 +1344,7 @@ final class EntityRecords implements SyncTableRecords {
       if (db.select(
         'SELECT 1 FROM $table t$ownerJoin '
         'WHERE t.id = ?$heldFilter$ownerFilter$extraWhere;',
-        [candidate],
+        [candidate, ...extraArgs],
       ).isNotEmpty) {
         return candidate;
       }

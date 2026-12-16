@@ -10,6 +10,7 @@ import 'api/agent_pipe.dart';
 import 'api/app_mcp.dart';
 import 'api/backup.dart';
 import 'api/bmc.dart';
+import 'api/cloudflare.dart';
 import 'api/container.dart';
 import 'api/control_master.dart';
 import 'api/create.dart';
@@ -59,6 +60,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_BmcClientPtr => wire
       .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_CloudflareLoginSessionPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_CloudflareTunnelSessionPtr => wire
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession;
 
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_LibvirtRatesPtr => wire
@@ -124,6 +133,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BmcClient
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient(
+    dynamic raw,
+  );
+
+  @protected
+  CloudflareLoginSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    dynamic raw,
+  );
+
+  @protected
+  CloudflareTunnelSession
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
     dynamic raw,
   );
 
@@ -236,6 +257,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CloudflareLoginSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    dynamic raw,
+  );
+
+  @protected
+  CloudflareTunnelSession
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+    dynamic raw,
+  );
+
+  @protected
   MoshBridgeSession
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
     dynamic raw,
@@ -343,6 +376,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BmcClient
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient(
+    dynamic raw,
+  );
+
+  @protected
+  CloudflareLoginSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    dynamic raw,
+  );
+
+  @protected
+  CloudflareTunnelSession
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
     dynamic raw,
   );
 
@@ -506,6 +551,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BootRequest dco_decode_boot_request(dynamic raw);
 
   @protected
+  CloudflareLoginSession
+  dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    dynamic raw,
+  );
+
+  @protected
   PluginProbeBatch
   dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     dynamic raw,
@@ -558,6 +609,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CloudInitEdit dco_decode_box_autoadd_cloud_init_edit(dynamic raw);
+
+  @protected
+  CloudflareAccessApp dco_decode_box_autoadd_cloudflare_access_app(dynamic raw);
+
+  @protected
+  CloudflareAuth dco_decode_box_autoadd_cloudflare_auth(dynamic raw);
 
   @protected
   Conn dco_decode_box_autoadd_conn(dynamic raw);
@@ -860,6 +917,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CloudInitState dco_decode_cloud_init_state(dynamic raw);
+
+  @protected
+  CloudflareAccessApp dco_decode_cloudflare_access_app(dynamic raw);
+
+  @protected
+  CloudflareAuth dco_decode_cloudflare_auth(dynamic raw);
+
+  @protected
+  CloudflareBridgeError dco_decode_cloudflare_bridge_error(dynamic raw);
+
+  @protected
+  CloudflareTokens dco_decode_cloudflare_tokens(dynamic raw);
 
   @protected
   CommandSpec dco_decode_command_spec(dynamic raw);
@@ -1368,6 +1437,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  CloudflareLoginSession?
+  dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    dynamic raw,
+  );
+
+  @protected
   PluginProbeBatch?
   dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     dynamic raw,
@@ -1396,6 +1471,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CloudInit? dco_decode_opt_box_autoadd_cloud_init(dynamic raw);
+
+  @protected
+  CloudflareAccessApp? dco_decode_opt_box_autoadd_cloudflare_access_app(
+    dynamic raw,
+  );
 
   @protected
   Conn? dco_decode_opt_box_autoadd_conn(dynamic raw);
@@ -2057,6 +2137,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CloudflareLoginSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CloudflareTunnelSession
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   LibvirtRates
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibvirtRates(
     SseDeserializer deserializer,
@@ -2165,6 +2257,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  CloudflareLoginSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CloudflareTunnelSession
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   MoshBridgeSession
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMoshBridgeSession(
     SseDeserializer deserializer,
@@ -2250,6 +2354,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BmcClient
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CloudflareLoginSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CloudflareTunnelSession
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
     SseDeserializer deserializer,
   );
 
@@ -2413,6 +2529,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BootRequest sse_decode_boot_request(SseDeserializer deserializer);
 
   @protected
+  CloudflareLoginSession
+  sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PluginProbeBatch
   sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     SseDeserializer deserializer,
@@ -2477,6 +2599,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CloudInitEdit sse_decode_box_autoadd_cloud_init_edit(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CloudflareAccessApp sse_decode_box_autoadd_cloudflare_access_app(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CloudflareAuth sse_decode_box_autoadd_cloudflare_auth(
     SseDeserializer deserializer,
   );
 
@@ -2871,6 +3003,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CloudInitState sse_decode_cloud_init_state(SseDeserializer deserializer);
+
+  @protected
+  CloudflareAccessApp sse_decode_cloudflare_access_app(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CloudflareAuth sse_decode_cloudflare_auth(SseDeserializer deserializer);
+
+  @protected
+  CloudflareBridgeError sse_decode_cloudflare_bridge_error(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CloudflareTokens sse_decode_cloudflare_tokens(SseDeserializer deserializer);
 
   @protected
   CommandSpec sse_decode_command_spec(SseDeserializer deserializer);
@@ -3471,6 +3619,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  CloudflareLoginSession?
+  sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PluginProbeBatch?
   sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     SseDeserializer deserializer,
@@ -3509,6 +3663,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   CloudInit? sse_decode_opt_box_autoadd_cloud_init(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  CloudflareAccessApp? sse_decode_opt_box_autoadd_cloudflare_access_app(
     SseDeserializer deserializer,
   );
 
@@ -4296,6 +4455,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    CloudflareLoginSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+    CloudflareTunnelSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibvirtRates(
     LibvirtRates self,
     SseSerializer serializer,
@@ -4417,6 +4590,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient(
     BmcClient self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    CloudflareLoginSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+    CloudflareTunnelSession self,
     SseSerializer serializer,
   );
 
@@ -4546,6 +4733,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient(
     BmcClient self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    CloudflareLoginSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+    CloudflareTunnelSession self,
     SseSerializer serializer,
   );
 
@@ -4729,6 +4930,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    CloudflareLoginSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     PluginProbeBatch self,
     SseSerializer serializer,
@@ -4821,6 +5029,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_cloud_init_edit(
     CloudInitEdit self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_cloudflare_access_app(
+    CloudflareAccessApp self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_cloudflare_auth(
+    CloudflareAuth self,
     SseSerializer serializer,
   );
 
@@ -5328,6 +5548,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_cloud_init_state(
     CloudInitState self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cloudflare_access_app(
+    CloudflareAccessApp self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cloudflare_auth(
+    CloudflareAuth self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cloudflare_bridge_error(
+    CloudflareBridgeError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_cloudflare_tokens(
+    CloudflareTokens self,
     SseSerializer serializer,
   );
 
@@ -6089,6 +6333,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    CloudflareLoginSession? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     PluginProbeBatch? self,
     SseSerializer serializer,
@@ -6136,6 +6387,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_cloud_init(
     CloudInit? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_cloudflare_access_app(
+    CloudflareAccessApp? self,
     SseSerializer serializer,
   );
 
@@ -7159,6 +7416,38 @@ class RustLibWire implements BaseWire {
       );
 
   void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+        ptr,
+      );
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+        ptr,
+      );
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+    int ptr,
+  ) => wasmModule
+      .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+        ptr,
+      );
+
+  void
   rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLibvirtRates(
     int ptr,
   ) => wasmModule
@@ -7390,6 +7679,26 @@ extension type RustLibWasmModule._(JSObject _) implements JSObject {
 
   external void
   rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBmcClient(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    int ptr,
+  );
+
+  external void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
+    int ptr,
+  );
+
+  external void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareTunnelSession(
     int ptr,
   );
 

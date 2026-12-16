@@ -769,13 +769,14 @@ class _StripTabState extends ConsumerState<_StripTab> {
             opacity: on || hover ? 1 : 0,
             child: SizedBox.square(
               dimension: 22,
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                iconSize: 15,
-                color: fg,
-                tooltip: kb.tip(libL10n.close, KbCommand.wsCloseTab),
-                onPressed: close,
-                icon: const Icon(Icons.close),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Btn.icon(
+                  padding: EdgeInsets.zero,
+                  text: kb.tip(libL10n.close, KbCommand.wsCloseTab),
+                  onTap: close,
+                  icon: Icon(Icons.close, size: 15, color: fg),
+                ),
               ),
             ),
           ),

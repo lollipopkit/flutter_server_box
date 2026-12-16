@@ -180,6 +180,9 @@ jobs:
           target: ${{ matrix.target }}
           profile: release-monitor
 
+      - name: Install the pinned Rust toolchain
+        if: matrix.platform != 'linux'
+        uses: ./.github/actions/setup-rust-pinned
       - name: Add Rust target
         if: matrix.platform != 'linux'
         run: rustup target add ${{ matrix.target }}

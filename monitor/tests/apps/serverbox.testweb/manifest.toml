@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/monitor-app.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/monitor-app.schema.json
 # A small web app for testing what the agent does with one: nginx serving a
 # data folder, with a health check, a setting written into what it serves,
 # two ports, a shared folder, the host's time zone, a sign-in and a service

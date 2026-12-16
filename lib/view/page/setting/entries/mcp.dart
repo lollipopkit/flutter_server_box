@@ -24,11 +24,8 @@ extension McpSettingEntries on AppSettingsHost {
           l10n.enable,
           () => ValueListenableBuilder(
             valueListenable: appMcpListener,
-            builder: (context, server, _) => SwitchListTile(
-              secondary: const Icon(Icons.power_settings_new),
-              title: Text(l10n.enable),
-              value: server != null,
-              onChanged: (enabled) async {
+            builder: (context, server, _) {
+              Future<void> set(bool enabled) async {
                 if (enabled && !await AppAuth.confirm()) return;
                 if (!context.mounted) return;
                 try {
@@ -39,8 +36,15 @@ extension McpSettingEntries on AppSettingsHost {
                 } catch (e, s) {
                   if (context.mounted) context.showErrSheet(e, s, 'MCP');
                 }
-              },
-            ),
+              }
+
+              return ListTile(
+                leading: const Icon(Icons.power_settings_new),
+                title: Text(l10n.enable),
+                trailing: SwitchX(value: server != null, onChanged: set),
+                onTap: () => set(server == null),
+              );
+            },
           ),
         ),
         SettingsRow(
@@ -171,10 +175,10 @@ class _McpEndpoints extends StatelessWidget {
     subtitle: url == null ? Text(libL10n.empty) : SelectableText('$url'),
     trailing: url == null
         ? null
-        : IconButton(
+        : Btn.icon(
             icon: const Icon(Icons.copy),
-            tooltip: libL10n.copy,
-            onPressed: () => Pfs.copy('$url'),
+            text: libL10n.copy,
+            onTap: () => Pfs.copy('$url'),
           ),
   );
 }
@@ -210,10 +214,10 @@ class _McpTokens extends ConsumerWidget {
           loading: () => const LinearProgressIndicator(),
           error: (error, _) => ListTile(
             title: Text('$error'),
-            trailing: IconButton(
+            trailing: Btn.icon(
               icon: const Icon(Icons.refresh),
-              tooltip: libL10n.retry,
-              onPressed: () => ref.invalidate(_mcpRegistryProvider),
+              text: libL10n.retry,
+              onTap: () => ref.invalidate(_mcpRegistryProvider),
             ),
           ),
           data: (registry) {
@@ -232,10 +236,10 @@ class _McpTokens extends ConsumerWidget {
                       token.scopes?.map(_mcpScopeName).join(' · ') ??
                           libL10n.all,
                     ),
-                    trailing: IconButton(
+                    trailing: Btn.icon(
                       icon: const Icon(Icons.delete_outline),
-                      tooltip: l10n.monitorMcpRevoke,
-                      onPressed: () => _revoke(context, ref, token),
+                      text: l10n.monitorMcpRevoke,
+                      onTap: () => _revoke(context, ref, token),
                     ),
                   ),
               ],

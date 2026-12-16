@@ -2,6 +2,7 @@ pub mod agent_pipe;
 pub mod app_mcp;
 pub mod backup;
 pub mod bmc;
+pub mod cloudflare;
 pub mod control_master;
 pub mod container;
 pub mod create;

@@ -214,7 +214,10 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
   @override
   Widget build(BuildContext context) {
     final ui = ref.watch(_remoteDesktopTabUiProvider(_stateKey));
-    final state = ref.watch(remoteDesktopSessionsProvider);
+    // The outline, not the state: a frame or a cursor move changes the state
+    // 30-60 times a second, and nothing here draws them.
+    ref.watch(remoteDesktopSessionsProvider.select((s) => s.outline));
+    final state = ref.read(remoteDesktopSessionsProvider);
     final profiles = ref.watch(allRemoteDesktopProfilesProvider);
     final servers = ref.watch(serversProvider);
     final order = _sortPref.read().apply(servers.serverOrder, servers.servers);
@@ -235,11 +238,14 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
         tab == AppTab.remoteDesktop && _ui.showingViewer,
       );
     });
-    ref.listen(remoteDesktopSessionsProvider, (previous, next) {
+    ref.listen(remoteDesktopSessionsProvider.select((s) => s.outline), (
+      previous,
+      next,
+    ) {
       final activeId = next.activeId;
       if (activeId == null ||
           activeId == previous?.activeId ||
-          (previous?.sessions.containsKey(activeId) ?? false) ||
+          (previous?.contains(activeId) ?? false) ||
           activeId == _testingSessionId) {
         return;
       }
@@ -728,10 +734,10 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
                 ),
                 title: Text(session.profile.name),
                 subtitle: Text(_sessionDetail(session)),
-                trailing: IconButton(
-                  tooltip: libL10n.close,
+                trailing: Btn.icon(
+                  text: libL10n.close,
                   icon: const Icon(Icons.close),
-                  onPressed: () {
+                  onTap: () {
                     Navigator.of(sheetContext).pop();
                     ref
                         .read(remoteDesktopSessionsProvider.notifier)
@@ -810,13 +816,11 @@ class _RemoteDesktopTabPageState extends ConsumerState<RemoteDesktopTabPage> {
       ),
       actions: [
         Btn.cancel(),
-        TextButton(
-          onPressed: () => context.popSheet(true),
-          child: Text(
-            replacing
-                ? l10n.remoteDesktopReplaceTrust
-                : l10n.remoteDesktopTrustReconnect,
-          ),
+        Btn.text(
+          onTap: () => context.popSheet(true),
+          text: replacing
+              ? l10n.remoteDesktopReplaceTrust
+              : l10n.remoteDesktopTrustReconnect,
         ),
       ],
     );

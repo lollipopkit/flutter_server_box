@@ -3294,12 +3294,6 @@ abstract class AppLocalizations {
   /// **'devices'**
   String get unitDevices;
 
-  /// User-facing label or message for unit sensors.
-  ///
-  /// In en, this message translates to:
-  /// **'sensors'**
-  String get unitSensors;
-
   /// User-facing label or message for unit batteries.
   ///
   /// In en, this message translates to:
@@ -3311,18 +3305,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'commands'**
   String get unitCommands;
-
-  /// User-facing label or message for unit readings.
-  ///
-  /// In en, this message translates to:
-  /// **'readings'**
-  String get unitReadings;
-
-  /// User-facing label or message for unit gpus.
-  ///
-  /// In en, this message translates to:
-  /// **'GPUs'**
-  String get unitGpus;
 
   /// User-facing label or message for hottest.
   ///
@@ -3564,18 +3546,6 @@ abstract class AppLocalizations {
   /// **'Which commands run, custom commands, which device to read'**
   String get statusCollectionTip;
 
-  /// User-facing label or message for tag all tags.
-  ///
-  /// In en, this message translates to:
-  /// **'All tags'**
-  String get tagAllTags;
-
-  /// User-facing label or message for tag matching.
-  ///
-  /// In en, this message translates to:
-  /// **'Matching'**
-  String get tagMatching;
-
   /// Hint shown in the tag new field or section.
   ///
   /// In en, this message translates to:
@@ -3587,42 +3557,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Create #{tag}'**
   String tagCreateFmt(String tag);
-
-  /// User-facing label or message for tag on this server.
-  ///
-  /// In en, this message translates to:
-  /// **'On this server'**
-  String get tagOnThisServer;
-
-  /// Formatted user-facing message for tag servers; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} servers'**
-  String tagServersFmt(int count);
-
-  /// Formatted user-facing message for tag on this server; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} on this server'**
-  String tagOnThisServerFmt(int count);
-
-  /// User-facing label or message for tag matches typed.
-  ///
-  /// In en, this message translates to:
-  /// **'matches what you typed'**
-  String get tagMatchesTyped;
-
-  /// Help text for the tag editor setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Typing filters the list; the button creates the tag and puts it on this server in one step. Renaming from the pencil renames it on every server that carries it. A tag no server carries disappears on save.'**
-  String get tagEditorTip;
-
-  /// User-facing label or message for tag renames on save.
-  ///
-  /// In en, this message translates to:
-  /// **'Renames apply on save'**
-  String get tagRenamesOnSave;
 
   /// User-facing label or message for monitor settings.
   ///
@@ -3942,12 +3876,6 @@ abstract class AppLocalizations {
   /// **'Group by tag'**
   String get groupByTag;
 
-  /// Help text for the group by tag setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Add and manage tags when editing a server.'**
-  String get groupByTagTip;
-
   /// Action label for connecting.
   ///
   /// In en, this message translates to:
@@ -4104,12 +4032,6 @@ abstract class AppLocalizations {
   /// **'Ctrl+Alt+Delete, reconnecting, and controls that do not fit on the toolbar are in here. Full screen sits on the toolbar when there is room.'**
   String get remoteDesktopGuideMoreTip;
 
-  /// Help text for the remote desktop guide pointer setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'So is a direct pointer, where a finger clicks what it touches.'**
-  String get remoteDesktopGuidePointerTip;
-
   /// User-facing label or message for remote desktop VNC clipboard latin 1 only.
   ///
   /// In en, this message translates to:
@@ -4139,12 +4061,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit remote desktop'**
   String get remoteDesktopEdit;
-
-  /// No description provided for @remoteDesktopTargetTip.
-  ///
-  /// In en, this message translates to:
-  /// **'The target is resolved from the SSH server or the Monitor. Localhost refers to that machine.'**
-  String get remoteDesktopTargetTip;
 
   /// No description provided for @remoteDesktopDomain.
   ///
@@ -10559,18 +10475,6 @@ abstract class AppLocalizations {
   /// **'Ongoing'**
   String get uptimerOngoing;
 
-  /// No description provided for @uptimerIncidents.
-  ///
-  /// In en, this message translates to:
-  /// **'Incidents'**
-  String get uptimerIncidents;
-
-  /// No description provided for @uptimerMaintenance.
-  ///
-  /// In en, this message translates to:
-  /// **'Maintenance'**
-  String get uptimerMaintenance;
-
   /// No description provided for @uptimerUpcoming.
   ///
   /// In en, this message translates to:
@@ -11153,12 +11057,6 @@ abstract class AppLocalizations {
   /// **'Ephemeral node'**
   String get tailscaleEphemeral;
 
-  /// No description provided for @tailscaleSession.
-  ///
-  /// In en, this message translates to:
-  /// **'Session'**
-  String get tailscaleSession;
-
   /// No description provided for @tailscaleSignIn.
   ///
   /// In en, this message translates to:
@@ -11410,18 +11308,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Permission required'**
   String get smartNoPerm;
-
-  /// No description provided for @smartNoPermTip.
-  ///
-  /// In en, this message translates to:
-  /// **'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.'**
-  String get smartNoPermTip;
-
-  /// No description provided for @smartTrySudo.
-  ///
-  /// In en, this message translates to:
-  /// **'Use passwordless sudo'**
-  String get smartTrySudo;
 
   /// No description provided for @smartStopSudo.
   ///
@@ -12028,6 +11914,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap fields below to add'**
   String get termTitleEmptyTrack;
+
+  /// No description provided for @shareOmittedCloudflareToken.
+  ///
+  /// In en, this message translates to:
+  /// **'The Cloudflare service token, because it has not synced to this device yet.'**
+  String get shareOmittedCloudflareToken;
+
+  /// No description provided for @sshRouteCloudflare.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare'**
+  String get sshRouteCloudflare;
+
+  /// No description provided for @cloudflareHostname.
+  ///
+  /// In en, this message translates to:
+  /// **'Hostname override'**
+  String get cloudflareHostname;
+
+  /// No description provided for @cloudflareAuthBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Browser sign-in'**
+  String get cloudflareAuthBrowser;
+
+  /// No description provided for @cloudflareAuthServiceToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Service token'**
+  String get cloudflareAuthServiceToken;
+
+  /// No description provided for @cloudflareServiceTokenId.
+  ///
+  /// In en, this message translates to:
+  /// **'Client ID'**
+  String get cloudflareServiceTokenId;
+
+  /// No description provided for @cloudflareServiceTokenSecret.
+  ///
+  /// In en, this message translates to:
+  /// **'Client Secret'**
+  String get cloudflareServiceTokenSecret;
+
+  /// No description provided for @cloudflareServiceTokenIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Both Client ID and Client Secret are required'**
+  String get cloudflareServiceTokenIncomplete;
+
+  /// No description provided for @cloudflareSignInTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access'**
+  String get cloudflareSignInTitle;
+
+  /// No description provided for @cloudflareOpenBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open browser'**
+  String get cloudflareOpenBrowser;
+
+  /// No description provided for @cloudflareBrowserNotOpened.
+  ///
+  /// In en, this message translates to:
+  /// **'The browser did not open'**
+  String get cloudflareBrowserNotOpened;
+
+  /// No description provided for @cloudflareWaitingLogin.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for sign-in...'**
+  String get cloudflareWaitingLogin;
+
+  /// No description provided for @cloudflareSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed in'**
+  String get cloudflareSignedIn;
+
+  /// No description provided for @cloudflareNotSignedIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Not signed in'**
+  String get cloudflareNotSignedIn;
+
+  /// No description provided for @cloudflareSignInRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access sign-in required'**
+  String get cloudflareSignInRequired;
+
+  /// No description provided for @cloudflareAccessDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access denied the request'**
+  String get cloudflareAccessDenied;
+
+  /// No description provided for @cloudflareSignOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get cloudflareSignOut;
+
+  /// No description provided for @cloudflareNoPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'No Cloudflare Access policy on this host'**
+  String get cloudflareNoPolicy;
+
+  /// No description provided for @cloudflareLoginTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access sign-in timed out'**
+  String get cloudflareLoginTimeout;
+
+  /// No description provided for @cloudflareMetadataInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access application could not be verified'**
+  String get cloudflareMetadataInvalid;
+
+  /// No description provided for @cloudflareInvalidHost.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid Cloudflare Tunnel hostname'**
+  String get cloudflareInvalidHost;
+
+  /// No description provided for @cloudflareInvalidCredential.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid Cloudflare service token'**
+  String get cloudflareInvalidCredential;
+
+  /// No description provided for @cloudflareTunnelFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Tunnel connection failed'**
+  String get cloudflareTunnelFailed;
+
+  /// No description provided for @routeErrCloudflareOnlySsh.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare Access can only carry SSH.'**
+  String get routeErrCloudflareOnlySsh;
+
+  /// Setting label for choosing the default interactive shell for local desktop terminals.
+  ///
+  /// In en, this message translates to:
+  /// **'Local shell'**
+  String get localShell;
+
+  /// Error shown when a custom local shell executable path cannot be found.
+  ///
+  /// In en, this message translates to:
+  /// **'Shell executable not found'**
+  String get localShellNotFound;
+
+  /// No description provided for @hostHintTailscaleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailscale address'**
+  String get hostHintTailscaleTitle;
+
+  /// No description provided for @hostHintTailscaleTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct connection requires a system VPN; switch to Advanced mode to use a Tailscale hop.'**
+  String get hostHintTailscaleTip;
+
+  /// No description provided for @hostHintCloudflareTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Advanced mode to connect through a Cloudflare Access hop.'**
+  String get hostHintCloudflareTip;
+
+  /// No description provided for @hostHintTailcatTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Advanced mode to attach this address as a Tailcat hop.'**
+  String get hostHintTailcatTip;
+
+  /// No description provided for @hostHintUseHop.
+  ///
+  /// In en, this message translates to:
+  /// **'Use {hop}'**
+  String hostHintUseHop(String hop);
+
+  /// No description provided for @hostHintSwitchAdvanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Advanced'**
+  String get hostHintSwitchAdvanced;
+
+  /// No description provided for @hostHintProbeCloudflare.
+  ///
+  /// In en, this message translates to:
+  /// **'Probe'**
+  String get hostHintProbeCloudflare;
 }
 
 class _AppLocalizationsDelegate

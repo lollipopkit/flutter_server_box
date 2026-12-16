@@ -239,23 +239,17 @@ extension _SyncWidgets on _BackupPageState {
                   spacing: 7,
                   runSpacing: 4,
                   children: [
-                    TextButton(
-                      onPressed: () => _onTapResetSync(dest),
-                      style: TextButton.styleFrom(
-                        foregroundColor: scheme.error,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      child: Text(libL10n.reset),
+                    Btn.text(
+                      onTap: () => _onTapResetSync(dest),
+                      textStyle: TextStyle(color: scheme.error),
+                      text: libL10n.reset,
                     ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        TextButton(
-                          onPressed: () => _onTapDestRestore(dest),
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          child: Text(libL10n.restore),
+                        Btn.text(
+                          onTap: () => _onTapDestRestore(dest),
+                          text: libL10n.restore,
                         ),
                         if (dest == SyncDestination.webdav) ...[
                           UIs.width7,
@@ -363,10 +357,10 @@ extension _SyncWidgets on _BackupPageState {
               onTap: onTap,
               trailing: isRunning
                   ? SizedLoading.small
-                  : IconButton(
-                      onPressed: _syncNow,
+                  : Btn.icon(
+                      onTap: _syncNow,
                       icon: const Icon(Icons.sync),
-                      tooltip: l10n.syncNow,
+                      text: l10n.syncNow,
                     ),
             );
           },
@@ -441,8 +435,9 @@ extension _SyncWidgets on _BackupPageState {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextButton(onPressed: onRestore, child: Text(libL10n.restore)),
-                if (action != null && onAction != null) TextButton(onPressed: onAction, child: Text(action)),
+                Btn.text(onTap: onRestore, text: libL10n.restore),
+                if (action != null && onAction != null)
+                  Btn.text(onTap: onAction, text: action),
               ],
             ),
     );
@@ -551,9 +546,9 @@ extension _SyncActions on _BackupPageState {
                 title: l10n.syncStateFailed,
                 child: Text(errText),
                 actions: [
-                  TextButton(
-                    onPressed: () => context.popSheet(false),
-                    child: Text(libL10n.close),
+                  Btn.text(
+                    onTap: () => context.popSheet(false),
+                    text: libL10n.close,
                   ),
                   FilledButton.tonal(
                     onPressed: () => context.popSheet(true),

@@ -92,12 +92,10 @@ class _PushTokenTileState extends State<_PushTokenTile> {
     return ListTile(
       leading: const Icon(Icons.notifications_outlined),
       title: Text(l10n.pushToken),
-      trailing: IconButton(
-        tooltip: libL10n.copy,
+      trailing: Btn.icon(
+        text: libL10n.copy,
         icon: const Icon(Icons.copy),
-        alignment: Alignment.centerRight,
-        padding: EdgeInsets.zero,
-        onPressed: () {
+        onTap: () {
           final val = _pushToken.value;
           if (val != null) {
             Pfs.copy(val);
@@ -217,12 +215,12 @@ class _WatchAppTile extends ConsumerWidget {
           if (!excluded.contains(e.id)) e.id,
       ],
       actions: [
-        TextButton(
-          onPressed: () => context.showSheet(
+        Btn.text(
+          onTap: () => context.showSheet(
             title: l10n.watchServers,
             child: Text(l10n.watchServersTip),
           ),
-          child: Text(libL10n.note),
+          text: libL10n.note,
         ),
       ],
     );
@@ -276,7 +274,10 @@ class _WatchAppTile extends ConsumerWidget {
 /// what this page is for, and iOS issues none without.
 Future<String?> _requestPushToken() async {
   if (!isIOS) return null;
-  final instance = ApnsToken()..requestPermission();
-  await instance.onIosSettingsRegistered.first;
+  final instance = ApnsToken();
+  // Listened to first: the answer can come before the request's own does.
+  final registered = instance.onIosSettingsRegistered.first;
+  await instance.requestPermission();
+  await registered;
   return await instance.getToken();
 }

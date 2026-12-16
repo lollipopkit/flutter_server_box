@@ -1580,6 +1580,7 @@ impl ComponentBackend {
         self.invoke_with_timeout(kind, name, args, permissions, host, cancel, wall).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn invoke_with_wall(
         &self,
         kind: ExportKind,
@@ -1593,6 +1594,7 @@ impl ComponentBackend {
         self.invoke_with_timeout(kind, name, args, permissions, host, cancel, Some(wall)).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn invoke_with_timeout(
         &self,
         kind: ExportKind,
@@ -1637,6 +1639,7 @@ impl ComponentBackend {
         Ok(ok_val.as_ref().map_or(Value::Null, value::to_json))
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn invoke_raw_vals(
         &self,
         kind: ExportKind,

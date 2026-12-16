@@ -110,13 +110,13 @@ class ServerDetailReadingFailed extends StatelessWidget {
               // with the chart while the dialog is still open, and a context
               // that is no longer mounted has no navigator to pop.
               actionsBuilder: (ctx) => [
-                TextButton(
-                  onPressed: () => Pfs.copy(error.trim()),
-                  child: Text(libL10n.copy),
+                Btn.text(
+                  onTap: () => Pfs.copy(error.trim()),
+                  text: libL10n.copy,
                 ),
-                TextButton(
-                  onPressed: () => ctx.popSheet(),
-                  child: Text(libL10n.close),
+                Btn.text(
+                  onTap: () => ctx.popSheet(),
+                  text: libL10n.close,
                 ),
               ],
             ),

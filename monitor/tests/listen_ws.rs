@@ -17,19 +17,19 @@ use ntex::util::{ByteString, Bytes};
 use ntex::web::test::{self as web_test, TestServer};
 use ntex::web::{self, App};
 use ntex::ws::{self, WsClient, WsClientConfig, WsConnection};
-use rustls::crypto::ring;
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::api::ws::listen::listen_ws;
 use server_box_monitor::api::ws::stream::stream_ws;
 use server_box_monitor::api::ws::ticket::Purpose;
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 fn ensure_crypto_provider() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let _ = ring::default_provider().install_default();
+        install_crypto();
     });
 }
 

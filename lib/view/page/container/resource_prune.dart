@@ -94,21 +94,27 @@ class ContainerSystemPruneOptionsView extends StatelessWidget {
       children: [
         Text(context.l10n.dockerPruneTip, style: UIs.text13Grey),
         UIs.height7,
-        SwitchListTile(
+        ListTile(
           key: const ValueKey('system-prune-all-images-switch'),
           contentPadding: EdgeInsets.zero,
           title: Text('${context.l10n.pruneUnusedImages} (-a)'),
           subtitle: Text(context.l10n.pruneUnusedImagesTip),
-          value: allUnusedImages,
-          onChanged: onAllUnusedImagesChanged,
+          trailing: SwitchX(
+            value: allUnusedImages,
+            onChanged: onAllUnusedImagesChanged,
+          ),
+          onTap: () => onAllUnusedImagesChanged(!allUnusedImages),
         ),
-        SwitchListTile(
+        ListTile(
           key: const ValueKey('system-prune-volumes-switch'),
           contentPadding: EdgeInsets.zero,
           title: Text('${context.l10n.pruneVolumes} (--volumes)'),
           subtitle: Text(context.l10n.includeUnusedVolumesTip),
-          value: includeVolumes,
-          onChanged: onIncludeVolumesChanged,
+          trailing: SwitchX(
+            value: includeVolumes,
+            onChanged: onIncludeVolumesChanged,
+          ),
+          onTap: () => onIncludeVolumesChanged(!includeVolumes),
         ),
         UIs.height7,
         _PruneCommandPreview(command: commandPreview),

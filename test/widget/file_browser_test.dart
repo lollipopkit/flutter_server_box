@@ -1318,6 +1318,17 @@ final anySelected = find.textContaining(
           .isNotEmpty;
       if (!wrapped) silent.add(button.icon.toStringShort());
     }
+    for (final element in find
+        .byWidgetPredicate((w) => w is Btn && w.type == BtnType.icon)
+        .evaluate()) {
+      final button = element.widget as Btn;
+      if (button.text.isNotEmpty) continue;
+      final wrapped = find
+          .ancestor(of: find.byWidget(button), matching: find.byType(Tooltip))
+          .evaluate()
+          .isNotEmpty;
+      if (!wrapped) silent.add(button.icon?.toStringShort() ?? 'Btn.icon');
+    }
 
     expect(silent, isEmpty, reason: 'these say nothing on hover: $silent');
   });

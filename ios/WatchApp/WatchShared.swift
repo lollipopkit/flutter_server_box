@@ -15,7 +15,7 @@ import Security
 /// shared across the platform boundary.
 let watchAppGroupId = "group.com.lollipopkit.toolbox"
 
-let helpUrl = URL(string: "https://github.com/lollipopkit/flutter_server_box/wiki#home-widget--watchos-app")!
+let helpUrl = URL(string: "https://serverbox.lollipopkit.com/docs/advanced/widgets/")!
 
 enum WatchKeys {
     /// `[WatchServer]`, JSON. Never contains passwords — those live in the

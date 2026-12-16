@@ -165,7 +165,7 @@ extension on _ServerDetailPageState {
         if (needsCert)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 6),
-            child: OutlinedButton.icon(
+            child: FilledButton.tonalIcon(
               onPressed: () =>
                   unawaited(trustBmcTargetCert(context, ref, target)),
               icon: const Icon(Icons.verified_user_outlined, size: 17),

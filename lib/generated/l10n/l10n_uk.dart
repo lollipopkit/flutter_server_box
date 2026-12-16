@@ -1884,19 +1884,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get unitDevices => 'пристрої';
 
   @override
-  String get unitSensors => 'датчики';
-
-  @override
   String get unitBatteries => 'батареї';
 
   @override
   String get unitCommands => 'команди';
-
-  @override
-  String get unitReadings => 'показники';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => 'найгарячіший';
@@ -2038,42 +2029,12 @@ class AppLocalizationsUk extends AppLocalizations {
       'Які команди виконуються, власні команди, який пристрій читати';
 
   @override
-  String get tagAllTags => 'Усі теги';
-
-  @override
-  String get tagMatching => 'Збіги';
-
-  @override
   String get tagNewHint => 'Новий тег';
 
   @override
   String tagCreateFmt(String tag) {
     return 'Створити #$tag';
   }
-
-  @override
-  String get tagOnThisServer => 'на цьому сервері';
-
-  @override
-  String tagServersFmt(int count) {
-    return 'серверів: $count';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return 'На цьому сервері: $count';
-  }
-
-  @override
-  String get tagMatchesTyped => 'збігається з введеним';
-
-  @override
-  String get tagEditorTip =>
-      'Введення фільтрує список; кнопка створює тег і одразу ставить його на цей сервер. Олівець перейменовує його на всіх серверах, де він є. Тег, якого немає на жодному сервері, зникає під час збереження.';
-
-  @override
-  String get tagRenamesOnSave =>
-      'Перейменування застосовуються під час збереження';
 
   @override
   String get monitorSettings => 'Налаштування Monitor';
@@ -2246,9 +2207,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get groupByTag => 'Групувати за тегом';
 
   @override
-  String get groupByTagTip => 'Теги задаються в редакторі сервера.';
-
-  @override
   String get connecting => 'Підключення…';
 
   @override
@@ -2334,10 +2292,6 @@ class AppLocalizationsUk extends AppLocalizations {
       'Тут є Ctrl+Alt+Delete, повторне підключення та елементи, що не вмістилися на панелі. За наявності місця повноекранний режим винесено окремою кнопкою на панель.';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      'А також прямий вказівник: палець клікає там, де торкається.';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'Буфер обміну VNC підтримує лише текст у кодуванні Latin-1.';
 
@@ -2353,10 +2307,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => 'Редагувати віддалений робочий стіл';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      'Адресу визначає SSH-сервер або Monitor. localhost указує на цю машину.';
 
   @override
   String get remoteDesktopDomain => 'Домен (необов\'язково)';
@@ -6191,12 +6141,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get uptimerOngoing => 'Триває';
 
   @override
-  String get uptimerIncidents => 'Інциденти';
-
-  @override
-  String get uptimerMaintenance => 'Обслуговування';
-
-  @override
   String get uptimerUpcoming => 'Заплановано';
 
   @override
@@ -6523,9 +6467,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get tailscaleEphemeral => 'Тимчасовий вузол';
 
   @override
-  String get tailscaleSession => 'Сесія';
-
-  @override
   String get tailscaleSignIn => 'Увійти';
 
   @override
@@ -6663,89 +6604,82 @@ class AppLocalizationsUk extends AppLocalizations {
   String get settingsGroupConnections => 'Підключення';
 
   @override
-  String get smartNoPerm => 'Permission required';
+  String get smartNoPerm => 'Потрібен дозвіл';
 
   @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+  String get smartStopSudo => 'Вимкнути sudo без пароля';
 
   @override
-  String get smartTrySudo => 'Use passwordless sudo';
+  String get smartConfigure => 'Налаштувати';
 
   @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+  String get smartPermSheetTitle => 'Налаштування доступу до S.M.A.R.T.';
 
   @override
   String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+      'smartctl потребує доступу на читання до блокових пристроїв. Оберіть, як надати доступ, не спричиняючи листів-попереджень sudo:';
 
   @override
-  String get smartPermTabDisk => 'disk group';
+  String get smartPermTabDisk => 'група disk';
 
   @override
   String get smartPermTabSudo => 'NOPASSWD';
 
   @override
   String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+      'Додає обліковий запис до групи disk і перепідключає SSH, щоб нова група одразу набула чинності.';
 
   @override
   String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+      'Додайте обліковий запис служби Monitor до групи disk (лише SATA/SCSI) і перезапустіть службу Monitor, щоб нова група набула чинності.';
 
   @override
   String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+      'Записує окремий файл sudoers (/etc/sudoers.d/zz-serverbox-smartctl, 0440) і вмикає sudo без пароля для smartctl.';
 
   @override
   String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+      'Після запису sudoers задайте SBM_SMARTCTL_SUDO=1 для служби Monitor і перезапустіть її.';
 
   @override
-  String get smartPermApply => 'Configure now';
+  String get smartPermApply => 'Налаштувати зараз';
 
   @override
-  String get smartPermApplying => 'Configuring…';
+  String get smartPermApplying => 'Налаштування…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
+  String get smartPermApplied => 'Доступ до S.M.A.R.T. налаштовано';
 
   @override
-  String get smartPermFailed => 'Configuration failed';
+  String get smartPermFailed => 'Не вдалося налаштувати';
 
   @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
+  String get smartPermEnableRecheck => 'Увімкнути й перевірити знову';
 
   @override
-  String get smartPermRecheck => 'Recheck';
+  String get smartPermRecheck => 'Перевірити знову';
 
   @override
-  String get smartOpenTerminal => 'Open SSH Terminal';
+  String get smartOpenTerminal => 'Відкрити SSH-термінал';
 
   @override
   String permGrantGroupTitle(String group) {
-    return 'Grant $group group access';
+    return 'Надати доступ групи $group';
   }
 
   @override
   String permGrantGroupSub(String group) {
-    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+    return 'Додайте цей обліковий запис до групи $group і перепідключіть SSH, щоб доступ працював без запиту sudo щоразу.';
   }
 
   @override
   String permGrantGroupNote(String group) {
-    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+    return 'Додає обліковий запис до групи $group і перепідключає SSH, щоб нова група одразу набула чинності.';
   }
 
   @override
   String permGrantGroupApplied(String group) {
-    return 'Added to $group group';
+    return 'Додано до групи $group';
   }
 
   @override
@@ -7080,4 +7014,116 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Торкніться полів нижче, щоб додати';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'Сервісний токен Cloudflare, бо він ще не синхронізований із цим пристроєм.';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Перевизначити ім\'я хоста';
+
+  @override
+  String get cloudflareAuthBrowser => 'Вхід у браузері';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Сервісний токен';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Client Secret';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Потрібні обидва: Client ID і Client Secret';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Відкрити браузер';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Не вдалося відкрити браузер';
+
+  @override
+  String get cloudflareWaitingLogin => 'Очікування входу...';
+
+  @override
+  String get cloudflareSignedIn => 'Вхід виконано';
+
+  @override
+  String get cloudflareNotSignedIn => 'Не виконано вхід';
+
+  @override
+  String get cloudflareSignInRequired => 'Потрібен вхід у Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access відхилив запит';
+
+  @override
+  String get cloudflareSignOut => 'Вийти';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'На цьому хості немає політики Cloudflare Access';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Час входу в Cloudflare Access вичерпано';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Не вдалося перевірити застосунок Cloudflare Access';
+
+  @override
+  String get cloudflareInvalidHost => 'Недійсне ім\'я хоста Cloudflare Tunnel';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Недійсний сервісний токен Cloudflare';
+
+  @override
+  String get cloudflareTunnelFailed =>
+      'Не вдалося підключитися до Cloudflare Tunnel';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access підтримує лише SSH.';
+
+  @override
+  String get localShell => 'Локальна оболонка';
+
+  @override
+  String get localShellNotFound => 'Виконуваний файл оболонки не знайдено';
+
+  @override
+  String get hostHintTailscaleTitle => 'Адреса Tailscale';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Пряме підключення потребує системного VPN; перейдіть у Розширений режим, щоб використати вузол Tailscale.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Перейдіть у Розширений режим для підключення через Cloudflare Access.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Перейдіть у Розширений режим, щоб додати цю адресу як вузол Tailcat.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return 'Використати $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'У Розширений';
+
+  @override
+  String get hostHintProbeCloudflare => 'Перевірити';
 }

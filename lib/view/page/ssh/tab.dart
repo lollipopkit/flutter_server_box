@@ -138,7 +138,8 @@ class _SshSession {
 
   /// Local shell executable path used as a fallback `{bin}` value for local
   /// non-rootfs terminals when no foreground command is reported.
-  String? get fallbackShellPath => resolveTerminalFallbackShellPath(source);
+  String? get fallbackShellPath =>
+      resolveTerminalFallbackShellPath(source, session: held);
 
   /// Configured SSH username fallback for `~` shortening before the session
   /// reports a connected SSH user.
@@ -155,6 +156,11 @@ class _SshSession {
   Color? protocolColor(ColorScheme scheme) =>
       _protocolColor(protocolLabel, scheme);
 
+  String get _localShellPath => switch (held?.backend) {
+    final LocalShellBackend local when !local.inRootfs => local.activeShellPath,
+    _ => LocalShellBackend.shellPath,
+  };
+
   /// Address or local shell path shown when no program status headline is set.
   String? get addressLabel => switch (source) {
     ServerSource(:final spi) => SpiRouteQuery.displayAddrOf(spi),
@@ -165,14 +171,14 @@ class _SshSession {
       final name = profile?.distro.label ?? Rootfs.nextDistro.label;
       return '$name · rootfs';
     }(),
-    LocalSource() => LocalShellBackend.shellPath,
+    LocalSource() => _localShellPath,
     ConsoleSource() => null,
   };
 
   /// Compact address label for narrow sidebar rows and phone cards.
   String? get shortAddressLabel => switch (source) {
     ServerSource(:final spi) => _shortServerAddr(spi),
-    LocalSource(rootfs: false) => _shortShellLabel(LocalShellBackend.shellPath),
+    LocalSource(rootfs: false) => _shortShellLabel(_localShellPath),
     _ => addressLabel,
   };
 
@@ -248,24 +254,32 @@ extension on SessionTabsController<_SshSession> {
     return null;
   }
 
-  /// Rebuilds [builder] whenever the tab list, any tab's session/lifecycle,
-  /// or any session's program status/tmux state changes.
+  /// Rebuilds [builder] whenever the tab list or any tab's session or
+  /// lifecycle changes. A row showing a tab's program status or tmux state
+  /// listens to that tab alone ([listenTab]): one tab's progress bar does not
+  /// rebuild the list.
   Widget listenSessions(Widget Function() builder) => ListenBuilder(
     listenable: this,
     builder: () => ListenBuilder(
       listenable: Listenable.merge([
         for (final tab in tabs) ...[tab.data.session, tab.data.lifecycle],
       ]),
-      builder: () => ListenBuilder(
-        listenable: Listenable.merge([
-          for (final tab in tabs) ...[
-            ?tab.data.session.value?.status,
-            ?tab.data.session.value?.tmux,
-          ],
-        ]),
-        builder: builder,
-      ),
+      builder: builder,
     ),
+  );
+}
+
+/// Rebuilds [builder] when [tab]'s program status or tmux state changes.
+Widget _listenTab(
+  SessionTab<_SshSession> tab,
+  Widget Function() builder, {
+  Key? key,
+}) {
+  final session = tab.data.session.value;
+  return ListenBuilder(
+    key: key,
+    listenable: Listenable.merge([?session?.status, ?session?.tmux]),
+    builder: builder,
   );
 }
 
@@ -490,9 +504,8 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
           body: ValueListenableBuilder<bool>(
             valueListenable: _platformKeyboardOpen,
             builder: (_, platformOpen, child) => TerminalSessionDockScope(
-              dockBuilder: showDock && !(mediaKeyboardOpen || platformOpen)
-                  ? _buildSessionDock
-                  : null,
+              dockBuilder: showDock ? _buildSessionDock : null,
+              visible: !(mediaKeyboardOpen || platformOpen),
               child: child!,
             ),
             child: tabsView,
@@ -715,11 +728,10 @@ class _SSHTabPageState extends ConsumerState<SSHTabPage>
               title: tab.name,
               subtitle: sub,
               selected: selected,
-              action: IconButton(
+              action: Btn.icon(
                 icon: const Icon(Icons.close, size: 18),
-                tooltip: libL10n.close,
-                onPressed: () =>
-                    Navigator.of(ctx).pop((id: tab.id, close: true)),
+                text: libL10n.close,
+                onTap: () => Navigator.of(ctx).pop((id: tab.id, close: true)),
               ),
               onTap: () => Navigator.of(ctx).pop((id: tab.id, close: false)),
             );
@@ -1379,13 +1391,21 @@ extension _Actions on _SSHTabPageState {
   }) {
     final args = tab.data.page.args;
     final spi = args.spi;
+    final pageState = tab.data.pageKey.currentState;
     final canMove = tab.data.isReadyForHandOff;
+    final canTmux = pageState?.canTmux ?? false;
     return [
       if (args.canReconnect)
         ContextMenuAction(
           icon: Icons.refresh,
           text: l10n.reconnect,
           onTap: () => tab.data.pageKey.currentState?.reconnect(),
+        ),
+      if (canTmux)
+        ContextMenuAction(
+          icon: Icons.window,
+          text: 'tmux',
+          onTap: () => tab.data.pageKey.currentState?.showTmuxSwitcher(),
         ),
       if (!wide)
         ContextMenuAction(

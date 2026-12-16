@@ -293,22 +293,27 @@ extension BackupV2Restore on BackupV2 {
   /// Whether this file lacks a record this device holds, or holds one older
   /// than this device's, a delete included — see `SyncIface.lacks`.
   bool lacksLocal({required Set<SyncCategory> categories}) => [
-    (Stores.server.getAllMap(), spis),
-    (Stores.credential.getAllMap(), credentials),
-    (Stores.node.getAllMap(), nodes),
-    (Stores.snippet.getAllMap(), snippets),
-    (Stores.key.getAllMap(), keys),
-    (Stores.tailscaleAccount.getAllMap(), tailscaleAccounts),
-    (Stores.bmcCredential.getAllMap(), bmcCredentials),
-    (Stores.bmcTarget.getAllMap(), bmcTargets),
-    (Stores.portForward.getAllMap(), portForwards),
-    (Stores.remoteDesktop.getAllMap(), remoteDesktopProfiles),
-    (_backupStore(Stores.history), history),
+    // Each read only when the ones before found nothing, and the entity
+    // stores without their records: the comparison reads ids and stamps.
+    () => (Stores.server.stampsOnly, spis),
+    () => (Stores.credential.stampsOnly, credentials),
+    () => (Stores.node.stampsOnly, nodes),
+    () => (Stores.snippet.stampsOnly, snippets),
+    () => (Stores.key.stampsOnly, keys),
+    () => (Stores.tailscaleAccount.stampsOnly, tailscaleAccounts),
+    () => (Stores.bmcCredential.stampsOnly, bmcCredentials),
+    () => (Stores.bmcTarget.stampsOnly, bmcTargets),
+    () => (Stores.portForward.stampsOnly, portForwards),
+    () => (Stores.remoteDesktop.stampsOnly, remoteDesktopProfiles),
+    () => (_backupStore(Stores.history), history),
     if (categories.contains(SyncCategory.settings))
-      (_backupStore(Stores.setting), settings),
+      () => (_backupStore(Stores.setting), settings),
     for (final MapEntry(key: name, value: store) in _syncedStores.entries)
-      if (_covers(categories, name)) (_backupStore(store), _storeRows(name)),
-  ].any((pair) => _lacks(pair.$1, pair.$2));
+      if (_covers(categories, name)) () => (_backupStore(store), _storeRows(name)),
+  ].any((pair) {
+    final (local, remote) = pair();
+    return _lacks(local, remote);
+  });
 
   Map<String, Object?> _storeRows(String name) => switch (stores[name]) {
     final Map<String, Object?> rows => rows,
@@ -714,10 +719,10 @@ extension BackupV2Restore on BackupV2 {
       pendingNodeCredsBefore: pendingNodeCredsBefore,
       fromSync: !force,
     );
-    _notifySqliteStore(Stores.history, changed.history);
-    _notifySqliteStore(Stores.setting, changed.settings);
+    Stores.history.notifyKeys(changed.history);
+    Stores.setting.notifyKeys(changed.settings);
     for (final MapEntry(key: store, value: keys) in changed.stores.entries) {
-      _notifySqliteStore(store, keys);
+      store.notifyKeys(keys);
     }
 
     // After the settings: it points what they restored at this device's
@@ -2106,97 +2111,106 @@ Set<String> _mergeSqliteStore(
       .toSet();
   final notifications = <String>{};
   var timestampDirty = false;
+  var wroteAny = false;
 
-  for (final key in {...backupKeys, ...currentKeys}) {
-    final backupTimestamp = incomingTimestamps[key] ?? 0;
-    final currentTimestamp = timestamps[key] ?? 0;
-    final backupHasKey = backupKeys.contains(key);
-    final currentHasKey = currentKeys.contains(key);
+  try {
+    for (final key in {...backupKeys, ...currentKeys}) {
+      final backupTimestamp = incomingTimestamps[key] ?? 0;
+      // A restore the user started is their edit now, stamped by the clock as
+      // its log op is: the backup's older time would let the snapshot sync put
+      // back what it replaced.
+      final at = force ? null : backupTimestamp;
+      final currentTimestamp = timestamps[key] ?? 0;
+      final backupHasKey = backupKeys.contains(key);
+      final currentHasKey = currentKeys.contains(key);
 
-    if (backupHasKey && !currentHasKey) {
-      // Nothing here to protect. A key this device does not hold and has no
-      // timestamp for was never written and never deleted, so the backup's
-      // copy is the only copy — `0 <= 0` used to drop it, which is every entry
-      // of every envelope that carries no timestamps.
-      if (!force &&
-          currentTimestamp > 0 &&
-          backupTimestamp <= currentTimestamp) {
+      if (backupHasKey && !currentHasKey) {
+        // Nothing here to protect. A key this device does not hold and has no
+        // timestamp for was never written and never deleted, so the backup's
+        // copy is the only copy — `0 <= 0` used to drop it, which is every entry
+        // of every envelope that carries no timestamps.
+        if (!force &&
+            currentTimestamp > 0 &&
+            backupTimestamp <= currentTimestamp) {
+          continue;
+        }
+        final value = backupData[key];
+        if (value == null) continue;
+        wroteAny = true;
+        final stamped = _writeKv(store, key, value, at: at);
+        notifications.add(key);
+        if (!store.isInternalKey(key)) {
+          timestamps[key] = stamped;
+          timestampDirty = true;
+        }
         continue;
       }
-      final value = backupData[key];
-      if (value == null) continue;
-      _writeKv(store, key, value, at: backupTimestamp);
-      notifications.add(key);
-      if (!store.isInternalKey(key)) {
-        timestamps[key] = backupTimestamp;
-        timestampDirty = true;
-      }
-      continue;
-    }
 
-    if (!backupHasKey && currentHasKey) {
+      if (!backupHasKey && currentHasKey) {
+        if (!force && backupTimestamp <= currentTimestamp) continue;
+        wroteAny = true;
+        final stamped = _deleteKv(store, key, at: at);
+        notifications.add(key);
+        if (!store.isInternalKey(key)) {
+          // Preserve the existing merge contract: a deletion keeps the local
+          // timestamp entry unless the backup supplied a newer tombstone.
+          timestamps[key] =
+              stamped > currentTimestamp ? stamped : currentTimestamp;
+          timestampDirty = true;
+        }
+        continue;
+      }
+
+      if (!backupHasKey || !currentHasKey) continue;
       if (!force && backupTimestamp <= currentTimestamp) continue;
-      _deleteKv(store, key, at: backupTimestamp);
+      final value = backupData[key];
+      if (const DeepCollectionEquality().equals(value, current[key])) {
+        // The same, edited later there: the later stamp, or the two devices'
+        // stamps differ for good and so does every backup they write. On a force
+        // restore, stamp as an edit now too so a newer remote edit does not
+        // overwrite the restored value on the next sync.
+        if (!store.isInternalKey(key)) {
+          if (force) {
+            timestamps[key] = _recordKv(store, key, null);
+            timestampDirty = true;
+          } else if (backupTimestamp > currentTimestamp) {
+            timestamps[key] = backupTimestamp;
+            timestampDirty = true;
+          }
+        }
+        continue;
+      }
+      wroteAny = true;
+      final stamped = value == null
+          ? _deleteKv(store, key, at: at)
+          : _writeKv(store, key, value, at: at);
       notifications.add(key);
       if (!store.isInternalKey(key)) {
-        // Preserve the existing merge contract: a deletion keeps the local
-        // timestamp entry unless the backup supplied a newer tombstone.
-        timestamps[key] = backupTimestamp > currentTimestamp
-            ? backupTimestamp
-            : currentTimestamp;
+        timestamps[key] = value == null && currentTimestamp > stamped
+            ? currentTimestamp
+            : stamped;
         timestampDirty = true;
       }
-      continue;
     }
 
-    if (!backupHasKey || !currentHasKey) continue;
-    if (!force && backupTimestamp <= currentTimestamp) continue;
-    final value = backupData[key];
-    if (const DeepCollectionEquality().equals(value, current[key])) {
-      // The same, edited later there: the later stamp, or the two devices'
-      // stamps differ for good and so does every backup they write.
-      if (!store.isInternalKey(key) && backupTimestamp > currentTimestamp) {
-        timestamps[key] = backupTimestamp;
-        timestampDirty = true;
-      }
-      continue;
+    if (timestampDirty) {
+      // The map itself, as `KvStore` writes it: a string holding it read the
+      // same but made the next backup differ in shape from the other device's.
+      wroteAny = true;
+      _writeKv(store, store.lastUpdateTsKey, timestamps);
+      notifications.add(store.lastUpdateTsKey);
     }
-    if (value == null) {
-      _deleteKv(store, key, at: backupTimestamp);
-    } else {
-      _writeKv(store, key, value, at: backupTimestamp);
-    }
-    notifications.add(key);
-    if (!store.isInternalKey(key)) {
-      timestamps[key] = backupTimestamp;
-      timestampDirty = true;
-    }
-  }
-
-  if (force && incomingTimestamps.isNotEmpty) {
-    final maxTimestamp = incomingTimestamps.values.reduce(
-      (left, right) => left > right ? left : right,
-    );
-    if (maxTimestamp > 0) {
-      for (final key in timestamps.keys) {
-        timestamps[key] = maxTimestamp;
-      }
-      timestampDirty = true;
-    }
-  }
-
-  if (timestampDirty) {
-    // The map itself, as `KvStore` writes it: a string holding it read the
-    // same but made the next backup differ in shape from the other device's.
-    _writeKv(store, store.lastUpdateTsKey, timestamps);
-    notifications.add(store.lastUpdateTsKey);
+  } finally {
+    // Once for the store, even if a later write throws partway through.
+    if (wroteAny) SqliteStore.invalidateAllCaches();
   }
   return notifications;
 }
 
 /// Writes [key] as the merge decided; when it is a key that syncs, stamps it
-/// too ([at]: the backup's time for it), as `KvStore.onEdit` would.
-void _writeKv(SqliteStore store, String key, Object value, {int? at}) {
+/// too ([at]: the backup's time for it, the clock's when null), as
+/// `KvStore.onEdit` would. Answers the stamp's time.
+int _writeKv(SqliteStore store, String key, Object value, {int? at}) {
   final encoded = json.encode(BackupV2.toJsonValue(value));
   SqliteDb.instance.execute(
     'INSERT INTO kv (store, key, value, updated_at) VALUES (?, ?, ?, ?) '
@@ -2204,35 +2218,23 @@ void _writeKv(SqliteStore store, String key, Object value, {int? at}) {
     'value = excluded.value, updated_at = excluded.updated_at;',
     [store.name, key, encoded, SyncClock.now()],
   );
-  SqliteStore.invalidateAllCaches();
-  _recordKv(store, key, at);
+  return _recordKv(store, key, at);
 }
 
-void _deleteKv(SqliteStore store, String key, {int? at}) {
+int _deleteKv(SqliteStore store, String key, {int? at}) {
   SqliteDb.instance.execute('DELETE FROM kv WHERE store = ? AND key = ?;', [
     store.name,
     key,
   ]);
-  SqliteStore.invalidateAllCaches();
-  _recordKv(store, key, at);
+  return _recordKv(store, key, at);
 }
 
-void _recordKv(SqliteStore store, String key, int? at) {
-  if (!SyncedStores.byName.containsKey(store.name)) return;
-  if (store.isInternalKey(key) || store.isDeviceLocalKey(key)) return;
-  SyncRecorder.record('kv:${store.name}', key, at: at);
-}
-
-void _notifySqliteStore(SqliteStore store, Iterable<String> keys) {
-  for (final key in keys) {
-    final value = store.get<Object>(key);
-    final notified = value == null
-        ? store.remove(key, updateLastUpdateTsOnRemove: false)
-        : store.set(key, value, updateLastUpdateTsOnSet: false);
-    if (!notified) {
-      _loggerV2.warning('Failed to notify ${store.name}/$key after restore');
-    }
-  }
+int _recordKv(SqliteStore store, String key, int? at) {
+  final fallback = at ?? SyncClock.now();
+  if (!SyncedStores.byName.containsKey(store.name)) return fallback;
+  if (store.isInternalKey(key) || store.isDeviceLocalKey(key)) return fallback;
+  final h = SyncRecorder.record('kv:${store.name}', key, at: at);
+  return h == null ? fallback : SyncRecorder.msOf(h);
 }
 
 /// [SyncedStores.byName] excluding settings, which have their own section.
@@ -2249,17 +2251,32 @@ bool _covers(Set<SyncCategory> categories, String name) =>
 
 bool _lacks(Map<String, Object?> local, Map<String, Object?> remote) {
   const tsKey = StoreDefaults.defaultLastUpdateTsKey;
-  Map<String, int> stamps(Map<String, Object?> rows) => _kvTimestamps(
-    rows[tsKey],
-    rows.keys.where((key) => key != tsKey),
-  );
+  Map<String, int> stamps(Map<String, Object?> rows) =>
+      _kvTimestamps(rows[tsKey], rows.keys.where((key) => key != tsKey));
+  final localStamps = stamps(local);
   final remoteStamps = stamps(remote);
-  for (final MapEntry(:key, value: at) in stamps(local).entries) {
-    if (at > (remoteStamps[key] ?? 0)) return true;
+
+  for (final key in local.keys) {
+    if (_isInternalStoreKey(key)) continue;
+    final localAt = localStamps[key] ?? 0;
+    final remoteAt = remoteStamps[key];
+    if (remote.containsKey(key)) {
+      if (localAt > (remoteAt ?? 0)) return true;
+    } else if (remoteAt == null || localAt > remoteAt) {
+      return true;
+    }
   }
-  return local.keys.any(
-    (key) => !_isInternalStoreKey(key) && !remote.containsKey(key),
-  );
+
+  // A local tombstone only means `remote` lacks the delete when `remote` still
+  // holds the live record with an older stamp; lone tombstones absent on both
+  // sides are not adopted by peers and must not trigger ping-pong uploads.
+  for (final MapEntry(:key, value: localAt) in localStamps.entries) {
+    if (_isInternalStoreKey(key) || local.containsKey(key)) continue;
+    if (!remote.containsKey(key)) continue;
+    if (localAt > (remoteStamps[key] ?? 0)) return true;
+  }
+
+  return false;
 }
 
 Future<Map<String, Object?>> _themes(ThemeBlobStore? blobs) async {
@@ -2273,7 +2290,18 @@ Future<Map<String, Object?>> _themes(ThemeBlobStore? blobs) async {
 Map<String, Object?> _backupStore(SqliteStore store) {
   final rows = store.getAllMap(includeInternalKeys: true);
   rows.removeWhere((key, _) => _isLocalOnly(store, key));
-  if (store.lastUpdateTs case final stamps?) rows[store.lastUpdateTsKey] = stamps;
+  if (store.lastUpdateTs case final stamps?) {
+    final filtered = {
+      for (final MapEntry(:key, :value) in stamps.entries)
+        if (!store.isInternalKey(key) && !store.isDeviceLocalKey(key))
+          key: value,
+    };
+    if (filtered.isNotEmpty) {
+      rows[store.lastUpdateTsKey] = filtered;
+    } else {
+      rows.remove(store.lastUpdateTsKey);
+    }
+  }
   return rows;
 }
 

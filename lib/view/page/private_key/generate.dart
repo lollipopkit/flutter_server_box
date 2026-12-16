@@ -125,13 +125,11 @@ class _PrivateKeyGeneratePageState
         // answer here for almost everyone and it is the default; opening this
         // is for the case where a server refuses it, not something to read on
         // the way past.
-        ExpansionTile(
+        ExpandTile(
           controller: _algorithmTile,
           leading: const Icon(Icons.key),
           title: Text(l10n.sshKeyAlgorithm),
           subtitle: Text(_algorithmLabel(ui.algorithm), style: UIs.textGrey),
-          shape: const RoundedRectangleBorder(),
-          collapsedShape: const RoundedRectangleBorder(),
           children: [
             RadioGroup<SshKeyAlgorithm>(
               groupValue: ui.algorithm,
@@ -204,10 +202,10 @@ class _PrivateKeyGeneratePageState
           leading: const Icon(Icons.public),
           title: Text(l10n.sshKeyPublicKey),
           subtitle: Text(l10n.sshKeyPublicKeyTip, style: UIs.textGrey),
-          trailing: IconButton(
-            tooltip: libL10n.copy,
+          trailing: Btn.icon(
+            text: libL10n.copy,
             icon: const Icon(Icons.copy),
-            onPressed: () async {
+            onTap: () async {
               await Clipboard.setData(ClipboardData(text: publicLine));
               Toast.success(libL10n.success);
             },

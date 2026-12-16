@@ -194,6 +194,7 @@ impl Backend {
     }
 
     /// Runs a declared periodic watch hook (`background.run-watch`).
+    #[allow(clippy::too_many_arguments)]
     pub async fn background_run_watch(
         &self,
         app_id: String,
@@ -217,6 +218,7 @@ impl Backend {
     }
 
     /// Runs a declared scheduled task (`background.run-task`) in unattended mode.
+    #[allow(clippy::too_many_arguments)]
     pub async fn background_run_task(
         &self,
         app_id: String,

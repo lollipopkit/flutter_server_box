@@ -178,6 +178,9 @@ final class PveSectionState {
       TailcatNode(:final address, :final derpMapUrl) =>
         'tc:${address.trim()}:${derpMapUrl?.trim() ?? ''}',
       CommandNode(:final command) => 'cmd:${command.trim()}',
+      // The far end, not how this device signs in to reach it.
+      CloudflareNode(:final hostname) =>
+        'cf:${CloudflareNode.normalizeHostname(hostname ?? '')}',
     };
   }
 

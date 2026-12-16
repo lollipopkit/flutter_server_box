@@ -14,12 +14,13 @@ use ntex::web::{self, App};
 use server_box_monitor::api::auth::generate_token;
 use server_box_monitor::api::server::Agent;
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 
 /// An agent with its account.
 async fn server() -> TestServer {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_crypto();
     let config = Config {
         jwt_secret: Some(SECRET.to_string()),
         ..Default::default()

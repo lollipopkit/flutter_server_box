@@ -17,7 +17,7 @@ The full contract, including the message protocol, is the
 ## Start from the template
 
 The template in
-[`monitor/sdk/template`](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor/sdk/template)
+[`monitor/sdk/template`](https://github.com/lollipopkit/ServerBox/tree/main/monitor/sdk/template)
 uses vite and the [`serverbox-desk`](https://www.npmjs.com/package/serverbox-desk)
 package (Apache-2.0, so an app built on it keeps its own license, closed source
 included). Copy the directory, then point the dependency at the published
@@ -143,7 +143,7 @@ the template's `npm run pack` does this.
 
 `backend.wasm` is a WebAssembly component (`wasm32-wasip2`). Its world
 includes `sbm:app/imports`
-([`monitor/wit/app.wit`](https://github.com/lollipopkit/flutter_server_box/blob/main/monitor/wit/app.wit))
+([`monitor/wit/app.wit`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/wit/app.wit))
 and exports the app's own service, written in WIT as a gRPC service is in
 protobuf: `api`, functions the frame calls and waits for, and `jobs`, longer
 work the Monitor runs as the app's job (one at a time), its lines streamed to
@@ -197,9 +197,9 @@ returns or is cancelled. `process` and `root` follow the Monitor's transport
 rule: HTTPS or a caller on the same host, unless `[remote_access]
 allow_insecure`.
 
-[`monitor/examples/desk-app-uptime`](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor/examples/desk-app-uptime)
+[`monitor/examples/desk-app-uptime`](https://github.com/lollipopkit/ServerBox/tree/main/monitor/examples/desk-app-uptime)
 is a small example in Rust (wit-bindgen), and
-[`monitor/apps/cleanup`](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor/apps/cleanup)
+[`monitor/apps/cleanup`](https://github.com/lollipopkit/ServerBox/tree/main/monitor/apps/cleanup)
 a complete one with jobs and root:
 
 ```sh
@@ -208,7 +208,7 @@ cp target/wasm32-wasip2/release/desk_app_uptime.wasm backend.wasm
 COPYFILE_DISABLE=1 tar -czf example.uptime.fsba manifest.json backend.wasm ui
 ```
 
-[`monitor/examples/desk-app-hello`](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor/examples/desk-app-hello)
+[`monitor/examples/desk-app-hello`](https://github.com/lollipopkit/ServerBox/tree/main/monitor/examples/desk-app-hello)
 is a `web` app without a build step.
 
 ## Test it

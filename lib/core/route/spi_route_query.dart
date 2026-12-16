@@ -183,6 +183,24 @@ abstract final class SpiRouteQuery {
     Map<String, Node>? nodesById,
   }) => enabledKindsOf(spi, nodesById: nodesById).contains(kind);
 
+  /// Builds a node lookup map from [snapshot], falling back to [Stores.node]
+  /// for any enabled route node of [servers] missing from [snapshot].
+  static Map<String, Node> nodesByIdFor(
+    Iterable<Spi> servers,
+    Iterable<Node> snapshot,
+  ) {
+    final byId = {for (final n in snapshot) n.id: n};
+    if (!getIt.isRegistered<NodeStore>()) return byId;
+    for (final s in servers) {
+      for (final r in s.routes) {
+        if (!r.enabled || byId.containsKey(r.nodeId)) continue;
+        final stored = Stores.node.fetchOne(r.nodeId);
+        if (stored != null) byId[r.nodeId] = stored;
+      }
+    }
+    return byId;
+  }
+
   /// Whether [spi] represents a local-host server (an enabled [LocalNode]).
   static bool isLocalServer(
     Spi spi, {
@@ -206,7 +224,8 @@ abstract final class SpiRouteQuery {
         NodeKind.proxy ||
         NodeKind.tailscale ||
         NodeKind.tailcat ||
-        NodeKind.command => null,
+        NodeKind.command ||
+        NodeKind.cloudflare => null,
       };
       if (t == null) continue;
       if (allowed != null && !allowed.contains(t)) continue;
@@ -522,7 +541,11 @@ abstract final class SpiRouteQuery {
                     : trimmedHost);
           final hostPort = '$host:${first.port}';
           return user == null || user.isEmpty ? hostPort : '$user@$hostPort';
-        case ProxyNode() || TailscaleNode() || TailcatNode() || CommandNode():
+        case ProxyNode() ||
+            TailscaleNode() ||
+            TailcatNode() ||
+            CommandNode() ||
+            CloudflareNode():
           break;
       }
     }

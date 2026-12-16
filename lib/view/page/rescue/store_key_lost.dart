@@ -43,7 +43,7 @@ class StoreKeyLostPage extends StatelessWidget {
           child: Text(libL10n.retry),
         ),
         UIs.height13,
-        OutlinedButton(
+        FilledButton.tonal(
           onPressed: () => onChoice(false),
           child: Text(l10n.storeKeyLostStartEmpty),
         ),

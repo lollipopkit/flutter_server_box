@@ -156,4 +156,27 @@ void main() {
     );
     expect(nonRetryableSsh.retryable, isFalse);
   });
+
+  test('a frame or a cursor move leaves the outline equal; a state change does not', () {
+    var state = const RemoteDesktopSessionsState();
+    state = state.put(RemoteDesktopSessionView(profile: profile('one')));
+    final before = state.outline;
+
+    final framed = state.put(
+      state.byId('one')!.copyWith(
+        frameBgra: Uint8List(4),
+        frameSequence: BigInt.one,
+        cursor: const RemoteDesktopCursor(x: 3, y: 4),
+      ),
+    );
+    expect(framed.outline, before);
+
+    final connected = framed.put(
+      framed.byId('one')!.copyWith(
+        connectionState: ffi.RemoteDesktopConnectionState.connected,
+      ),
+    );
+    expect(connected.outline, isNot(before));
+    expect(connected.select('one').outline, isNot(connected.outline));
+  });
 }

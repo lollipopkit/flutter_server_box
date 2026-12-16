@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,23 +34,6 @@ void main() {
       ),
     );
   }
-
-  testWidgets('the button shows only while something is reported', (
-    tester,
-  ) async {
-    final live = ValueNotifier<TerminalSession?>(session);
-    await pump(tester, TerminalStatusButton(session: live));
-    expect(find.byType(TerminalStatusButton), findsOneWidget);
-    expect(find.byTooltip(l10n.programStatus), findsNothing);
-
-    session.status.shell.apply(
-      ProgramStatusReport.parse([
-        'state=blocked:kind=permission:title=${b64('Deploy')}:msg=${b64('Apply?')}',
-      ])!,
-    );
-    await tester.pump();
-    expect(find.byTooltip(l10n.programStatus), findsOneWidget);
-  });
 
   testWidgets('the sheet lists the shell and each pane, and clears', (
     tester,
@@ -94,7 +78,7 @@ void main() {
     );
 
     // Only what outlives its program can be cleared: `done` here.
-    final clear = find.widgetWithIcon(IconButton, MingCute.close_line);
+    final clear = find.widgetWithIcon(Btn, MingCute.close_line);
     await tester.ensureVisible(clear);
     await tester.pump();
     await tester.tap(clear);

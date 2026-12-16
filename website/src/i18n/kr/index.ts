@@ -339,9 +339,123 @@ const kr: Translation = {
       action: 'mfuse.lollipopkit.com',
     },
   },
+  compare: {
+    metaTitle: 'ServerBox vs Termius, ServerCat & JuiceSSH',
+    metaDescription:
+      'ServerBox, Termius, ServerCat, JuiceSSH를 라이선스, 가격, 지원 플랫폼, SSH/Mosh 터미널, SFTP, 실시간 모니터링 및 Docker 관리 기준으로 비교합니다.',
+    title: 'ServerBox vs Termius, ServerCat & JuiceSSH',
+    subtitle:
+      '라이선스, 플랫폼, 터미널, SFTP, 실시간 모니터링, Docker 및 셀프 호스팅 운영 기능을 객관적으로 비교합니다.',
+    capability: '기능',
+    rows: {
+      license: {
+        label: '라이선스',
+        serverbox: '오픈소스 (AGPL-3.0)',
+        termius: '독점 상용',
+        servercat: '독점 상용',
+        juicessh: '독점 상용',
+      },
+      pricing: {
+        label: '가격',
+        serverbox: '무료',
+        termius: '프리미엄 (동기화·포트 포워딩·팀 기능 등 구독)',
+        servercat: '프리미엄 (모니터링 무료, Pro 구독/평생)',
+        juicessh: '프리미엄 (Pro 일회성 결제)',
+      },
+      platforms: {
+        label: '지원 플랫폼',
+        serverbox: 'iOS, Android, macOS, Windows, Linux',
+        termius: 'iOS, Android, macOS, Windows, Linux',
+        servercat: 'iOS, iPadOS, macOS',
+        juicessh: 'Android 전용',
+      },
+      terminal: {
+        label: 'SSH & Mosh 터미널',
+        serverbox: '지원',
+        termius: '지원',
+        servercat: 'SSH (Pro), Mosh 미지원',
+        juicessh: '지원',
+      },
+      sftp: {
+        label: '내장 SFTP 및 편집기',
+        serverbox: '기본 포함 (무료)',
+        termius: '지원 (Starter 무료 플랜 포함)',
+        servercat: 'SFTP (Pro)',
+        juicessh: '플러그인 / 제한적',
+      },
+      monitoring: {
+        label: '실시간 서버 모니터링',
+        serverbox: '지원 (CPU, RAM, 디스크, 네트워크, GPU, 온도, S.M.A.R.T.)',
+        termius: '미지원',
+        servercat: '지원 (CPU, RAM, 디스크, 네트워크, GPU)',
+        juicessh: '미지원',
+      },
+      containers: {
+        label: 'Docker & Podman 관리',
+        serverbox: '지원',
+        termius: '미지원',
+        servercat: 'Docker (조회 무료, 관리 Pro)',
+        juicessh: '미지원',
+      },
+      hostOps: {
+        label: 'systemd, 프로세스, 방화벽, cron',
+        serverbox: '지원',
+        termius: '미지원',
+        servercat: '기본 호스트·프로세스 조회',
+        juicessh: '미지원',
+      },
+      virt: {
+        label: 'Proxmox VE / libvirt & BMC',
+        serverbox: '지원',
+        termius: '미지원',
+        servercat: '미지원',
+        juicessh: '미지원',
+      },
+      webDesktop: {
+        label: '셀프 호스팅 Monitor & 웹 데스크톱',
+        serverbox: '지원 (ServerBox Monitor)',
+        termius: '미지원',
+        servercat: '미지원',
+        juicessh: '미지원',
+      },
+      sync: {
+        label: '암호화 크로스 디바이스 동기화',
+        serverbox: '지원 (WebDAV / iCloud, E2E)',
+        termius: '클라우드 구독',
+        servercat: 'iCloud (Pro, Apple 전용)',
+        juicessh: '클라우드 동기화 (Pro)',
+      },
+      widgets: {
+        label: '홈 화면 위젯',
+        serverbox: '지원 (iOS, Android, macOS)',
+        termius: '미지원',
+        servercat: '지원 (iOS, macOS)',
+        juicessh: '미지원',
+      },
+    },
+    fitServerboxTitle: 'ServerBox가 잘 맞는 경우',
+    fitServerbox1:
+      'iOS, Android, macOS, Windows, Linux 전 플랫폼에서 구독 없이 실시간 모니터링, SSH/Mosh, SFTP, Docker/Podman, systemd, S.M.A.R.T., Proxmox VE를 하나의 네이티브 앱으로 관리하고 싶을 때.',
+    fitServerbox2:
+      'AGPL-3.0 오픈소스를 선호하며 자격 증명과 종단간 암호화 백업을 WebDAV 또는 iCloud에 직접 보관하고 싶을 때.',
+    fitServerbox3:
+      '필요 시 ServerBox Monitor를 설치해 웹 데스크톱, 원클릭 Docker 앱, 히스토리 차트, 알림까지 함께 쓰고 싶을 때.',
+    fitOthersTitle: '다른 도구가 맞을 수 있는 경우',
+    fitTermius:
+      'Termius는 상용 팀 볼트, SSO/SCIM 관리, 유료 SaaS 지원이 필요한 팀에 적합합니다.',
+    fitServerCat:
+      'ServerCat은 Apple 기기(iPhone, iPad, Mac)만 사용하며 Android/Windows/Linux, Podman, Proxmox VE 없이 SSH 모니터링과 Docker 관리에 집중하고 싶을 때 적합합니다.',
+    fitJuiceSSH:
+      'JuiceSSH는 데스크톱이나 iOS 동기화 없이 Android에서 가벼운 SSH 터미널만 필요할 때 적합합니다.',
+    ctaTitle: '지금 기기에서 ServerBox를 사용해 보세요.',
+    ctaSubtitle: 'AGPL-3.0 무료 오픈소스입니다. 앱을 다운로드하거나 문서를 확인해 보세요.',
+    ctaDownload: 'ServerBox 다운로드',
+    ctaMonitor: 'Monitor 살펴보기',
+  },
   footer: {
     features: '기능',
     capabilities: '도구',
+    compare: '비교',
     releases: '릴리스',
   },
 }

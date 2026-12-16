@@ -1,6 +1,6 @@
 ---
 title: 项目结构
-description: 了解 Server Box 的代码库组织结构
+description: 了解 ServerBox 的代码库组织结构
 ---
 
 本仓库采用 Monorepo 结构，根目录为 Flutter 客户端，并与 Rust 工作区、Monitor 服务端、文档站及项目官网共同维护。
@@ -8,7 +8,7 @@ description: 了解 Server Box 的代码库组织结构
 ## Monorepo 目录结构
 
 ```text
-flutter_server_box/
+ServerBox/
 ├── lib/               # Flutter 客户端源码
 ├── crates/
 │   ├── sbm_parser/    # 客户端与 Monitor 共用的状态解析库

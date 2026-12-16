@@ -921,17 +921,15 @@ class DetailMatrixCharts extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 2),
-              IconButton(
-                padding: EdgeInsets.zero,
-                visualDensity: VisualDensity.compact,
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              Btn.icon(
+                padding: const EdgeInsets.all(5),
+                text: m.label,
+                icon: Icon(
+                  Icons.open_in_full_rounded,
+                  size: 15,
+                  color: scheme.outline,
                 ),
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                iconSize: 15,
-                tooltip: m.label,
-                icon: Icon(Icons.open_in_full_rounded, color: scheme.outline),
-                onPressed: () => onFocus(m.kind),
+                onTap: () => onFocus(m.kind),
               ),
             ],
           ),

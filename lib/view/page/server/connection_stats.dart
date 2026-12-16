@@ -63,17 +63,17 @@ class ConnectionStatsPage extends ConsumerWidget {
       appBar: CustomAppBar(
         title: Text(l10n.connectionStats),
         actions: [
-          IconButton(
-            onPressed: () => unawaited(
+          Btn.icon(
+            onTap: () => unawaited(
               ref.read(_connectionStatsProvider.notifier).load(),
             ),
             icon: const Icon(Icons.refresh),
-            tooltip: libL10n.refresh,
+            text: libL10n.refresh,
           ),
-          IconButton(
-            onPressed: () => _showClearAllDialog(context, ref),
+          Btn.icon(
+            onTap: () => _showClearAllDialog(context, ref),
             icon: const Icon(Icons.clear_all, color: Colors.red),
-            tooltip: libL10n.clear,
+            text: libL10n.clear,
           ),
         ],
       ),
@@ -201,9 +201,9 @@ extension _Builds on ConnectionStatsPage {
                   fontWeight: FontWeight.bold,
                 ),
               ),
-              TextButton(
-                onPressed: () => _showServerDetailsDialog(context, ref, stats),
-                child: Text(l10n.viewDetails),
+              Btn.text(
+                onTap: () => _showServerDetailsDialog(context, ref, stats),
+                text: l10n.viewDetails,
               ),
             ],
           ),
@@ -345,16 +345,14 @@ extension _Actions on ConnectionStatsPage {
         ),
       ),
       actions: [
-        TextButton(onPressed: context.popSheet, child: Text(libL10n.close)),
-        TextButton(
-          onPressed: () {
+        Btn.text(onTap: context.popSheet, text: libL10n.close),
+        Btn.text(
+          onTap: () {
             context.popSheet();
             _showClearServerStatsDialog(context, ref, stats);
           },
-          child: Text(
-            l10n.clearThisServerStats,
-            style: TextStyle(color: Colors.red),
-          ),
+          text: l10n.clearThisServerStats,
+          textStyle: const TextStyle(color: Colors.red),
         ),
       ],
     );
@@ -395,7 +393,7 @@ extension _Actions on ConnectionStatsPage {
       title: title,
       child: Text(content),
       actions: [
-        TextButton(onPressed: context.popSheet, child: Text(libL10n.cancel)),
+        Btn.cancel(onTap: context.popSheet),
         CountDownBtn(
           onTap: () async {
             try {

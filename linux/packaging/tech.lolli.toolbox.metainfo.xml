@@ -22,8 +22,8 @@
   </description>
   <launchable type="desktop-id">tech.lolli.toolbox.desktop</launchable>
   <url type="homepage">https://serverbox.lollipopkit.com/docs/</url>
-  <url type="bugtracker">https://github.com/lollipopkit/flutter_server_box/issues</url>
-  <url type="vcs-browser">https://github.com/lollipopkit/flutter_server_box</url>
+  <url type="bugtracker">https://github.com/lollipopkit/ServerBox/issues</url>
+  <url type="vcs-browser">https://github.com/lollipopkit/ServerBox</url>
   <url type="donation">https://lollipopkit.com/donate</url>
   <branding>
     <color type="primary" scheme_preference="light">#f8d7e8</color>
@@ -70,13 +70,13 @@
   <content_rating type="oars-1.1" />
   <releases>
     <release version="1.0.1962" date="2026-11-23" type="stable">
-      <url type="details">https://github.com/lollipopkit/flutter_server_box/releases/tag/v1.0.1962</url>
+      <url type="details">https://github.com/lollipopkit/ServerBox/releases/tag/v1.0.1962</url>
     </release>
     <release version="1.0.1925" date="2026-11-11" type="stable">
-      <url type="details">https://github.com/lollipopkit/flutter_server_box/releases/tag/v1.0.1925</url>
+      <url type="details">https://github.com/lollipopkit/ServerBox/releases/tag/v1.0.1925</url>
     </release>
     <release version="1.0.1856" date="2026-11-01" type="stable">
-      <url type="details">https://github.com/lollipopkit/flutter_server_box/releases/tag/v1.0.1856</url>
+      <url type="details">https://github.com/lollipopkit/ServerBox/releases/tag/v1.0.1856</url>
     </release>
   </releases>
 </component>

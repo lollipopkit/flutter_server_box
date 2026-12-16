@@ -51,6 +51,7 @@ pub mod machine {
     use server_box_monitor::api::auth::generate_token;
     use server_box_monitor::api::server::{Agent, AppState, configure_api};
     use server_box_monitor::core::config::Config;
+    use server_box_monitor::utils::http::install_crypto;
 
     pub const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 
@@ -76,7 +77,7 @@ pub mod machine {
         leave_the_crate();
         static ONCE: Once = Once::new();
         ONCE.call_once(|| {
-            let _ = rustls::crypto::ring::default_provider().install_default();
+            install_crypto();
         });
         let config = Config { jwt_secret: Some(SECRET.to_string()), ..config };
         let db = super::database().await;

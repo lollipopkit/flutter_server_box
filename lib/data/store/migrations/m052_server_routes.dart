@@ -857,6 +857,9 @@ final class LegacyRouteRows {
         pwd = cred.pwd;
         identityAgent = null;
         forwardAgent = 0;
+      case route.CloudflareCredential():
+        // Legacy servers predate Cloudflare credentials (schema v55).
+        throw StateError('Unexpected Cloudflare credential ${cred.id}');
     }
 
     db.execute(
@@ -938,6 +941,8 @@ final class LegacyRouteRows {
         tailcatDerpMapUrl = node.derpMapUrl;
       case CommandNode():
         command = node.command;
+      case CloudflareNode():
+        break;
       case LocalNode():
         break;
     }

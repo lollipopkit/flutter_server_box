@@ -57,39 +57,29 @@ abstract class AppSettingsHost<W extends ConsumerStatefulWidget>
     required IconData icon,
     required ValueChanged<String> onSave,
     bool suggestion = false,
-  }) {
-    return Future<void>.sync(
-      () => withTextFieldController((ctrl) async {
-        ctrl.text = initialValue;
+  }) async {
+    final ctrl = TextEditingController(text: initialValue);
 
-        void save() {
-          onSave(ctrl.text.trim());
-          context.popSheet();
-        }
+    void save() {
+      onSave(ctrl.text.trim());
+      context.popSheet();
+    }
 
-        await context.showSheet<bool>(
-          title: title,
-          child: Input(
-            controller: ctrl,
-            autoFocus: true,
-            label: label,
-            hint: hint,
-            icon: icon,
-            suggestion: suggestion,
-            onSubmitted: (_) => save(),
-          ),
-          actions: Btn.ok(onTap: save).toList,
-        );
-      }),
+    await context.showSheet<bool>(
+      title: title,
+      child: DisposeWith(
+        notifiers: [ctrl],
+        child: Input(
+          controller: ctrl,
+          autoFocus: true,
+          label: label,
+          hint: hint,
+          icon: icon,
+          suggestion: suggestion,
+          onSubmitted: (_) => save(),
+        ),
+      ),
+      actions: Btn.ok(onTap: save).toList,
     );
-  }
-
-  /// Frees a sheet's controller once its route has finished leaving.
-  ///
-  /// A second is far longer than any sheet transition and costs a controller
-  /// held that much longer; the alternative is delaying the caller, and what
-  /// follows this is a download.
-  void disposeAfterExit(TextEditingController ctrl) {
-    Future.delayed(const Duration(seconds: 1), ctrl.dispose);
   }
 }

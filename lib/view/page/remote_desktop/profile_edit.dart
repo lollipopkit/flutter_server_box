@@ -185,10 +185,10 @@ class _RemoteDesktopProfileEditPageState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: CustomAppBar(
-        leading: IconButton(
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+        leading: Btn.icon(
+          text: MaterialLocalizations.of(context).backButtonTooltip,
           icon: const Icon(Icons.arrow_back),
-          onPressed: _leave,
+          onTap: _leave,
         ),
         title: Text(
           widget.args.profile == null
@@ -510,15 +510,14 @@ extension _Actions on _RemoteDesktopProfileEditPageState {
   List<Widget> _buildActions() {
     final existing = widget.args.profile;
     return [
-      TextButton(
-        onPressed: _connect,
-        style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-        child: Text(libL10n.test),
+      Btn.text(
+        onTap: _connect,
+        text: libL10n.test,
       ),
       if (existing != null)
-        IconButton(
-          onPressed: () => _delete(existing),
-          tooltip: libL10n.delete,
+        Btn.icon(
+          onTap: () => _delete(existing),
+          text: libL10n.delete,
           icon: const Icon(Icons.delete),
         ),
       Padding(
@@ -786,14 +785,12 @@ Future<String?> _askPassword(
     ),
     actionsBuilder: (dialogContext) => [
       Btn.cancel(),
-      TextButton(
-        onPressed: () =>
+      Btn.text(
+        onTap: () =>
             _answerPassword(dialogContext, profile, controller.text),
-        child: Text(
-          profile.protocol == RemoteDesktopProtocol.vnc
-              ? l10n.connect
-              : libL10n.ok,
-        ),
+        text: profile.protocol == RemoteDesktopProtocol.vnc
+            ? l10n.connect
+            : libL10n.ok,
       ),
     ],
   );

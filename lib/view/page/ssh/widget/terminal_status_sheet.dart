@@ -1,9 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
-import 'package:flutter/foundation.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
-import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_status.dart';
 import 'package:server_box/data/terminal/tmux/tmux_ids.dart';
 import 'package:server_box/view/page/ssh/widget/terminal_status_dot.dart';
@@ -44,14 +42,14 @@ Future<void> showTerminalStatusSheet(
                 alignment: AlignmentDirectional.centerEnd,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
-                  child: TextButton(
-                    onPressed: () {
+                  child: Btn.text(
+                    onTap: () {
                       status.dismissAllPersistent();
                       if (!status.hasReports && sheetCtx.mounted) {
                         Navigator.of(sheetCtx).pop();
                       }
                     },
-                    child: Text(libL10n.clear),
+                    text: libL10n.clear,
                   ),
                 ),
               ),
@@ -134,10 +132,10 @@ final class _RecordRow extends StatelessWidget {
       ),
       trailing: onDismiss == null
           ? null
-          : IconButton(
+          : Btn.icon(
               icon: const Icon(MingCute.close_line, size: 17),
-              tooltip: libL10n.clear,
-              onPressed: onDismiss,
+              text: libL10n.clear,
+              onTap: onDismiss,
             ),
     );
   }
@@ -208,42 +206,4 @@ final class _Mark extends StatelessWidget {
       decoration: BoxDecoration(color: color, shape: BoxShape.circle),
     );
   }
-}
-
-/// Opens [showTerminalStatusSheet] for a tab's session, coloured by its most
-/// urgent state. Nothing while no program reports anything.
-BarAction terminalStatusAction({
-  required ValueListenable<TerminalSession?> session,
-  String? Function(TmuxPaneId pane)? paneLabel,
-}) => BarAction.listen(
-  listenable: session,
-  build: (_) {
-    final status = session.value?.status;
-    if (status == null) return null;
-    return BarAction.listen(
-      listenable: status,
-      build: (context) {
-        if (!status.hasReports) return null;
-        return BarAction(
-          icon: MingCute.task_line,
-          label: l10n.programStatus,
-          color: status.headline?.colorIn(Theme.of(context).colorScheme),
-          onTap: () =>
-              showTerminalStatusSheet(context, status, paneLabel: paneLabel),
-        );
-      },
-    );
-  },
-);
-
-/// [terminalStatusAction] on its own.
-final class TerminalStatusButton extends StatelessWidget {
-  const TerminalStatusButton({super.key, required this.session, this.paneLabel});
-
-  final ValueListenable<TerminalSession?> session;
-  final String? Function(TmuxPaneId pane)? paneLabel;
-
-  @override
-  Widget build(BuildContext context) =>
-      terminalStatusAction(session: session, paneLabel: paneLabel).button();
 }

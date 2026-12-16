@@ -270,7 +270,13 @@ Future<bool> removeRootfs(BuildContext context, {LinuxProfile? profile}) async {
       title: libL10n.delete,
       child: const SizedBox(
         height: 48,
-        child: Center(child: CircularProgressIndicator()),
+        child: Center(
+          child: SizedLoading(
+            36,
+            padding: 0,
+            builder: SizedLoading.circularBuilder,
+          ),
+        ),
       ),
       dismissible: false,
       actions: const [],

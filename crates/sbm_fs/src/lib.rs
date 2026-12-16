@@ -23,10 +23,21 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     imp::rename_no_replace(from, to)
 }
 
+/// Bytes an unprivileged process may still write on the filesystem holding
+/// `path` (which must exist): what is free less what is reserved for root.
+pub fn available_space(path: &Path) -> io::Result<u64> {
+    imp::available_space(path)
+}
+
 #[cfg(unix)]
 mod imp {
     use std::io;
     use std::path::Path;
+
+    pub fn available_space(path: &Path) -> io::Result<u64> {
+        let st = rustix::fs::statvfs(path)?;
+        Ok(st.f_bavail.saturating_mul(st.f_frsize))
+    }
 
     #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
     pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
@@ -55,6 +66,18 @@ mod imp {
     use std::path::Path;
     use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
     use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+
+    pub fn available_space(path: &Path) -> io::Result<u64> {
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let path_w = wide(path)?;
+        let mut available = 0u64;
+        // SAFETY: a NUL-terminated path and an out pointer to a local; the
+        // two totals not asked for are null, which the call allows.
+        if unsafe { GetDiskFreeSpaceExW(path_w.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(available)
+    }
 
     pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
         let (from_w, to_w) = (wide(from)?, wide(to)?);
@@ -135,6 +158,13 @@ fn checked_rename(from: &Path, to: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn available_space_answers_for_a_folder_and_refuses_a_missing_one() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(available_space(dir.path()).unwrap() > 0);
+        assert!(available_space(&dir.path().join("missing")).is_err());
+    }
 
     #[test]
     fn a_free_name_takes_the_file_and_a_taken_one_is_left_alone() {

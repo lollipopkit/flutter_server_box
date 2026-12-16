@@ -1,6 +1,6 @@
 ---
-title: 主屏幕小组件
-description: 在主屏幕添加服务器状态小组件
+title: 服务器监控小组件（iOS / Android / macOS）
+description: 使用 ServerBox 在 iOS、Android 和 macOS 主屏幕添加 CPU、内存、磁盘与网络实时服务器监控小组件。
 ---
 
 先在服务器上安装 [Monitor](/docs/zh/advanced/monitor-agent/)，再将服务器添加到 App。小组件会使用 App 中配置的 Monitor 服务器。
@@ -18,7 +18,7 @@ iOS 小组件需要 iOS 17 或更新版本。
 ### 添加步骤
 
 1. 长按主屏幕，然后点击 **+**。
-2. 搜索 “Server Box”。
+2. 搜索 “ServerBox”。
 3. 选择 **Small** 或 **Medium**。
 4. 小组件出现后，长按它并点击 **编辑小组件**。
 5. 选择要显示的服务器。
@@ -39,7 +39,7 @@ macOS 小组件需要 macOS 14（Sonoma）或更新版本。App 本身仍支持 
 ### 添加步骤
 
 1. 右键点击桌面，或打开通知中心，然后选择 **编辑小组件**。
-2. 搜索 “Server Box”。
+2. 搜索 “ServerBox”。
 3. 选择 **Small** 或 **Medium**。
 4. 小组件出现后，右键点击它并选择 **编辑小组件**。
 5. 选择要显示的服务器。
@@ -48,9 +48,9 @@ macOS 小组件需要 macOS 14（Sonoma）或更新版本。App 本身仍支持 
 
 ### 注意事项
 
-- Server Box 关闭时小组件仍会刷新：它直接读取 Monitor，使用 App 上次运行时保存的 token。
+- ServerBox 关闭时小组件仍会刷新：它直接读取 Monitor，使用 App 上次运行时保存的 token。
 - 小组件只请求 `/api/v1/metrics` 和 `/api/v1/metrics/history`，因此只暴露 `/api/v1` 的隧道或反向代理就够用。
-- 添加或编辑服务器后，打开一次 Server Box，小组件提供的列表才会更新。
+- 添加或编辑服务器后，打开一次 ServerBox，小组件提供的列表才会更新。
 - macOS 决定小组件的刷新时间，不保证固定间隔。
 
 ## Android 小组件
@@ -58,7 +58,7 @@ macOS 小组件需要 macOS 14（Sonoma）或更新版本。App 本身仍支持 
 ### 添加步骤
 
 1. 长按主屏幕，点击 **小组件**。
-2. 找到 “Server Box”，选择 Small 或 Medium 类型并添加。
+2. 找到 “ServerBox”，选择 Small 或 Medium 类型并添加。
 3. 在配置页面选择服务器和主指标。
 4. 点击保存。
 5. 点击主屏幕上的小组件可以手动刷新。
@@ -71,14 +71,14 @@ Watch App 需要 watchOS 10 或更新版本，并直接从 Monitor 读取数据�
 
 ### 配置步骤
 
-1. 在 iPhone 上打开 Server Box。
+1. 在 iPhone 上打开 ServerBox。
 2. 打开 **设置 → 应用 → iOS → Watch 应用**。
 3. 排除不想在手表上显示的服务器，其余 Monitor 服务器会同步。
 4. 等待同步完成。
 
 Watch App 中服务器页面按名称排序，与 App 中服务器列表的顺序无关。
 
-添加**锁屏小组件**时，请使用系统小组件库并在那里选择服务器；Server Box 内没有单独的锁屏小组件设置项。
+添加**锁屏小组件**时，请使用系统小组件库并在那里选择服务器；ServerBox 内没有单独的锁屏小组件设置项。
 
 ## 故障排除
 
@@ -88,7 +88,7 @@ Watch App 中服务器页面按名称排序，与 App 中服务器列表的顺�
 - 检查 App 中保存的 Monitor 密码、证书和 `allowInsecure` 设置。
 - iOS 和 macOS 系统决定刷新时间。请等待下次刷新，或删除后重新添加小组件。
 - 点击 Android 小组件可手动刷新；打开其配置页确认服务器和指标选择。
-- Watch 必须与 iPhone 配对。更改服务器设置后，在 iPhone 上打开 Server Box 并等待同步。
+- Watch 必须与 iPhone 配对。更改服务器设置后，在 iPhone 上打开 ServerBox 并等待同步。
 
 ### 小组件显示错误或没有服务器
 

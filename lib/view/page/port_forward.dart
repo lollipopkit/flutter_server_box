@@ -227,9 +227,16 @@ final class _PortForwardPageState extends ConsumerState<PortForwardPage> {
       }
     }
 
-    final server = ref.watch(serverProvider(widget.args.spi.id));
-    final kinds = portForwardKinds(server);
-    final listenUnavailable = portForwardUnavailable(server, listen: true);
+    // What forwards it can make, not the whole state: the status poll
+    // replaces that every few seconds.
+    final (:kinds, :listenUnavailable) = ref.watch(
+      serverProvider(widget.args.spi.id).select(
+        (s) => (
+          kinds: portForwardKinds(s),
+          listenUnavailable: portForwardUnavailable(s, listen: true),
+        ),
+      ),
+    );
 
     return LayoutBuilder(
       builder: (context, cons) {
@@ -1133,15 +1140,16 @@ class _PortForwardEditorFormState
               FilledButton(
                 onPressed: form.saving ? null : submit,
                 child: form.saving
-                    ? const SizedBox.square(
-                        dimension: 15,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                    ? const SizedLoading(
+                        15,
+                        padding: 0,
+                        builder: SizedLoading.circularBuilder,
                       )
                     : Text(libL10n.save),
               ),
               if (widget.onCopyLocal != null) ...[
                 const SizedBox(width: 8),
-                OutlinedButton.icon(
+                FilledButton.tonalIcon(
                   onPressed: widget.onCopyLocal,
                   icon: const Icon(Icons.copy_outlined, size: 16),
                   label: Text(libL10n.copy),

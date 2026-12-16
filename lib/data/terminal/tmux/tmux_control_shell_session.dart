@@ -55,6 +55,9 @@ final class TmuxControlShellSession implements ShellSession, RedrawingShell {
 
   TmuxControlClient get client => _client;
 
+  /// The underlying PTY session carrying the `tmux -CC` byte stream.
+  ShellSession get underlyingSession => _session;
+
   @override
   Stream<ShellOutput> get output => _outputController.stream;
 

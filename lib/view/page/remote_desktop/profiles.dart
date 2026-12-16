@@ -125,10 +125,10 @@ extension _Widgets on RemoteDesktopProfilesPage {
     return Scaffold(
       appBar: CustomAppBar(
         // Back returns to the tab's session or server picker.
-        leading: IconButton(
-          tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+        leading: Btn.icon(
+          text: MaterialLocalizations.of(context).backButtonTooltip,
           icon: const Icon(Icons.arrow_back),
-          onPressed: onBack,
+          onTap: onBack,
         ),
         title: TwoLineText(
           up: l10n.remoteDesktop,
@@ -192,28 +192,50 @@ extension _Widgets on RemoteDesktopProfilesPage {
                             : const SizedBox.shrink(),
                       ),
                       if (compact)
-                        IconButton(
-                          tooltip: l10n.connect,
+                        Btn.icon(
+                          text: l10n.connect,
                           icon: const Icon(Icons.play_arrow),
-                          onPressed: () => _connect(context, ref, profile),
+                          onTap: () => _connect(context, ref, profile),
                         )
                       else
-                        TextButton.icon(
-                          onPressed: () => _connect(context, ref, profile),
-                          icon: const Icon(Icons.play_arrow),
-                          label: Text(l10n.connect),
+                        Btn.row(
+                          mainAxisSize: MainAxisSize.min,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          onTap: () => _connect(context, ref, profile),
+                          icon: Icon(
+                            Icons.play_arrow,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          text: l10n.connect,
+                          textStyle: TextStyle(
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
                         ),
                       if (compact)
-                        IconButton(
-                          tooltip: libL10n.edit,
+                        Btn.icon(
+                          text: libL10n.edit,
                           icon: const Icon(Icons.edit_outlined),
-                          onPressed: () => _edit(ref, profile),
+                          onTap: () => _edit(ref, profile),
                         )
                       else
-                        TextButton.icon(
-                          onPressed: () => _edit(ref, profile),
-                          icon: const Icon(Icons.edit_outlined),
-                          label: Text(libL10n.edit),
+                        Btn.row(
+                          mainAxisSize: MainAxisSize.min,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          onTap: () => _edit(ref, profile),
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          text: libL10n.edit,
+                          textStyle: TextStyle(
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
                         ),
                     ],
                   ),

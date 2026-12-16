@@ -1,4 +1,4 @@
-import { mount } from 'svelte'
+import { hydrate, mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
 
@@ -8,8 +8,8 @@ if (!target) {
   throw new Error('App mount target #app was not found')
 }
 
-const app = mount(App, {
-  target,
-})
+const app = target.firstElementChild
+  ? hydrate(App, { target })
+  : mount(App, { target })
 
 export default app

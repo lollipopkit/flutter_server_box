@@ -155,6 +155,7 @@ final class HopPoolKey {
     String? Function(String keyId)? privateKeyOf,
     String? Function(SshNode node, String path)? identityFileOf,
     bool unattended = false,
+    bool noBrowser = false,
   }) => HopPoolKey(
     nodeId: hopNode.id,
     configDigest: routeConfigDigest(
@@ -171,7 +172,12 @@ final class HopPoolKey {
     ),
     // A dial that may not ask is never joined by one that may, nor the
     // other way round, without evicting the other partition's pooled session.
-    partition: unattended ? 'unattended' : '',
+    // [noBrowser] splits the same way for a chain whose sign-in is a browser.
+    partition: unattended
+        ? 'unattended'
+        : noBrowser
+        ? 'no-browser'
+        : '',
   );
 
   @override

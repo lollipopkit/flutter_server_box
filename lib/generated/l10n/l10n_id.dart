@@ -1875,19 +1875,10 @@ class AppLocalizationsId extends AppLocalizations {
   String get unitDevices => 'perangkat';
 
   @override
-  String get unitSensors => 'sensor';
-
-  @override
   String get unitBatteries => 'baterai';
 
   @override
   String get unitCommands => 'perintah';
-
-  @override
-  String get unitReadings => 'pembacaan';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => 'paling panas';
@@ -2029,41 +2020,12 @@ class AppLocalizationsId extends AppLocalizations {
       'Perintah mana yang berjalan, perintah kustom, perangkat mana yang dibaca';
 
   @override
-  String get tagAllTags => 'Semua tag';
-
-  @override
-  String get tagMatching => 'Cocok';
-
-  @override
   String get tagNewHint => 'Tag baru';
 
   @override
   String tagCreateFmt(String tag) {
     return 'Buat #$tag';
   }
-
-  @override
-  String get tagOnThisServer => 'di server ini';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count server';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '$count di server ini';
-  }
-
-  @override
-  String get tagMatchesTyped => 'cocok dengan yang Anda ketik';
-
-  @override
-  String get tagEditorTip =>
-      'Mengetik akan menyaring daftar; tombolnya membuat tag dan langsung memasangnya di server ini. Pensil mengganti namanya di setiap server yang memakainya. Tag yang tidak dipakai server mana pun akan hilang saat disimpan.';
-
-  @override
-  String get tagRenamesOnSave => 'Penggantian nama diterapkan saat menyimpan';
 
   @override
   String get monitorSettings => 'Pengaturan Monitor';
@@ -2236,9 +2198,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get groupByTag => 'Kelompokkan menurut tag';
 
   @override
-  String get groupByTagTip => 'Tag diatur di halaman edit server.';
-
-  @override
   String get connecting => 'Menghubungkan…';
 
   @override
@@ -2321,10 +2280,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Ctrl+Alt+Delete, sambung ulang, dan kontrol yang tidak muat di bilah alat ada di sini. Layar penuh tampil sebagai tombol tersendiri di bilah alat saat ruang mencukupi.';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      'Begitu juga penunjuk langsung, di mana jari mengeklik tempat yang disentuhnya.';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'Clipboard VNC hanya mendukung teks Latin-1.';
 
@@ -2339,10 +2294,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => 'Edit desktop jarak jauh';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      'Target diresolusikan dari server SSH atau Monitor. localhost mengacu pada mesin itu.';
 
   @override
   String get remoteDesktopDomain => 'Domain (opsional)';
@@ -6142,12 +6093,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get uptimerOngoing => 'Berlangsung';
 
   @override
-  String get uptimerIncidents => 'Insiden';
-
-  @override
-  String get uptimerMaintenance => 'Pemeliharaan';
-
-  @override
   String get uptimerUpcoming => 'Mendatang';
 
   @override
@@ -6474,9 +6419,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get tailscaleEphemeral => 'Node sementara';
 
   @override
-  String get tailscaleSession => 'Sesi';
-
-  @override
   String get tailscaleSignIn => 'Masuk';
 
   @override
@@ -6614,89 +6556,82 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsGroupConnections => 'Koneksi';
 
   @override
-  String get smartNoPerm => 'Permission required';
+  String get smartNoPerm => 'Izin diperlukan';
 
   @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+  String get smartStopSudo => 'Matikan sudo tanpa kata sandi';
 
   @override
-  String get smartTrySudo => 'Use passwordless sudo';
+  String get smartConfigure => 'Atur';
 
   @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+  String get smartPermSheetTitle => 'Atur akses S.M.A.R.T.';
 
   @override
   String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+      'smartctl perlu membaca perangkat blok. Pilih cara memberi izin tanpa memicu email peringatan sudo:';
 
   @override
-  String get smartPermTabDisk => 'disk group';
+  String get smartPermTabDisk => 'grup disk';
 
   @override
   String get smartPermTabSudo => 'NOPASSWD';
 
   @override
   String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+      'Menambahkan akun ke grup disk dan menyambungkan ulang SSH agar grup baru langsung berlaku.';
 
   @override
   String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+      'Tambahkan akun layanan Monitor ke grup disk (hanya SATA/SCSI) dan mulai ulang layanan Monitor agar grup baru berlaku.';
 
   @override
   String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+      'Menulis berkas sudoers tersendiri (/etc/sudoers.d/zz-serverbox-smartctl, 0440) dan menyalakan sudo tanpa kata sandi untuk smartctl.';
 
   @override
   String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+      'Setelah sudoers ditulis, atur SBM_SMARTCTL_SUDO=1 pada layanan Monitor lalu mulai ulang.';
 
   @override
-  String get smartPermApply => 'Configure now';
+  String get smartPermApply => 'Atur sekarang';
 
   @override
-  String get smartPermApplying => 'Configuring…';
+  String get smartPermApplying => 'Mengatur…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
+  String get smartPermApplied => 'Akses S.M.A.R.T. sudah diatur';
 
   @override
-  String get smartPermFailed => 'Configuration failed';
+  String get smartPermFailed => 'Gagal mengatur';
 
   @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
+  String get smartPermEnableRecheck => 'Nyalakan dan periksa ulang';
 
   @override
-  String get smartPermRecheck => 'Recheck';
+  String get smartPermRecheck => 'Periksa ulang';
 
   @override
-  String get smartOpenTerminal => 'Open SSH Terminal';
+  String get smartOpenTerminal => 'Buka terminal SSH';
 
   @override
   String permGrantGroupTitle(String group) {
-    return 'Grant $group group access';
+    return 'Beri akses grup $group';
   }
 
   @override
   String permGrantGroupSub(String group) {
-    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+    return 'Tambahkan akun ini ke grup $group dan sambungkan ulang SSH agar akses berjalan tanpa meminta sudo setiap kali.';
   }
 
   @override
   String permGrantGroupNote(String group) {
-    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+    return 'Menambahkan akun ke grup $group dan menyambungkan ulang SSH agar grup baru langsung berlaku.';
   }
 
   @override
   String permGrantGroupApplied(String group) {
-    return 'Added to $group group';
+    return 'Ditambahkan ke grup $group';
   }
 
   @override
@@ -7022,4 +6957,115 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Ketuk bidang di bawah untuk menambah';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'Token layanan Cloudflare, karena belum disinkronkan ke perangkat ini.';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Ganti nama host';
+
+  @override
+  String get cloudflareAuthBrowser => 'Masuk via browser';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Token layanan';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Client Secret';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Client ID dan Client Secret keduanya wajib diisi';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Buka browser';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Browser tidak terbuka';
+
+  @override
+  String get cloudflareWaitingLogin => 'Menunggu proses masuk...';
+
+  @override
+  String get cloudflareSignedIn => 'Sudah masuk';
+
+  @override
+  String get cloudflareNotSignedIn => 'Belum masuk';
+
+  @override
+  String get cloudflareSignInRequired =>
+      'Diperlukan masuk ke Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access menolak permintaan';
+
+  @override
+  String get cloudflareSignOut => 'Keluar';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'Tidak ada kebijakan Cloudflare Access pada host ini';
+
+  @override
+  String get cloudflareLoginTimeout => 'Waktu masuk Cloudflare Access habis';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Aplikasi Cloudflare Access tidak dapat diverifikasi';
+
+  @override
+  String get cloudflareInvalidHost => 'Nama host Cloudflare Tunnel tidak valid';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Token layanan Cloudflare tidak valid';
+
+  @override
+  String get cloudflareTunnelFailed => 'Koneksi Cloudflare Tunnel gagal';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access hanya dapat membawa SSH.';
+
+  @override
+  String get localShell => 'Shell lokal';
+
+  @override
+  String get localShellNotFound => 'File eksekusi shell tidak ditemukan';
+
+  @override
+  String get hostHintTailscaleTitle => 'Alamat Tailscale';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Koneksi langsung memerlukan VPN sistem; beralih ke mode Lanjutan untuk menggunakan hop Tailscale.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Beralih ke mode Lanjutan untuk terhubung melalui hop Cloudflare Access.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Beralih ke mode Lanjutan untuk melampirkan alamat ini sebagai hop Tailcat.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return 'Gunakan $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Beralih ke Lanjutan';
+
+  @override
+  String get hostHintProbeCloudflare => 'Deteksi';
 }

@@ -79,8 +79,8 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
   /// When [clearPendingVia] is false and [node.via] is null, any unresolved
   /// pending `via` reference in `sync_state` is preserved across unrelated edits
   /// (such as renaming the node). Likewise, when [clearPendingCred] is false
-  /// and a [ProxyNode]'s `credentialId` is null, any unresolved pending proxy
-  /// credential reference is preserved.
+  /// and an optional `credentialId` (proxy, cloudflare) is null, any
+  /// unresolved pending credential reference is preserved.
   void save(
     Node node, {
     bool clearPendingVia = false,
@@ -91,7 +91,7 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
     final hadPendingVia =
         PendingRefs.nodeViaOf(Stores.node.db, node.id) != null;
     final hadPendingCred =
-        node is ProxyNode &&
+        node.kind.credentialOptional &&
         PendingRefs.allNodeCreds(Stores.node.db).containsKey(node.id);
     final preservePendingVia =
         existing != null &&
@@ -100,7 +100,7 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
         hadPendingVia;
     final preservePendingCred =
         existing != null &&
-        node is ProxyNode &&
+        node.kind.credentialOptional &&
         node.credentialId == null &&
         !clearPendingCred &&
         hadPendingCred;
@@ -188,7 +188,7 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
       }
     }
     if (node.via case final viaId?) {
-      if (node is TailscaleNode || node is TailcatNode || node is CommandNode) {
+      if (node.kind.isDeviceLocalHop) {
         errors.add(
           RouteValidationError(
             kind: RouteValidationErrorKind.deviceLocalNodeHasVia,
@@ -240,6 +240,15 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
           errors.add(
             RouteValidationError(
               kind: RouteValidationErrorKind.commandOnlyForSsh,
+              nodeId: node.id,
+              relatedId: viaId,
+            ),
+          );
+        }
+        if (viaNode is CloudflareNode && node is! SshNode) {
+          errors.add(
+            RouteValidationError(
+              kind: RouteValidationErrorKind.cloudflareOnlyForSsh,
               nodeId: node.id,
               relatedId: viaId,
             ),

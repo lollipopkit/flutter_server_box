@@ -5,7 +5,8 @@ edition = "2021"
 
 [lib]
 name = "sbm_ffi"
-crate-type = ["cdylib", "staticlib"]
+# Loaded as a bundled dynamic library on every platform (`hook/build.dart`).
+crate-type = ["cdylib"]
 
 [dependencies]
 aes = "0.9"
@@ -16,13 +17,14 @@ blake3 = "1"
 cbc = "0.2"
 ctr = "0.10"
 ed25519-dalek = "3"
+sbm_cloudflare = { path = "../sbm_cloudflare" }
 flutter_rust_bridge = "=2.13.0"
 hmac = "0.13"
 # Upstream IronRDP's main with ServerBox's few changes (lollipopkit/IronRDP,
 # branch `serverbox`), every crate of it: no release to wait for.
-ironrdp = { path = "../../third_party/ironrdp/crates/ironrdp", default-features = false, features = ["client", "client-clipboard", "cliprdr", "connector", "core", "displaycontrol", "graphics", "input", "pdu", "rustls-ring", "session"] }
+ironrdp = { path = "../../third_party/ironrdp/crates/ironrdp", default-features = false, features = ["client", "client-clipboard", "cliprdr", "connector", "core", "displaycontrol", "graphics", "input", "pdu", "rustls", "session"] }
 # Its certificate-validation types, which the meta crate does not re-export.
-ironrdp-tls = { path = "../../third_party/ironrdp/crates/ironrdp-tls", features = ["rustls-ring"] }
+ironrdp-tls = { path = "../../third_party/ironrdp/crates/ironrdp-tls", features = ["rustls"] }
 jpeg-decoder = "0.3"
 log = "0.4"
 md-5 = "0.11"
@@ -53,6 +55,9 @@ zeroize = "1"
 [target.'cfg(unix)'.dependencies]
 # `sendmsg` with SCM_RIGHTS, for an OpenSSH master (api::control_master).
 libc = "0.2"
+
+[dev-dependencies]
+sbm_cloudflare = { path = "../sbm_cloudflare", features = ["test-utils"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

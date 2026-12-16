@@ -1,17 +1,17 @@
 ---
 title: Terminal on This Device
-description: Open a shell on the device running Server Box
+description: Open a shell on the device running ServerBox
 ---
 
 When supported by the current build, the terminal tab shows local execution
 options before your remote servers: a shell on **this device** and a Linux
-userland provided by Server Box.
+userland provided by ServerBox.
 
 These entries need no server connection or credentials.
 
 ## Shell on this device
 
-This shell runs on the computer or device that runs Server Box. Where shell
+This shell runs on the computer or device that runs ServerBox. Where shell
 selection is supported, the App starts the shell named by `$SHELL`, which is
 usually the one your terminal app opens.
 
@@ -27,7 +27,7 @@ sandbox does not contain a `/bin/sh` executable.
 
 ## Linux userland
 
-If the platform has no shell or its shell is limited, Server Box can install
+If the platform has no shell or its shell is limited, ServerBox can install
 an independent Linux userland. Alpine 3.22.5 is currently the default; the
 release list may also include other distributions and versions, such as Debian
 or Ubuntu.

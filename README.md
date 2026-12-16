@@ -1,6 +1,6 @@
 English | [简体中文](README_zh.md)
 
-<h2 align="center">Flutter Server Box</h2>
+<h2 align="center">ServerBox</h2>
 
 <div align="center">
   <a href="https://discord.gg/SsVNbRhK7w"><img alt="discord" src="https://img.shields.io/badge/Discord-lpkt-purple?logo=discord&logoColor=white"></a>
@@ -13,7 +13,7 @@ English | [简体中文](README_zh.md)
 <p align="center">
 A Flutter+Rust project which provides charts to display Linux, Unix and Windows server status and tools to manage servers.
 <br>
-Read the <a href="https://serverbox.lollipopkit.com/docs/">documentation site</a> for user guides, architecture notes, and development instructions.
+Visit the <a href="https://serverbox.lollipopkit.com">website</a> and <a href="https://serverbox.lollipopkit.com/docs/">documentation site</a> for an overview, user guides, architecture notes, and development instructions.
 </p>
 
 ## Acknowledgements
@@ -176,11 +176,11 @@ Thanks to <a href="https://openai.com">OpenAI</a> for providing six months of Ch
 
 | Platform | Download |
 | --- | --- |
-| iOS | [AppStore](https://apps.apple.com/app/id1586449703) / [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) (`_NoSign.ipa`, unsigned, you need to sign it yourself) |
-| macOS | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) (architecture-specific `.dmg`) / `brew install --cask server-box` |
-| Android | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) / [F-Droid](https://f-droid.org/packages/tech.lolli.toolbox) / [OpenAPK](https://www.openapk.net/serverbox/tech.lolli.toolbox/) |
-| Windows | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) (`.exe` installer & portable `.zip`) / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
-| Linux | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) (`.deb`, `.rpm`, `.AppImage`, portable `.tar.gz`) |
+| iOS | [AppStore](https://apps.apple.com/app/id1586449703) / [GitHub](https://github.com/lollipopkit/ServerBox/releases) (`_NoSign.ipa`, unsigned, you need to sign it yourself) |
+| macOS | [GitHub](https://github.com/lollipopkit/ServerBox/releases) (architecture-specific `.dmg`) / `brew install --cask server-box` |
+| Android | [GitHub](https://github.com/lollipopkit/ServerBox/releases) / [F-Droid](https://f-droid.org/packages/tech.lolli.toolbox) / [OpenAPK](https://www.openapk.net/serverbox/tech.lolli.toolbox/) |
+| Windows | [GitHub](https://github.com/lollipopkit/ServerBox/releases) (`.exe` installer & portable `.zip`) / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
+| Linux | [GitHub](https://github.com/lollipopkit/ServerBox/releases) (`.deb`, `.rpm`, `.AppImage`, portable `.tar.gz`) |
 
 Download packages only from sources you trust.
 
@@ -222,11 +222,11 @@ Download packages only from sources you trust.
 
 ## Help
 
-- [ServerBox Monitor](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor) is a component you install on your servers. It is required for features that need to work while the app is closed — **push notifications**, **home-screen widgets**, and the **watch app**. It also offers another way to add a server: the app can connect to it over HTTP instead of SSH, which suits hosts whose SSH port you prefer not to expose, and gives charts historical data from before the app's first connection. Monitor also serves its own web panel.
+- [ServerBox Monitor](https://github.com/lollipopkit/ServerBox/tree/main/monitor) is a component you install on your servers. It is required for features that need to work while the app is closed — **push notifications**, **home-screen widgets**, and the **watch app**. It also offers another way to add a server: the app can connect to it over HTTP instead of SSH, which suits hosts whose SSH port you prefer not to expose, and gives charts historical data from before the app's first connection. Monitor also serves its own web panel.
 - **Agent skills:** This repository includes four skills for AI agents. Add them with
 
   ```sh
-  npx skills add lollipopkit/flutter_server_box
+  npx skills add lollipopkit/ServerBox
   ```
 
   - [`serverbox-help`](.claude/skills/serverbox-help): using the app and deploying and configuring the Monitor — adding servers, why a feature is missing for a server, permissions, alerts, widgets, backups. The app's own Agent ships with it.
@@ -234,13 +234,17 @@ Download packages only from sources you trust.
   - [`serverbox-theme`](.claude/skills/serverbox-theme): making a theme package (`.fsbt`), validating it and publishing it to the theme store.
   - [`serverbox-webapp`](.claude/skills/serverbox-webapp): packaging a self-hosted web service as a Docker Compose Monitor web app (`store/apps/`) and validating it for the catalog.
 
-  Their source is in this repository, so you can read what they will tell your Monitor before installing them.
+  Their source is in this repository, so you can read what they will tell your agent before installing them.
 
-Before opening an issue, please:
+Bug reports, feature requests, and suggestions all go directly to [GitHub Issues](https://github.com/lollipopkit/ServerBox/issues) — no need to post in Discussions. Before opening an issue, please:
 
-1. Use the bug report template.
+1. Use the appropriate issue template (for bug reports, include reproduction details).
 2. Confirm that the issue is caused by ServerBox.
 3. Concrete, constructive feedback is welcome. Subjective requests, such as preferring another UI, may not be accepted.
+
+## History
+
+ServerBox started in September 2021 as `lollipopkit/flutter_server_box`, a lightweight Flutter app for viewing Linux server status charts and opening SSH sessions on mobile. Through continuous maintenance since 2021, it grew across iOS, Android, macOS, Windows, and Linux into a full server operations workspace — adding SFTP, Docker/Podman, virtualization (Proxmox VE / libvirt), BMC, a Rust core, and the self-hosted **ServerBox Monitor** daemon and web desktop. In 2026, the repository was renamed to `lollipopkit/ServerBox` to match the product name and its Flutter + Rust architecture.
 
 ## Contributions
 

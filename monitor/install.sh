@@ -16,7 +16,7 @@
 # see the branch below, which is the only place the two really diverge.
 set -u
 
-REPO="lollipopkit/flutter_server_box"
+REPO="lollipopkit/ServerBox"
 SERVICE="server_box_monitor.service"
 RC_SERVICE="server-box-monitor"
 TMP_DIR="${TMPDIR:-/tmp}/server-box-monitor-install"

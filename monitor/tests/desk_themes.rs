@@ -22,6 +22,7 @@ use server_box_monitor::api::desk::{self};
 use server_box_monitor::api::desk_themes::{self, Fetch};
 use server_box_monitor::api::server::{Agent, AppState};
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 
@@ -64,7 +65,7 @@ fn pride(salt: &str) -> Vec<u8> {
 }
 
 async fn state() -> Arc<AppState> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_crypto();
     let db = common::database().await;
     let config = Config { jwt_secret: Some(SECRET.to_string()), ..Default::default() };
     common::add_owner(&db).await;
@@ -246,7 +247,7 @@ async fn the_store_installs_only_what_its_catalog_offers_and_checks_the_digest()
     let broken = "id = \"serverbox.broken\"\nname = \"Broken\"\n[[version]]\nversion = \"1.0.0\"\nschema_min = 3\nschema_max = 3\nurl = \"https://example.org/broken.fsbt\"\nsha256 = \"".to_string()
         + &"0".repeat(64)
         + "\"\n";
-    let release_url = "https://github.com/lollipopkit/flutter_server_box/releases/download/themes/serverbox.piggy-1.0.0.fsbt";
+    let release_url = "https://github.com/lollipopkit/ServerBox/releases/download/themes/serverbox.piggy-1.0.0.fsbt";
     let memory = Arc::new(Memory {
         files: HashMap::from([
             (

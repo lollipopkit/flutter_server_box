@@ -388,6 +388,7 @@ pub struct UiFabSpec {
 
 /// Declarative UI node produced by a plugin's `ui.spec`, `ui.render`, `ui.card`,
 /// or `ui.onEvent` call.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",

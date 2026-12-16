@@ -1058,6 +1058,61 @@ void main() {
           );
         },
       );
+
+      test('carriesSecret detects a Cloudflare service token', () {
+        const cfWithSecret = CloudflareNode(
+          id: 'cf_sec',
+          ownerServerId: 'srv1',
+          credentialId: 'cf_tok',
+        );
+        const cfToken = route.CloudflareCredential(
+          id: 'cf_tok',
+          ownerServerId: 'srv1',
+          clientId: 'id.access',
+          clientSecret: 'secret-value',
+        );
+        const cfBrowserOnly = CloudflareNode(
+          id: 'cf_browser',
+          ownerServerId: 'srv1',
+        );
+        const sshNode = SshNode(
+          id: 'ssh1',
+          ownerServerId: 'srv1',
+          host: 'ssh.example.com',
+          credentialId: 'c1',
+          via: 'cf_sec',
+        );
+        const cred = route.SshCredential(
+          id: 'c1',
+          ownerServerId: 'srv1',
+          user: 'root',
+        );
+        final withSecret = ServerShare(
+          version: ServerShare.formatVer,
+          spi: const Spi(
+            id: 'srv1',
+            name: 'cf',
+            routes: [ServerRoute(nodeId: 'ssh1')],
+          ),
+          credentials: [cred.toJson(), cfToken.toJson()],
+          nodes: [sshNode.toJson(), cfWithSecret.toJson()],
+        );
+        final withoutSecret = ServerShare(
+          version: ServerShare.formatVer,
+          spi: const Spi(
+            id: 'srv1',
+            name: 'cf',
+            routes: [ServerRoute(nodeId: 'ssh1')],
+          ),
+          credentials: [cred.toJson()],
+          nodes: [
+            sshNode.copyWith(via: () => 'cf_browser').toJson(),
+            cfBrowserOnly.toJson(),
+          ],
+        );
+        expect(withSecret.carriesSecret, isTrue);
+        expect(withoutSecret.carriesSecret, isFalse);
+      });
     });
   });
 }

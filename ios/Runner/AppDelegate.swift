@@ -278,15 +278,6 @@ import UserNotifications
         })
     }
 
-    override func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey : Any] = [:]) -> Bool {
-        if url.scheme == "https" || url.scheme == "http" {
-            UIApplication.shared.open(url)
-        } else {
-            // Pass
-        }
-        return true
-    }
-
     override func application(_ application: UIApplication, didDiscardSceneSessions sceneSessions: Set<UISceneSession>) {
         // UIScene apps use this callback when the user closes the app from the
         // app switcher. applicationWillTerminate is not reliable for that path.

@@ -405,14 +405,10 @@ class _SecretTextState extends ConsumerState<SecretText> {
     required String tooltip,
     required VoidCallback onPressed,
   }) {
-    return IconButton(
-      padding: EdgeInsets.zero,
-      visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-      iconSize: 15,
-      icon: Icon(icon),
-      tooltip: tooltip,
-      onPressed: onPressed,
+    return Btn.icon(
+      icon: Icon(icon, size: 15),
+      text: tooltip,
+      onTap: onPressed,
     );
   }
 }

@@ -835,6 +835,65 @@ void main() {
       expect(app2.nextSpi!.routes.first.nodeId, 'n-web2');
     });
 
+    test('a template whose every route waits on a Cloudflare token says so', () {
+      const cfHop = CloudflareNode(id: 'cf-src', ownerServerId: 'src');
+      const srcCred = rc.SshCredential(
+        id: 'c-src',
+        ownerServerId: 'src',
+        user: 'root',
+      );
+      const srcRoute = SshNode(
+        id: 'n-src',
+        ownerServerId: 'src',
+        host: 'ssh.example.com',
+        port: 22,
+        credentialId: 'c-src',
+        via: 'cf-src',
+      );
+      const draft = RouteDraftState(
+        routes: [ServerRoute(nodeId: 'n-src')],
+        ownedNodes: {'cf-src': cfHop, 'n-src': srcRoute},
+        ownedCredentials: {'c-src': srcCred},
+      );
+      const dstCred = rc.SshCredential(
+        id: 'c-dst',
+        ownerServerId: 'dst',
+        user: 'admin',
+      );
+      const dstNode = SshNode(
+        id: 'n-dst',
+        ownerServerId: 'dst',
+        host: '10.0.0.9',
+        port: 22,
+        credentialId: 'c-dst',
+      );
+      const dst = Spi(
+        id: 'dst',
+        name: 'dst',
+        routes: [ServerRoute(nodeId: 'n-dst')],
+      );
+      final storeNodes = {'n-dst': dstNode};
+      final storeCreds = {'c-dst': dstCred};
+      var seq = 0;
+      final plan = buildRouteBatchPlans(
+        sourceServerId: 'src',
+        sourceDraft: draft,
+        targetServers: const [dst],
+        storeNodes: storeNodes,
+        storeCreds: storeCreds,
+        basePlanner: RoutePlanner(
+          nodesById: storeNodes,
+          credentialsById: storeCreds,
+          tailscaleAccountsById: const {},
+          pendingNodeCreds: const {'cf-src': 'cf-tok'},
+        ),
+        idGenerator: () => 'cl-${++seq}',
+      ).single;
+
+      expect(plan.canApply, isFalse);
+      expect(plan.skipReason, RouteBatchSkipReason.pendingReference);
+    });
+
     test('clones source-owned private hops per target and skips pending-via source routes', () {
       const cmdHop = CommandNode(
         id: 'cmd-src',

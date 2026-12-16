@@ -1124,7 +1124,7 @@ impl PluginManager {
     where
         F: FnMut(&str) -> Arc<dyn AppHost>,
     {
-        let targets: Vec<(String, Arc<ComponentBackend>, Vec<String>, watch::Receiver<bool>)> = {
+        let targets: Vec<_> = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.plugins
                 .values()
@@ -1183,7 +1183,7 @@ impl PluginManager {
         now_ms: u64,
     ) -> ProbePlan {
         // 1. Discover any enabled probe plugins whose `spec()` is not yet cached.
-        let uncached: Vec<(String, u64, u64, Arc<ComponentBackend>, watch::Receiver<bool>)> = {
+        let uncached: Vec<_> = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.plugins
                 .values()

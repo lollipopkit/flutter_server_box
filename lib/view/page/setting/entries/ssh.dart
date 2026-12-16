@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:fl_tty/fl_tty.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import 'package:server_box/data/model/terminal/theme_mode.dart';
 import 'package:server_box/data/res/setting_range.dart';
 import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/terminal/terminal_title.dart';
+import 'package:server_box/view/page/setting/entries/local_shell_sheet.dart';
 import 'package:server_box/view/page/setting/entries/terminal_palette_studio.dart';
 import 'package:server_box/view/page/setting/group.dart';
 import 'package:server_box/view/page/setting/helpers.dart';
@@ -31,6 +33,7 @@ extension SshSettingEntries on AppSettingsHost {
   List<SettingsGroup> buildSshSettings() {
     return [
       SettingsGroup(libL10n.general, [
+        if (isDesktop && LocalShellBackend.isSupported) _buildLocalShell(),
         _buildTermTitleFormat(),
         _buildLetterCache(),
         _buildSSHWakeLock(),
@@ -63,6 +66,43 @@ extension SshSettingEntries on AppSettingsHost {
         _buildTmuxSessionName(),
       ]),
     ];
+  }
+
+  SettingsRow _buildLocalShell() {
+    final label = l10n.localShell;
+    return SettingsRow(
+      label,
+      () => ListTile(
+        leading: const Icon(Icons.terminal),
+        title: Text(label),
+        trailing: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 180),
+          child: setting.localShell.listenable().listenVal((val) {
+            final trimmed = val.trim();
+            if (trimmed.isEmpty) {
+              return Text(
+                libL10n.system,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: UIs.text15,
+              );
+            }
+            final spec = LocalShellSpec.parse(trimmed);
+            final display = spec == null
+                ? trimmed
+                : LocalShellDetector.friendlyNameFor(spec.executable);
+            return Text(
+              display,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: UIs.text15,
+            );
+          }),
+        ),
+        onTap: () => showLocalShellSheet(context),
+      ),
+      keywords: 'local shell pwsh powershell cmd bash zsh fish wsl terminal',
+    );
   }
 
   SettingsRow _buildTermTitleFormat() {
@@ -159,22 +199,20 @@ extension SshSettingEntries on AppSettingsHost {
               ),
             ),
             actions: [
-              TextButton(
-                onPressed: () async => await _pickFontFile(),
-                child: Text(libL10n.file),
+              Btn.text(
+                onTap: () async => await _pickFontFile(),
+                text: libL10n.file,
               ),
               if (currentPath.isNotEmpty)
-                TextButton(
-                  onPressed: () async {
+                Btn.text(
+                  onTap: () async {
                     await _clearCachedFont();
                     setting.fontPath.delete();
                     await TerminalFont.load('');
                     _refreshApp(closeDialog: true);
                   },
-                  child: Text(
-                    libL10n.clear,
-                    style: TextStyle(color: scheme.error),
-                  ),
+                  text: libL10n.clear,
+                  textStyle: TextStyle(color: scheme.error),
                 ),
             ],
           );
@@ -463,22 +501,20 @@ extension SshSettingEntries on AppSettingsHost {
                   )
                 : null,
             actions: [
-              TextButton(
-                onPressed: () async => await _pickBgImage(),
-                child: Text(libL10n.file),
+              Btn.text(
+                onTap: () async => await _pickBgImage(),
+                text: libL10n.file,
               ),
               if (currentPath.isNotEmpty)
-                TextButton(
-                  onPressed: () async {
+                Btn.text(
+                  onTap: () async {
                     final old = setting.sshBgImage.fetch();
                     setting.sshBgImage.delete();
                     await _deleteBgImage(old);
                     _refreshApp(closeDialog: true);
                   },
-                  child: Text(
-                    libL10n.clear,
-                    style: TextStyle(color: scheme.error),
-                  ),
+                  text: libL10n.clear,
+                  textStyle: TextStyle(color: scheme.error),
                 ),
             ],
           );
@@ -584,17 +620,18 @@ extension SshSettingEntries on AppSettingsHost {
   }
 
   Future<void> _showTmuxSessionNameDialog(String current) async {
-    withTextFieldController((ctrl) async {
-      ctrl.text = current;
-      void onSave() {
-        setting.tmuxSessionName.put(ctrl.text.trim());
-        // `popSheet`: `context` here is the settings page's, and the dialog
-        // is on the root navigator.
-        context.popSheet();
-      }
+    final ctrl = TextEditingController(text: current);
+    void onSave() {
+      setting.tmuxSessionName.put(ctrl.text.trim());
+      // `popSheet`: `context` here is the settings page's, and the dialog
+      // is on the root navigator.
+      context.popSheet();
+    }
 
-      await context.showSheet<bool>(
-        title: l10n.tmuxSessionName,
+    await context.showSheet<bool>(
+      title: l10n.tmuxSessionName,
+      child: DisposeWith(
+        notifiers: [ctrl],
         child: Input(
           controller: ctrl,
           autoFocus: true,
@@ -602,9 +639,9 @@ extension SshSettingEntries on AppSettingsHost {
           suggestion: false,
           onSubmitted: (_) => onSave(),
         ),
-        actions: Btn.ok(onTap: onSave).toList,
-      );
-    });
+      ),
+      actions: Btn.ok(onTap: onSave).toList,
+    );
   }
 
   SettingsRow _buildHostCertAuthorities() {
@@ -641,10 +678,10 @@ extension SshSettingEntries on AppSettingsHost {
                   contentPadding: EdgeInsets.zero,
                   title: Text(_hostCertAuthorityLabel(ca)),
                   subtitle: Text(ca.hosts, style: UIs.textGrey),
-                  trailing: IconButton(
-                    tooltip: libL10n.delete,
+                  trailing: Btn.icon(
+                    text: libL10n.delete,
                     icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _removeHostCertAuthority(index, ca),
+                    onTap: () => _removeHostCertAuthority(index, ca),
                   ),
                 ),
             ],
@@ -682,78 +719,73 @@ extension SshSettingEntries on AppSettingsHost {
     }
   }
 
-  void _addHostCertAuthority() {
-    withTextFieldController((keyCtrl) async {
-      // Not a second `withTextFieldController`: it returns nothing to await,
-      // so this callback would end at once and [keyCtrl] be disposed under an
-      // open dialog.
-      final hostsCtrl = TextEditingController(text: '*');
-      try {
-        // The dialog's own state, so nothing outlives it: a notifier disposed
-        // when this returns would still be listened to through its exit
-        // animation.
-        final stateKey = Object();
-        void onSave(BuildContext sheetCtx, WidgetRef sheetRef) {
-          final ca = HostCertAuthority.parse(
-            keyCtrl.text,
-            hosts: hostsCtrl.text,
-          );
-          final prop = setting.sshHostCertAuthorities;
-          final list = prop.get();
-          final keyError = ca.key == null
-              ? l10n.hostCertAuthorityInvalid
-              : list.any(ca.sameAs)
-              ? l10n.hostCertAuthorityExists
-              : null;
-          final hostsError = ca.hasHosts ? null : l10n.hostCertAuthorityNoHosts;
-          sheetRef
-              .read(_hostCaErrorsProvider(stateKey).notifier)
-              .set(key: keyError, hosts: hostsError);
-          if (keyError != null || hostsError != null) return;
-          prop.put([...list, ca]);
-          sheetCtx.popSheet();
-        }
+  Future<void> _addHostCertAuthority() async {
+    final keyCtrl = TextEditingController();
+    final hostsCtrl = TextEditingController(text: '*');
+    // The dialog's own state, so nothing outlives it: a notifier disposed
+    // when this returns would still be listened to through its exit
+    // animation.
+    final stateKey = Object();
+    void onSave(BuildContext sheetCtx, WidgetRef sheetRef) {
+      final ca = HostCertAuthority.parse(
+        keyCtrl.text,
+        hosts: hostsCtrl.text,
+      );
+      final prop = setting.sshHostCertAuthorities;
+      final list = prop.get();
+      final keyError = ca.key == null
+          ? l10n.hostCertAuthorityInvalid
+          : list.any(ca.sameAs)
+          ? l10n.hostCertAuthorityExists
+          : null;
+      final hostsError = ca.hasHosts ? null : l10n.hostCertAuthorityNoHosts;
+      sheetRef
+          .read(_hostCaErrorsProvider(stateKey).notifier)
+          .set(key: keyError, hosts: hostsError);
+      if (keyError != null || hostsError != null) return;
+      prop.put([...list, ca]);
+      sheetCtx.popSheet();
+    }
 
-        await context.showSheet(
-          title: libL10n.add,
-          child: Consumer(
-            builder: (sheetCtx, sheetRef, _) {
-              final errors = sheetRef.watch(_hostCaErrorsProvider(stateKey));
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Input(
-                    controller: keyCtrl,
-                    autoFocus: true,
-                    label: libL10n.key,
-                    hint: 'ssh-ed25519 AAAA... ca@example.com',
-                    maxLines: 3,
-                    suggestion: false,
-                    errorText: errors.key,
-                  ),
-                  Input(
-                    controller: hostsCtrl,
-                    label: libL10n.host,
-                    hint: '*.example.com,!bastion.example.com',
-                    suggestion: false,
-                    errorText: errors.hosts,
-                    onSubmitted: (_) => onSave(sheetCtx, sheetRef),
-                  ),
-                ],
-              );
-            },
-          ),
-          actions: [
-            Consumer(
-              builder: (btnCtx, actionRef, _) =>
-                  Btn.ok(onTap: () => onSave(btnCtx, actionRef)),
-            ),
-          ],
-        );
-      } finally {
-        disposeAfterExit(hostsCtrl);
-      }
-    });
+    await context.showSheet(
+      title: libL10n.add,
+      child: DisposeWith(
+        notifiers: [keyCtrl, hostsCtrl],
+        child: Consumer(
+          builder: (sheetCtx, sheetRef, _) {
+            final errors = sheetRef.watch(_hostCaErrorsProvider(stateKey));
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Input(
+                  controller: keyCtrl,
+                  autoFocus: true,
+                  label: libL10n.key,
+                  hint: 'ssh-ed25519 AAAA... ca@example.com',
+                  maxLines: 3,
+                  suggestion: false,
+                  errorText: errors.key,
+                ),
+                Input(
+                  controller: hostsCtrl,
+                  label: libL10n.host,
+                  hint: '*.example.com,!bastion.example.com',
+                  suggestion: false,
+                  errorText: errors.hosts,
+                  onSubmitted: (_) => onSave(sheetCtx, sheetRef),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+      actions: [
+        Consumer(
+          builder: (btnCtx, actionRef, _) =>
+              Btn.ok(onTap: () => onSave(btnCtx, actionRef)),
+        ),
+      ],
+    );
   }
 }
 

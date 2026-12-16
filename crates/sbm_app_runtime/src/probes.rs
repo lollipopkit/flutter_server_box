@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use ring::rand::{SecureRandom, SystemRandom};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use wasmtime::component::Val;
 
@@ -228,13 +228,9 @@ fn is_safe_sys_path(path: &str, enforce_depth: bool) -> bool {
         }
     }
     let leaf = segs[segs.len() - 1];
-    if BLOCKED_SYS_LEAVES.contains(&leaf)
+    !(BLOCKED_SYS_LEAVES.contains(&leaf)
         || leaf.starts_with("resource")
-        || leaf.starts_with("reset")
-    {
-        return false;
-    }
-    true
+        || leaf.starts_with("reset"))
 }
 
 /// Exact per-PID `/proc/<pid>/<file>` leaves readable with `process` permission.
@@ -515,7 +511,7 @@ fn io_error_tag(e: &std::io::Error) -> String {
     }
 }
 
-fn strip_root<'a>(resolved: &'a Path, canonical_root: Option<&Path>) -> Option<String> {
+fn strip_root(resolved: &Path, canonical_root: Option<&Path>) -> Option<String> {
     let rel = match canonical_root {
         Some(root) => resolved.strip_prefix(root).ok()?,
         None => resolved.strip_prefix("/").ok()?,

@@ -17,23 +17,30 @@ typedef TerminalSessionDockBuilder = Widget Function(
 });
 
 /// Provides the narrow-layout session switcher dock to embedded [SSHPage]
-/// descendants so they can anchor it directly above their virtual keys.
+/// descendants so they can anchor it directly above their virtual keys and
+/// animate it in and out via [Reveal].
 final class TerminalSessionDockScope extends InheritedWidget {
   const TerminalSessionDockScope({
     super.key,
     required this.dockBuilder,
+    required this.visible,
     required super.child,
   });
 
-  /// The dock builder when the dock should be shown, or `null` when hidden
-  /// (wide split view, no sessions, or software keyboard open).
+  /// Builds the dock content in narrow-layout tab view, or `null` in wide
+  /// split view / when there are no sessions (immediately removing the dock
+  /// without a collapse animation). Kept non-null while [visible] toggles on
+  /// software keyboard open/close so [Reveal] can animate smoothly.
   final TerminalSessionDockBuilder? dockBuilder;
 
-  static TerminalSessionDockBuilder? maybeOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<TerminalSessionDockScope>()
-      ?.dockBuilder;
+  /// Whether the dock should be revealed (false while the software keyboard is
+  /// open).
+  final bool visible;
+
+  static TerminalSessionDockScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TerminalSessionDockScope>();
 
   @override
   bool updateShouldNotify(TerminalSessionDockScope oldWidget) =>
-      oldWidget.dockBuilder != dockBuilder;
+      oldWidget.dockBuilder != dockBuilder || oldWidget.visible != visible;
 }

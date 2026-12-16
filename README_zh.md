@@ -1,6 +1,6 @@
 简体中文 | [English](README.md)
 
-<h2 align="center">Flutter Server Box</h2>
+<h2 align="center">ServerBox</h2>
 
 <div align="center">
   <a href="https://discord.gg/SsVNbRhK7w"><img alt="discord" src="https://img.shields.io/badge/Discord-lpkt-purple?logo=discord&logoColor=white"></a>
@@ -13,7 +13,7 @@
 <p align="center">
 使用 Flutter+Rust 开发的 Linux, Unix, Windows 服务器工具箱，提供服务器状态图表和管理工具。
 <br>
-用户指南、架构说明和开发文档请参阅<a href="https://serverbox.lollipopkit.com/docs/">文档站</a>。
+访问<a href="https://serverbox.lollipopkit.com/zh/">官网</a>与<a href="https://serverbox.lollipopkit.com/docs/zh/">文档站</a>查看产品介绍、使用指南、架构说明和开发文档。
 </p>
 
 
@@ -178,11 +178,11 @@
 
 | 平台 | 下载 |
 | --- | --- |
-| iOS | [AppStore](https://apps.apple.com/app/id1586449703) / [GitHub](https://github.com/lollipopkit/flutter_server_box/releases)（`_NoSign.ipa`，未签名，需自行签名后安装） |
-| macOS | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases)（按架构分别提供 `.dmg`） / `brew install --cask server-box` |
-| Android | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases) / [F-Droid](https://f-droid.org/packages/tech.lolli.toolbox) / [OpenAPK](https://www.openapk.net/serverbox/tech.lolli.toolbox/) |
-| Windows | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases)（`.exe` 安装程序与便携版 `.zip`） / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
-| Linux | [GitHub](https://github.com/lollipopkit/flutter_server_box/releases)（`.deb`、`.rpm`、`.AppImage` 与便携版 `.tar.gz`） |
+| iOS | [AppStore](https://apps.apple.com/app/id1586449703) / [GitHub](https://github.com/lollipopkit/ServerBox/releases)（`_NoSign.ipa`，未签名，需自行签名后安装） |
+| macOS | [GitHub](https://github.com/lollipopkit/ServerBox/releases)（按架构分别提供 `.dmg`） / `brew install --cask server-box` |
+| Android | [GitHub](https://github.com/lollipopkit/ServerBox/releases) / [F-Droid](https://f-droid.org/packages/tech.lolli.toolbox) / [OpenAPK](https://www.openapk.net/serverbox/tech.lolli.toolbox/) |
+| Windows | [GitHub](https://github.com/lollipopkit/ServerBox/releases)（`.exe` 安装程序与便携版 `.zip`） / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
+| Linux | [GitHub](https://github.com/lollipopkit/ServerBox/releases)（`.deb`、`.rpm`、`.AppImage` 与便携版 `.tar.gz`） |
 
 请只从可信来源下载。
 
@@ -224,11 +224,11 @@
 
 ## 帮助
 
-- [ServerBox Monitor](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor) 是安装在你服务器上的服务端组件。不打开 ServerBox app 时仍需工作的功能都依赖它 —— **推送通知**、**桌面小部件** 和 **手表 app**；它同时也是添加服务器的第二种方式：app 可以经 HTTP 而不是 SSH 访问它，适用于不便暴露 SSH 端口的主机，并且图表在 app 首次连接前就已有历史数据。Monitor 还提供网页面板。
+- [ServerBox Monitor](https://github.com/lollipopkit/ServerBox/tree/main/monitor) 是安装在你服务器上的服务端组件。不打开 ServerBox app 时仍需工作的功能都依赖它 —— **推送通知**、**桌面小部件** 和 **手表 app**；它同时也是添加服务器的第二种方式：app 可以经 HTTP 而不是 SSH 访问它，适用于不便暴露 SSH 端口的主机，并且图表在 app 首次连接前就已有历史数据。Monitor 还提供网页面板。
 - **Agent skills：** 本仓库包含四份供 AI agent 使用的 skill。使用下面的命令添加：
 
   ```sh
-  npx skills add lollipopkit/flutter_server_box
+  npx skills add lollipopkit/ServerBox
   ```
 
   - [`serverbox-help`](.claude/skills/serverbox-help)：使用 App，以及部署和配置 Monitor，例如添加服务器、某台服务器缺少某个功能的原因、权限、告警、小部件和备份。App 内置的 Agent 自带这份 skill。
@@ -236,13 +236,17 @@
   - [`serverbox-theme`](.claude/skills/serverbox-theme)：制作主题包（`.fsbt`），校验后发布到主题商店。
   - [`serverbox-webapp`](.claude/skills/serverbox-webapp)：将自托管 Web 服务适配为 Docker Compose Monitor 网页应用（`store/apps/`），校验后提交到应用目录。
 
-  它们的源文件都在本仓库中，安装前可以先读一读它们会告诉你的 Monitor 什么。
+  它们的源文件都在本仓库中，安装前可以先读一读它们会告诉你的 agent 什么。
 
-提交 issue 前请确认：
+Bug 反馈、功能请求与改进建议请直接提交到 [GitHub Issues](https://github.com/lollipopkit/ServerBox/issues)，无需发到 Discussions。提交 issue 前请确认：
 
-1. 使用 bug 报告模板提交。
+1. 按对应模板填写（反馈 bug 请附带复现信息）。
 2. 确认问题确实由 ServerBox 引起。
 3. 欢迎具体、建设性的反馈。主观偏好，例如更喜欢其他 UI，可能不会被采纳。
+
+## 项目历史
+
+ServerBox 始于 2021 年 9 月，最初以 `lollipopkit/flutter_server_box` 为名，定位为一款轻量的 Flutter 移动端 Linux 服务器状态监控与 SSH 工具。自 2021 年起持续维护至今，项目逐步扩展至 iOS、Android、macOS、Windows 和 Linux 全平台，陆续加入了 SFTP、Docker/Podman、虚拟化（Proxmox VE / libvirt）、BMC、Rust 核心模块，以及自托管的 **ServerBox Monitor** 服务端与网页桌面。2026 年，仓库正式更名为 `lollipopkit/ServerBox`，以统一品牌名称并体现当前的 Flutter + Rust 架构。
 
 ## 贡献
 

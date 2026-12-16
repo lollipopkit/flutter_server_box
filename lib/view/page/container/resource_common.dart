@@ -41,7 +41,13 @@ class ContainerRunLogView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Center(child: CircularProgressIndicator()),
+          const Center(
+            child: SizedLoading(
+              36,
+              padding: 0,
+              builder: SizedLoading.circularBuilder,
+            ),
+          ),
           UIs.height13,
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 160),

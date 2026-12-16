@@ -11,6 +11,8 @@ import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/snippet.dart';
+import 'package:server_box/data/provider/app_container.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/store/entity_store.dart'
     show runStoreTransaction;
@@ -134,6 +136,14 @@ abstract final class BackupImportActions {
           ReloadedStore.nodes,
           ReloadedStore.credentials,
         });
+        if (context.mounted) {
+          final scope = ProviderScope.containerOf(context, listen: false);
+          if (StoreReload.reload == null ||
+              !identical(scope, AppContainer.maybeContainer)) {
+            scope.read(routeCredentialsProvider.notifier).reload();
+            scope.read(routeNodesProvider.notifier).reload();
+          }
+        }
         Toast.success(libL10n.success);
       }
     } catch (e, s) {
@@ -343,11 +353,12 @@ abstract final class BackupImportActions {
 
     if (credIdMap.isEmpty && nodeIdMap.isEmpty) return lifted;
 
-    // Only owned internal hops (`CommandNode` / `TailcatNode`) can be `via`
-    // targets inside `lifted.nodes`; external hop IDs must never be rewritten.
+    // Only owned internal hops (`CommandNode` / `TailcatNode` / `CloudflareNode`)
+    // can be `via` targets inside `lifted.nodes`; external hop IDs must never
+    // be rewritten.
     final internalHopIdMap = <String, String>{
       for (final n in lifted.nodes)
-        if ((n is CommandNode || n is TailcatNode) &&
+        if ((n is CommandNode || n is TailcatNode || n is CloudflareNode) &&
             nodeIdMap.containsKey(n.id))
           n.id: nodeIdMap[n.id]!,
     };
@@ -427,6 +438,10 @@ abstract final class BackupImportActions {
       TailscaleNode() => node.withId(mappedId),
       TailcatNode() => node.withId(mappedId),
       CommandNode() => node.withId(mappedId),
+      CloudflareNode() => node.copyWith(
+        id: mappedId,
+        credentialId: () => mappedCred,
+      ),
       LocalNode() => node.withId(mappedId),
     };
   }

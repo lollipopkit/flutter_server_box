@@ -1876,19 +1876,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get unitDevices => 'devices';
 
   @override
-  String get unitSensors => 'sensors';
-
-  @override
   String get unitBatteries => 'batteries';
 
   @override
   String get unitCommands => 'commands';
-
-  @override
-  String get unitReadings => 'readings';
-
-  @override
-  String get unitGpus => 'GPUs';
 
   @override
   String get hottest => 'hottest';
@@ -2034,41 +2025,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'Which commands run, custom commands, which device to read';
 
   @override
-  String get tagAllTags => 'All tags';
-
-  @override
-  String get tagMatching => 'Matching';
-
-  @override
   String get tagNewHint => 'New tag';
 
   @override
   String tagCreateFmt(String tag) {
     return 'Create #$tag';
   }
-
-  @override
-  String get tagOnThisServer => 'On this server';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count servers';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '$count on this server';
-  }
-
-  @override
-  String get tagMatchesTyped => 'matches what you typed';
-
-  @override
-  String get tagEditorTip =>
-      'Typing filters the list; the button creates the tag and puts it on this server in one step. Renaming from the pencil renames it on every server that carries it. A tag no server carries disappears on save.';
-
-  @override
-  String get tagRenamesOnSave => 'Renames apply on save';
 
   @override
   String get monitorSettings => 'Monitor settings';
@@ -2240,9 +2202,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get groupByTag => 'Group by tag';
 
   @override
-  String get groupByTagTip => 'Add and manage tags when editing a server.';
-
-  @override
   String get connecting => 'Connecting…';
 
   @override
@@ -2325,10 +2284,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Ctrl+Alt+Delete, reconnecting, and controls that do not fit on the toolbar are in here. Full screen sits on the toolbar when there is room.';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      'So is a direct pointer, where a finger clicks what it touches.';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'VNC clipboard supports Latin-1 text only.';
 
@@ -2343,10 +2298,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => 'Edit remote desktop';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      'The target is resolved from the SSH server or the Monitor. Localhost refers to that machine.';
 
   @override
   String get remoteDesktopDomain => 'Domain (optional)';
@@ -6155,12 +6106,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get uptimerOngoing => 'Ongoing';
 
   @override
-  String get uptimerIncidents => 'Incidents';
-
-  @override
-  String get uptimerMaintenance => 'Maintenance';
-
-  @override
   String get uptimerUpcoming => 'Upcoming';
 
   @override
@@ -6485,9 +6430,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tailscaleEphemeral => 'Ephemeral node';
 
   @override
-  String get tailscaleSession => 'Session';
-
-  @override
   String get tailscaleSignIn => 'Sign in';
 
   @override
@@ -6626,13 +6568,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get smartNoPerm => 'Permission required';
-
-  @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
-
-  @override
-  String get smartTrySudo => 'Use passwordless sudo';
 
   @override
   String get smartStopSudo => 'Disable passwordless sudo';
@@ -7037,4 +6972,112 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Tap fields below to add';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'The Cloudflare service token, because it has not synced to this device yet.';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Hostname override';
+
+  @override
+  String get cloudflareAuthBrowser => 'Browser sign-in';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Service token';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Client Secret';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Both Client ID and Client Secret are required';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Open browser';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'The browser did not open';
+
+  @override
+  String get cloudflareWaitingLogin => 'Waiting for sign-in...';
+
+  @override
+  String get cloudflareSignedIn => 'Signed in';
+
+  @override
+  String get cloudflareNotSignedIn => 'Not signed in';
+
+  @override
+  String get cloudflareSignInRequired => 'Cloudflare Access sign-in required';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access denied the request';
+
+  @override
+  String get cloudflareSignOut => 'Sign out';
+
+  @override
+  String get cloudflareNoPolicy => 'No Cloudflare Access policy on this host';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare Access sign-in timed out';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access application could not be verified';
+
+  @override
+  String get cloudflareInvalidHost => 'Invalid Cloudflare Tunnel hostname';
+
+  @override
+  String get cloudflareInvalidCredential => 'Invalid Cloudflare service token';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel connection failed';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access can only carry SSH.';
+
+  @override
+  String get localShell => 'Local shell';
+
+  @override
+  String get localShellNotFound => 'Shell executable not found';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale address';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Direct connection requires a system VPN; switch to Advanced mode to use a Tailscale hop.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Switch to Advanced mode to connect through a Cloudflare Access hop.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Switch to Advanced mode to attach this address as a Tailcat hop.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return 'Use $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Switch to Advanced';
+
+  @override
+  String get hostHintProbeCloudflare => 'Probe';
 }

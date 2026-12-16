@@ -3,9 +3,9 @@ title: 程序状态
 description: 查看终端中的程序何时正在等待你、已完成或执行失败
 ---
 
-终端中运行的程序可以向 Server Box 主动上报当前状态：运行中、等待确认、已完成或执行失败。Server Box 会在终端标题旁实时展示状态指示，并在终端处于后台时发送系统通知。
+终端中运行的程序可以向 ServerBox 主动上报当前状态：运行中、等待确认、已完成或执行失败。ServerBox 会在终端标题旁实时展示状态指示，并在终端处于后台时发送系统通知。
 
-服务器端无需安装任何附加组件。程序只需向标准输出写入简短的控制序列（escape sequence），Server Box 即可通过 SSH、Monitor 终端或本机终端自动解析。
+服务器端无需安装任何附加组件。程序只需向标准输出写入简短的控制序列（escape sequence），ServerBox 即可通过 SSH、Monitor 终端或本机终端自动解析。
 
 ## 支持的状态协议
 
@@ -43,7 +43,7 @@ status done 'Backup finished'
 
 ## tmux 透传说明
 
-Server Box 客户端使用控制模式（control mode）连接 `tmux`，可直接获取每个窗格的原始输出，因此无需额外配置即可识别状态序列。
+ServerBox 客户端使用控制模式（control mode）连接 `tmux`，可直接获取每个窗格的原始输出，因此无需额外配置即可识别状态序列。
 
 Monitor Web 面板则通过常规 `tmux` 客户端连接，由于 `tmux` 默认会过滤未知的控制序列，需在 `~/.tmux.conf` 中开启透传（`set -g allow-passthrough on`），并由脚本将控制序列按 `tmux` 透传格式封装（`ESC P tmux; … ESC \`，且内部每个 `ESC` 需双写转义），状态报告才能传递到网页面板。
 

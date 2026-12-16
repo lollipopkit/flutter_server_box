@@ -88,8 +88,15 @@ fn cache_path_for(engine: &Engine, digest: &str, cache: &Path) -> PathBuf {
 /// Atomically writes [bytes] to [dest] using a unique per-write temporary file
 /// so concurrent writers never truncate or rename each other's partial file.
 pub(crate) fn atomic_write_unique(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
+        }
     }
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
@@ -98,7 +105,18 @@ pub(crate) fn atomic_write_unique(dest: &Path, bytes: &[u8]) -> std::io::Result<
         .and_then(|n| n.to_str())
         .unwrap_or("tmp");
     let tmp = dest.with_file_name(format!(".{file_name}.{pid}.{seq}.part"));
-    if let Err(e) = std::fs::write(&tmp, bytes) {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let write_res = opts.open(&tmp).and_then(|mut f| {
+        f.write_all(bytes)?;
+        f.sync_all()
+    });
+    if let Err(e) = write_res {
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
     }

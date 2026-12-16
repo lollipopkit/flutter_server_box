@@ -113,9 +113,10 @@ class _ProbeStatus extends StatelessWidget {
     final probe = this.probe;
     return switch (probe?.status) {
       null => _note(l10n.virtProbeNotChecked),
-      VirtProbeStatus.probing => const SizedBox.square(
-        dimension: 14,
-        child: CircularProgressIndicator(strokeWidth: 2),
+      VirtProbeStatus.probing => const SizedLoading(
+        14,
+        padding: 0,
+        builder: SizedLoading.circularBuilder,
       ),
       VirtProbeStatus.pve => _note(l10n.virtProbePve),
       VirtProbeStatus.absent => switch (probe!.container) {

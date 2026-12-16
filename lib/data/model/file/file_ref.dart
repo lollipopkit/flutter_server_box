@@ -317,6 +317,13 @@ final class MonitorFileRef extends FileRef {
     onlyNodeId: pinnedNodeId,
   );
 
+  /// Reads the Cloudflare Access tokens of its SSH hops again, where the
+  /// transfer starts.
+  void refreshCloudflareTokens() {
+    _transferState.preparedRouteGraph =
+        RouteDialService.withCurrentCloudflareTokens(effectiveRouteGraph);
+  }
+
   /// Resolves the Tailscale state root and unlocks any encrypted SSH jump keys
   /// along Monitor routes on the main isolate before sending this ref across to
   /// a background transfer worker.
@@ -674,6 +681,12 @@ class SshTransferCreds {
   ///
   /// Awaited once, where the transfer starts. A key already opened this run
   /// costs nothing here.
+  /// Reads the Cloudflare Access tokens again, where the transfer starts:
+  /// after however long it queued and a passphrase took.
+  void refreshCloudflareTokens() {
+    routeGraph = RouteDialService.withCurrentCloudflareTokens(routeGraph);
+  }
+
   Future<void> unlockKeys({DialCancel? cancel}) async {
     if (cancel?.isCancelled == true) return;
     if (tailscaleAccountIds.isNotEmpty) {

@@ -50,12 +50,19 @@ extension _Widgets on _ServerEditPageState {
     if (!_methodOn(method)) return '';
     return switch (method) {
       _Method.monitorHttp => _monitor.addrCtrl.text.selfNotEmptyOrNull ?? '',
-      _Method.ssh => _ipController.text.trim().isNotEmpty
-          ? '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
-                '@${_ipController.text.trim()}'
-                ':${_portController.text.selfNotEmptyOrNull ?? '22'}'
-          : '',
+      _Method.ssh => _formatSimpleSshSummary(),
     };
+  }
+
+  String _formatSimpleSshSummary() {
+    final rawHost = _ipController.text.trim();
+    if (rawHost.isEmpty) return '';
+    final displayHost = _verifiedTailcatAddress(rawHost) != null
+        ? TailcatNode.displayHost
+        : rawHost;
+    return '${_usernameController.text.selfNotEmptyOrNull ?? 'root'}'
+        '@$displayHost'
+        ':${_portController.text.selfNotEmptyOrNull ?? '22'}';
   }
 
   /// Connection header with Simple / Advanced mode toggle and body.
@@ -220,6 +227,7 @@ extension _Widgets on _ServerEditPageState {
   /// ordered and this is not, and while it is on they are not dialled at all.
   void _setLocal(bool v) {
     _local.value = v;
+    if (v) _cancelSimpleCloudflareProbe();
     if (!v && !_useSsh.value && !_useMonitorHttp.value) {
       if (_ipController.text.trim().isNotEmpty) {
         _useSsh.value = true;
@@ -365,7 +373,10 @@ extension _Widgets on _ServerEditPageState {
                   value: on,
                   onChanged: (val) => switch (method) {
                     _Method.monitorHttp => _useMonitorHttp.value = val,
-                    _Method.ssh => _useSsh.value = val,
+                    _Method.ssh => () {
+                      _useSsh.value = val;
+                      if (!val) _cancelSimpleCloudflareProbe();
+                    }(),
                   },
                 ),
               ],
@@ -470,10 +481,10 @@ extension _Widgets on _ServerEditPageState {
         leading: const Icon(Icons.description),
         title: Text(path, style: UIs.text13),
         subtitle: Text(l10n.sshConfigImport, style: UIs.textGrey),
-        trailing: IconButton(
-          tooltip: libL10n.close,
+        trailing: Btn.icon(
+          text: libL10n.close,
           icon: const Icon(Icons.close, size: 20),
-          onPressed: () {
+          onTap: () {
             _keyPath.value = null;
             _simpleIdentityFiles = const [];
           },
@@ -1214,15 +1225,8 @@ extension _Widgets on _ServerEditPageState {
   /// for. What survives of the exclusivity is the order, which only has to be
   /// asked when there are two things to order.
   Widget _buildSshConnFields() {
-    final hostField = Input(
-      controller: _ipController,
-      type: TextInputType.url,
-      onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
-      node: _ipFocus,
-      label: libL10n.host,
-      icon: BoxIcons.bx_server,
-      hint: 'example.com',
-      suggestion: false,
+    final hasTailscaleAccounts = ref.watch(
+      tailscaleAccountProvider.select((s) => s.accounts.isNotEmpty),
     );
     final portField = Input(
       controller: _portController,
@@ -1234,35 +1238,301 @@ extension _Widgets on _ServerEditPageState {
       hint: '22',
       suggestion: false,
     );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _FieldPair(
-          first: hostField,
-          second: portField,
-          firstFlex: 5,
-          secondFlex: 3,
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _ipController,
+        _cfProbing,
+        _cfVerifiedApp,
+        _dismissedSshHintKey,
+      ]),
+      builder: (context, _) {
+        final verified = _cfVerifiedApp.value;
+        final probing = _cfProbing.value;
+        final hint = detectSshHostHint(
+          _ipController.text,
+          verifiedCloudflare: verified,
+          tailcatAvailable: _tailcatAvailable,
+          verifyTailcatAddress:
+              TailscaleManager.shared.verifyTailcatAddressIfAvailable,
+        );
+        final showHint = hint != null && _dismissedSshHintKey.value != hint.key;
+        final showProbeSuffix =
+            hint == null &&
+            (probing || isPublicCloudflareProbeHost(_ipController.text));
+        final theme = Theme.of(context);
+        final motionDuration = MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : Durations.short4;
+        // Keep the Theme wrapper unconditional with zero min suffix constraints
+        // so the animated Probe pill expands from 0x0 without inflating row
+        // height or unmounting `Input` / dropping focus & IME state.
+        final hostField = Theme(
+          data: theme.copyWith(
+            inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+              suffixIconConstraints: const BoxConstraints(
+                minWidth: 0,
+                minHeight: 0,
+              ),
+            ),
+          ),
+          child: Input(
+            controller: _ipController,
+            type: TextInputType.url,
+            onSubmitted: (_) => _focusScope.requestFocus(_portFocus),
+            node: _ipFocus,
+            label: libL10n.host,
+            icon: BoxIcons.bx_server,
+            hint: 'example.com',
+            suggestion: false,
+            suffix: AnimatedSize(
+              duration: motionDuration,
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.centerRight,
+              child: AnimatedSwitcher(
+                duration: motionDuration,
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: _nonInteractiveOutgoingLayout(
+                  Alignment.centerRight,
+                ),
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.92, end: 1.0).animate(anim),
+                    child: child,
+                  ),
+                ),
+                child: !showProbeSuffix
+                    ? const SizedBox.shrink(key: ValueKey('cf-probe-empty'))
+                    : _buildCloudflareProbeSuffix(probing: probing),
+              ),
+            ),
+          ),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _FieldPair(
+              first: hostField,
+              second: portField,
+              firstFlex: 5,
+              secondFlex: 3,
+            ),
+            _HostHintReveal(
+              hint: showHint ? hint : null,
+              builder: (context, activeHint) => _buildSimpleHostHintCallout(
+                activeHint,
+                forMonitor: false,
+                hasTailscaleAccounts: hasTailscaleAccounts,
+                probing: probing,
+              ),
+            ),
+            Input(
+              controller: _usernameController,
+              type: TextInputType.text,
+              node: _usernameFocus,
+              label: libL10n.user,
+              icon: Icons.account_box,
+              hint: 'root',
+              suggestion: false,
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildCloudflareProbeSuffix({required bool probing}) {
+    if (probing) {
+      return const Padding(
+        key: ValueKey('cf-probe-loading'),
+        padding: EdgeInsets.only(right: 6),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: SizedLoading(
+            16,
+            padding: 0,
+            builder: SizedLoading.circularBuilder,
+          ),
         ),
-        Input(
-          controller: _usernameController,
-          type: TextInputType.text,
-          node: _usernameFocus,
-          label: libL10n.user,
-          icon: Icons.account_box,
-          hint: 'root',
-          suggestion: false,
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      key: const ValueKey('cf-probe-btn'),
+      padding: const EdgeInsets.only(right: 2),
+      child: Material(
+        color: scheme.secondaryContainer.withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(7),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _probeSimpleCloudflareHost(_ipController.text),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  nodeKindIcon(NodeKind.cloudflare),
+                  size: 13,
+                  color: scheme.onSecondaryContainer,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  l10n.hostHintProbeCloudflare,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: scheme.onSecondaryContainer,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-      ],
+      ),
+    );
+  }
+
+  Widget _buildSimpleHostHintCallout(
+    SimpleHostHint hint, {
+    required bool forMonitor,
+    required bool hasTailscaleAccounts,
+    required bool probing,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final (icon, title, body, primaryLabel) = switch (hint.kind) {
+      SimpleHostHintKind.tailscale => (
+        nodeKindIcon(NodeKind.tailscale),
+        l10n.hostHintTailscaleTitle,
+        l10n.hostHintTailscaleTip,
+        hasTailscaleAccounts
+            ? l10n.hostHintUseHop(l10n.tailscaleAccounts)
+            : l10n.hostHintSwitchAdvanced,
+      ),
+      SimpleHostHintKind.cloudflare => (
+        nodeKindIcon(NodeKind.cloudflare),
+        l10n.cloudflareSignInTitle,
+        switch ((hint.authDomain, hint.isCommand ? hint.extractedHost : null)) {
+          (final domain?, _) => '$domain\n${l10n.hostHintCloudflareTip}',
+          (null, final extracted?) =>
+            '$extracted\n${l10n.hostHintCloudflareTip}',
+          _ => l10n.hostHintCloudflareTip,
+        },
+        l10n.hostHintUseHop(l10n.sshRouteCloudflare),
+      ),
+      SimpleHostHintKind.tailcat => (
+        nodeKindIcon(NodeKind.tailcat),
+        l10n.tailcatAddress,
+        l10n.hostHintTailcatTip,
+        l10n.hostHintUseHop(l10n.sshRouteTailcat),
+      ),
+    };
+    final probeHost = !forMonitor ? hint.probeHost : null;
+
+    return CardX(
+      color: scheme.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsets.all(13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 19, color: scheme.primary),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Text(
+                        body,
+                        style: UIs.text12Grey.copyWith(height: 1.5),
+                      ),
+                    ],
+                  ),
+                ),
+                Btn.icon(
+                  padding: const EdgeInsets.all(5),
+                  text: libL10n.close,
+                  onTap: () {
+                    if (forMonitor) {
+                      _dismissedMonHintKey.value = hint.key;
+                    } else {
+                      _dismissedSshHintKey.value = hint.key;
+                    }
+                  },
+                  icon: Icon(Icons.close, size: 17, color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+            const SizedBox(height: 9),
+            Padding(
+              padding: const EdgeInsets.only(left: 28),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                    onPressed: () =>
+                        _applySimpleHostHint(hint, forMonitor: forMonitor),
+                    child: Text(primaryLabel),
+                  ),
+                  if (probeHost != null)
+                    probing
+                        ? const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10),
+                            child: SizedLoading(
+                              14,
+                              padding: 0,
+                              builder: SizedLoading.circularBuilder,
+                            ),
+                          )
+                        : Btn.text(
+                            onTap: () => _probeSimpleCloudflareHost(
+                              _ipController.text,
+                            ),
+                            text: l10n.hostHintProbeCloudflare,
+                          ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildMonitorHttpFields() {
     const addr = 'https://127.0.0.1:3770';
+    final hasTailscaleAccounts = ref.watch(
+      tailscaleAccountProvider.select((s) => s.accounts.isNotEmpty),
+    );
     return ListenableBuilder(
-      listenable: _monitor.addrCtrl,
-      builder: (_, _) {
+      listenable: Listenable.merge([_monitor.addrCtrl, _dismissedMonHintKey]),
+      builder: (context, _) {
         final plain =
             _monitor.addrCtrl.text.trim().toLowerCase().startsWith('http://');
+        final monHint = detectMonitorUrlHint(_monitor.addrCtrl.text);
+        final showMonHint =
+            monHint != null && _dismissedMonHintKey.value != monHint.key;
+        final motionDuration = MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : Durations.short4;
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1274,6 +1544,15 @@ extension _Widgets on _ServerEditPageState {
               hint: addr,
               suggestion: false,
             ),
+            _HostHintReveal(
+              hint: showMonHint ? monHint : null,
+              builder: (context, activeHint) => _buildSimpleHostHintCallout(
+                activeHint,
+                forMonitor: true,
+                hasTailscaleAccounts: hasTailscaleAccounts,
+                probing: false,
+              ),
+            ),
             Input(
               controller: _monitor.pwdCtrl,
               type: TextInputType.visiblePassword,
@@ -1284,7 +1563,21 @@ extension _Widgets on _ServerEditPageState {
               suggestion: false,
             ),
             if (_monitor.tlsAddr != null) _buildMonitorCert(),
-            if (plain) _buildPlainHttpCallout(),
+            Reveal(
+              open: plain,
+              duration: Durations.short4,
+              children: [
+                IgnorePointer(
+                  ignoring: !plain,
+                  child: AnimatedOpacity(
+                    opacity: plain ? 1 : 0,
+                    duration: motionDuration,
+                    curve: Curves.easeOutCubic,
+                    child: _buildPlainHttpCallout(),
+                  ),
+                ),
+              ],
+            ),
           ],
         );
       },
@@ -1519,8 +1812,8 @@ extension _Widgets on _ServerEditPageState {
         }, style: UIs.textGrey),
         trailing: cred == null
             ? const Icon(Icons.keyboard_arrow_right)
-            : IconButton(
-                tooltip: libL10n.edit,
+            : Btn.icon(
+                text: libL10n.edit,
                 icon: const Icon(Icons.edit),
                 // Awaited, and the result read back. That page can delete the
                 // account, and leaving without doing so left `_bmcCredId`
@@ -1528,7 +1821,7 @@ extension _Widgets on _ServerEditPageState {
                 // from the provider while the value behind it did not move, so
                 // the two disagreed with nothing on screen to say so, and Save
                 // took a foreign key error out of the editor.
-                onPressed: () async {
+                onTap: () async {
                   await BmcCredentialEditPage.route.go(
                     context,
                     args: BmcCredentialEditPageArgs(
@@ -1670,9 +1963,9 @@ extension _Widgets on _ServerEditPageState {
   }
 
   Widget _buildDiscoverBtn() {
-    return IconButton(
-      tooltip: l10n.discoverSshServers,
-      onPressed: _onTapDiscover,
+    return Btn.icon(
+      text: l10n.discoverSshServers,
+      onTap: _onTapDiscover,
       icon: const Icon(Icons.radar),
     );
   }
@@ -1682,9 +1975,9 @@ extension _Widgets on _ServerEditPageState {
       listenable: Listenable.merge([_advancedMode, _routeDraft, _useSsh, _local]),
       builder: (_, _) {
         if (!_hasAnySshConfigured) return UIs.placeholder;
-        return IconButton(
-          tooltip: libL10n.attention,
-          onPressed: () {
+        return Btn.icon(
+          text: libL10n.attention,
+          onTap: () {
             context.showSheet(
               title: libL10n.attention,
               child: SimpleMarkdown(data: l10n.writeScriptTip),
@@ -1699,9 +1992,9 @@ extension _Widgets on _ServerEditPageState {
 
   Widget _buildDelBtn() {
     return _saving.listenVal(
-      (saving) => IconButton(
-        tooltip: libL10n.delete,
-        onPressed: saving
+      (saving) => Btn.icon(
+        text: libL10n.delete,
+        onTap: saving
             ? null
             : () async {
                 if (_saving.value) return;
@@ -1720,7 +2013,10 @@ extension _Widgets on _ServerEditPageState {
                   if (mounted) _saving.value = false;
                 }
               },
-        icon: const Icon(Icons.delete),
+        icon: Icon(
+          Icons.delete,
+          color: saving ? Theme.of(context).disabledColor : null,
+        ),
       ),
     );
   }
@@ -1728,6 +2024,91 @@ extension _Widgets on _ServerEditPageState {
 
 /// Places two related form inputs side by side when the column is wide enough
 /// (`>= 480px`) and stacks them vertically on narrower widths.
+/// Unfolds and fades a [SimpleHostHint] callout via [Reveal], caching the last
+/// non-null hint across the closing fold so the card collapses smoothly rather
+/// than popping out on frame 1.
+final class _HostHintReveal extends StatefulWidget {
+  const _HostHintReveal({
+    required this.hint,
+    required this.builder,
+  });
+
+  final SimpleHostHint? hint;
+  final Widget Function(BuildContext context, SimpleHostHint hint) builder;
+
+  @override
+  State<_HostHintReveal> createState() => _HostHintRevealState();
+}
+
+final class _HostHintRevealState extends State<_HostHintReveal> {
+  SimpleHostHint? _cachedHint;
+
+  @override
+  void initState() {
+    super.initState();
+    _cachedHint = widget.hint;
+  }
+
+  @override
+  void didUpdateWidget(_HostHintReveal old) {
+    super.didUpdateWidget(old);
+    if (widget.hint != null) {
+      _cachedHint = widget.hint;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final open = widget.hint != null;
+    final active = widget.hint ?? _cachedHint;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : Durations.short4;
+    return Reveal(
+      open: open,
+      duration: Durations.short4,
+      children: [
+        if (active != null)
+          IgnorePointer(
+            ignoring: !open,
+            child: AnimatedOpacity(
+              opacity: open ? 1 : 0,
+              duration: duration,
+              curve: Curves.easeOutCubic,
+              child: AnimatedSwitcher(
+                duration: duration,
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: _nonInteractiveOutgoingLayout(
+                  Alignment.topCenter,
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(active.key),
+                  child: widget.builder(context, active),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// `AnimatedSwitcher` layout builder that keeps outgoing children non-tappable
+/// and unfocusable while they animate out, leaving [currentChild] interactive.
+AnimatedSwitcherLayoutBuilder _nonInteractiveOutgoingLayout(
+  AlignmentGeometry alignment,
+) {
+  return (Widget? currentChild, List<Widget> previousChildren) => Stack(
+    alignment: alignment,
+    children: [
+      for (final prev in previousChildren)
+        IgnorePointer(child: ExcludeFocus(child: prev)),
+      ?currentChild,
+    ],
+  );
+}
+
 final class _FieldPair extends StatelessWidget {
   const _FieldPair({
     required this.first,

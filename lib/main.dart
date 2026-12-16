@@ -560,6 +560,8 @@ void _startBackgroundServices({bool enableCloudSync = true}) {
             bakFileName: Miscs.bakFileName,
             inBackground: isDesktop,
           ).start();
+        }).catchError((Object e, StackTrace st) {
+          Loggers.app.warning('LK Cloud sync start', e, st);
         }),
       );
     }
@@ -620,7 +622,11 @@ void _startBackgroundServices({bool enableCloudSync = true}) {
   unawaited(pruneServerStagingDir());
 
   if (isDesktop) {
-    unawaited(DesktopStartup.reconcile());
+    unawaited(
+      DesktopStartup.reconcile().catchError(
+        (Object e, StackTrace s) => Loggers.app.warning('Launch at login', e, s),
+      ),
+    );
   }
 }
 

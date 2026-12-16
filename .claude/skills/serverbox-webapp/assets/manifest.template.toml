@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/monitor-app.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/monitor-app.schema.json
 # <Name>, as a ServerBox Monitor web app. Put this file in
 # store/apps/<publisher>.<name>/
 # beside the compose files it names.

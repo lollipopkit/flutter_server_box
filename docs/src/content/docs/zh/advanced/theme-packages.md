@@ -3,7 +3,7 @@ title: 主题使用
 description: 选择、安装和管理主题
 ---
 
-Server Box 内置 Default 和 AMOLED 两款主题，也支持从主题商店或主题文件安装更多主题，
+ServerBox 内置 Default 和 AMOLED 两款主题，也支持从主题商店或主题文件安装更多主题，
 例如 One Dark Pro。主题相关设置位于
 **设置 → 外观**。Monitor 面板使用同样的主题包，见
 [在 Monitor 面板中使用](#在-monitor-面板中使用)。

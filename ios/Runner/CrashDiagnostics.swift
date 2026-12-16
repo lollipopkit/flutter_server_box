@@ -90,7 +90,14 @@ final class CrashDiagnostics: NSObject, MXMetricManagerSubscriber {
     ///
     /// Cleared on read because the caller writes them into a log that persists
     /// — keeping them here as well would report the same crash on every launch.
+    /// `append` runs on MetricKit's queue and `take` on the main thread:
+    /// one read-modify-write at a time, or a report arriving between a take's
+    /// read and its removal is lost.
+    private static let lock = NSLock()
+
     static func take() -> [[String: Any]] {
+        lock.lock()
+        defer { lock.unlock() }
         let defaults = UserDefaults.standard
         let stored = defaults.array(forKey: storeKey) as? [[String: Any]] ?? []
         if !stored.isEmpty { defaults.removeObject(forKey: storeKey) }
@@ -98,6 +105,8 @@ final class CrashDiagnostics: NSObject, MXMetricManagerSubscriber {
     }
 
     private static func append(_ records: [[String: Any]]) {
+        lock.lock()
+        defer { lock.unlock() }
         let defaults = UserDefaults.standard
         var stored = defaults.array(forKey: storeKey) as? [[String: Any]] ?? []
         stored.append(contentsOf: records)

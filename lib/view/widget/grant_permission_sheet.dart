@@ -340,12 +340,10 @@ Future<bool> showGrantPermissionSheet({
                         ? Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const SizedBox(
-                                width: 14,
-                                height: 14,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
+                              const SizedLoading(
+                                14,
+                                padding: 0,
+                                builder: SizedLoading.circularBuilder,
                               ),
                               UIs.width7,
                               Text(l10n.smartPermApplying),

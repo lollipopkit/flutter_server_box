@@ -538,10 +538,10 @@ final class _MonitorPushEditPageState
           down: entry.name.isEmpty ? libL10n.add : entry.name,
         ),
         actions: [
-          IconButton(
-            tooltip: libL10n.save,
+          Btn.icon(
+            text: libL10n.save,
             icon: const Icon(Icons.save),
-            onPressed: _onSave,
+            onTap: _onSave,
           ),
         ],
       ),
@@ -620,22 +620,17 @@ extension on _MonitorPushEditPageState {
         ? _templates.keys
         : widget.args.pushTypes;
     final types = {...offered, s.type}.toList();
-    return ListTile(
-      leading: const Icon(MingCute.send_plane_line),
-      title: Text(l10n.pushType),
-      trailing: DropdownButton<String>(
-        value: s.type,
-        underline: const SizedBox.shrink(),
-        items: [
-          for (final type in types)
-            DropdownMenuItem(value: type, child: Text(type)),
-        ],
-        onChanged: (type) {
-          if (type == null || type == s.type) return;
-          _notifier.setType(type);
-        },
-      ),
-    ).cardx;
+    return InputDropdown<String>(
+      value: s.type,
+      items: types,
+      itemText: (type) => type,
+      label: l10n.pushType,
+      icon: MingCute.send_plane_line,
+      onChanged: (type) {
+        if (type == s.type) return;
+        _notifier.setType(type);
+      },
+    );
   }
 
   Widget _buildField(_Field field) {
@@ -699,10 +694,10 @@ extension on _MonitorPushEditPageState {
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: libL10n.delete,
+                Btn.icon(
+                  text: libL10n.delete,
                   icon: const Icon(Icons.delete, size: 19),
-                  onPressed: () => _notifier.removeHeader(idx),
+                  onTap: () => _notifier.removeHeader(idx),
                 ),
               ],
             ),
@@ -734,9 +729,10 @@ extension on _MonitorPushEditPageState {
           leading: const Icon(Icons.send_outlined),
           title: TipText(libL10n.test, l10n.pushTestTip),
           trailing: s.testing
-              ? const SizedBox.square(
-                  dimension: 17,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+              ? const SizedLoading(
+                  17,
+                  padding: 0,
+                  builder: SizedLoading.circularBuilder,
                 )
               : const Icon(Icons.keyboard_arrow_right),
           onTap: s.testing ? null : _onTest,

@@ -11,7 +11,7 @@ ready-made prompts for each task below:
 Over SSH, as the user's **ordinary account** — never as root:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sh -s -- install
 ```
 
 - systemd hosts get a `systemctl --user` service running as that account.
@@ -36,7 +36,7 @@ longer read; do not add them.
 
 ### In Docker
 
-[`monitor/docker-compose.yaml`](https://github.com/lollipopkit/flutter_server_box/blob/main/monitor/docker-compose.yaml)
+[`monitor/docker-compose.yaml`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/docker-compose.yaml)
 publishes port 3770, keeps `./data` and `./config`, and mounts the host's
 `/etc/hostname` read-only so the Monitor reports the machine's name rather than
 the container's.
@@ -147,6 +147,6 @@ account, with none of SSH's authentication in between.
 | A command, file or port is refused by the system | The Monitor's system account lacks the right; that account is the limit |
 | Certificate error | Configure TLS or a proxy; for a self-signed one, compare the SHA-256 and trust it |
 | Login refused, or the Monitor seems slow | Wrong password, throttled (per source address; a device that signed in before is never locked out by failures elsewhere); reset with `server_box_monitor password` |
-| Settings turned themselves off after an upgrade | A config from before August 2026 uses old flat keys (`terminal_enabled`...) that are no longer read; rewrite it against [`config.example.toml`](https://github.com/lollipopkit/flutter_server_box/blob/main/monitor/config.example.toml) |
+| Settings turned themselves off after an upgrade | A config from before August 2026 uses old flat keys (`terminal_enabled`...) that are no longer read; rewrite it against [`config.example.toml`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/config.example.toml) |
 | A web panel on another origin cannot reach it | `cors_allowed_origins` in `config.toml`, or `SBM_CORS_ORIGINS` |
 | Nothing answers | Is the process running and the port reachable? Then the `access_log` table in its database: who asked for what, from where, and the result (never a credential) |

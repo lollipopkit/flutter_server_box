@@ -186,7 +186,8 @@ final class IpGeo {
             ProxyNode() ||
             TailscaleNode() ||
             TailcatNode() ||
-            CommandNode():
+            CommandNode() ||
+            CloudflareNode():
           break;
       }
     }

@@ -120,8 +120,9 @@ class _TransferListViewState extends ConsumerState<TransferListView> {
       return _wrapInCard(
         status: status,
         subtitle: libL10n.error,
-        trailing: IconButton(tooltip: libL10n.error, 
-          onPressed: () => context.showSheet(
+        trailing: Btn.icon(
+          text: libL10n.error,
+          onTap: () => context.showSheet(
             title: libL10n.error,
             child: Text(err.toString()),
           ),
@@ -172,8 +173,9 @@ class _TransferListViewState extends ConsumerState<TransferListView> {
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              IconButton(tooltip: libL10n.open, 
-                onPressed: () {
+              Btn.icon(
+                text: libL10n.open,
+                onTap: () {
                   final idx = landed.path.lastIndexOf(Pfs.seperator);
                   AppRoutes.openLocalFiles(
                     context,
@@ -182,8 +184,9 @@ class _TransferListViewState extends ConsumerState<TransferListView> {
                 },
                 icon: const Icon(Icons.file_open),
               ),
-              IconButton(tooltip: libL10n.share, 
-                onPressed: () => Pfs.sharePaths(
+              Btn.icon(
+                text: libL10n.share,
+                onTap: () => Pfs.sharePaths(
                   paths: [LocalFileBackend.nativePath(landed.path)],
                 ),
                 icon: const Icon(Icons.open_in_new),
@@ -235,8 +238,9 @@ class _TransferListViewState extends ConsumerState<TransferListView> {
   };
 
   Widget _buildDelete(FileTransferStatus status) {
-    return IconButton(tooltip: libL10n.delete, 
-      onPressed: () => context.showSheet(
+    return Btn.icon(
+      text: libL10n.delete,
+      onTap: () => context.showSheet(
         title: libL10n.attention,
         child: Text(
           libL10n.askContinue(

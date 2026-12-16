@@ -689,6 +689,63 @@ void main() {
     );
 
     testWidgets(
+      'narrow session dock animates open and closed via Reveal on keyboard toggle',
+      (tester) async {
+        Stores.setting.sshTermHelpShown.put(true);
+        final srv = seedSshServer(
+          id: 'srv-dock-anim',
+          name: 'anim-node',
+          host: '10.3.3.1',
+          user: 'ops',
+        );
+
+        await pump(tester, size: const Size(400, 800));
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(SSHTabPage)),
+        );
+        container.read(terminalRequestsProvider.notifier).add(srv);
+        await settleFrames(tester);
+
+        final dockFinder = find.byKey(const ValueKey('bottom-session-dock'));
+        final revealFinder = find.ancestor(
+          of: dockFinder,
+          matching: find.byType(Reveal),
+        );
+        expect(dockFinder, findsOneWidget);
+        expect(revealFinder, findsOneWidget);
+        final fullHeight = tester.getSize(revealFinder).height;
+        expect(fullHeight, greaterThan(0));
+
+        // Opening the software keyboard folds the dock smoothly rather than
+        // dropping it on the first frame.
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(dockFinder, findsOneWidget);
+        final midHideHeight = tester.getSize(revealFinder).height;
+        expect(midHideHeight, greaterThan(0));
+        expect(midHideHeight, lessThan(fullHeight));
+
+        await settleFrames(tester, 6);
+        expect(dockFinder, findsNothing);
+
+        // Dismissing the keyboard unfolds the dock smoothly back to full height.
+        tester.view.viewInsets = FakeViewPadding.zero;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(dockFinder, findsOneWidget);
+        final midShowHeight = tester.getSize(revealFinder).height;
+        expect(midShowHeight, greaterThan(0));
+        expect(midShowHeight, lessThan(fullHeight));
+
+        await settleFrames(tester, 6);
+        expect(tester.getSize(revealFinder).height, closeTo(fullHeight, 0.5));
+
+        await closeAll(tester);
+      },
+    );
+
+    testWidgets(
       'floated narrow session keeps bottom dock visible and hides it on keyboard open',
       (tester) async {
         Stores.setting.sshTermHelpShown.put(true);
@@ -972,12 +1029,18 @@ void main() {
         final srvAddr = SpiRouteQuery.displayAddrOf(srv);
         final localAddr = SpiRouteQuery.displayAddrOf(localSrv);
 
-        await pump(tester, size: const Size(1200, 900));
+        await pump(tester, size: const Size(1200, 900), textScale: 1.6);
 
         // Wide launchpad hides remote IP at rest and reveals it on hover,
-        // while non-private local entries stay two-line at rest.
+        // while non-private local entries stay two-line at rest; hovering must
+        // keep card height invariant even above the 60px minHeight floor.
         expect(find.text(srvAddr), findsNothing);
         expect(find.text(localAddr), findsOneWidget);
+        final restSize = tester.getSize(find.byKey(ValueKey(srv.id)));
+        final localSize = tester.getSize(find.byKey(ValueKey(localSrv.id)));
+        expect(restSize.height, greaterThan(60));
+        expect(restSize.height, equals(localSize.height));
+
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: Offset.zero);
         addTearDown(mouse.removePointer);
@@ -985,10 +1048,18 @@ void main() {
         await mouse.moveTo(tester.getCenter(find.byKey(ValueKey(srv.id))));
         await settleFrames(tester, 8);
         expect(find.text(srvAddr), findsOneWidget);
+        expect(
+          tester.getSize(find.byKey(ValueKey(srv.id))).height,
+          equals(restSize.height),
+        );
 
         await mouse.moveTo(Offset.zero);
         await settleFrames(tester, 8);
         expect(find.text(srvAddr), findsNothing);
+        expect(
+          tester.getSize(find.byKey(ValueKey(srv.id))).height,
+          equals(restSize.height),
+        );
 
         // Open the server session: header and rail both hide the IP at rest.
         await tester.tap(find.byKey(ValueKey(srv.id)));
@@ -1271,6 +1342,7 @@ void main() {
               home: TerminalSessionDockScope(
                 dockBuilder: (_, {required safeBottom, required active}) =>
                     const SizedBox(key: ValueKey('injected-standalone-dock')),
+                visible: true,
                 child: SSHPage(
                   args: SshPageArgs(
                     source: ServerSource(srv),

@@ -1868,19 +1868,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String get unitDevices => 'aygıt';
 
   @override
-  String get unitSensors => 'sensör';
-
-  @override
   String get unitBatteries => 'pil';
 
   @override
   String get unitCommands => 'komut';
-
-  @override
-  String get unitReadings => 'okuma';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => 'en sıcak';
@@ -2020,41 +2011,12 @@ class AppLocalizationsTr extends AppLocalizations {
       'Hangi komutlar çalışır, özel komutlar, hangi aygıt okunur';
 
   @override
-  String get tagAllTags => 'Tüm etiketler';
-
-  @override
-  String get tagMatching => 'Eşleşenler';
-
-  @override
   String get tagNewHint => 'Yeni etiket';
 
   @override
   String tagCreateFmt(String tag) {
     return '#$tag oluştur';
   }
-
-  @override
-  String get tagOnThisServer => 'bu sunucuda';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count sunucu';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return 'Bu sunucuda $count';
-  }
-
-  @override
-  String get tagMatchesTyped => 'yazdığınızla eşleşiyor';
-
-  @override
-  String get tagEditorTip =>
-      'Yazmak listeyi süzer; düğme etiketi oluşturup tek adımda bu sunucuya ekler. Kalem, etiketi taşıyan her sunucuda adını değiştirir. Hiçbir sunucunun taşımadığı etiket kaydederken kaybolur.';
-
-  @override
-  String get tagRenamesOnSave => 'Yeniden adlandırmalar kaydederken uygulanır';
 
   @override
   String get monitorSettings => 'Monitor ayarları';
@@ -2228,10 +2190,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get groupByTag => 'Etikete göre grupla';
 
   @override
-  String get groupByTagTip =>
-      'Etiketler sunucunun kendi düzenleme sayfasında ayarlanır.';
-
-  @override
   String get connecting => 'Bağlanıyor…';
 
   @override
@@ -2315,10 +2273,6 @@ class AppLocalizationsTr extends AppLocalizations {
       'Ctrl+Alt+Delete, yeniden bağlanma ve araç çubuğuna sığmayan kontroller buradadır. Yer olduğunda tam ekran, araç çubuğunda ayrı bir düğme olarak görünür.';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      'Parmağın dokunduğu yeri tıklayan doğrudan işaretçi de burada.';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'VNC panosu yalnızca Latin-1 metnini destekler.';
 
@@ -2333,10 +2287,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => 'Uzak masaüstünü düzenle';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      'Hedef, SSH sunucusu veya Monitor tarafından çözümlenir. localhost o makineyi belirtir.';
 
   @override
   String get remoteDesktopDomain => 'Etki alanı (isteğe bağlı)';
@@ -6133,12 +6083,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get uptimerOngoing => 'Devam ediyor';
 
   @override
-  String get uptimerIncidents => 'Olaylar';
-
-  @override
-  String get uptimerMaintenance => 'Bakım';
-
-  @override
   String get uptimerUpcoming => 'Yaklaşan';
 
   @override
@@ -6466,9 +6410,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get tailscaleEphemeral => 'Geçici düğüm';
 
   @override
-  String get tailscaleSession => 'Oturum';
-
-  @override
   String get tailscaleSignIn => 'Oturum aç';
 
   @override
@@ -6606,89 +6547,82 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settingsGroupConnections => 'Bağlantılar';
 
   @override
-  String get smartNoPerm => 'Permission required';
+  String get smartNoPerm => 'İzin gerekli';
 
   @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+  String get smartStopSudo => 'Parolasız sudo\'yu kapat';
 
   @override
-  String get smartTrySudo => 'Use passwordless sudo';
+  String get smartConfigure => 'Yapılandır';
 
   @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+  String get smartPermSheetTitle => 'S.M.A.R.T. erişimini yapılandır';
 
   @override
   String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+      'smartctl\'nin blok aygıtlarını okuyabilmesi gerekir. sudo uyarı e-postalarına yol açmadan izni nasıl vereceğini seç:';
 
   @override
-  String get smartPermTabDisk => 'disk group';
+  String get smartPermTabDisk => 'disk grubu';
 
   @override
   String get smartPermTabSudo => 'NOPASSWD';
 
   @override
   String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+      'Hesabı disk grubuna ekler ve yeni grubun hemen geçerli olması için SSH\'yi yeniden bağlar.';
 
   @override
   String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+      'Monitor hizmetinin hesabını disk grubuna ekle (yalnızca SATA/SCSI) ve yeni grubun geçerli olması için Monitor hizmetini yeniden başlat.';
 
   @override
   String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+      'Ayrı bir sudoers dosyası (/etc/sudoers.d/zz-serverbox-smartctl, 0440) yazar ve smartctl için parolasız sudo\'yu açar.';
 
   @override
   String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+      'sudoers yazıldıktan sonra Monitor hizmetinde SBM_SMARTCTL_SUDO=1 ayarla ve hizmeti yeniden başlat.';
 
   @override
-  String get smartPermApply => 'Configure now';
+  String get smartPermApply => 'Şimdi yapılandır';
 
   @override
-  String get smartPermApplying => 'Configuring…';
+  String get smartPermApplying => 'Yapılandırılıyor…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
+  String get smartPermApplied => 'S.M.A.R.T. erişimi yapılandırıldı';
 
   @override
-  String get smartPermFailed => 'Configuration failed';
+  String get smartPermFailed => 'Yapılandırma başarısız';
 
   @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
+  String get smartPermEnableRecheck => 'Aç ve yeniden denetle';
 
   @override
-  String get smartPermRecheck => 'Recheck';
+  String get smartPermRecheck => 'Yeniden denetle';
 
   @override
-  String get smartOpenTerminal => 'Open SSH Terminal';
+  String get smartOpenTerminal => 'SSH terminalini aç';
 
   @override
   String permGrantGroupTitle(String group) {
-    return 'Grant $group group access';
+    return '$group grubu erişimi ver';
   }
 
   @override
   String permGrantGroupSub(String group) {
-    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+    return 'Erişimin her seferinde sudo sormadan çalışması için bu hesabı $group grubuna ekle ve SSH\'yi yeniden bağla.';
   }
 
   @override
   String permGrantGroupNote(String group) {
-    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+    return 'Hesabı $group grubuna ekler ve yeni grubun hemen geçerli olması için SSH\'yi yeniden bağlar.';
   }
 
   @override
   String permGrantGroupApplied(String group) {
-    return 'Added to $group group';
+    return '$group grubuna eklendi';
   }
 
   @override
@@ -7022,4 +6956,116 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Eklemek için aşağıdaki alanlara dokunun';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'Cloudflare hizmet belirteci, çünkü henüz bu cihaza eşitlenmedi.';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Ana bilgisayar adını geçersiz kıl';
+
+  @override
+  String get cloudflareAuthBrowser => 'Tarayıcı oturumu';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Hizmet belirteci';
+
+  @override
+  String get cloudflareServiceTokenId => 'İstemci Kimliği';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'İstemci Gizli Anahtarı';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Hem İstemci Kimliği hem de İstemci Gizli Anahtarı gereklidir';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Tarayıcıyı aç';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'Tarayıcı açılmadı';
+
+  @override
+  String get cloudflareWaitingLogin => 'Oturum açma bekleniyor...';
+
+  @override
+  String get cloudflareSignedIn => 'Oturum açıldı';
+
+  @override
+  String get cloudflareNotSignedIn => 'Oturum açılmadı';
+
+  @override
+  String get cloudflareSignInRequired => 'Cloudflare Access oturumu gerekli';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access isteği reddetti';
+
+  @override
+  String get cloudflareSignOut => 'Oturumu kapat';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'Bu ana bilgisayarda Cloudflare Access ilkesi yok';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Cloudflare Access oturum açma zaman aşımına uğradı';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access uygulaması doğrulanamadı';
+
+  @override
+  String get cloudflareInvalidHost =>
+      'Geçersiz Cloudflare Tunnel ana bilgisayar adı';
+
+  @override
+  String get cloudflareInvalidCredential =>
+      'Geçersiz Cloudflare hizmet belirteci';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel bağlantısı başarısız';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access yalnızca SSH taşıyabilir.';
+
+  @override
+  String get localShell => 'Yerel kabuk';
+
+  @override
+  String get localShellNotFound => 'Kabuk çalıştırılabilir dosyası bulunamadı';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale adresi';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Doğrudan bağlantı için sistem VPN gerekir; Tailscale atlaması kullanmak için Gelişmiş moda geçin.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Cloudflare Access atlaması ile bağlanmak için Gelişmiş moda geçin.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Bu adresi Tailcat atlaması olarak eklemek için Gelişmiş moda geçin.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '$hop kullan';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Gelişmiş moda geç';
+
+  @override
+  String get hostHintProbeCloudflare => 'Algıla';
 }

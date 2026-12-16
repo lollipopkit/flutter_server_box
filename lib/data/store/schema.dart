@@ -143,8 +143,10 @@ abstract final class SchemaVersion {
   ///      `server_jump`, `server_key`, `server_identity_file`, `ssh_proxy`,
   ///      and `known_host` (#2107)
   /// v54: `node.alias`, the original OpenSSH `Host` alias for `%n` expansion (#2145)
-  /// v55: `benchmark_run` dropped (benchmarks migrated to `lk.benchmark` plugin)
-  static const current = 55;
+  /// v55: `node` supports `kind = 'cloudflare'` with `cf_hostname` and an
+  ///      optional `cloudflare` credential (service token) (#2130)
+  /// v56: `benchmark_run` dropped (benchmarks migrated to `lk.benchmark` plugin)
+  static const current = 56;
 
   /// Internal key names in the `'setting'` SQLite KV store.
   static const versionKey = '${StoreDefaults.prefixKey}schemaVersion';

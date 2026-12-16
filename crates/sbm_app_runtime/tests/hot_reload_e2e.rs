@@ -658,11 +658,12 @@ async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
         .unwrap();
     let save_res = sbm_app_runtime::ui::parse_ui_action_result_str(save_val.as_str().unwrap()).unwrap();
     assert_eq!(save_res.patch["draftUserPassword"], json!(""));
-    let scripts = host.root_scripts.lock().unwrap();
-    assert_eq!(scripts.len(), 1);
-    assert!(scripts[0].contains("useradd -m"));
-    assert!(scripts[0].contains("chpasswd <<'SrvBoxUserPassword'"));
-    drop(scripts);
+    {
+        let scripts = host.root_scripts.lock().unwrap();
+        assert_eq!(scripts.len(), 1);
+        assert!(scripts[0].contains("useradd -m"));
+        assert!(scripts[0].contains("chpasswd <<'SrvBoxUserPassword'"));
+    }
 
     // 5. Refuses deleting root or current user
     let del_root = mgr
@@ -1231,9 +1232,11 @@ async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
     )
     .await
     .unwrap();
-    let scripts = host.root_scripts.lock().unwrap();
-    assert_eq!(scripts.len(), 1);
-    assert!(scripts[0].contains("mkfs.ext4 -F -L 'backup' '/dev/sdb'"));
+    {
+        let scripts = host.root_scripts.lock().unwrap();
+        assert_eq!(scripts.len(), 1);
+        assert!(scripts[0].contains("mkfs.ext4 -F -L 'backup' '/dev/sdb'"));
+    }
 
     // 5. API export
     let api_val = mgr.invoke("lk.storage", ExportKind::Api, "getView", &json!({}), host.clone()).await.unwrap();

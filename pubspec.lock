@@ -210,7 +210,7 @@ packages:
     source: hosted
     version: "2.0.4"
   choice:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: choice
       sha256: "52d07065e8056beba5b26cff7786134cbfa24927b1f5bf60a05d50058597b2d9"
@@ -832,9 +832,9 @@ packages:
     dependency: "direct dev"
     description:
       path: "packages/freezed"
-      ref: "5966201b3a41c1bbdab4b6efd87de3417adb2103"
+      ref: "freezed-v4.0.3-fix1376"
       resolved-ref: "5966201b3a41c1bbdab4b6efd87de3417adb2103"
-      url: "https://github.com/uveshm003/freezed"
+      url: "https://github.com/lollipopkit/freezed"
     source: git
     version: "4.0.3"
   freezed_annotation:

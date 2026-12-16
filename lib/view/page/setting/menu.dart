@@ -7,6 +7,7 @@ import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/data/model/app/keybinding.dart';
 import 'package:server_box/data/provider/app/keybindings.dart';
 import 'package:server_box/view/widget/marked_title.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 
 
 /// One row of the settings menu.
@@ -233,73 +234,26 @@ final class SettingsSearchField extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final style = ComponentStyles.of(context).search;
     final iconColor = style.iconColor ?? scheme.outline;
-
-    // One size and one line height for the value and the placeholder both.
-    // `InputDecorator` lays the hint out in its own box and lines it up with
-    // the input's baseline, so two sizes put the placeholder off the centre
-    // of the pill while a typed value sat right — which is only visible on
-    // the empty field somebody is about to type into.
-    final text = TextStyle(fontSize: 13, height: 1, color: style.textColor);
-
-    return Container(
-      height: style.height ?? 32,
-      padding: style.padding ?? const EdgeInsets.symmetric(horizontal: 9),
-      decoration: ShapeDecoration(
-        shape: style.shape(const StadiumBorder()),
-        color: style.backgroundColor ?? scheme.surfaceContainerLow,
-      ),
-      child: Row(
-        // Explicit, because the three things in here are of three heights: a
-        // 17pt glyph, a text field and a 10pt chord.
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Icon(Icons.search, size: 17, color: iconColor),
-          UIs.width7,
-          Expanded(
-            child: TextField(
-              controller: controller,
-              focusNode: focusNode,
-              onChanged: onChanged,
-              style: text,
-              // No strut, or the line box is the font's own and the field is
-              // taller than the text in it — off centre again, by the leading.
-              strutStyle: StrutStyle.disabled,
-              // Bare: the pill is the field's box, and a theme's form-input
-              // border would draw a second one inside it.
-              decoration: bareInputDecoration(
-                isCollapsed: true,
-                hintText: '${libL10n.search} ${libL10n.setting}',
-                hintStyle: text.copyWith(color: style.hintColor ?? Colors.grey),
-              ),
-            ),
-          ),
-          ValueListenableBuilder(
-            valueListenable: controller,
-            builder: (_, value, _) {
-              if (value.text.isNotEmpty) {
-                return Semantics(
-                  button: true,
-                  label: libL10n.clear,
-                  child: InkWell(
-                    onTap: onClear,
-                    child: Icon(Icons.close, size: 17, color: iconColor),
-                  ),
-                );
-              }
-              // The chord, where a field that can be reached by one says so.
-              if (!isDesktop) return UIs.placeholder;
-              return Consumer(
+    return SearchPill(
+      controller: controller,
+      focusNode: focusNode,
+      hint: '${libL10n.search} ${libL10n.setting}',
+      compact: true,
+      onChanged: onChanged,
+      onClear: onClear,
+      emptyTrailing: isDesktop
+          ? Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Consumer(
                 builder: (_, ref, _) => Text(
                   ref
                       .watch(keybindingsProvider)
                       .labelOf(KbCommand.settingsSearch),
                   style: TextStyle(fontSize: 10, height: 1, color: iconColor),
                 ),
-              );
-            },
-          ),
-        ],
-      ),
+              ),
+            )
+          : null,
     );
   }
 }

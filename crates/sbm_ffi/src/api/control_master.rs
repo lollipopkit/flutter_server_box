@@ -10,7 +10,7 @@ use flutter_rust_bridge::frb;
 use std::{
     ffi::CString,
     io::{self, Read, Write},
-    mem::{MaybeUninit, size_of},
+    mem::{MaybeUninit, offset_of, size_of},
     net::Shutdown,
     os::unix::{
         ffi::OsStrExt,
@@ -19,7 +19,7 @@ use std::{
     },
     path::Path,
     sync::Mutex,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Why a master did not open the stream.
@@ -157,7 +157,9 @@ fn connect(path: &str, wait: Duration) -> io::Result<UnixStream> {
         return Err(io::Error::last_os_error());
     }
     stream.set_nonblocking(true)?;
-    let len = (size_of::<libc::sa_family_t>() + bytes.len() + 1) as libc::socklen_t;
+    // The path's offset, not the family's size: Apple and the BSDs put a
+    // `sun_len` byte before the family.
+    let len = (offset_of!(libc::sockaddr_un, sun_path) + bytes.len() + 1) as libc::socklen_t;
     // SAFETY: `addr` is properly initialized and `len` is within `size_of::<libc::sockaddr_un>()`.
     let started = unsafe { libc::connect(fd, (&addr as *const libc::sockaddr_un).cast(), len) };
     if started != 0 {
@@ -172,12 +174,23 @@ fn connect(path: &str, wait: Duration) -> io::Result<UnixStream> {
             events: libc::POLLOUT,
             revents: 0,
         };
-        let ms = wait.as_millis().min(i32::MAX as u128) as libc::c_int;
-        // SAFETY: `&mut poll` points to one valid `pollfd` for the duration of the call.
-        match unsafe { libc::poll(&mut poll, 1, ms) } {
-            0 => return Err(io::Error::new(io::ErrorKind::TimedOut, "connect timed out")),
-            n if n < 0 => return Err(io::Error::last_os_error()),
-            _ => {}
+        // Interrupted by a signal: waited again for what is left of [wait].
+        let deadline = Instant::now() + wait;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let ms = left.as_millis().min(i32::MAX as u128) as libc::c_int;
+            // SAFETY: `&mut poll` points to one valid `pollfd` for the duration of the call.
+            match unsafe { libc::poll(&mut poll, 1, ms) } {
+                0 => return Err(io::Error::new(io::ErrorKind::TimedOut, "connect timed out")),
+                n if n < 0 => {
+                    let e = io::Error::last_os_error();
+                    if e.kind() == io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    return Err(e);
+                }
+                _ => break,
+            }
         }
         if let Some(e) = stream.take_error()? {
             return Err(e);
@@ -529,7 +542,7 @@ mod tests {
         let path = dir.join("cm");
         let _listener = listen_with_no_backlog(&path);
         let path = path.to_string_lossy().into_owned();
-        let started = std::time::Instant::now();
+        let started = Instant::now();
 
         // Never accepted: once the backlog is full, a blocking connect waits
         // on Linux; macOS refuses at once, so there this cannot fail.

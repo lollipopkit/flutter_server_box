@@ -70,14 +70,15 @@ class ServerDetailCardsPage extends ConsumerWidget {
     Set<String> disabled,
   ) {
     final enabled = !disabled.contains(card.name);
+    void toggle() =>
+        ref.read(_detailCardsDisabledProvider.notifier).toggle(card.name);
     return CardX(
-      child: SwitchListTile(
+      child: ListTile(
         contentPadding: const EdgeInsets.only(left: 17, right: 11),
-        secondary: Icon(card.icon),
+        leading: Icon(card.icon),
         title: card.listTitle,
-        value: enabled,
-        onChanged: (_) =>
-            ref.read(_detailCardsDisabledProvider.notifier).toggle(card.name),
+        trailing: SwitchX(value: enabled, onChanged: (_) => toggle()),
+        onTap: toggle,
       ),
     );
   }

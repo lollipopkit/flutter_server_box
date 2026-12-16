@@ -60,8 +60,8 @@ Future<bool> _showHostKeySheet(
       ],
     ),
     actions: [
-      TextButton(onPressed: () => ctx.popSheet(false), child: Text(libL10n.cancel)),
-      TextButton(onPressed: () => ctx.popSheet(true), child: Text(libL10n.ok)),
+      Btn.cancel(onTap: () => ctx.popSheet(false)),
+      Btn.ok(onTap: () => ctx.popSheet(true)),
     ],
   );
 

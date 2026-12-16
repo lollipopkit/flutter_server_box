@@ -270,10 +270,8 @@ fn check_node_metric_permissions(node: &UiNode, own_prefix: &str) -> Result<(), 
                 }
             }
         }
-        UiNode::HeatGrid { metric_prefix: Some(p), .. } => {
-            if !p.starts_with(own_prefix) {
-                return Err(format!("heatGrid metricPrefix `{p}` requires `status` permission"));
-            }
+        UiNode::HeatGrid { metric_prefix: Some(p), .. } if !p.starts_with(own_prefix) => {
+            return Err(format!("heatGrid metricPrefix `{p}` requires `status` permission"));
         }
         _ => {}
     }

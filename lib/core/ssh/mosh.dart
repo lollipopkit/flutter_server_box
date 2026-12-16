@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/ssh/direct_socket.dart';
+import 'package:server_box/core/utils/late_value.dart';
 import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
 import 'package:server_box/src/rust/api/mosh.dart' as mosh_ffi;
@@ -499,8 +500,10 @@ class MoshShellBackend implements ShellBackend {
   }) async {
     final exec = await client
         .execute(command, environment: environment)
-        .timeout(
+        .timeoutDisposing(
           bootstrapTimeout,
+          // Opened just past the limit: closed, or the channel stays open.
+          dispose: (stale) => stale.close(),
           onTimeout: () => throw const MoshException(
             MoshErrType.connectFailed,
             'Timed out starting mosh-server over SSH.',

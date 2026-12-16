@@ -280,14 +280,19 @@ abstract final class DbRescue {
     await Hive.close();
     if (path != null) _deleteWithSidecars(path);
 
-    // Everything Hive keeps, wherever it was told to keep it. Matched by
-    // extension rather than by a list of box names: a box this build has no
-    // name for is one the import would still read.
-    final hiveDir = Directory(Paths.doc);
-    if (!hiveDir.existsSync()) return;
-    for (final f in hiveDir.listSync().whereType<File>()) {
-      if (f.path.endsWith('.hive') || f.path.endsWith('.lock')) {
-        f.deleteSync();
+    // Everything Hive keeps, wherever it was told to keep it: its own
+    // directory (on Android the internal one, not [Paths.doc]'s external
+    // storage) and the documents older builds used. Matched by extension
+    // rather than by a list of box names: a box this build has no name for is
+    // one the import would still read.
+    // TODO: remove with [HiveStore].
+    for (final dir in {await HiveStore.boxDir, Paths.doc}) {
+      final hiveDir = Directory(dir);
+      if (!hiveDir.existsSync()) continue;
+      for (final f in hiveDir.listSync().whereType<File>()) {
+        if (f.path.endsWith('.hive') || f.path.endsWith('.lock')) {
+          f.deleteSync();
+        }
       }
     }
   }

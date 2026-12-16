@@ -173,7 +173,7 @@ abstract final class PendingRefs {
     return out;
   }
 
-  // ---- Optional Node.credentialId pending references (ProxyNode) ----
+  // ---- Optional Node.credentialId pending references (proxy, cloudflare) ----
 
   static void setNodeCred(Database db, String nodeId, String credId) =>
       _put(db, '$nodeCredPrefix$nodeId', {'targetId': credId});

@@ -3,16 +3,16 @@ title: Remote Desktop (RDP and VNC)
 description: Connect to graphical desktops through SSH or Monitor
 ---
 
-Server Box includes RDP and VNC clients for Android, iOS, Linux, macOS, and
+ServerBox includes RDP and VNC clients for Android, iOS, Linux, macOS, and
 Windows. It reaches desktops through an existing server connection: SSH or a
 Monitor. The desktop port does not need to be exposed to the network
-running Server Box.
+running ServerBox.
 
 ## Set up a connection
 
-1. Set up the server connection in Server Box with SSH or a Monitor.
+1. Set up the server connection in ServerBox with SSH or a Monitor.
    If both are available, the server's **Try first** preference determines
-   which connection is tried first; Server Box falls back to the other if it
+   which connection is tried first; ServerBox falls back to the other if it
    fails.
 2. Open the **Remote desktop** tab and choose the server, or open the feature
    from that server's detail page.
@@ -22,7 +22,7 @@ running Server Box.
    replaces that profile's existing session.
 
 The desktop address is resolved from the server's network, not from the phone
-or computer running Server Box. The default targets are:
+or computer running ServerBox. The default targets are:
 
 | Protocol | Default target |
 | --- | --- |
@@ -38,16 +38,16 @@ is used only when that connection is to a loopback address.
 
 Passwords are not saved unless **Save password** is enabled. A password entered
 for a session stays in memory for that session and its reconnect attempts.
-Saved passwords are stored in Server Box's encrypted database and included in
+Saved passwords are stored in ServerBox's encrypted database and included in
 encrypted backups and sync data. They are not included in server QR-code shares.
 
 ## Verify an RDP certificate
 
-Server Box first checks the RDP certificate against the platform trust store.
+ServerBox first checks the RDP certificate against the platform trust store.
 If the certificate is trusted and its name matches the target, the connection
 continues without a prompt.
 
-For a self-signed certificate, unknown issuer, or name mismatch, Server Box
+For a self-signed certificate, unknown issuer, or name mismatch, ServerBox
 stops before sending credentials and shows the certificate identity and
 SHA-256 fingerprint:
 
@@ -80,13 +80,13 @@ pinch to zoom. Direct-pointer mode maps each touch to the corresponding point
 on the remote desktop.
 
 RDP synchronizes text clipboard data in both directions. Classic VNC clipboard
-text uses Latin-1; Server Box rejects text that cannot be represented rather
+text uses Latin-1; ServerBox rejects text that cannot be represented rather
 than sending corrupted characters. RDP can adjust the remote resolution to the
 viewer. VNC uses the dimensions provided by its server.
 
 ## Connection recovery
 
-After a transport failure, Server Box retries after 1, 2, and 5 seconds. Each
+After a transport failure, ServerBox retries after 1, 2, and 5 seconds. Each
 attempt checks the connection again and creates a new temporary tunnel that
 listens only on a local loopback address. Authentication failures, rejected
 certificates, and invalid profile settings are not retried automatically.
@@ -101,7 +101,7 @@ disconnect that one. Select **Reconnect** once the cause is resolved.
 ## Troubleshoot xrdp
 
 If the server offers only Standard RDP Security, the connection fails. That
-mode uses RC4 and does not authenticate the server, so Server Box requires TLS
+mode uses RC4 and does not authenticate the server, so ServerBox requires TLS
 or CredSSP/NLA instead. Clients that accept the legacy mode, such as the
 Windows client, can still connect. On the server:
 
@@ -114,7 +114,7 @@ Windows client, can still connect. On the server:
 
 Desktop platforms and Android use the app's existing background behavior when
 the operating system allows it. iOS may suspend network activity in the
-background; Server Box checks the session and reconnects if needed when you
+background; ServerBox checks the session and reconnects if needed when you
 return to the app.
 
 ## Supported protocols and limits

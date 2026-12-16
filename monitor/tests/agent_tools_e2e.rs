@@ -22,6 +22,7 @@ use ntex::web::test::TestServer;
 use serde_json::{Value, json};
 use server_box_monitor::api::server::AppState;
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const OLLAMA: &str = "sbm-e2e-agent-tools-ollama";
 const PORT: u16 = 18434;
@@ -47,7 +48,7 @@ impl Drop for Ollama {
 }
 
 async fn start_ollama() -> Ollama {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_crypto();
     sh(&format!("docker rm -f {OLLAMA}"));
     let out = sh(&format!("docker run -d --name {OLLAMA} -p 127.0.0.1:{PORT}:11434 ollama/ollama:0.35.1"));
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

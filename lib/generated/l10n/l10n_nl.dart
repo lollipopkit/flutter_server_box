@@ -1884,19 +1884,10 @@ class AppLocalizationsNl extends AppLocalizations {
   String get unitDevices => 'apparaten';
 
   @override
-  String get unitSensors => 'sensoren';
-
-  @override
   String get unitBatteries => 'accu\'s';
 
   @override
   String get unitCommands => 'opdrachten';
-
-  @override
-  String get unitReadings => 'metingen';
-
-  @override
-  String get unitGpus => 'GPU\'s';
 
   @override
   String get hottest => 'het heetst';
@@ -2044,41 +2035,12 @@ class AppLocalizationsNl extends AppLocalizations {
       'Welke opdrachten draaien, eigen opdrachten, welk apparaat wordt gelezen';
 
   @override
-  String get tagAllTags => 'Alle tags';
-
-  @override
-  String get tagMatching => 'Overeenkomsten';
-
-  @override
   String get tagNewHint => 'Nieuwe tag';
 
   @override
   String tagCreateFmt(String tag) {
     return '#$tag maken';
   }
-
-  @override
-  String get tagOnThisServer => 'op deze server';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count servers';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '$count op deze server';
-  }
-
-  @override
-  String get tagMatchesTyped => 'komt overeen met je invoer';
-
-  @override
-  String get tagEditorTip =>
-      'Typen filtert de lijst; de knop maakt de tag en zet hem in één stap op deze server. Het potlood hernoemt hem op elke server die hem draagt. Een tag die geen enkele server draagt, verdwijnt bij het opslaan.';
-
-  @override
-  String get tagRenamesOnSave => 'Hernoemingen worden bij opslaan toegepast';
 
   @override
   String get monitorSettings => 'Monitor-instellingen';
@@ -2252,9 +2214,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String get groupByTag => 'Groeperen op tag';
 
   @override
-  String get groupByTagTip => 'Tags stel je in in de editor van de server.';
-
-  @override
   String get connecting => 'Verbinden…';
 
   @override
@@ -2337,10 +2296,6 @@ class AppLocalizationsNl extends AppLocalizations {
       'Ctrl+Alt+Del, opnieuw verbinden en bedieningselementen die niet op de werkbalk passen staan hier. Bij voldoende ruimte staat volledig scherm als eigen knop op de werkbalk.';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      'Net als de directe aanwijzer, waarbij een vinger klikt waar hij tikt.';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'Het VNC-klembord ondersteunt alleen Latin-1-tekst.';
 
@@ -2355,10 +2310,6 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => 'Extern bureaublad bewerken';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      'Het doel wordt opgelost via de SSH-server of Monitor. localhost verwijst naar die machine.';
 
   @override
   String get remoteDesktopDomain => 'Domein (optioneel)';
@@ -6198,12 +6149,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String get uptimerOngoing => 'Lopend';
 
   @override
-  String get uptimerIncidents => 'Incidenten';
-
-  @override
-  String get uptimerMaintenance => 'Onderhoud';
-
-  @override
   String get uptimerUpcoming => 'Aankomend';
 
   @override
@@ -6529,9 +6474,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String get tailscaleEphemeral => 'Tijdelijke node';
 
   @override
-  String get tailscaleSession => 'Sessie';
-
-  @override
   String get tailscaleSignIn => 'Aanmelden';
 
   @override
@@ -6669,89 +6611,82 @@ class AppLocalizationsNl extends AppLocalizations {
   String get settingsGroupConnections => 'Verbindingen';
 
   @override
-  String get smartNoPerm => 'Permission required';
+  String get smartNoPerm => 'Toestemming vereist';
 
   @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+  String get smartStopSudo => 'Wachtwoordloze sudo uitschakelen';
 
   @override
-  String get smartTrySudo => 'Use passwordless sudo';
+  String get smartConfigure => 'Instellen';
 
   @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+  String get smartPermSheetTitle => 'S.M.A.R.T.-toegang instellen';
 
   @override
   String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+      'smartctl moet blokapparaten kunnen lezen. Kies hoe je toegang geeft zonder sudo-waarschuwingsmails te veroorzaken:';
 
   @override
-  String get smartPermTabDisk => 'disk group';
+  String get smartPermTabDisk => 'groep disk';
 
   @override
   String get smartPermTabSudo => 'NOPASSWD';
 
   @override
   String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+      'Voegt het account toe aan de groep disk en verbindt SSH opnieuw, zodat de nieuwe groep meteen geldt.';
 
   @override
   String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+      'Voeg het account van de Monitor-service toe aan de groep disk (alleen SATA/SCSI) en herstart de Monitor-service, zodat de nieuwe groep geldt.';
 
   @override
   String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+      'Schrijft een eigen sudoers-bestand (/etc/sudoers.d/zz-serverbox-smartctl, 0440) en schakelt wachtwoordloze sudo in voor smartctl.';
 
   @override
   String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+      'Stel na het schrijven van sudoers SBM_SMARTCTL_SUDO=1 in voor de Monitor-service en herstart die.';
 
   @override
-  String get smartPermApply => 'Configure now';
+  String get smartPermApply => 'Nu instellen';
 
   @override
-  String get smartPermApplying => 'Configuring…';
+  String get smartPermApplying => 'Bezig met instellen…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
+  String get smartPermApplied => 'S.M.A.R.T.-toegang ingesteld';
 
   @override
-  String get smartPermFailed => 'Configuration failed';
+  String get smartPermFailed => 'Instellen mislukt';
 
   @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
+  String get smartPermEnableRecheck => 'Inschakelen en opnieuw controleren';
 
   @override
-  String get smartPermRecheck => 'Recheck';
+  String get smartPermRecheck => 'Opnieuw controleren';
 
   @override
-  String get smartOpenTerminal => 'Open SSH Terminal';
+  String get smartOpenTerminal => 'SSH-terminal openen';
 
   @override
   String permGrantGroupTitle(String group) {
-    return 'Grant $group group access';
+    return 'Toegang via groep $group verlenen';
   }
 
   @override
   String permGrantGroupSub(String group) {
-    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+    return 'Voeg dit account toe aan de groep $group en verbind SSH opnieuw, zodat de toegang werkt zonder elke keer om sudo te vragen.';
   }
 
   @override
   String permGrantGroupNote(String group) {
-    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+    return 'Voegt het account toe aan de groep $group en verbindt SSH opnieuw, zodat de nieuwe groep meteen geldt.';
   }
 
   @override
   String permGrantGroupApplied(String group) {
-    return 'Added to $group group';
+    return 'Toegevoegd aan groep $group';
   }
 
   @override
@@ -7086,4 +7021,116 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Tik op velden hieronder om toe te voegen';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'Het Cloudflare-servicetoken, omdat het nog niet met dit apparaat is gesynchroniseerd.';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'Hostnaam overschrijven';
+
+  @override
+  String get cloudflareAuthBrowser => 'Browser-aanmelding';
+
+  @override
+  String get cloudflareAuthServiceToken => 'Servicetoken';
+
+  @override
+  String get cloudflareServiceTokenId => 'Client-ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'Clientgeheim';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'Zowel Client-ID als Clientgeheim zijn vereist';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'Browser openen';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'De browser is niet geopend';
+
+  @override
+  String get cloudflareWaitingLogin => 'Wachten op aanmelding...';
+
+  @override
+  String get cloudflareSignedIn => 'Aangemeld';
+
+  @override
+  String get cloudflareNotSignedIn => 'Niet aangemeld';
+
+  @override
+  String get cloudflareSignInRequired =>
+      'Aanmelden bij Cloudflare Access vereist';
+
+  @override
+  String get cloudflareAccessDenied =>
+      'Cloudflare Access heeft het verzoek geweigerd';
+
+  @override
+  String get cloudflareSignOut => 'Afmelden';
+
+  @override
+  String get cloudflareNoPolicy =>
+      'Geen Cloudflare Access-beleid voor deze host';
+
+  @override
+  String get cloudflareLoginTimeout =>
+      'Aanmelden bij Cloudflare Access is verlopen';
+
+  @override
+  String get cloudflareMetadataInvalid =>
+      'Cloudflare Access-toepassing kan niet worden geverifieerd';
+
+  @override
+  String get cloudflareInvalidHost => 'Ongeldige Cloudflare Tunnel-hostnaam';
+
+  @override
+  String get cloudflareInvalidCredential => 'Ongeldig Cloudflare-servicetoken';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel-verbinding mislukt';
+
+  @override
+  String get routeErrCloudflareOnlySsh =>
+      'Cloudflare Access ondersteunt alleen SSH.';
+
+  @override
+  String get localShell => 'Lokale shell';
+
+  @override
+  String get localShellNotFound => 'Uitvoerbaar shell-bestand niet gevonden';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale-adres';
+
+  @override
+  String get hostHintTailscaleTip =>
+      'Directe verbinding vereist een systeem-VPN; schakel naar Geavanceerd om een Tailscale-hop te gebruiken.';
+
+  @override
+  String get hostHintCloudflareTip =>
+      'Schakel naar Geavanceerd om via een Cloudflare Access-hop te verbinden.';
+
+  @override
+  String get hostHintTailcatTip =>
+      'Schakel naar Geavanceerd om dit adres als Tailcat-hop toe te voegen.';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '$hop gebruiken';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => 'Naar Geavanceerd';
+
+  @override
+  String get hostHintProbeCloudflare => 'Detecteren';
 }

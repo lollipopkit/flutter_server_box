@@ -15,6 +15,7 @@ import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/loopback_bridge.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/utils/cert_fingerprint.dart';
+import 'package:server_box/core/utils/late_value.dart';
 import 'package:server_box/core/utils/secure_endpoint.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart';
@@ -98,6 +99,14 @@ class MonitorHttpClient {
   static const _defaultConnectTimeout = Duration(seconds: 10);
   static const _sendTimeout = Duration(seconds: 30);
   static const _receiveTimeout = Duration(seconds: 30);
+  // `/api/v1/exec` enforces its own server-side timeout (60s default, often
+  // configured higher), so Dio's 30s default must not cut off valid runs.
+  static const _execReceiveTimeout = Duration(minutes: 5);
+  // Uploads stream up to gigabytes; do not cap total send time, instead abort
+  // only when body streaming stalls for this long, and allow staging/fsync/
+  // rename headroom before the final JSON response.
+  static const _fsWriteIdleTimeout = Duration(seconds: 30);
+  static const _fsWriteReceiveTimeout = Duration(minutes: 10);
 
   final MonitorNode node;
 
@@ -347,6 +356,15 @@ class MonitorHttpClient {
   bool get supportsStreamHalfClose => _supportsStreamHalfClose;
   bool _supportsStreamHalfClose = false;
 
+  bool get supportsTmuxControl => _supportsTmuxControl;
+  bool _supportsTmuxControl = false;
+
+  /// [supportsStreamHalfClose] once [capabilities] has answered on this
+  /// client, null before: an agent's features do not change under one client.
+  bool? get knownStreamHalfClose =>
+      _capabilitiesRead ? _supportsStreamHalfClose : null;
+  var _capabilitiesRead = false;
+
   Future<void> _login() {
     final existing = _loginFuture;
     if (existing != null) return existing;
@@ -398,6 +416,10 @@ class MonitorHttpClient {
         );
       }
       _token = token;
+      // Re-authentication may follow an agent restart or version change.
+      _capabilitiesRead = false;
+      _supportsStreamHalfClose = false;
+      _supportsTmuxControl = false;
       _session().options.headers['Authorization'] = 'Bearer $token';
     } on DioException catch (e) {
       if (_disposed) return;
@@ -457,25 +479,33 @@ class MonitorHttpClient {
     Object? put,
     Map<String, dynamic>? query,
     CancelToken? cancelToken,
+    Duration? sendTimeout,
+    Duration? receiveTimeout,
   }) async {
     final dio = _session();
+    final options = sendTimeout != null || receiveTimeout != null
+        ? Options(sendTimeout: sendTimeout, receiveTimeout: receiveTimeout)
+        : null;
     final resp = switch ((post, put)) {
       (final Object post, _) => await dio.post<dynamic>(
         path,
         data: post,
         queryParameters: query,
         cancelToken: cancelToken,
+        options: options,
       ),
       (_, final Object put) => await dio.put<dynamic>(
         path,
         data: put,
         queryParameters: query,
         cancelToken: cancelToken,
+        options: options,
       ),
       _ => await dio.get<dynamic>(
         path,
         queryParameters: query,
         cancelToken: cancelToken,
+        options: options,
       ),
     };
     final data = resp.data;
@@ -789,6 +819,7 @@ class MonitorHttpClient {
     String cmd, {
     String? stdin,
     Map<String, String>? env,
+    Duration? receiveTimeout,
   }) {
     return _authed(() async {
       try {
@@ -800,6 +831,7 @@ class MonitorHttpClient {
               'stdin': ?stdin,
               if (env != null && env.isNotEmpty) 'env': env,
             },
+            receiveTimeout: receiveTimeout ?? _execReceiveTimeout,
           ),
         );
       } on DioException catch (e) {
@@ -960,28 +992,85 @@ class MonitorHttpClient {
     String? ifVersion,
     bool noReplace = false,
     CancelToken? cancel,
+    @visibleForTesting Duration? idleTimeout,
   }) => _authed(() async {
-    final resp = await _session().put<dynamic>(
-      '/api/v1/fs/write',
-      queryParameters: {
-        'path': path,
-        'if_version': ?ifVersion,
-        if (noReplace) 'no_replace': true,
-      },
-      data: open(),
-      cancelToken: cancel,
-      options: Options(
-        // Dio will not set one for a stream, and the agent needs to know
-        // where the body ends. Null sends it chunked, which the agent reads
-        // to completion either way.
-        headers: {
-          'content-type': 'application/octet-stream',
-          'content-length': ?size,
+    final effectiveIdleTimeout = idleTimeout ?? _fsWriteIdleTimeout;
+    final internalCancel = CancelToken();
+    var stalled = false;
+    var finished = false;
+    Timer? idleTimer;
+    void armIdleTimer() {
+      if (finished || effectiveIdleTimeout <= Duration.zero) return;
+      idleTimer?.cancel();
+      idleTimer = Timer(effectiveIdleTimeout, () {
+        if (finished || internalCancel.isCancelled) return;
+        stalled = true;
+        internalCancel.cancel('Monitor upload stalled');
+      });
+    }
+    void cancelFromCaller() {
+      if (!finished && !internalCancel.isCancelled) {
+        internalCancel.cancel(cancel?.cancelError?.error);
+      }
+    }
+    if (cancel != null) {
+      if (cancel.isCancelled) {
+        cancelFromCaller();
+      } else {
+        unawaited(cancel.whenCancel.then((_) => cancelFromCaller()));
+      }
+    }
+    final trackedStream = open().transform(
+      StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (chunk, sink) {
+          if (chunk.isNotEmpty) armIdleTimer();
+          sink.add(chunk);
+        },
+        handleDone: (sink) {
+          // Body stream handed off; receiveTimeout now bounds server staging.
+          idleTimer?.cancel();
+          idleTimer = null;
+          sink.close();
         },
       ),
     );
-    final answer = resp.data;
-    return answer is Map ? answer['version'] as String? : null;
+    armIdleTimer();
+    try {
+      final resp = await _session().put<dynamic>(
+        '/api/v1/fs/write',
+        queryParameters: {
+          'path': path,
+          'if_version': ?ifVersion,
+          if (noReplace) 'no_replace': true,
+        },
+        data: trackedStream,
+        cancelToken: internalCancel,
+        options: Options(
+          sendTimeout: Duration.zero,
+          receiveTimeout: _fsWriteReceiveTimeout,
+          // Dio will not set one for a stream, and the agent needs to know
+          // where the body ends. Null sends it chunked, which the agent reads
+          // to completion either way.
+          headers: {
+            'content-type': 'application/octet-stream',
+            'content-length': ?size,
+          },
+        ),
+      );
+      final answer = resp.data;
+      return answer is Map ? answer['version'] as String? : null;
+    } on DioException {
+      if (stalled) {
+        throw MonitorHttpErr(
+          type: MonitorHttpErrType.net,
+          message: libL10n.timedOut,
+        );
+      }
+      rethrow;
+    } finally {
+      finished = true;
+      idleTimer?.cancel();
+    }
   });
 
   Future<void> fsMkdir(String path) =>
@@ -1586,6 +1675,9 @@ class MonitorHttpClient {
       );
       _supportsStreamHalfClose =
           caps.features.contains(MonitorFeature.streamHalfClose);
+      _supportsTmuxControl =
+          caps.features.contains(MonitorFeature.tmuxControl);
+      _capabilitiesRead = true;
       return caps;
     });
   }
@@ -1687,8 +1779,11 @@ class MonitorHttpClient {
             // The same endpoint the status poll uses, so it trusts the same
             // certificate.
             customClient: client,
-          ).timeout(
+          ).timeoutDisposing(
             timeout ?? const Duration(seconds: 15),
+            // Upgraded just past the limit: closed, or it holds a session the
+            // agent keeps for it.
+            dispose: (stale) => stale.close(),
             onTimeout: () => throw MonitorHttpErr(
               type: MonitorHttpErrType.net,
               message: 'Timed out opening the monitor $purpose',

@@ -152,18 +152,21 @@ extension _SshAgentPanel on SSHPageState {
     AgentCommand proposal, {
     Future<void>? cancel,
   }) async {
-    final client = _client;
-    if (client == null || client.isClosed) {
-      throw const SSHErr(
-        type: SSHErrType.connect,
-        message: 'SSH client is not connected.',
+    if (!mounted) {
+      return AgentCommandResult(
+        command: proposal.command,
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        duration: Duration.zero,
+        cancelled: true,
       );
     }
 
     final startedAt = DateTime.now();
-    // The signal the stop button, the timeout and the page going away all
-    // pull. [SshExec] stops the command on it, and gives up on a channel the
-    // server keeps open.
+    // Registered before awaiting `ensureExec()` so disposing the tab, tapping
+    // Stop, or hitting the 5-minute budget during dial aborts before any remote
+    // command is dispatched.
     final stop = Completer<void>();
     _aiCommandStops.add(stop);
     unawaited(
@@ -179,17 +182,62 @@ extension _SshAgentPanel on SSHPageState {
     });
 
     try {
-      final serverId = widget.args.spi?.id;
-      final result = await SshExec(
-        client,
-        sudoPassword: serverId == null
-            ? null
-            : () => SudoPassword.known(serverId),
-      ).run(proposal.command, cancel: stop.future);
+      final spi = widget.args.spi;
+      final client = _client;
+      final CommandExec exec;
+      if (client != null && !client.isClosed) {
+        exec = SshExec(
+          client,
+          sudoPassword: spi == null ? null : () => SudoPassword.known(spi.id),
+        );
+      } else if (spi != null && ref.readPresentServer(spi.id) != null) {
+        // Pure Monitor terminals (no SSH client) and Mosh terminals whose
+        // bootstrap SSH client closed delegate to the server's route-ordered
+        // CommandExec (Monitor `/api/v1/exec` or fresh SSH with failover).
+        final execFuture =
+            ref.read(serverProvider(spi.id).notifier).ensureExec();
+        final maybeExec = await Future.any<CommandExec?>([
+          execFuture,
+          stop.future.then((_) => null),
+        ]);
+        if (maybeExec == null || !mounted || stop.isCompleted) {
+          unawaited(execFuture.then((_) {}, onError: (_) {}));
+          return AgentCommandResult(
+            command: proposal.command,
+            exitCode: null,
+            stdout: '',
+            stderr: timedOut ? libL10n.timeout : '',
+            duration: DateTime.now().difference(startedAt),
+            cancelled: !timedOut,
+            timedOut: timedOut,
+          );
+        }
+        exec = maybeExec;
+      } else {
+        throw const SSHErr(
+          type: SSHErrType.connect,
+          message: 'Server connection is not available.',
+        );
+      }
+
+      if (!mounted || stop.isCompleted) {
+        return AgentCommandResult(
+          command: proposal.command,
+          exitCode: null,
+          stdout: '',
+          stderr: timedOut ? libL10n.timeout : '',
+          duration: DateTime.now().difference(startedAt),
+          cancelled: !timedOut,
+          timedOut: timedOut,
+        );
+      }
+
+      final result = await exec.run(proposal.command, cancel: stop.future);
       // Told to the user as well: a stop ends the reply before this result
       // exists, so the model may never read it.
       if (result.mayStillRun) Toast.show(l10n.agentCommandMayStillRun);
       final limited = _limitAiCommandOutput(result.stdout, result.stderr);
+      final agentTimedOut = result is MonitorExecResult && result.timedOut;
       return AgentCommandResult(
         command: proposal.command,
         exitCode: result.exitCode,
@@ -197,7 +245,7 @@ extension _SshAgentPanel on SSHPageState {
         stderr: limited.stderr,
         duration: DateTime.now().difference(startedAt),
         cancelled: stop.isCompleted && !timedOut,
-        timedOut: timedOut,
+        timedOut: timedOut || agentTimedOut,
         truncated: limited.truncated || result.outputIncomplete,
         mayStillRun: result.mayStillRun,
       );
@@ -316,9 +364,9 @@ class _AgentPanel extends StatelessWidget {
                   ),
                 ),
                 AgentHeaderActions(showConversations: true, scope: scope),
-                IconButton(
-                  tooltip: libL10n.close,
-                  onPressed: () => Navigator.of(context).pop(),
+                Btn.icon(
+                  text: libL10n.close,
+                  onTap: () => Navigator.of(context).pop(),
                   icon: const Icon(Icons.close),
                 ),
               ],

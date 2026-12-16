@@ -148,8 +148,8 @@ void main() {
     expect(find.text(defaultAppMcpListen), findsOneWidget);
     expect(find.text('http://127.0.0.1:$appMcpPort/mcp'), findsOneWidget);
     expect(find.text(app_locale.l10n.monitorMcpNoTokens), findsOneWidget);
-    expect(find.byType(SwitchListTile), findsOneWidget);
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    expect(find.byType(SwitchX), findsOneWidget);
+    expect(tester.widget<SwitchX>(find.byType(SwitchX)).value, isFalse);
   });
 
   testWidgets('renders existing tokens with localized scope labels and revoke sheet', (

@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
+import 'package:server_box/core/cloudflare/manager.dart';
 import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/server.dart';
@@ -39,21 +41,26 @@ import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/ssh_proxy.dart' show SshProxy;
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
 import 'package:server_box/data/model/server/wol_cfg.dart';
 import 'package:server_box/data/provider/bmc/bmc_credential.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/provider/server/tailscale_account.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/src/rust/api/cloudflare.dart';
 import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
 import 'package:server_box/view/page/bmc/edit.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
+import 'package:server_box/view/page/route/nodes_page.dart' show nodeKindIcon;
 import 'package:server_box/view/page/server/custom_cmds.dart';
+import 'package:server_box/view/page/server/edit/host_route_hint.dart';
 import 'package:server_box/view/page/server/edit/route_draft.dart';
 import 'package:server_box/view/page/server/edit/route_editor.dart';
 import 'package:server_box/view/page/server/edit/sections.dart';
@@ -129,6 +136,10 @@ class ServerEditPage extends ConsumerStatefulWidget {
 
   @visibleForTesting
   static bool? tailcatAvailableOverride;
+
+  @visibleForTesting
+  static Future<CloudflareAccessApp?> Function(String host)?
+  cloudflareDiscoverOverride;
 
   /// Whether QR scanning for Tailcat addresses is available on this platform
   /// (or overridden in tests).
@@ -249,9 +260,20 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
   bool _sudoPasswordDirty = false;
   final _saving = ValueNotifier<bool>(false);
 
+  // Simple-mode inline host route hint & opt-in Cloudflare Access probe state.
+  final _cfProbing = ValueNotifier<bool>(false);
+  final _cfVerifiedApp =
+      ValueNotifier<({String host, String authDomain})?>(null);
+  final _dismissedSshHintKey = ValueNotifier<String?>(null);
+  final _dismissedMonHintKey = ValueNotifier<String?>(null);
+  int _cfProbeSeq = 0;
+  String? _cfProbingHost;
+
   @override
   void initState() {
     super.initState();
+    _ipController.addListener(_onSshHostChanged);
+    _monitor.addrCtrl.addListener(_onMonitorAddrChanged);
     _serverId = widget.args?.spi?.id ?? ShortId.generate();
     if (widget.args?.tailcatAddress?.trim() case final tailcatAddr?
         when tailcatAddr.isNotEmpty) {
@@ -295,6 +317,9 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
 
   @override
   void dispose() {
+    _cfProbeSeq++;
+    _ipController.removeListener(_onSshHostChanged);
+    _monitor.addrCtrl.removeListener(_onMonitorAddrChanged);
     _nameController.dispose();
     _ipController.dispose();
     _portController.dispose();
@@ -341,6 +366,10 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
     _systemType.dispose();
     _disabledCmdTypes.dispose();
     _hasStoredSudoPassword.dispose();
+    _cfProbing.dispose();
+    _cfVerifiedApp.dispose();
+    _dismissedSshHintKey.dispose();
+    _dismissedMonHintKey.dispose();
     super.dispose();
   }
 
@@ -377,7 +406,7 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
 
   Widget _buildForm() {
     final servers = ref.watch(serversProvider);
-    ref.watch(routeNodesProvider);
+    final routeNodes = ref.watch(routeNodesProvider);
     ref.watch(routeCredentialsProvider);
     ref.listen(tagRegistryProvider(TagScope.server), _onTagRegistryChanged);
     final tagRegistry = ref.watch(tagRegistryProvider(TagScope.server));
@@ -386,8 +415,14 @@ class _ServerEditPageState extends ConsumerState<ServerEditPage>
       allTags: tagRegistry.allNameSet,
       onEdit: _onEditTags,
     ).cardx;
+    final nodesById = SpiRouteQuery.nodesByIdFor(
+      servers.servers.values,
+      routeNodes,
+    );
     final otherIsLocal = servers.servers.values.any(
-      (e) => SpiRouteQuery.isLocalServer(e) && e.id != _serverId,
+      (e) =>
+          SpiRouteQuery.isLocalServer(e, nodesById: nodesById) &&
+          e.id != _serverId,
     );
 
     final primaryColumn = Column(

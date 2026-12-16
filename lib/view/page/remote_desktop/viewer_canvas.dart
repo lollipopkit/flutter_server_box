@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
@@ -377,10 +378,25 @@ class RemoteDesktopStatusView extends StatelessWidget {
             ],
             if (retry) ...[
               const SizedBox(height: 13),
-              TextButton.icon(
-                onPressed: onReconnect,
-                icon: const Icon(Icons.refresh, size: 18),
-                label: Text(l10n.remoteDesktopReconnect),
+              Material(
+                type: MaterialType.transparency,
+                child: Btn.row(
+                  mainAxisSize: MainAxisSize.min,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  onTap: onReconnect,
+                  icon: Icon(
+                    Icons.refresh,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  text: l10n.remoteDesktopReconnect,
+                  textStyle: TextStyle(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
               ),
             ],
           ],

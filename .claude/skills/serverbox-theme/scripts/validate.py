@@ -38,7 +38,7 @@ except ModuleNotFoundError:  # pragma: no cover
     sys.exit("Python 3.11 or newer is needed (tomllib)")
 
 SCHEMA_URL = (
-    "https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/"
+    "https://raw.githubusercontent.com/lollipopkit/ServerBox/main/"
     "docs/schemas/fsbt-manifest.schema.json"
 )
 # The app's supported theme schema range. Raise with the app.

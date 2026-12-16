@@ -3,6 +3,7 @@ import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:get_it/get_it.dart';
 import 'package:server_box/data/store/bmc_credential.dart';
 import 'package:server_box/data/store/bmc_target.dart';
+import 'package:server_box/data/store/cloudflare_token.dart';
 import 'package:server_box/data/store/connection_stats.dart';
 import 'package:server_box/data/store/container.dart';
 import 'package:server_box/data/store/credential.dart';
@@ -85,6 +86,10 @@ abstract final class Stores {
   /// record anyone edits — see [ServerDistStore].
   static ServerDistStore get serverDist => getIt<ServerDistStore>();
 
+  /// Device-local Cloudflare Access session tokens (never synced or backed up).
+  static CloudflareTokenStore get cloudflareToken =>
+      getIt<CloudflareTokenStore>();
+
   /// The key-value stores whose contents count as something the user changed.
   ///
   /// [lastModTime] is read off these and off [_entityStores], and sync uses that
@@ -164,6 +169,7 @@ abstract final class Stores {
     getIt.registerLazySingleton<SudoPasswordStore>(SudoPasswordStore.new);
     getIt.registerLazySingleton<KeyPassphraseStore>(KeyPassphraseStore.new);
     getIt.registerLazySingleton<SyncRemoteStore>(SyncRemoteStore.new);
+    getIt.registerLazySingleton<CloudflareTokenStore>(CloudflareTokenStore.new);
   }
 
   static Future<void> init() async {
@@ -187,6 +193,8 @@ abstract final class Stores {
       // is is not something the user did, so it must not move the clock sync
       // reads.
       selfAddr.init(),
+      // Device-local Cloudflare Access session tokens (never synced/backed up).
+      cloudflareToken.init(),
       // The Agent's: its chats, providers, tool switches and memory. Not in
       // `_kvStores`: a conversation is a record of what was said, not an
       // edit, and stays on this device; the rest syncs as

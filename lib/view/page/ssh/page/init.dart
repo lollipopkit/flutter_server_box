@@ -19,6 +19,7 @@ extension _Init on SSHPageState {
     // waited is reflected here instead of re-dialling a dead primary.
     final serverState = spi == null ? null : ref.readPresentServer(spi.id);
     final granted = serverState?.agentAccess;
+    final agentCapabilities = serverState?.agentCapabilities;
     final activeTransport = serverState?.activeTransport;
     if (shared != null) {
       // Only reuse the live SSH client when monitor adoption is suppressed (e.g.
@@ -27,6 +28,7 @@ extension _Init on SSHPageState {
       _sess.adopt(
         shared,
         granted: allowAdoptMonitor ? granted : null,
+        agentCapabilities: allowAdoptMonitor ? agentCapabilities : null,
         activeTransport: allowAdoptMonitor ? activeTransport : ServerTransport.ssh,
         viaHop: serverState?.clientViaHop ?? false,
         activeRouteNodeId: serverState?.activeRouteNodeId,
@@ -35,6 +37,7 @@ extension _Init on SSHPageState {
     }
     return _sess.connect(
       granted: granted,
+      agentCapabilities: agentCapabilities,
       activeTransport: activeTransport,
       excludeTransports: excludeTransports,
       context: mounted ? context : null,
@@ -100,7 +103,14 @@ extension _Init on SSHPageState {
 
   void _onForegroundSessionDone(ShellSession session) {
     final transportClosed = _backend != null && _backend!.isClosed;
-    if (mounted && transportClosed && !_reconnectCoordinator.endRequested) {
+    final raw = session is TmuxControlShellSession
+        ? session.underlyingSession
+        : session;
+    final reconnectMonitor =
+        raw is MonitorShellSession && raw.shouldReconnectOnEnd;
+    if (mounted &&
+        (transportClosed || reconnectMonitor) &&
+        !_reconnectCoordinator.endRequested) {
       unawaited(_reconnectCoordinator.onConnectionLossSuspected());
       return;
     }
@@ -127,12 +137,12 @@ extension _Init on SSHPageState {
       title: libL10n.doc,
       child: Text(l10n.sshTermHelp),
       actions: [
-        TextButton(
-          onPressed: () {
+        Btn.text(
+          text: l10n.noPromptAgain,
+          onTap: () {
             Stores.setting.sshTermHelpShown.put(true);
             context.popSheet();
           },
-          child: Text(l10n.noPromptAgain),
         ),
       ],
     );
@@ -332,6 +342,7 @@ extension _Init on SSHPageState {
     _sess.bypassMosh = true;
     _moshFallbackAvailable = false;
     _sess.dropBackend(alive: true);
+    _handleVirtKeySettingsChanged();
     if (_adopted) {
       unawaited(_reconnectCoordinator.onConnectionLossSuspected());
     } else {
@@ -460,10 +471,10 @@ extension _Init on SSHPageState {
         onShown: (close) => _closeReconnecting = close,
         child: Row(
           children: [
-            const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.5),
+            const SizedLoading(
+              24,
+              padding: 0,
+              builder: SizedLoading.circularBuilder,
             ),
             const SizedBox(width: 16),
             Expanded(child: Text(libL10n.reconnecting)),
@@ -503,18 +514,12 @@ extension _Init on SSHPageState {
       dismissible: false,
       actions: [
         if (canSwitchToSsh)
-          TextButton(
-            onPressed: () => context.popSheet(DisconnectAction.useSsh),
-            child: Text(l10n.moshUseSsh),
+          Btn.text(
+            text: l10n.moshUseSsh,
+            onTap: () => context.popSheet(DisconnectAction.useSsh),
           ),
-        TextButton(
-          onPressed: () => context.popSheet(DisconnectAction.stay),
-          child: Text(libL10n.cancel),
-        ),
-        TextButton(
-          onPressed: () => context.popSheet(DisconnectAction.leave),
-          child: Text(libL10n.ok),
-        ),
+        Btn.cancel(onTap: () => context.popSheet(DisconnectAction.stay)),
+        Btn.ok(onTap: () => context.popSheet(DisconnectAction.leave)),
       ],
     );
 

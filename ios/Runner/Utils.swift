@@ -12,7 +12,7 @@ import Foundation
 /// `WatchShared.swift`), so the literal is duplicated there on purpose.
 let appGroupId = "group.com.lollipopkit.toolbox"
 
-let helpUrl = URL(string: "https://github.com/lollipopkit/flutter_server_box/wiki#home-widget--watchos-app")!
+let helpUrl = URL(string: "https://serverbox.lollipopkit.com/docs/advanced/widgets/")!
 
 extension Date {
     func toStr() -> String {

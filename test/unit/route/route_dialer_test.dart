@@ -2011,4 +2011,63 @@ void main() {
       promotedLease.release();
     });
   });
+
+  group('a via cycle', () {
+    // SSH and Monitor hops open their upstream through a pool; a cycle there
+    // waited on its own in-flight entry for good (a draft's certificate probe).
+    for (final (name, nodes) in [
+      (
+        'between SSH hops',
+        const <Node>[
+          SshNode(id: 'a', host: '10.0.0.1', port: 22, credentialId: 'c', via: 'b'),
+          SshNode(id: 'b', host: '10.0.0.2', port: 22, credentialId: 'c', via: 'a'),
+        ],
+      ),
+      (
+        'on one Monitor hop',
+        <Node>[MonitorNode(id: 'm', url: Uri.parse('https://10.0.0.3:3770'), credentialId: 'c', via: 'm')],
+      ),
+    ]) {
+      test('$name is refused before anything is dialed', () async {
+        final byId = {for (final n in nodes) n.id: n};
+        final target = SshNode(id: 'dest', host: '10.0.0.9', port: 22, credentialId: 'c', via: nodes.first.id);
+        await expectLater(
+          openTransportChainForNode(
+            target,
+            context: RouteDialContext(
+              spi: const Spi(id: 's', name: 's'),
+              nodesById: {...byId, target.id: target},
+              credentialsById: const {},
+            ),
+            cancel: DialCancel(),
+          ).timeout(const Duration(seconds: 2)),
+          throwsA(isA<RouteConfigurationException>()),
+        );
+      });
+    }
+  });
+
+  group('TailscaleNodeDialer', () {
+    test('strips surrounding brackets from IPv6 targets before dialing', () async {
+      final hooks = _RecordingDialHooks();
+      SshDialHooks.current = hooks;
+      addTearDown(() => SshDialHooks.current = null);
+
+      const tsAcc = TailscaleAccount(id: 'ts-acc', name: 'home');
+      const tsNode = TailscaleNode(id: 'ts1', accountId: 'ts-acc');
+      final transport = await const TailscaleNodeDialer().open(
+        tsNode,
+        next: const DialTarget(host: '[fd7a:115c:a1e0::1]', port: 22),
+        context: RouteDialContext(
+          spi: const Spi(id: 's', name: 's'),
+          nodesById: const {'ts1': tsNode},
+          credentialsById: const {},
+          tailscaleAccountsById: const {'ts-acc': tsAcc},
+        ),
+        cancel: DialCancel(),
+      );
+      transport.destroy();
+      expect(hooks.events, ['open:tailscale:fd7a:115c:a1e0::1:22']);
+    });
+  });
 }

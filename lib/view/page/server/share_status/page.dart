@@ -840,18 +840,23 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
         '${libL10n.content} (${available.where(s.shown.contains).length}/${available.length})',
         trailing:
             available.toSet().difference(_ShareStatusNotifier._coreSections).isNotEmpty
-            ? TextButton(
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ? TextButtonTheme(
+                data: TextButtonThemeData(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                 ),
-                onPressed: () =>
-                    _notifier.toggleAllSections(available, allSelected),
-                child: Text(
-                  allSelected ? libL10n.reset : libL10n.all,
-                  style: const TextStyle(fontSize: 12),
+                child: Btn.text(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  onTap: () =>
+                      _notifier.toggleAllSections(available, allSelected),
+                  text: allSelected ? libL10n.reset : libL10n.all,
+                  textStyle: const TextStyle(fontSize: 12),
                 ),
               )
             : null,
@@ -939,29 +944,38 @@ final class _State extends ConsumerState<ServerStatusSharePage> {
   Widget _privacyTab(_ShareStatusState s) {
     return Column(
       children: [
-        SwitchListTile(
+        ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.visibility_off, size: 20),
+          leading: const Icon(Icons.visibility_off, size: 20),
           title: Text(l10n.hideServerName),
-          value: s.hideName,
-          onChanged: _notifier.setHideName,
+          trailing: SwitchX(
+            value: s.hideName,
+            onChanged: _notifier.setHideName,
+          ),
+          onTap: () => _notifier.setHideName(!s.hideName),
         ),
-        SwitchListTile(
+        ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.badge, size: 20),
+          leading: const Icon(Icons.badge, size: 20),
           title: Text(l10n.hideSystemVersion),
-          value: s.hideSystem,
-          onChanged: _notifier.setHideSystem,
+          trailing: SwitchX(
+            value: s.hideSystem,
+            onChanged: _notifier.setHideSystem,
+          ),
+          onTap: () => _notifier.setHideSystem(!s.hideSystem),
         ),
-        SwitchListTile(
+        ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
-          secondary: const Icon(Icons.dns_outlined, size: 20),
+          leading: const Icon(Icons.dns_outlined, size: 20),
           title: Text(l10n.hideHostAndIp),
-          value: s.hideHost,
-          onChanged: _notifier.setHideHost,
+          trailing: SwitchX(
+            value: s.hideHost,
+            onChanged: _notifier.setHideHost,
+          ),
+          onTap: () => _notifier.setHideHost(!s.hideHost),
         ),
       ],
     );

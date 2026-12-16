@@ -1,14 +1,14 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/store/migrations/all.dart';
-import 'package:server_box/data/store/migrations/m054_drop_benchmark_run.dart';
+import 'package:server_box/data/store/migrations/m055_drop_benchmark_run.dart';
 import 'package:server_box/data/store/schema.dart';
 
 import '../helpers/test_db.dart';
 
 void main() {
-  test('is registered once at v54', () {
-    expect(const DropBenchmarkRunMigration().from, 54);
+  test('is registered once at v55', () {
+    expect(const DropBenchmarkRunMigration().from, 55);
     expect(const DropBenchmarkRunMigration().olderBuildsRead, isFalse);
     expect(
       kSchemaMigrations.whereType<DropBenchmarkRunMigration>(),

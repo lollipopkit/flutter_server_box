@@ -225,15 +225,15 @@ extension on _ContainerPageState {
       title: libL10n.preview,
       child: Text(cmd),
       actions: [
-        TextButton(onPressed: () => context.popSheet(), child: Text(libL10n.cancel)),
-        TextButton(
-          onPressed: () async {
+        Btn.cancel(onTap: () => context.popSheet()),
+        Btn.text(
+          onTap: () async {
             context.popSheet();
             await _execContainerAction(
               ({password}) => _containerNotifier.run(cmd, password: password),
             );
           },
-          child: Text(libL10n.run),
+          text: libL10n.run,
         ),
       ],
     );

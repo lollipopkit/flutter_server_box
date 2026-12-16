@@ -9,7 +9,7 @@ class DropBenchmarkRunMigration extends SchemaMigration {
   const DropBenchmarkRunMigration();
 
   @override
-  int get from => 54;
+  int get from => 55;
 
   @override
   Future<void> apply() async {

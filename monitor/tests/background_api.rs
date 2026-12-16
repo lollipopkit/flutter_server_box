@@ -21,11 +21,12 @@ use server_box_monitor::api::{app_backend, apps};
 use server_box_monitor::apps::background;
 use server_box_monitor::apps::runtime::dispatch_plugin_notice;
 use server_box_monitor::core::config::Config;
+use server_box_monitor::utils::http::install_crypto;
 
 const SECRET: &str = "test-secret-that-is-long-enough-32ch";
 
 async fn server_and_state() -> (TestServer, Arc<AppState>) {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_crypto();
     let db = common::database().await;
     common::add_owner(&db).await;
     let config = Config {

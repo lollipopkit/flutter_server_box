@@ -117,4 +117,7 @@ abstract final class MonitorFeature {
 
   /// Half-close EOF signaling on `/api/v1/stream/ws` relays (#2117 / #2107).
   static const streamHalfClose = 'stream_half_close';
+
+  /// Control-mode (`-CC`) tmux attach and window targeting on `/terminal/ws`.
+  static const tmuxControl = 'tmux_control';
 }

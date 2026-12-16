@@ -1784,19 +1784,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get unitDevices => 'デバイス';
 
   @override
-  String get unitSensors => 'センサー';
-
-  @override
   String get unitBatteries => 'バッテリー';
 
   @override
   String get unitCommands => 'コマンド';
-
-  @override
-  String get unitReadings => '測定値';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => '最高';
@@ -1934,41 +1925,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get statusCollectionTip => '実行するコマンド、カスタムコマンド、読み取るデバイス';
 
   @override
-  String get tagAllTags => 'すべてのタグ';
-
-  @override
-  String get tagMatching => '一致';
-
-  @override
   String get tagNewHint => '新しいタグ';
 
   @override
   String tagCreateFmt(String tag) {
     return '#$tag を作成';
   }
-
-  @override
-  String get tagOnThisServer => 'このサーバー';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count 台のサーバー';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return 'このサーバーに $count 件';
-  }
-
-  @override
-  String get tagMatchesTyped => '入力に一致';
-
-  @override
-  String get tagEditorTip =>
-      '入力するとリストが絞り込まれます。ボタンはタグを作成し、そのままこのサーバーに付けます。鉛筆は名前の変更で、そのタグを使うすべてのサーバーに及びます。どのサーバーも使わなくなったタグは保存時に消えます。';
-
-  @override
-  String get tagRenamesOnSave => '名前の変更は保存時に反映されます';
 
   @override
   String get monitorSettings => 'Monitor 設定';
@@ -2138,9 +2100,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get groupByTag => 'タグでグループ化';
 
   @override
-  String get groupByTagTip => 'タグはサーバーの編集ページで設定します。';
-
-  @override
   String get connecting => '接続中…';
 
   @override
@@ -2223,10 +2182,6 @@ class AppLocalizationsJa extends AppLocalizations {
       'Ctrl+Alt+Delete、再接続、ツールバーに収まらない操作はここにあります。十分な幅がある場合、全画面表示はツールバー上の独立したボタンになります。';
 
   @override
-  String get remoteDesktopGuidePointerTip =>
-      '指で触れた場所をクリックするダイレクトポインターにもここで切り替えられます。';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only =>
       'VNC のクリップボードは Latin-1 テキストのみ対応しています。';
 
@@ -2241,10 +2196,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => 'リモートデスクトップを編集';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      '接続先は SSH サーバーまたは Monitor から解決されます。localhost はそのマシンを指します。';
 
   @override
   String get remoteDesktopDomain => 'ドメイン（任意）';
@@ -5918,12 +5869,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get uptimerOngoing => '継続中';
 
   @override
-  String get uptimerIncidents => 'インシデント';
-
-  @override
-  String get uptimerMaintenance => 'メンテナンス';
-
-  @override
   String get uptimerUpcoming => '予定';
 
   @override
@@ -6246,9 +6191,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get tailscaleEphemeral => '一時ノード';
 
   @override
-  String get tailscaleSession => 'セッション';
-
-  @override
   String get tailscaleSignIn => 'サインイン';
 
   @override
@@ -6385,89 +6327,82 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsGroupConnections => '接続';
 
   @override
-  String get smartNoPerm => 'Permission required';
+  String get smartNoPerm => '権限が必要です';
 
   @override
-  String get smartNoPermTip =>
-      'This account cannot read block devices for smartctl. Add it to the disk group, or configure NOPASSWD: /usr/sbin/smartctl in sudoers before enabling passwordless sudo.';
+  String get smartStopSudo => 'パスワードなし sudo を無効にする';
 
   @override
-  String get smartTrySudo => 'Use passwordless sudo';
+  String get smartConfigure => '設定';
 
   @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
+  String get smartPermSheetTitle => 'S.M.A.R.T. へのアクセスを設定';
 
   @override
   String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
+      'smartctl にはブロックデバイスの読み取り権限が必要です。sudo の警告メールを発生させずに権限を与える方法を選んでください:';
 
   @override
-  String get smartPermTabDisk => 'disk group';
+  String get smartPermTabDisk => 'disk グループ';
 
   @override
   String get smartPermTabSudo => 'NOPASSWD';
 
   @override
   String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
+      'アカウントを disk グループに追加し、SSH を再接続して新しいグループをすぐに反映します。';
 
   @override
   String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
+      'Monitor サービスのアカウントを disk グループに追加し(SATA/SCSI のみ)、Monitor サービスを再起動して新しいグループを反映してください。';
 
   @override
   String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
+      '専用の sudoers ファイル(/etc/sudoers.d/zz-serverbox-smartctl、0440)を書き込み、smartctl のパスワードなし sudo を有効にします。';
 
   @override
   String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
+      'sudoers を書き込んだ後、Monitor サービスに SBM_SMARTCTL_SUDO=1 を設定して再起動してください。';
 
   @override
-  String get smartPermApply => 'Configure now';
+  String get smartPermApply => '今すぐ設定';
 
   @override
-  String get smartPermApplying => 'Configuring…';
+  String get smartPermApplying => '設定中…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
+  String get smartPermApplied => 'S.M.A.R.T. へのアクセスを設定しました';
 
   @override
-  String get smartPermFailed => 'Configuration failed';
+  String get smartPermFailed => '設定に失敗しました';
 
   @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
+  String get smartPermEnableRecheck => '有効にして再確認';
 
   @override
-  String get smartPermRecheck => 'Recheck';
+  String get smartPermRecheck => '再確認';
 
   @override
-  String get smartOpenTerminal => 'Open SSH Terminal';
+  String get smartOpenTerminal => 'SSH ターミナルを開く';
 
   @override
   String permGrantGroupTitle(String group) {
-    return 'Grant $group group access';
+    return '$group グループのアクセスを付与';
   }
 
   @override
   String permGrantGroupSub(String group) {
-    return 'Add this account to the $group group and reconnect SSH so access works without prompting for sudo every time.';
+    return 'このアカウントを $group グループに追加して SSH を再接続すると、毎回 sudo を求められずにアクセスできます。';
   }
 
   @override
   String permGrantGroupNote(String group) {
-    return 'Adds the account to the $group group and reconnects SSH so the new group takes effect immediately.';
+    return 'アカウントを $group グループに追加し、SSH を再接続して新しいグループをすぐに反映します。';
   }
 
   @override
   String permGrantGroupApplied(String group) {
-    return 'Added to $group group';
+    return '$group グループに追加しました';
   }
 
   @override
@@ -6780,4 +6715,109 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => '下の項目をタップして追加';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'Cloudflare サービストークン（まだこのデバイスに同期されていません）。';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => 'ホスト名の上書き';
+
+  @override
+  String get cloudflareAuthBrowser => 'ブラウザでサインイン';
+
+  @override
+  String get cloudflareAuthServiceToken => 'サービストークン';
+
+  @override
+  String get cloudflareServiceTokenId => 'クライアント ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => 'クライアントシークレット';
+
+  @override
+  String get cloudflareServiceTokenIncomplete =>
+      'クライアント ID とクライアントシークレットの両方が必要です';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => 'ブラウザを開く';
+
+  @override
+  String get cloudflareBrowserNotOpened => 'ブラウザを開けませんでした';
+
+  @override
+  String get cloudflareWaitingLogin => 'サインインを待機しています...';
+
+  @override
+  String get cloudflareSignedIn => 'サインイン済み';
+
+  @override
+  String get cloudflareNotSignedIn => '未サインイン';
+
+  @override
+  String get cloudflareSignInRequired => 'Cloudflare Access へのサインインが必要です';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access によりリクエストが拒否されました';
+
+  @override
+  String get cloudflareSignOut => 'サインアウト';
+
+  @override
+  String get cloudflareNoPolicy => 'このホストには Cloudflare Access ポリシーが設定されていません';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare Access のサインインがタイムアウトしました';
+
+  @override
+  String get cloudflareMetadataInvalid => 'Cloudflare Access アプリケーションを検証できません';
+
+  @override
+  String get cloudflareInvalidHost => 'Cloudflare Tunnel のホスト名が無効です';
+
+  @override
+  String get cloudflareInvalidCredential => 'Cloudflare サービストークンが無効です';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel の接続に失敗しました';
+
+  @override
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access は SSH のみに対応しています。';
+
+  @override
+  String get localShell => 'ローカルシェル';
+
+  @override
+  String get localShellNotFound => 'シェルの実行ファイルが見つかりません';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale アドレス';
+
+  @override
+  String get hostHintTailscaleTip =>
+      '直接接続にはシステム VPN が必要です。詳細モードに切り替えて Tailscale ホップを使用できます。';
+
+  @override
+  String get hostHintCloudflareTip =>
+      '詳細モードに切り替えて Cloudflare Access ホップ経由で接続してください。';
+
+  @override
+  String get hostHintTailcatTip => '詳細モードに切り替えてこのアドレスを Tailcat ホップとして設定してください。';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '$hop を使用';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => '詳細モードに切替';
+
+  @override
+  String get hostHintProbeCloudflare => '検出';
 }

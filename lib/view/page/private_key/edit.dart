@@ -313,9 +313,10 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
               visualDensity: VisualDensity.compact,
             ),
             child: loading != null
-                ? const SizedBox.square(
-                    dimension: 15,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                ? const SizedLoading(
+                    15,
+                    padding: 0,
+                    builder: SizedLoading.circularBuilder,
                   )
                 : Text(libL10n.save),
           ),
@@ -415,14 +416,14 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
         ],
       ),
       actions: [
-        TextButton(
-          onPressed: () async {
+        Btn.text(
+          text: libL10n.copy,
+          onTap: () async {
             await Clipboard.setData(ClipboardData(text: line));
             Toast.success(libL10n.success);
           },
-          child: Text(libL10n.copy),
         ),
-        TextButton(onPressed: context.popSheet, child: Text(libL10n.ok)),
+        Btn.ok(onTap: context.popSheet),
       ],
     );
   }
@@ -437,9 +438,9 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
         leading: const Icon(Icons.vpn_key),
         title: Text(l10n.privateKey),
         subtitle: about.isEmpty ? null : Text(about, style: UIs.textGrey),
-        trailing: IconButton(
-          tooltip: libL10n.view,
-          onPressed: _onTapShowKey,
+        trailing: Btn.icon(
+          text: libL10n.view,
+          onTap: _onTapShowKey,
           icon: const Icon(Icons.visibility),
         ),
       ),
@@ -452,9 +453,9 @@ class _PrivateKeyEditPageState extends ConsumerState<PrivateKeyEditPage> {
         leading: const Icon(Icons.password),
         title: Text(libL10n.pwd),
         subtitle: const Text('••••••••', style: UIs.textGrey),
-        trailing: IconButton(
-          tooltip: libL10n.showPwd,
-          onPressed: _onTapShowPwd,
+        trailing: Btn.icon(
+          text: libL10n.showPwd,
+          onTap: _onTapShowPwd,
           icon: const Icon(Icons.visibility),
         ),
       ),

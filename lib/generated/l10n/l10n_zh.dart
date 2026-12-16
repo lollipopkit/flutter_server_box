@@ -1742,19 +1742,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get unitDevices => '设备';
 
   @override
-  String get unitSensors => '传感器';
-
-  @override
   String get unitBatteries => '电池';
 
   @override
   String get unitCommands => '命令';
-
-  @override
-  String get unitReadings => '读数';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => '最热';
@@ -1892,41 +1883,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get statusCollectionTip => '运行哪些命令、自定义命令、读取哪个设备';
 
   @override
-  String get tagAllTags => '全部标签';
-
-  @override
-  String get tagMatching => '匹配';
-
-  @override
   String get tagNewHint => '新标签';
 
   @override
   String tagCreateFmt(String tag) {
     return '新建 #$tag';
   }
-
-  @override
-  String get tagOnThisServer => '当前服务器';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count 台服务器';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '当前服务器已选 $count 个';
-  }
-
-  @override
-  String get tagMatchesTyped => '与输入匹配';
-
-  @override
-  String get tagEditorTip =>
-      '输入文字可筛选或新建标签；点击铅笔图标可全局重命名标签。未被任何服务器使用的标签会在保存后自动清理。';
-
-  @override
-  String get tagRenamesOnSave => '重命名在保存时生效';
 
   @override
   String get monitorSettings => 'Monitor 设置';
@@ -2093,9 +2055,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get groupByTag => '按标签分组';
 
   @override
-  String get groupByTagTip => '可在服务器的编辑页面中添加和管理标签。';
-
-  @override
   String get connecting => '连接中…';
 
   @override
@@ -2176,9 +2135,6 @@ class AppLocalizationsZh extends AppLocalizations {
       'Ctrl+Alt+Delete、重新连接以及工具栏放不下的控制项都在这里。工具栏空间充足时，全屏按钮会直接显示在工具栏上。';
 
   @override
-  String get remoteDesktopGuidePointerTip => '这里也可以切换为直接指针：手指点到哪里就点击哪里。';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only => 'VNC 剪贴板仅支持 Latin-1 文本。';
 
   @override
@@ -2192,10 +2148,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteDesktopEdit => '编辑远程桌面';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      '目标地址由 SSH 服务器或 Monitor 解析，localhost 指向该服务器。';
 
   @override
   String get remoteDesktopDomain => '域（可选）';
@@ -5821,12 +5773,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get uptimerOngoing => '进行中';
 
   @override
-  String get uptimerIncidents => '事件';
-
-  @override
-  String get uptimerMaintenance => '维护窗口';
-
-  @override
   String get uptimerUpcoming => '计划维护';
 
   @override
@@ -6146,9 +6092,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get tailscaleEphemeral => '临时节点';
 
   @override
-  String get tailscaleSession => '连接状态';
-
-  @override
   String get tailscaleSignIn => '登录';
 
   @override
@@ -6285,13 +6228,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get smartNoPerm => '需要权限';
-
-  @override
-  String get smartNoPermTip =>
-      '当前账号无权读取块设备以运行 smartctl。请将账号加入 disk 组，或在 sudoers 中配置 NOPASSWD: /usr/sbin/smartctl 后再启用免密 sudo。';
-
-  @override
-  String get smartTrySudo => '启用免密 sudo';
 
   @override
   String get smartStopSudo => '停用免密 sudo';
@@ -6678,6 +6614,107 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => '点选下方字段添加';
+
+  @override
+  String get shareOmittedCloudflareToken => 'Cloudflare 服务令牌（尚未同步到本机）。';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => '主机名覆盖';
+
+  @override
+  String get cloudflareAuthBrowser => '浏览器登录';
+
+  @override
+  String get cloudflareAuthServiceToken => '服务令牌';
+
+  @override
+  String get cloudflareServiceTokenId => '客户端 ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => '客户端密钥';
+
+  @override
+  String get cloudflareServiceTokenIncomplete => '需要同时填写客户端 ID 和客户端密钥';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => '打开浏览器';
+
+  @override
+  String get cloudflareBrowserNotOpened => '浏览器未能打开';
+
+  @override
+  String get cloudflareWaitingLogin => '等待登录完成...';
+
+  @override
+  String get cloudflareSignedIn => '已登录';
+
+  @override
+  String get cloudflareNotSignedIn => '未登录';
+
+  @override
+  String get cloudflareSignInRequired => '需要登录 Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access 拒绝了请求';
+
+  @override
+  String get cloudflareSignOut => '退出登录';
+
+  @override
+  String get cloudflareNoPolicy => '该主机未启用 Cloudflare Access 策略';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare Access 登录超时';
+
+  @override
+  String get cloudflareMetadataInvalid => '无法验证 Cloudflare Access 应用';
+
+  @override
+  String get cloudflareInvalidHost => 'Cloudflare Tunnel 主机名无效';
+
+  @override
+  String get cloudflareInvalidCredential => 'Cloudflare 服务令牌无效';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel 连接失败';
+
+  @override
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access 仅支持承载 SSH。';
+
+  @override
+  String get localShell => '本机默认 Shell';
+
+  @override
+  String get localShellNotFound => '未找到 Shell 可执行文件';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale 地址';
+
+  @override
+  String get hostHintTailscaleTip => '直连依赖系统 VPN；可切换到高级模式使用 Tailscale 跳板。';
+
+  @override
+  String get hostHintCloudflareTip => '请切换到高级模式添加 Cloudflare 跳板连接。';
+
+  @override
+  String get hostHintTailcatTip => '请切换到高级模式将其作为 Tailcat 跳板。';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '使用 $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => '切换到高级模式';
+
+  @override
+  String get hostHintProbeCloudflare => '探测';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -8419,19 +8456,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get unitDevices => '裝置';
 
   @override
-  String get unitSensors => '感測器';
-
-  @override
   String get unitBatteries => '電池';
 
   @override
   String get unitCommands => '命令';
-
-  @override
-  String get unitReadings => '讀數';
-
-  @override
-  String get unitGpus => 'GPU';
 
   @override
   String get hottest => '最熱';
@@ -8568,41 +8596,12 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get statusCollectionTip => '執行哪些命令、自訂命令、讀取哪個裝置';
 
   @override
-  String get tagAllTags => '全部標籤';
-
-  @override
-  String get tagMatching => '符合';
-
-  @override
   String get tagNewHint => '新標籤';
 
   @override
   String tagCreateFmt(String tag) {
     return '新增 #$tag';
   }
-
-  @override
-  String get tagOnThisServer => '目前伺服器';
-
-  @override
-  String tagServersFmt(int count) {
-    return '$count 台伺服器';
-  }
-
-  @override
-  String tagOnThisServerFmt(int count) {
-    return '此伺服器上有 $count 個';
-  }
-
-  @override
-  String get tagMatchesTyped => '與輸入相符';
-
-  @override
-  String get tagEditorTip =>
-      '輸入文字可篩選或新增標籤；點選鉛筆圖示可全域重新命名標籤。未被任何伺服器使用的標籤會在儲存後自動清理。';
-
-  @override
-  String get tagRenamesOnSave => '重新命名在儲存時生效';
 
   @override
   String get monitorSettings => 'Monitor 設定';
@@ -8769,9 +8768,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get groupByTag => '依標籤分組';
 
   @override
-  String get groupByTagTip => '可在伺服器的編輯頁面中新增與管理標籤。';
-
-  @override
   String get connecting => '連線中…';
 
   @override
@@ -8852,9 +8848,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       'Ctrl+Alt+Delete、重新連線以及工具列放不下的控制項都在這裡。工具列空間充足時，全螢幕按鈕會直接顯示在工具列上。';
 
   @override
-  String get remoteDesktopGuidePointerTip => '這裡也可以切換為直接指標：手指點到哪裡就點擊哪裡。';
-
-  @override
   String get remoteDesktopVncClipboardLatin1Only => 'VNC 剪貼簿僅支援 Latin-1 文字。';
 
   @override
@@ -8868,10 +8861,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get remoteDesktopEdit => '編輯遠端桌面';
-
-  @override
-  String get remoteDesktopTargetTip =>
-      '目標由 SSH 伺服器或 Monitor 解析，localhost 指向該伺服器。';
 
   @override
   String get remoteDesktopDomain => '網域（選填）';
@@ -12502,12 +12491,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get uptimerOngoing => '進行中';
 
   @override
-  String get uptimerIncidents => '事件';
-
-  @override
-  String get uptimerMaintenance => '維護時段';
-
-  @override
   String get uptimerUpcoming => '即將到來';
 
   @override
@@ -12827,9 +12810,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get tailscaleEphemeral => '臨時節點';
 
   @override
-  String get tailscaleSession => '連線狀態';
-
-  @override
   String get tailscaleSignIn => '登入';
 
   @override
@@ -12963,6 +12943,83 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get settingsGroupConnections => '連線';
+
+  @override
+  String get smartNoPerm => '需要權限';
+
+  @override
+  String get smartStopSudo => '停用免密碼 sudo';
+
+  @override
+  String get smartConfigure => '設定';
+
+  @override
+  String get smartPermSheetTitle => '設定 S.M.A.R.T. 讀取權限';
+
+  @override
+  String get smartPermSheetSub => 'smartctl 需要讀取區塊裝置。請選擇授權方式，以免觸發 sudo 警告郵件：';
+
+  @override
+  String get smartPermTabDisk => 'disk 群組';
+
+  @override
+  String get smartPermTabSudo => 'NOPASSWD';
+
+  @override
+  String get smartPermDiskNote => '將帳號加入 disk 群組並重新連線 SSH，使新群組立即生效。';
+
+  @override
+  String get smartPermMonitorDiskNote =>
+      '將 Monitor 服務帳號加入 disk 群組（僅限 SATA/SCSI），然後重新啟動 Monitor 服務使新群組生效。';
+
+  @override
+  String get smartPermSudoNote =>
+      '寫入獨立的 sudoers 檔案（/etc/sudoers.d/zz-serverbox-smartctl，權限 0440）並啟用 smartctl 免密碼 sudo。';
+
+  @override
+  String get smartPermMonitorSudoNote =>
+      '寫入 sudoers 後，在 Monitor 服務設定 SBM_SMARTCTL_SUDO=1 並重新啟動。';
+
+  @override
+  String get smartPermApply => '立即設定';
+
+  @override
+  String get smartPermApplying => '正在設定…';
+
+  @override
+  String get smartPermApplied => 'S.M.A.R.T. 權限設定完成';
+
+  @override
+  String get smartPermFailed => '設定失敗';
+
+  @override
+  String get smartPermEnableRecheck => '啟用並重新檢測';
+
+  @override
+  String get smartPermRecheck => '重新檢測';
+
+  @override
+  String get smartOpenTerminal => '開啟 SSH 終端機';
+
+  @override
+  String permGrantGroupTitle(String group) {
+    return '加入 $group 權限群組';
+  }
+
+  @override
+  String permGrantGroupSub(String group) {
+    return '將目前帳號加入 $group 群組並重新連線 SSH，之後不必每次都輸入 sudo 密碼。';
+  }
+
+  @override
+  String permGrantGroupNote(String group) {
+    return '將帳號加入 $group 群組並重新連線 SSH，使新權限立即生效。';
+  }
+
+  @override
+  String permGrantGroupApplied(String group) {
+    return '已加入 $group 群組';
+  }
 
   @override
   String get routeDialMode => '連線策略';
@@ -13274,4 +13331,105 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get termTitleEmptyTrack => '點選下方欄位加入';
+
+  @override
+  String get shareOmittedCloudflareToken => 'Cloudflare 服務權杖（尚未同步到本機）。';
+
+  @override
+  String get sshRouteCloudflare => 'Cloudflare';
+
+  @override
+  String get cloudflareHostname => '主機名覆蓋';
+
+  @override
+  String get cloudflareAuthBrowser => '瀏覽器登入';
+
+  @override
+  String get cloudflareAuthServiceToken => '服務權杖';
+
+  @override
+  String get cloudflareServiceTokenId => '用戶端 ID';
+
+  @override
+  String get cloudflareServiceTokenSecret => '用戶端密鑰';
+
+  @override
+  String get cloudflareServiceTokenIncomplete => '需要同時填寫用戶端 ID 與用戶端密鑰';
+
+  @override
+  String get cloudflareSignInTitle => 'Cloudflare Access';
+
+  @override
+  String get cloudflareOpenBrowser => '開啟瀏覽器';
+
+  @override
+  String get cloudflareBrowserNotOpened => '瀏覽器未能開啟';
+
+  @override
+  String get cloudflareWaitingLogin => '等待登入完成...';
+
+  @override
+  String get cloudflareSignedIn => '已登入';
+
+  @override
+  String get cloudflareNotSignedIn => '未登入';
+
+  @override
+  String get cloudflareSignInRequired => '需要登入 Cloudflare Access';
+
+  @override
+  String get cloudflareAccessDenied => 'Cloudflare Access 拒絕了請求';
+
+  @override
+  String get cloudflareSignOut => '登出';
+
+  @override
+  String get cloudflareNoPolicy => '該主機未啟用 Cloudflare Access 原則';
+
+  @override
+  String get cloudflareLoginTimeout => 'Cloudflare Access 登入逾時';
+
+  @override
+  String get cloudflareMetadataInvalid => '無法驗證 Cloudflare Access 應用程式';
+
+  @override
+  String get cloudflareInvalidHost => 'Cloudflare Tunnel 主機名稱無效';
+
+  @override
+  String get cloudflareInvalidCredential => 'Cloudflare 服務權杖無效';
+
+  @override
+  String get cloudflareTunnelFailed => 'Cloudflare Tunnel 連線失敗';
+
+  @override
+  String get routeErrCloudflareOnlySsh => 'Cloudflare Access 僅支援承載 SSH。';
+
+  @override
+  String get localShell => '本機預設 Shell';
+
+  @override
+  String get localShellNotFound => '找不到 Shell 執行檔';
+
+  @override
+  String get hostHintTailscaleTitle => 'Tailscale 位址';
+
+  @override
+  String get hostHintTailscaleTip => '直連依賴系統 VPN；可切換至進階模式使用 Tailscale 跳板。';
+
+  @override
+  String get hostHintCloudflareTip => '請切換至進階模式新增 Cloudflare 跳板連線。';
+
+  @override
+  String get hostHintTailcatTip => '請切換至進階模式將其作為 Tailcat 跳板。';
+
+  @override
+  String hostHintUseHop(String hop) {
+    return '使用 $hop';
+  }
+
+  @override
+  String get hostHintSwitchAdvanced => '切換至進階模式';
+
+  @override
+  String get hostHintProbeCloudflare => '探測';
 }

@@ -4,8 +4,8 @@
 //! Monitor's core database and outside the plugin's shell-accessible `data-dir`.
 //! Plugins may persist arbitrary bucket/key blobs (with optional TTL) and
 //! arbitrary named numeric time-series. Every plugin store enforces a hard
-//! byte quota (`PRAGMA max_page_count` on every pooled connection + bounded WAL
-//! + serialized write-side accounting) and strict timeouts on both reads and
+//! byte quota (`PRAGMA max_page_count` on every pooled connection, bounded WAL,
+//! and serialized write-side accounting) and strict timeouts on both reads and
 //! writes.
 
 use std::collections::HashMap;
@@ -1262,14 +1262,14 @@ fn downsample_slice(points: &[SeriesPoint], max_points: usize) -> Vec<SeriesPoin
         return points.to_vec();
     }
     if max_points == 1 {
-        return vec![points[points.len() - 1].clone()];
+        return vec![points[points.len() - 1]];
     }
     let mut out = Vec::with_capacity(max_points);
     let last_idx = points.len() - 1;
     let denom = (max_points - 1) as f64;
     for i in 0..max_points {
         let idx = ((i as f64 * last_idx as f64) / denom).round() as usize;
-        out.push(points[idx.min(last_idx)].clone());
+        out.push(points[idx.min(last_idx)]);
     }
     out
 }

@@ -44,6 +44,9 @@ pub const FEATURES: &[&str] = &[
     // A tmux session and the sessions themselves: the terminal's `target` and
     // the `/tmux` listing the page draws.
     "tmux",
+    // Control-mode (`-CC`) attach and optional window targeting on the
+    // terminal's `tmux` / `tmux_new` targets for the app's native tmux UI.
+    "tmux_control",
     "snippets",
     "desktop",
     "bmc",

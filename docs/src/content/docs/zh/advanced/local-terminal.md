@@ -1,6 +1,6 @@
 ---
 title: 本机终端
-description: 在运行 Server Box 的设备上打开本地终端
+description: 在运行 ServerBox 的设备上打开本地终端
 ---
 
 当构建版本支持时，终端标签页会在远程服务器列表上方提供两个本地执行入口：**本机 Shell**，以及内置的 **Linux 运行环境**。
@@ -9,7 +9,7 @@ description: 在运行 Server Box 的设备上打开本地终端
 
 ## 本机 Shell
 
-本机 Shell 直接运行在 Server Box 所在的计算机或设备上。在支持自定义 Shell 的桌面平台上，应用会默认启动 `$SHELL` 环境变量指定的程序（与系统终端应用保持一致）。
+本机 Shell 直接运行在 ServerBox 所在的计算机或设备上。在支持自定义 Shell 的桌面平台上，应用会默认启动 `$SHELL` 环境变量指定的程序（与系统终端应用保持一致）。
 
 | 平台 | 支持情况 |
 |---|---|
@@ -22,7 +22,7 @@ description: 在运行 Server Box 的设备上打开本地终端
 
 ## 内置 Linux 环境
 
-对于没有系统级 Shell 或本机 Shell 受限的移动平台，Server Box 支持安装独立的内置 Linux 环境（目前默认为 Alpine 3.22.5，发布列表中也提供 Debian、Ubuntu 等发行版可选）。
+对于没有系统级 Shell 或本机 Shell 受限的移动平台，ServerBox 支持安装独立的内置 Linux 环境（目前默认为 Alpine 3.22.5，发布列表中也提供 Debian、Ubuntu 等发行版可选）。
 
 安装后，终端标签页会以 **<发行版> <版本>** 的名称将其列在本机 Shell 旁。更新环境时会保留当前用户目录与配置，但无法通过更新直接跨发行版切换。
 

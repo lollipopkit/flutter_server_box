@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/store/pending_ref.dart';
+import 'package:server_box/data/store/server_dependents.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// Stack of deferred post-commit callbacks for nested savepoints started via
@@ -344,11 +345,18 @@ abstract class EntityStore<T extends Object> {
   T? fetchOne(String? id) => id == null ? null : fetchOneRaw(id);
 
   T? fetchOneRaw(String id) {
-    for (final item in _cache ??= readAll()) {
-      if (idOf(item) == id) return item;
+    final all = _cache ??= readAll();
+    // By id, built once per cached list: a restore looks up each record it
+    // writes, which scanning made quadratic.
+    if (!identical(_indexed, all)) {
+      _byId = {for (final item in all) idOf(item): item};
+      _indexed = all;
     }
-    return null;
+    return _byId[id];
   }
+
+  List<T>? _indexed;
+  Map<String, T> _byId = const {};
 
   /// The record called [name], for stores where names are unique.
   ///
@@ -356,7 +364,7 @@ abstract class EntityStore<T extends Object> {
   /// cached list, which is also what every previous per-store `fetchByName`
   /// did — the tables are at most a few hundred rows.
   T? fetchByName(String name) {
-    for (final item in fetch()) {
+    for (final item in _cache ??= readAll()) {
       if (nameOf(item) == name) return item;
     }
     return null;
@@ -511,6 +519,13 @@ abstract class EntityStore<T extends Object> {
     lastModKey: timestamps,
   };
 
+  /// [getAllMap]'s ids and timestamps, without encoding a record: all a
+  /// comparison of the two sides reads.
+  Map<String, Object?> get stampsOnly => {
+    for (final item in _cache ??= readAll()) idOf(item): null,
+    lastModKey: timestamps,
+  };
+
   /// Matches `KvStore.lastUpdateTsKey`, and starts with the internal prefix so
   /// nothing mistakes it for a record.
   static const lastModKey = StoreDefaults.defaultLastUpdateTsKey;
@@ -555,53 +570,17 @@ abstract class EntityStore<T extends Object> {
         // And a record with no timestamp is stamped as now. Stamping 0 would
         // leave it looking older than anything, and the next sync would take
         // it straight back out.
-        final at = bakTs ?? SyncClock.now();
+        // A restore the user started is their edit now: stamped by the
+        // clock, as its log op is, or the snapshot sync reads the backup's
+        // older time and puts back what it replaced.
+        final at = force ? null : bakTs ?? SyncClock.now();
 
         if (!records.contains(id)) {
           // Only a record the backup knew about and no longer holds is a
           // delete; one it never had a timestamp for says nothing.
           if (!known || bakTs == null) continue;
           if (table == 'server') {
-            final snippetIds = db
-                .select(
-                  'SELECT snippet_id AS id FROM snippet_auto_run_on WHERE server_id = ?;',
-                  [id],
-                )
-                .map((row) => row['id'] as String)
-                .toSet();
-            final linkedBmcs = [
-              for (final row in db.select(
-                'SELECT id, updated_at FROM bmc_target WHERE server_id = ?;',
-                [id],
-              ))
-                (
-                  id: row['id'] as String,
-                  updatedAt: (row['updated_at'] as int?) ?? 0,
-                ),
-            ];
-            for (final row in db.select(
-              'SELECT id FROM port_forward WHERE server_id = ?;',
-              [id],
-            )) {
-              final pfId = row['id'] as String;
-              db.execute(
-                'INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES (?, ?, ?);',
-                ['port_forward', pfId, at],
-              );
-            }
-            final snippetSync = SyncedTable('snippet');
-            for (final snippetId in snippetIds) {
-              snippetSync.stamp(snippetId, at: at);
-            }
-            if (linkedBmcs.isNotEmpty) {
-              final bmcSync = SyncedTable('bmc_target');
-              for (final bmc in linkedBmcs) {
-                final stampAt = !force && bmc.updatedAt > at
-                    ? bmc.updatedAt
-                    : at;
-                bmcSync.stamp(bmc.id, at: stampAt);
-              }
-            }
+            ServerDependents.of(db, id).recordDeletion(at: at, keepNewerBmc: !force);
           }
           if (hasHeldColumn && HeldRows.isReferenced(db, table, id)) {
             HeldRows.markHeld(db, table, id);
@@ -660,7 +639,7 @@ abstract class EntityStore<T extends Object> {
       writeLinksBatch(written);
     });
     if (changed) {
-      _cache = null;
+      _clearCache();
       if (notify) {
         if (!_changes.isClosed) _changes.add(null);
         if (force && !_edits.isClosed) _edits.add(null);
@@ -726,15 +705,21 @@ abstract class EntityStore<T extends Object> {
   /// since the last invalidation/drop.
   List<T>? get cached => _cache;
 
+  void _clearCache() {
+    _cache = null;
+    _indexed = null;
+    _byId = const {};
+  }
+
   /// Drops the cache without announcing anything.
   ///
   /// For a reader that wants to re-read — a provider reloading after a
   /// restore. [invalidate] is for a writer, and telling every listener to
   /// re-read because one of them chose to would be a loop.
-  void dropCache() => _cache = null;
+  void dropCache() => _clearCache();
 
   void invalidate({bool fromSync = false}) {
-    _cache = null;
+    _clearCache();
     if (!_changes.isClosed) _changes.add(null);
     if (!fromSync && !_edits.isClosed) _edits.add(null);
   }

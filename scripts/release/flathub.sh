@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 TEMPLATE_DIR="$REPO_ROOT/linux/packaging/flatpak"
 APP_ID="tech.lolli.toolbox"
-REPO="lollipopkit/flutter_server_box"
+REPO="lollipopkit/ServerBox"
 APP_NAME="ServerBox"
 
 render() {

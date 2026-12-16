@@ -8,7 +8,7 @@ FROM node:24-alpine AS frontend-builder
 # (/app/monitor/sdk/serverbox-desk from /app/monitor/frontend).
 WORKDIR /app/monitor/frontend
 COPY monitor/frontend/package*.json ./
-RUN npm install
+RUN npm ci
 
 COPY monitor/frontend/ ./
 # The desk's app bridge imports the protocol from the app SDK's source.
@@ -23,7 +23,7 @@ RUN npm run build
 # Rust build stage (shared preparation for release and E2E debug targets)
 FROM rust:1-alpine AS backend-prep
 
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev linux-headers
 
 WORKDIR /app
 

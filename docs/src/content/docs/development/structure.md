@@ -1,6 +1,6 @@
 ---
 title: Project Structure
-description: Understand the Server Box codebase
+description: Understand the ServerBox codebase
 ---
 
 The repository is a monorepo. The Flutter App is at the root, alongside the
@@ -9,7 +9,7 @@ Rust workspace, Monitor, documentation site, and project website.
 ## Monorepo layout
 
 ```text
-flutter_server_box/
+ServerBox/
 ├── lib/               # Flutter App
 ├── crates/
 │   ├── sbm_parser/    # Shared status parser for App and Monitor

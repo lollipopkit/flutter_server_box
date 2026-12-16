@@ -80,14 +80,17 @@ void main() {
 
     final sensorTileFinder = find.ancestor(
       of: find.text(ServerDetailCards.sensor.toStr),
-      matching: find.byType(SwitchListTile),
+      matching: find.byType(ListTile),
     );
-    expect(tester.widget<SwitchListTile>(sensorTileFinder).value, isFalse);
+    bool on(Finder tile) => tester
+        .widget<SwitchX>(find.descendant(of: tile, matching: find.byType(SwitchX)))
+        .value;
+    expect(on(sensorTileFinder), isFalse);
 
     // Re-enable Sensor
     await tester.tap(sensorTileFinder);
     await tester.pump();
-    expect(tester.widget<SwitchListTile>(sensorTileFinder).value, isTrue);
+    expect(on(sensorTileFinder), isTrue);
     expect(
       Stores.setting.detailCardDisabled.fetch(),
       isNot(contains(ServerDetailCards.sensor.name)),
@@ -96,12 +99,12 @@ void main() {
     // Disable About
     final aboutTileFinder = find.ancestor(
       of: find.text(ServerDetailCards.about.toStr),
-      matching: find.byType(SwitchListTile),
+      matching: find.byType(ListTile),
     );
-    expect(tester.widget<SwitchListTile>(aboutTileFinder).value, isTrue);
+    expect(on(aboutTileFinder), isTrue);
     await tester.tap(aboutTileFinder);
     await tester.pump();
-    expect(tester.widget<SwitchListTile>(aboutTileFinder).value, isFalse);
+    expect(on(aboutTileFinder), isFalse);
     expect(
       Stores.setting.detailCardDisabled.fetch(),
       contains(ServerDetailCards.about.name),

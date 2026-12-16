@@ -29,6 +29,7 @@
         "container_backups",
         "monitor_backup",
         "tmux",
+        "tmux_control",
         "snippets",
         "desktop",
         "bmc",

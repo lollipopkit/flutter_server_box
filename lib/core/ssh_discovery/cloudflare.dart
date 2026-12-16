@@ -1,13 +1,12 @@
 import 'package:dio/dio.dart';
 import 'package:fl_lib/fl_lib.dart';
-import 'package:fl_tty/fl_tty.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
 import 'package:server_box/core/ssh_discovery/ssh_host_draft.dart';
 
 /// The `ssh://` hostnames of the Cloudflare Tunnels an API token can read,
-/// added with `cloudflared access ssh` as their ProxyCommand.
+/// added with native Cloudflare Access (`CloudflareNode`) routing (#2130).
 ///
 /// Only remotely managed tunnels: a locally managed one keeps its ingress in
 /// a `config.yml` the API never sees.
@@ -18,10 +17,9 @@ final class CloudflareDiscovery implements SshDiscovery {
 
   static const _api = 'https://api.cloudflare.com/client/v4';
 
-  /// Where `cloudflared` can run as the ProxyCommand: a desktop that starts
-  /// processes. A phone's userland does not ship it.
-  static bool get isSupported => isDesktop && ProcessExec.isSupported;
-  static const proxyCommand = 'cloudflared access ssh --hostname %h';
+  /// Native Cloudflare Access tunneling works on every platform without
+  /// `cloudflared`.
+  static bool get isSupported => true;
 
   @override
   String get id => 'cloudflare';
@@ -168,7 +166,7 @@ final class CloudflareDiscovery implements SshDiscovery {
           server: SshHostDraft(
             name: hostname,
             host: hostname,
-            proxyCommand: proxyCommand,
+            cloudflare: true,
           ),
           detail: [?tunnel['name'] as String?, service].join(' · '),
           online: online,

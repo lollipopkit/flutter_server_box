@@ -17,6 +17,7 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_ids.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/node.dart';
@@ -25,6 +26,7 @@ import 'package:server_box/data/store/server.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/tailscale_account.dart';
 import 'package:server_box/view/widget/column_inset.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 
 part 'actions.dart';
 part 'same_machine.dart';
@@ -407,6 +409,23 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
   @override
   Widget build(BuildContext context) {
     final ui = ref.watch(_sshDiscoveryProvider(_stateKey));
+    final servers = ref.watch(serversProvider).servers.values;
+    final nodesById = SpiRouteQuery.nodesByIdFor(
+      servers,
+      ref.watch(routeNodesProvider),
+    );
+    final localExists =
+        _offersThisDevice &&
+        servers.any((s) => SpiRouteQuery.isLocalServer(s, nodesById: nodesById));
+    final hideSelf = localExists && !ui.selfAdded;
+    if (hideSelf && ui.selfSelected) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _ui.selfSelected) {
+          _notifier.clearSelfSelection(added: false);
+        }
+      });
+    }
+    final selectedCount = hideSelf ? ui.selected.length : ui.selectedCount;
     return LayoutBuilder(
       builder: (context, cons) {
         final width = widget.columnWidth;
@@ -417,24 +436,32 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
               );
         final list = ListView(
           padding: pad.copyWith(bottom: width == null ? 0 : 26),
-          children: [...widget.header, ..._buildContent(context, ui)],
+          children: [
+            ...widget.header,
+            ..._buildContent(context, ui, localExists: localExists),
+          ],
         );
         if (widget._picking) return list;
         return Column(
           children: [
             Expanded(child: list),
-            if (ui.selectedCount > 0) _buildAddBar(context, pad, ui),
+            if (selectedCount > 0)
+              _buildAddBar(context, pad, ui, selectedCount: selectedCount),
           ],
         );
       },
     );
   }
 
-  List<Widget> _buildContent(BuildContext context, _SshDiscoveryState ui) {
+  List<Widget> _buildContent(
+    BuildContext context,
+    _SshDiscoveryState ui, {
+    required bool localExists,
+  }) {
     final source = ui.sources.firstWhereOrNull((s) => s.id == ui.current);
     return [
-      if (_offersThisDevice) ...[
-        _card(context, [_buildThisDevice(context, ui)]),
+      if (_offersThisDevice && (!localExists || ui.selfAdded)) ...[
+        _card(context, [_buildThisDevice(context, ui, exists: localExists)]),
         UIs.height13,
       ],
       if (ui.sources.length > 1) ...[_buildTabs(ui), UIs.height13],
@@ -462,12 +489,11 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
     );
   }
 
-  Widget _buildThisDevice(BuildContext context, _SshDiscoveryState ui) {
-    final exists = ref
-        .watch(serversProvider)
-        .servers
-        .values
-        .any(SpiRouteQuery.isLocalServer);
+  Widget _buildThisDevice(
+    BuildContext context,
+    _SshDiscoveryState ui, {
+    required bool exists,
+  }) {
     void toggle() => _notifier.toggleSelf();
     return ListTile(
       leading: const Icon(Icons.computer),
@@ -538,16 +564,14 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: Input(
                     controller: _tokenCtrl(source.id),
+                    label: credential.label,
                     obscureText: true,
                     enabled: !running,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(
-                      labelText: credential.label,
-                      isDense: true,
-                    ),
+                    autoCorrect: false,
+                    suggestion: false,
+                    noWrap: true,
                     onSubmitted: (_) => _run(source),
                   ),
                 ),
@@ -624,14 +648,10 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
       if (st.hosts.length >= _filterFrom)
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 9),
-          child: TextField(
+          child: SearchPill(
             controller: _filterCtrl(source.id),
+            hint: l10n.discoveryFilter,
             onChanged: (v) => _notifier.setFilterText(source.id, v),
-            decoration: InputDecoration(
-              hintText: l10n.discoveryFilter,
-              prefixIcon: const Icon(Icons.search, size: 18),
-              isDense: true,
-            ),
           ),
         ),
       Padding(
@@ -645,25 +665,23 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
               ),
             ),
             if (!widget._picking && free.isNotEmpty)
-              TextButton(
-                onPressed: () => _notifier.toggleAllHosts(
+              Btn.text(
+                onTap: () => _notifier.toggleAllHosts(
                   source,
                   free,
                   allSelected: allSelected,
                 ),
-                child: Text(
-                  allSelected ? libL10n.clear : l10n.discoverySelectAll,
-                ),
+                text: allSelected ? libL10n.clear : l10n.discoverySelectAll,
               ),
             if (source.credential != null)
-              TextButton(
-                onPressed: () => _disconnect(source),
-                child: Text(l10n.disconnect),
+              Btn.text(
+                onTap: () => _disconnect(source),
+                text: l10n.disconnect,
               )
             else
-              TextButton(
-                onPressed: () => _run(source),
-                child: Text(l10n.discoveryScanAgain),
+              Btn.text(
+                onTap: () => _run(source),
+                text: l10n.discoveryScanAgain,
               ),
           ],
         ),
@@ -768,9 +786,10 @@ final class _SshDiscoveryViewState extends ConsumerState<SshDiscoveryView> {
   Widget _buildAddBar(
     BuildContext context,
     EdgeInsets pad,
-    _SshDiscoveryState ui,
-  ) {
-    final n = ui.selectedCount;
+    _SshDiscoveryState ui, {
+    required int selectedCount,
+  }) {
+    final n = selectedCount;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,

@@ -165,7 +165,7 @@
       {
         label: $LL.deskReportProblem(),
         icon: 'bug_report',
-        action: () => window.open('https://github.com/lollipopkit/flutter_server_box/issues', '_blank', 'noopener'),
+        action: () => window.open('https://github.com/lollipopkit/ServerBox/issues', '_blank', 'noopener'),
       },
     ]
   }

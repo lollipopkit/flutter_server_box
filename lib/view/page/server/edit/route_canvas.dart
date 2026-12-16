@@ -1537,7 +1537,10 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
     void tryAddHop(Node n) {
       if (n.id == node.id || !seenHopIds.add(n.id)) return;
       if (n is LocalNode) return;
-      if (node is ProxyNode && (n is TailcatNode || n is CommandNode)) return;
+      if (node is ProxyNode &&
+          (n is TailcatNode || n is CommandNode || n is CloudflareNode)) {
+        return;
+      }
       if ((node is SshNode || node is MonitorNode) &&
           !RouteCanvasLayout.canHopCarry(n.kind, node.kind)) {
         return;

@@ -181,12 +181,20 @@ extension _Utils on _FloatTerminalState {
               server?.agentAccess,
               activeTransport: server?.activeTransport,
             ));
+    final supportsTmux = resolveTerminalTmuxSupport(
+      backend: widget.session.backend,
+      spi: spi,
+      shellUsesAgent: shellUsesAgent,
+      bypassMosh: widget.session.bypassMosh,
+      agentCapabilities: server?.agentCapabilities,
+    );
     return Stores.setting.virtualKeys(persistRepairs: false)
         .where((key) => !disabled.contains(key.name))
         .where(
           (key) => key.worksOn(
             widget.session.source,
             shellUsesAgent: shellUsesAgent,
+            supportsTmux: supportsTmux,
             connectedSshUser: widget.session.connectedSshUser,
           ),
         )

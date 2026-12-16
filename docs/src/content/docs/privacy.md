@@ -1,16 +1,16 @@
 ---
 title: Privacy Policy
-description: What Server Box stores, what it sends, and how to control those choices
+description: What ServerBox stores, what it sends, and how to control those choices
 ---
 
 Last updated: 2026-10-05.
 
-Server Box is a client for the servers you configure. It has no user account and
+ServerBox is a client for the servers you configure. It has no user account and
 no developer-operated relay for SSH, SFTP, or Monitor traffic. Connections to
 those services go directly from the app to the endpoint you selected.
 
 The app makes separate network requests for diagnostics and for features you
-use. Their destinations and payloads are described below. Server Box contains no
+use. Their destinations and payloads are described below. ServerBox contains no
 ads, advertising identifiers, or cross-app tracking.
 
 ## Data stored on this device
@@ -113,7 +113,7 @@ for every possible exception. Automatic diagnostics should not be treated as a
 guarantee that arbitrary exception text is anonymous.
 
 The app does not install a native crash signal handler. Instead, when the
-platform provides a native-crash, ANR or hang record, Server Box reads it on the
+platform provides a native-crash, ANR or hang record, ServerBox reads it on the
 next launch. If automatic diagnostics is enabled, the record can then be sent as
 an error report; otherwise it remains available locally and can appear in a
 manual report.
@@ -125,7 +125,7 @@ any reporting sink receives them. They use fixed action names and stand-ins for
 server-related values rather than recording a server name, address or username
 directly.
 
-A manual report is different. After a crash, Server Box creates a report from
+A manual report is different. After a crash, ServerBox creates a report from
 the previous run's retained log and any native-crash or hang details supplied by
 the platform. It replaces configured server names, SSH hosts, SSH usernames and
 Monitor addresses that it recognizes, but does not claim the complete report is
@@ -160,7 +160,7 @@ Depending on the operation, a request can contain your prompt, selected terminal
 text, recent conversation history, the configured server name and context needed
 for the Agent to work. After a command or file operation, its result can be sent
 in a later request so the model can continue. Command output and file content may
-contain passwords, tokens or other secrets even when Server Box did not add them
+contain passwords, tokens or other secrets even when ServerBox did not add them
 itself; check what you submit and review the provider's privacy policy.
 
 A provider's API key is stored in the App's encrypted database and sent only
@@ -176,11 +176,11 @@ An MCP server's headers and sign-in tokens are kept in the App's encrypted
 database and sent only to that server, and only over `https` unless the server
 is on this device. The headers are synced with the sudo passwords and API keys; a
 sign-in stays on this device.
-Server Box does not proxy AI requests through a developer service.
+ServerBox does not proxy AI requests through a developer service.
 
 ## Globe and location data
 
-The globe draws each server at a coordinate. Server Box resolves geolocation
+The globe draws each server at a coordinate. ServerBox resolves geolocation
 from data stored on this device; it does not send a server address to a
 geolocation API or make a request to the dataset service for each lookup. A
 configured hostname may still be resolved through the device's DNS service, as
@@ -266,7 +266,7 @@ Diagnostic data is not used for advertising, shared with other companies, or
 used to track you across apps or websites. The services may retain reports for as
 long as they are useful for fixing the problems they describe. To request
 removal of a report, open an issue at
-[github.com/lollipopkit/flutter_server_box](https://github.com/lollipopkit/flutter_server_box/issues)
+[github.com/lollipopkit/ServerBox](https://github.com/lollipopkit/ServerBox/issues)
 with the approximate time, app version and a short description of the problem.
 Do not include passwords, keys or other sensitive content in a public issue.
 
@@ -274,7 +274,7 @@ Do not include passwords, keys or other sensitive content in a public issue.
 
 The watch app, its complication, and the iOS and Android home-screen widgets
 read a Monitor you deployed directly. They use a read-only credential that
-Server Box mints for each surface. The credential can reach only the Monitor
+ServerBox mints for each surface. The credential can reach only the Monitor
 metrics endpoints (`/api/v1/status`, `/api/v1/metrics` and
 `/api/v1/metrics/history`); it cannot open a shell, execute commands or browse
 files.
@@ -293,13 +293,13 @@ contact the Monitor.
 
 App Store and Google Play builds may also be subject to platform reporting.
 Apple and Google collect that information under their own policies, not through
-Server Box. See [Apple's privacy policy](https://www.apple.com/legal/privacy/)
+ServerBox. See [Apple's privacy policy](https://www.apple.com/legal/privacy/)
 and [Google's privacy policy](https://policies.google.com/privacy). The F-Droid
 build has no store-provided crash-reporting channel.
 
 ## Children
 
-Server Box is a server-administration tool and is not directed at children. It
+ServerBox is a server-administration tool and is not directed at children. It
 does not knowingly collect information intended to identify children.
 
 ## Changes
@@ -311,4 +311,4 @@ different arrangement.
 ## Contact
 
 Open an issue at
-[github.com/lollipopkit/flutter_server_box](https://github.com/lollipopkit/flutter_server_box/issues).
+[github.com/lollipopkit/ServerBox](https://github.com/lollipopkit/ServerBox/issues).

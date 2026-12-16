@@ -49,11 +49,20 @@ String resolveTerminalProtocolLabel({
 }
 
 /// Local shell executable path fallback for non-rootfs local terminals.
-String? resolveTerminalFallbackShellPath(TerminalSource source) =>
-    switch (source) {
-      LocalSource(rootfs: false) => LocalShellBackend.shellPath,
-      _ => null,
-    };
+String? resolveTerminalFallbackShellPath(
+  TerminalSource source, {
+  TerminalSession? session,
+}) {
+  if (session?.backend case final LocalShellBackend local when !local.inRootfs) {
+    return local.activeShellPath;
+  }
+  return switch (source) {
+    LocalSource(rootfs: false) => LocalShellBackend.shellPath,
+    ServerSource(:final spi) when SpiRouteQuery.isLocalServer(spi) =>
+      LocalShellBackend.shellPath,
+    _ => null,
+  };
+}
 
 /// Configured SSH username fallback for `~` shortening before a live session
 /// reports its connected SSH user.
@@ -96,13 +105,17 @@ TerminalTitleSignals resolveTerminalTitleSignals(
       ? headline.app
       : null;
 
+  final effectiveShellPath = switch (session?.backend) {
+    final LocalShellBackend local when !local.inRootfs => local.activeShellPath,
+    _ => fallbackShellPath,
+  };
   final binaryName = TerminalTitleFormat.resolveBinaryName(
     tmuxCommand: activePane?.currentCommand,
     statusApp: activeStatusApp,
     oscTitle: oscTitle,
-    fallbackShellPath: fallbackShellPath,
+    fallbackShellPath: effectiveShellPath,
   );
-  final userName = session?.connectedSshUser ?? fallbackUser;
+  final userName = session?.connectedUser ?? fallbackUser;
   return (
     workingDir: workingDir,
     userName: userName,

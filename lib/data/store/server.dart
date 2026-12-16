@@ -23,6 +23,7 @@ import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/port_forward.dart';
 import 'package:server_box/data/store/pve.dart';
 import 'package:server_box/data/store/remote_desktop.dart';
+import 'package:server_box/data/store/server_dependents.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/snippet.dart';
 import 'package:server_box/data/store/stores.dart' show getIt;
@@ -457,6 +458,9 @@ class ServerStore extends EntityStore<Spi> {
         n,
         strict: strict,
         preservePendingVia: !clearedPendingViaNodeIds.contains(n.id),
+        // A node that drops its optional credential gets a new id, so a
+        // pending one on the same id is still wanted.
+        preservePendingCred: true,
       );
       nodeSync.stamp(n.id, at: at);
     }
@@ -496,7 +500,11 @@ class ServerStore extends EntityStore<Spi> {
       SshNode n => n.copyWith(via: () => mapped),
       MonitorNode n => n.copyWith(via: () => mapped),
       ProxyNode n => n.copyWith(via: () => mapped),
-      TailscaleNode() || TailcatNode() || CommandNode() || LocalNode() => node,
+      TailscaleNode() ||
+      TailcatNode() ||
+      CommandNode() ||
+      CloudflareNode() ||
+      LocalNode() => node,
     };
   }
 
@@ -658,54 +666,18 @@ class ServerStore extends EntityStore<Spi> {
 
     var changed = false;
     runStoreTransaction(() {
-      final pendingLegacy = <(LegacySpiData data, int at)>[];
+      final pendingLegacy = <(LegacySpiData data, int? at)>[];
       final writtenRoutes = <Spi>[];
       for (final id in {...records, ...current.keys}) {
         final bakTs = incoming[id];
         final known = current.containsKey(id);
         if (!force && known && (bakTs ?? 0) <= (current[id] ?? 0)) continue;
-        final at = bakTs ?? SyncClock.now();
+        // As [EntityStore.merge]: a restore is stamped by the clock.
+        final at = force ? null : bakTs ?? SyncClock.now();
 
         if (!records.contains(id)) {
           if (!known || bakTs == null) continue;
-          final snippetIds = db
-              .select(
-                'SELECT snippet_id AS id FROM snippet_auto_run_on WHERE server_id = ?;',
-                [id],
-              )
-              .map((row) => row['id'] as String)
-              .toSet();
-          final linkedBmcs = [
-            for (final row in db.select(
-              'SELECT id, updated_at FROM bmc_target WHERE server_id = ?;',
-              [id],
-            ))
-              (
-                id: row['id'] as String,
-                updatedAt: (row['updated_at'] as int?) ?? 0,
-              ),
-          ];
-          for (final row in db.select(
-            'SELECT id FROM port_forward WHERE server_id = ?;',
-            [id],
-          )) {
-            final pfId = row['id'] as String;
-            db.execute(
-              'INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES (?, ?, ?);',
-              ['port_forward', pfId, at],
-            );
-          }
-          final snippetSync = SyncedTable('snippet');
-          for (final snippetId in snippetIds) {
-            snippetSync.stamp(snippetId, at: at);
-          }
-          if (linkedBmcs.isNotEmpty) {
-            final bmcSync = SyncedTable('bmc_target');
-            for (final bmc in linkedBmcs) {
-              final stampAt = !force && bmc.updatedAt > at ? bmc.updatedAt : at;
-              bmcSync.stamp(bmc.id, at: stampAt);
-            }
-          }
+          ServerDependents.of(db, id).recordDeletion(at: at, keepNewerBmc: !force);
           if (hasHeldColumn && HeldRows.isReferenced(db, table, id)) {
             HeldRows.markHeld(db, table, id);
           } else {
@@ -783,7 +755,7 @@ class ServerStore extends EntityStore<Spi> {
           for (final e in pendingLegacy) e.$1,
         ]);
         for (final item in ordered) {
-          final at = atById[item.base.id] ?? SyncClock.now();
+          final at = atById[item.base.id];
           try {
             // Keep each legacy server's base write, route lift, and stamp
             // inside one per-record savepoint so one malformed row (e.g. an
@@ -956,7 +928,7 @@ class ServerStore extends EntityStore<Spi> {
   void _applyLegacyLiftData(
     LegacySpiData data, {
     required bool strict,
-    required int at,
+    required int? at,
     bool respectExistingStamps = false,
   }) {
     final serverId = data.base.id;
@@ -971,7 +943,7 @@ class ServerStore extends EntityStore<Spi> {
       if (!respectExistingStamps) return true;
       final existingTs =
           (tbl == 'credential' ? existingCredTs : existingNodeTs)[objId];
-      return existingTs == null || at > existingTs;
+      return existingTs == null || at == null || at > existingTs;
     }
 
     final existingPendingProxy = pendingProxyIdOf(serverId);
@@ -1203,7 +1175,7 @@ class ServerStore extends EntityStore<Spi> {
   })
   cleanupOrphanedOwned(
     String serverId, {
-    required int at,
+    required int? at,
     bool Function(String table, String id)? mayDelete,
   }) {
     final nodeSync = SyncedTable('node');
@@ -1513,34 +1485,14 @@ class ServerStore extends EntityStore<Spi> {
     Set<String>? confirmedAffectedServerIds,
     Set<String>? confirmedServersLeftWithoutEnabledRoute,
   }) {
-    late final List<String> pfIds;
-    late final List<String> remoteDesktopIds;
-    late final List<String> snippetIds;
-    late final List<String> bmcTargetIds;
+    late final ServerDependents dependents;
     late final bool hadPve;
     late final Set<String> sshNodeIdsToForget;
     late final Set<String> affectedServerIds;
     final monitorNodesAfterTx = <String, String?>{};
 
     runStoreTransaction(() {
-      pfIds = db
-          .select('SELECT id FROM port_forward WHERE server_id = ?;', [id])
-          .map((r) => r['id'] as String)
-          .toList();
-      remoteDesktopIds = db
-          .select('SELECT id FROM remote_desktop_profile WHERE server_id = ?;', [
-            id,
-          ])
-          .map((r) => r['id'] as String)
-          .toList();
-      snippetIds = _referencingIds(
-        'SELECT snippet_id AS id FROM snippet_auto_run_on WHERE server_id = ?;',
-        id,
-      );
-      bmcTargetIds = _referencingIds(
-        'SELECT id FROM bmc_target WHERE server_id = ?;',
-        id,
-      );
+      dependents = ServerDependents.of(db, id);
       hadPve = _hasPve(id);
 
       final ownNodes = db
@@ -1624,31 +1576,12 @@ class ServerStore extends EntityStore<Spi> {
       final nodeSync = SyncedTable('node');
       final credSync = SyncedTable('credential');
 
-      for (final pfId in pfIds) {
-        db.execute(
-          'INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES (?, ?, ?);',
-          ['port_forward', pfId, at],
-        );
-      }
-      for (final profileId in remoteDesktopIds) {
-        db.execute(
-          'INSERT OR REPLACE INTO tombstone (tbl, row_id, deleted_at) VALUES (?, ?, ?);',
-          ['remote_desktop_profile', profileId, at],
-        );
-      }
-      final snippetSync = SyncedTable('snippet');
-      for (final snippetId in snippetIds) {
-        snippetSync.stamp(snippetId, at: at);
-      }
-      if (bmcTargetIds.isNotEmpty) {
+      dependents.recordDeletion(at: at);
+      if (dependents.bmcTargets.isNotEmpty) {
         db.execute(
           'UPDATE bmc_target SET server_id = NULL WHERE server_id = ?;',
           [id],
         );
-        final bmcSync = SyncedTable('bmc_target');
-        for (final targetId in bmcTargetIds) {
-          bmcSync.stamp(targetId, at: at);
-        }
       }
 
       // Remove affected routes on other servers and stamp each active affected
@@ -1743,11 +1676,11 @@ class ServerStore extends EntityStore<Spi> {
     _nodes?.invalidate();
     _credentials?.invalidate();
     invalidate();
-    if (pfIds.isNotEmpty) _portForwards?.invalidate();
-    if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();
-    if (snippetIds.isNotEmpty) _snippets?.invalidate();
+    if (dependents.portForwards.isNotEmpty) _portForwards?.invalidate();
+    if (dependents.remoteDesktops.isNotEmpty) _remoteDesktops?.invalidate();
+    if (dependents.snippets.isNotEmpty) _snippets?.invalidate();
     if (hadPve) _pve?.invalidate();
-    if (bmcTargetIds.isNotEmpty) _bmcTargets?.invalidate();
+    if (dependents.bmcTargets.isNotEmpty) _bmcTargets?.invalidate();
     return affectedServerIds;
   }
 

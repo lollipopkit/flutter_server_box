@@ -185,10 +185,10 @@ class _MonitorAppsViewState extends ConsumerState<MonitorAppsView> {
         children: [
           if (app.updatable)
             MonitorTag('${app.version} → ${app.latest}', icon: Icons.arrow_upward, color: scheme.primary),
-          IconButton(
+          Btn.icon(
             icon: const Icon(Icons.info_outline, size: 20),
-            tooltip: libL10n.about,
-            onPressed: () => WebAppPage.route.go(context, args: args),
+            text: libL10n.about,
+            onTap: () => WebAppPage.route.go(context, args: args),
           ),
         ],
       ),
