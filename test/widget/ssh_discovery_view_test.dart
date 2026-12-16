@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh_discovery/ssh_discovery.dart';
@@ -17,6 +18,7 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
@@ -85,12 +87,14 @@ void main() {
 
   late _Servers servers;
 
-  Future<void> pump(WidgetTester tester, Widget child) async {
-    final existing = seedSshServer(
-      name: 'nas',
-      id: 'nas',
-      host: '192.168.1.10',
-    );
+  Future<void> pump(WidgetTester tester, Widget child, {Spi? initial}) async {
+    final existing =
+        initial ??
+        seedSshServer(
+          name: 'nas',
+          id: 'nas',
+          host: '192.168.1.10',
+        );
     servers = _Servers(existing);
     await tester.pumpWidget(
       ProviderScope(
@@ -1147,6 +1151,53 @@ void main() {
     // Still checked, to try again.
     expect(find.text(_l10n.discoverySelected(1)), findsOneWidget);
   });
+
+  group('this device card visibility', () {
+    final unsupported = !LocalServer.isSupported;
+
+    testWidgets('hides this device when a local server already exists', (
+      tester,
+    ) async {
+      final local = seedLocalServer(id: 'local-1', name: 'my-mac');
+      await pump(
+        tester,
+        SshDiscoveryView.batch(
+          probe: _noKey,
+          sources: [_Source('cfg', const [])],
+        ),
+        initial: local,
+      );
+      expect(find.text(_l10n.thisDevice), findsNothing);
+    }, skip: unsupported);
+
+    testWidgets(
+      'clears self selection and hides card if local server arrives externally',
+      (tester) async {
+        await pump(
+          tester,
+          SshDiscoveryView.batch(
+            probe: _noKey,
+            sources: [_Source('cfg', const [])],
+          ),
+        );
+        expect(find.text(_l10n.thisDevice), findsOneWidget);
+
+        await tester.tap(find.text(_l10n.thisDevice));
+        await tester.pump();
+        expect(find.text(_l10n.discoverySelected(1)), findsOneWidget);
+
+        // Simulate external addition (e.g., sync or another window).
+        final local = seedLocalServer(id: 'local-ext', name: 'my-mac');
+        await servers.save(null, local);
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text(_l10n.thisDevice), findsNothing);
+        expect(find.text(_l10n.discoverySelected(1)), findsNothing);
+      },
+      skip: unsupported,
+    );
+  });
 }
 
 final class _Source implements SshDiscovery {
@@ -1225,6 +1276,7 @@ final class _Servers extends ServersNotifier {
       pendingTailscaleNodes: pendingTailscaleNodes,
       clearedPendingViaNodeIds: clearedPendingViaNodeIds,
     );
+    ref.read(routeNodesProvider.notifier).reload();
     state = state.copyWith(
       servers: {...state.servers, spi.id: spi},
       serverOrder: [...state.serverOrder, spi.id],

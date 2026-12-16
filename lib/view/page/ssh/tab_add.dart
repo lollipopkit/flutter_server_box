@@ -1207,84 +1207,143 @@ final class _QuickLaunchCard extends StatelessWidget {
     final hoverBg = dark
         ? scheme.surfaceContainerHigh
         : scheme.surfaceContainerLow;
+    const titleStyle = TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+      height: 1.25,
+    );
+    final subStyle = UIs.text12Grey.copyWith(
+      fontFamily: monoSubtitle ? 'monospace' : null,
+      height: 1.35,
+    );
+    final titleStrut = StrutStyle.fromTextStyle(
+      titleStyle,
+      forceStrutHeight: true,
+    );
+    final subStrut = StrutStyle.fromTextStyle(
+      subStyle,
+      forceStrutHeight: true,
+    );
     final card = Hover(
-      builder: (hovered) => Material(
-        color: hovered ? hoverBg : baseBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: CardX.borderRadius,
-          side: BorderSide(
-            color: hovered
-                ? scheme.outline.withValues(alpha: 0.55)
-                : hairline,
-            width: Hairline.thickness,
+      builder: (hovered) {
+        final titleRow = Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: titleStyle,
+                strutStyle: titleStrut,
+              ),
+            ),
+            if (badge case final b?) ...[
+              const SizedBox(width: 6),
+              b,
+            ],
+          ],
+        );
+        final subWidget = Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: subStyle,
+            strutStyle: subStrut,
           ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 60),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
-              child: Row(
+        );
+        final textBlock = revealSubtitleOnHover
+            // Reserve the exact two-line height at every font and text scale so
+            // revealing the subtitle on hover never changes the card's height
+            // or shifts neighboring rows.
+            ? Stack(
+                alignment: AlignmentDirectional.centerStart,
                 children: [
-                  SideRowMark(size: 28, selected: hovered, child: leading),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                  height: 1.25,
-                                ),
-                              ),
+                  ExcludeSemantics(
+                    child: Visibility(
+                      visible: false,
+                      maintainSize: true,
+                      maintainAnimation: true,
+                      maintainState: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '\u200B',
+                            maxLines: 1,
+                            style: titleStyle,
+                            strutStyle: titleStrut,
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              '\u200B',
+                              maxLines: 1,
+                              style: subStyle,
+                              strutStyle: subStrut,
                             ),
-                            if (badge case final b?) ...[
-                              const SizedBox(width: 6),
-                              b,
-                            ],
-                          ],
-                        ),
-                        AnimatedSize(
-                          duration: duration,
-                          curve: Curves.easeOutCubic,
-                          alignment: AlignmentDirectional.topStart,
-                          child: (!revealSubtitleOnHover || hovered)
-                              ? Padding(
-                                  padding: const EdgeInsets.only(top: 2),
-                                  child: Text(
-                                    subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: UIs.text12Grey.copyWith(
-                                      fontFamily: monoSubtitle
-                                          ? 'monospace'
-                                          : null,
-                                    ),
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      titleRow,
+                      AnimatedSize(
+                        duration: duration,
+                        curve: Curves.easeOutCubic,
+                        alignment: AlignmentDirectional.topStart,
+                        child: hovered ? subWidget : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
                 ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [titleRow, subWidget],
+              );
+
+        return Material(
+          color: hovered ? hoverBg : baseBg,
+          shape: RoundedRectangleBorder(
+            borderRadius: CardX.borderRadius,
+            side: BorderSide(
+              color: hovered
+                  ? scheme.outline.withValues(alpha: 0.55)
+                  : hairline,
+              width: Hairline.thickness,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 60),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    SideRowMark(size: 28, selected: hovered, child: leading),
+                    const SizedBox(width: 11),
+                    Expanded(child: textBlock),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
     return onLongPress == null
         ? card
@@ -1416,6 +1475,12 @@ final class _ProtoPill extends StatelessWidget {
     final bg = color != null
         ? color!.withValues(alpha: 0.14)
         : scheme.surfaceContainerHighest;
+    final style = TextStyle(
+      fontSize: 9.5,
+      height: 1.15,
+      fontWeight: FontWeight.w600,
+      color: fg,
+    );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
       decoration: BoxDecoration(
@@ -1424,12 +1489,9 @@ final class _ProtoPill extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 9.5,
-          height: 1.15,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
+        maxLines: 1,
+        style: style,
+        strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
       ),
     );
   }
@@ -1452,6 +1514,12 @@ final class _LiveCountPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final label = l10n.termLiveSessions(count);
+    final style = TextStyle(
+      fontSize: 9.5,
+      height: 1.15,
+      fontWeight: FontWeight.w600,
+      color: scheme.onPrimaryContainer,
+    );
     final badge = DecoratedBox(
       decoration: BoxDecoration(
         color: scheme.primaryContainer,
@@ -1461,12 +1529,9 @@ final class _LiveCountPill extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
         child: Text(
           label,
-          style: TextStyle(
-            fontSize: 9.5,
-            height: 1.15,
-            fontWeight: FontWeight.w600,
-            color: scheme.onPrimaryContainer,
-          ),
+          maxLines: 1,
+          style: style,
+          strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
         ),
       ),
     );

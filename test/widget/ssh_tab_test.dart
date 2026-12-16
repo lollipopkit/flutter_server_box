@@ -1029,12 +1029,18 @@ void main() {
         final srvAddr = SpiRouteQuery.displayAddrOf(srv);
         final localAddr = SpiRouteQuery.displayAddrOf(localSrv);
 
-        await pump(tester, size: const Size(1200, 900));
+        await pump(tester, size: const Size(1200, 900), textScale: 1.6);
 
         // Wide launchpad hides remote IP at rest and reveals it on hover,
-        // while non-private local entries stay two-line at rest.
+        // while non-private local entries stay two-line at rest; hovering must
+        // keep card height invariant even above the 60px minHeight floor.
         expect(find.text(srvAddr), findsNothing);
         expect(find.text(localAddr), findsOneWidget);
+        final restSize = tester.getSize(find.byKey(ValueKey(srv.id)));
+        final localSize = tester.getSize(find.byKey(ValueKey(localSrv.id)));
+        expect(restSize.height, greaterThan(60));
+        expect(restSize.height, equals(localSize.height));
+
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: Offset.zero);
         addTearDown(mouse.removePointer);
@@ -1042,10 +1048,18 @@ void main() {
         await mouse.moveTo(tester.getCenter(find.byKey(ValueKey(srv.id))));
         await settleFrames(tester, 8);
         expect(find.text(srvAddr), findsOneWidget);
+        expect(
+          tester.getSize(find.byKey(ValueKey(srv.id))).height,
+          equals(restSize.height),
+        );
 
         await mouse.moveTo(Offset.zero);
         await settleFrames(tester, 8);
         expect(find.text(srvAddr), findsNothing);
+        expect(
+          tester.getSize(find.byKey(ValueKey(srv.id))).height,
+          equals(restSize.height),
+        );
 
         // Open the server session: header and rail both hide the IP at rest.
         await tester.tap(find.byKey(ValueKey(srv.id)));
