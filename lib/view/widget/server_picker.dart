@@ -579,6 +579,7 @@ extension _Widgets on _ServerPickerSheetState {
                 controller: _searchCtrl,
                 focusNode: _searchFocus,
                 hint: libL10n.search,
+                enableSuggestions: false,
                 onChanged: (v) => _notifier.setNeedle(v.trim().toLowerCase()),
                 onClear: _clearSearch,
               ),

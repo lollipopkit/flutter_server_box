@@ -11,6 +11,8 @@ class SearchPill extends StatelessWidget {
     required this.onChanged,
     this.focusNode,
     this.autofocus = false,
+    this.autocorrect = false,
+    this.enableSuggestions,
     this.onClear,
     this.emptyTrailing,
     this.compact = false,
@@ -24,6 +26,11 @@ class SearchPill extends StatelessWidget {
 
   final FocusNode? focusNode;
   final bool autofocus;
+  final bool autocorrect;
+
+  /// Defaults to [PrefProps.imeSuggestions] (falling back to `true`), matching
+  /// `fl_lib`'s [Input].
+  final bool? enableSuggestions;
 
   /// Optional custom clear handler; defaults to clearing [controller] and
   /// invoking [onChanged] with `''`.
@@ -69,6 +76,9 @@ class SearchPill extends StatelessWidget {
               controller: controller,
               focusNode: focusNode,
               autofocus: autofocus,
+              autocorrect: autocorrect,
+              enableSuggestions:
+                  enableSuggestions ?? PrefProps.imeSuggestions.get() ?? true,
               onChanged: onChanged,
               textInputAction: TextInputAction.search,
               style: text,
