@@ -1260,19 +1260,21 @@ extension _Widgets on _ServerEditPageState {
             hint == null &&
             (probing || isPublicCloudflareProbeHost(_ipController.text));
         final theme = Theme.of(context);
-        // Keep the Theme wrapper unconditional so toggling `showProbeSuffix`
-        // never unmounts/remounts `Input` or drops text focus / IME state.
+        final motionDuration = MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : Durations.short4;
+        // Keep the Theme wrapper unconditional with zero min suffix constraints
+        // so the animated Probe pill expands from 0x0 without inflating row
+        // height or unmounting `Input` / dropping focus & IME state.
         final hostField = Theme(
-          data: showProbeSuffix
-              ? theme.copyWith(
-                  inputDecorationTheme: theme.inputDecorationTheme.copyWith(
-                    suffixIconConstraints: const BoxConstraints(
-                      minWidth: 28,
-                      minHeight: 28,
-                    ),
-                  ),
-                )
-              : theme,
+          data: theme.copyWith(
+            inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+              suffixIconConstraints: const BoxConstraints(
+                minWidth: 0,
+                minHeight: 0,
+              ),
+            ),
+          ),
           child: Input(
             controller: _ipController,
             type: TextInputType.url,
@@ -1282,9 +1284,26 @@ extension _Widgets on _ServerEditPageState {
             icon: BoxIcons.bx_server,
             hint: 'example.com',
             suggestion: false,
-            suffix: showProbeSuffix
-                ? _buildCloudflareProbeSuffix(probing: probing)
-                : null,
+            suffix: AnimatedSize(
+              duration: motionDuration,
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.centerRight,
+              child: AnimatedSwitcher(
+                duration: motionDuration,
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.92, end: 1.0).animate(anim),
+                    child: child,
+                  ),
+                ),
+                child: !showProbeSuffix
+                    ? const SizedBox.shrink(key: ValueKey('cf-probe-empty'))
+                    : _buildCloudflareProbeSuffix(probing: probing),
+              ),
+            ),
           ),
         );
         return Column(
@@ -1296,13 +1315,15 @@ extension _Widgets on _ServerEditPageState {
               firstFlex: 5,
               secondFlex: 3,
             ),
-            if (showHint)
-              _buildSimpleHostHintCallout(
-                hint,
+            _HostHintReveal(
+              hint: showHint ? hint : null,
+              builder: (context, activeHint) => _buildSimpleHostHintCallout(
+                activeHint,
                 forMonitor: false,
                 hasTailscaleAccounts: hasTailscaleAccounts,
                 probing: probing,
               ),
+            ),
             Input(
               controller: _usernameController,
               type: TextInputType.text,
@@ -1321,6 +1342,7 @@ extension _Widgets on _ServerEditPageState {
   Widget _buildCloudflareProbeSuffix({required bool probing}) {
     if (probing) {
       return const Padding(
+        key: ValueKey('cf-probe-loading'),
         padding: EdgeInsets.only(right: 6),
         child: Center(
           widthFactor: 1,
@@ -1335,6 +1357,7 @@ extension _Widgets on _ServerEditPageState {
     }
     final scheme = Theme.of(context).colorScheme;
     return Padding(
+      key: const ValueKey('cf-probe-btn'),
       padding: const EdgeInsets.only(right: 2),
       child: Material(
         color: scheme.secondaryContainer.withValues(alpha: 0.7),
@@ -1507,12 +1530,15 @@ extension _Widgets on _ServerEditPageState {
     );
     return ListenableBuilder(
       listenable: Listenable.merge([_monitor.addrCtrl, _dismissedMonHintKey]),
-      builder: (_, _) {
+      builder: (context, _) {
         final plain =
             _monitor.addrCtrl.text.trim().toLowerCase().startsWith('http://');
         final monHint = detectMonitorUrlHint(_monitor.addrCtrl.text);
         final showMonHint =
             monHint != null && _dismissedMonHintKey.value != monHint.key;
+        final motionDuration = MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : Durations.short4;
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1524,13 +1550,15 @@ extension _Widgets on _ServerEditPageState {
               hint: addr,
               suggestion: false,
             ),
-            if (showMonHint)
-              _buildSimpleHostHintCallout(
-                monHint,
+            _HostHintReveal(
+              hint: showMonHint ? monHint : null,
+              builder: (context, activeHint) => _buildSimpleHostHintCallout(
+                activeHint,
                 forMonitor: true,
                 hasTailscaleAccounts: hasTailscaleAccounts,
                 probing: false,
               ),
+            ),
             Input(
               controller: _monitor.pwdCtrl,
               type: TextInputType.visiblePassword,
@@ -1541,7 +1569,21 @@ extension _Widgets on _ServerEditPageState {
               suggestion: false,
             ),
             if (_monitor.tlsAddr != null) _buildMonitorCert(),
-            if (plain) _buildPlainHttpCallout(),
+            Reveal(
+              open: plain,
+              duration: Durations.short4,
+              children: [
+                IgnorePointer(
+                  ignoring: !plain,
+                  child: AnimatedOpacity(
+                    opacity: plain ? 1 : 0,
+                    duration: motionDuration,
+                    curve: Curves.easeOutCubic,
+                    child: _buildPlainHttpCallout(),
+                  ),
+                ),
+              ],
+            ),
           ],
         );
       },
@@ -2008,6 +2050,73 @@ extension _Widgets on _ServerEditPageState {
 
 /// Places two related form inputs side by side when the column is wide enough
 /// (`>= 480px`) and stacks them vertically on narrower widths.
+/// Unfolds and fades a [SimpleHostHint] callout via [Reveal], caching the last
+/// non-null hint across the closing fold so the card collapses smoothly rather
+/// than popping out on frame 1.
+final class _HostHintReveal extends StatefulWidget {
+  const _HostHintReveal({
+    required this.hint,
+    required this.builder,
+  });
+
+  final SimpleHostHint? hint;
+  final Widget Function(BuildContext context, SimpleHostHint hint) builder;
+
+  @override
+  State<_HostHintReveal> createState() => _HostHintRevealState();
+}
+
+final class _HostHintRevealState extends State<_HostHintReveal> {
+  SimpleHostHint? _cachedHint;
+
+  @override
+  void initState() {
+    super.initState();
+    _cachedHint = widget.hint;
+  }
+
+  @override
+  void didUpdateWidget(_HostHintReveal old) {
+    super.didUpdateWidget(old);
+    if (widget.hint != null) {
+      _cachedHint = widget.hint;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final open = widget.hint != null;
+    final active = widget.hint ?? _cachedHint;
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : Durations.short4;
+    return Reveal(
+      open: open,
+      duration: Durations.short4,
+      children: [
+        if (active != null)
+          IgnorePointer(
+            ignoring: !open,
+            child: AnimatedOpacity(
+              opacity: open ? 1 : 0,
+              duration: duration,
+              curve: Curves.easeOutCubic,
+              child: AnimatedSwitcher(
+                duration: duration,
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: KeyedSubtree(
+                  key: ValueKey(active.key),
+                  child: widget.builder(context, active),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 final class _FieldPair extends StatelessWidget {
   const _FieldPair({
     required this.first,

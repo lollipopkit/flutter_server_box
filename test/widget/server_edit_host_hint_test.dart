@@ -83,8 +83,9 @@ void main() {
   );
 
   Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+    await tester.pumpAndSettle();
     await tester.ensureVisible(finder);
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(finder);
   }
 
@@ -113,7 +114,7 @@ void main() {
         await pumpEditor(tester);
 
         await tester.enterText(textFieldFor(libL10n.host), '100.64.1.2');
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         expect(find.text(app_locale.l10n.hostHintTailscaleTitle), findsOneWidget);
         expect(find.text(app_locale.l10n.hostHintSwitchAdvanced), findsOneWidget);
@@ -137,14 +138,14 @@ void main() {
         await tester.enterText(textFieldFor(libL10n.host), 'pve.tail8a2c.ts.net');
         await tester.enterText(textFieldFor(libL10n.port), '2222');
         await tester.enterText(textFieldFor(libL10n.user), 'ops');
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         final useBtn = app_locale.l10n.hostHintUseHop(
           app_locale.l10n.tailscaleAccounts,
         );
         expect(find.text(useBtn), findsOneWidget);
 
-        await tester.tap(find.text(useBtn));
+        await tapVisible(tester, find.text(useBtn));
         await tester.pumpAndSettle();
 
         expect(find.text(app_locale.l10n.routeAddRoute), findsOneWidget);
@@ -173,12 +174,12 @@ void main() {
         await pumpEditor(tester);
 
         await tester.enterText(textFieldFor(libL10n.host), '100.100.1.9');
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         final useBtn = app_locale.l10n.hostHintUseHop(
           app_locale.l10n.tailscaleAccounts,
         );
-        await tester.tap(find.text(useBtn));
+        await tapVisible(tester, find.text(useBtn));
         await tester.pumpAndSettle();
 
         expect(find.text('Personal'), findsOneWidget);
@@ -316,21 +317,21 @@ void main() {
 
         // 1. Custom domain without Access policy.
         await tester.enterText(textFieldFor(libL10n.host), 'no-cf.example.com');
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(probedHosts, isEmpty);
         expect(find.text(app_locale.l10n.hostHintProbeCloudflare), findsOneWidget);
 
-        await tester.tap(find.text(app_locale.l10n.hostHintProbeCloudflare));
+        await tapVisible(tester, find.text(app_locale.l10n.hostHintProbeCloudflare));
         await tester.pumpAndSettle();
         expect(probedHosts, ['no-cf.example.com']);
         expect(find.text(app_locale.l10n.cloudflareSignInTitle), findsNothing);
 
         // 2. Custom domain with Access policy.
         await tester.enterText(textFieldFor(libL10n.host), 'ssh.corp.example.com');
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(probedHosts, ['no-cf.example.com']);
 
-        await tester.tap(find.text(app_locale.l10n.hostHintProbeCloudflare));
+        await tapVisible(tester, find.text(app_locale.l10n.hostHintProbeCloudflare));
         await tester.pumpAndSettle();
         expect(probedHosts, ['no-cf.example.com', 'ssh.corp.example.com']);
         expect(find.text(app_locale.l10n.cloudflareSignInTitle), findsOneWidget);
@@ -339,7 +340,7 @@ void main() {
         final useBtn = app_locale.l10n.hostHintUseHop(
           app_locale.l10n.sshRouteCloudflare,
         );
-        await tester.tap(find.text(useBtn));
+        await tapVisible(tester, find.text(useBtn));
         await tester.pumpAndSettle();
 
         await saveServer(tester, 'CfProbedServer');
@@ -358,8 +359,8 @@ void main() {
         await pumpEditor(tester);
 
         await tester.enterText(textFieldFor(libL10n.host), 'first.example.com');
-        await tester.pump();
-        await tester.tap(find.text(app_locale.l10n.hostHintProbeCloudflare));
+        await tester.pumpAndSettle();
+        await tapVisible(tester, find.text(app_locale.l10n.hostHintProbeCloudflare));
         await tester.pump();
 
         // User edits host before first probe finishes.
@@ -517,13 +518,13 @@ void main() {
           textFieldFor(libL10n.host),
           'tailcat://$sampleTailcatAddr',
         );
-        await tester.pump();
+        await tester.pumpAndSettle();
 
         expect(find.text(app_locale.l10n.tailcatAddress), findsOneWidget);
         final useBtn = app_locale.l10n.hostHintUseHop(
           app_locale.l10n.sshRouteTailcat,
         );
-        await tester.tap(find.text(useBtn));
+        await tapVisible(tester, find.text(useBtn));
         await tester.pumpAndSettle();
 
         expect(find.text(app_locale.l10n.routeAddRoute), findsOneWidget);
@@ -544,22 +545,48 @@ void main() {
 
         await tester.enterText(textFieldFor(libL10n.host), '100.64.2.3');
         await tester.pump();
+        // Mid-open: Reveal unfolds smoothly via SizeTransition.
+        await tester.pump(const Duration(milliseconds: 100));
+        final openTransition = tester.widget<SizeTransition>(
+          find
+              .ancestor(
+                of: find.text(app_locale.l10n.hostHintTailscaleTitle),
+                matching: find.byType(SizeTransition),
+              )
+              .first,
+        );
+        expect(openTransition.sizeFactor.value, greaterThan(0.0));
+        expect(openTransition.sizeFactor.value, lessThan(1.0));
+        await tester.pumpAndSettle();
         expect(find.text(app_locale.l10n.hostHintTailscaleTitle), findsOneWidget);
 
-        await tester.tap(find.byTooltip(libL10n.close));
+        await tapVisible(tester, find.byTooltip(libL10n.close));
         await tester.pump();
+        // Mid-close: Reveal keeps the callout painted while folding shut.
+        await tester.pump(const Duration(milliseconds: 100));
+        final closeTransition = tester.widget<SizeTransition>(
+          find
+              .ancestor(
+                of: find.text(app_locale.l10n.hostHintTailscaleTitle),
+                matching: find.byType(SizeTransition),
+              )
+              .first,
+        );
+        expect(closeTransition.sizeFactor.value, greaterThan(0.0));
+        expect(closeTransition.sizeFactor.value, lessThan(1.0));
+        await tester.pumpAndSettle();
         expect(find.text(app_locale.l10n.hostHintTailscaleTitle), findsNothing);
 
         // Clearing and typing again brings the hint back.
         await tester.enterText(textFieldFor(libL10n.host), '');
-        await tester.pump();
+        await tester.pumpAndSettle();
         await tester.enterText(textFieldFor(libL10n.host), '100.64.2.3');
-        await tester.pump();
+        await tester.pumpAndSettle();
         expect(find.text(app_locale.l10n.hostHintTailscaleTitle), findsOneWidget);
 
         // Dismiss and save directly in Simple mode (non-blocking).
         await tapVisible(tester, find.byTooltip(libL10n.close));
-        await tester.pump();
+        await tester.pumpAndSettle();
         await enterTextVisible(tester, libL10n.pwd, 'secret');
         await tester.pump();
         await saveServer(tester, 'DirectTsIp');
