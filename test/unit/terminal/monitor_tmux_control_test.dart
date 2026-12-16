@@ -666,4 +666,24 @@ void main() {
     );
     expect(nodeBRequests, 0);
   });
+
+  test('MonitorShellBackend.ping probes agent when no shell session is attached', () async {
+    final spi = seedMonitorServer(
+      id: 'srv-ping-mon',
+      name: 'ping-mon',
+      url: 'http://127.0.0.1:${server.port}',
+      allowInsecure: true,
+    );
+    final backend = MonitorShellBackend.forServer(spi, supportsTmux: true);
+    addTearDown(backend.close);
+
+    // No session opened yet: ping must actively reach the agent and succeed.
+    await expectLater(backend.ping(), completes);
+
+    // Take the agent offline: ping with no attached session must fail instead
+    // of silently returning ok.
+    await server.close(force: true);
+    RouteDialService.onNetworkChanged();
+    await expectLater(backend.ping(), throwsA(anything));
+  });
 }

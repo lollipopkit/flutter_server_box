@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/monitor/monitor_login_devices.dart';
-import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
 import 'package:server_box/data/model/route/node.dart';
@@ -15,7 +14,7 @@ import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/picked_files.dart';
-import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/server_dependents.dart';
 import 'package:server_box/data/store/store_invalidation.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_skills.dart';
@@ -479,16 +478,20 @@ final class EntityRecords implements SyncTableRecords {
       }
     }
     store.synced.tombstone(id);
-    if (sshNodesToForget.isNotEmpty && getIt.isRegistered<SettingStore>()) {
-      for (final nid in sshNodesToForget) {
-        unawaited(forgetHostKeyFingerprints(nid));
-      }
+    if (sshNodesToForget.isNotEmpty) {
+      final sshSnapshot = Set<String>.of(sshNodesToForget);
+      afterStoreCommit(() {
+        for (final nid in sshSnapshot) {
+          ServerDependents.forgetHostKeysIfGone(nid, stamp: false);
+        }
+      });
     }
     if (monitorNodesToDrop.isNotEmpty) {
       afterStoreCommit(() {
         for (final entry in monitorNodesToDrop.entries) {
-          unawaited(
-            MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+          ServerDependents.dropMonitorDevicesIfGone(
+            entry.key,
+            oldEndpoint: entry.value,
           );
         }
       });

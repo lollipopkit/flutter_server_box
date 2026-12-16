@@ -33,6 +33,9 @@ abstract final class StoreInvalidation {
   }) {
     if (keys) {
       Stores.key.invalidate(fromSync: fromSync);
+      if (!credentials && !servers) {
+        Stores.credential.invalidate(fromSync: fromSync);
+      }
       PrivateKeyUnlock.forgetAll();
       forgetParsedIdentities();
       if (keysBefore != null) {
@@ -74,7 +77,7 @@ abstract final class StoreInvalidation {
       {
         if (servers || keys || tailscale || credentials || nodes)
           ReloadedStore.servers,
-        if (credentials || servers) ReloadedStore.credentials,
+        if (credentials || servers || keys) ReloadedStore.credentials,
         if (nodes || servers || tailscale) ReloadedStore.nodes,
         if (keys) ReloadedStore.keys,
         if (tailscale) ReloadedStore.tailscaleAccounts,

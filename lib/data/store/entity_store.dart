@@ -6,11 +6,11 @@ import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/server_dependents.dart';
 import 'package:sqlite3/sqlite3.dart';
 
-/// Stack of deferred post-commit callbacks for nested savepoints started via
-/// [runStoreTransaction]. Each nested frame merges into its parent on commit
-/// and is discarded on rollback; only when the outermost transaction commits
-/// are callbacks executed.
+/// Stack of deferred commit/rollback callbacks for nested savepoints started via
+/// [runStoreTransaction]. Each nested frame merges into its parent on commit;
+/// rollback runs the frame's rollback hooks and discards its commit hooks.
 final _afterCommitStack = <List<void Function()>>[];
+final _onRollbackStack = <List<void Function()>>[];
 int _outerCommitNonceSeq = 0;
 
 void _runPostCommitCallbacks(List<void Function()> callbacks) {
@@ -23,17 +23,20 @@ void _runPostCommitCallbacks(List<void Function()> callbacks) {
   }
 }
 
-void _flushOrDeferOuterCommit(List<void Function()> callbacks) {
-  if (callbacks.isEmpty) return;
+void _flushOrDeferOuterCommit(
+  List<void Function()> commitCallbacks, [
+  List<void Function()> rollbackCallbacks = const [],
+]) {
+  if (commitCallbacks.isEmpty && rollbackCallbacks.isEmpty) return;
   Database? db;
   try {
     db = SqliteDb.instance;
   } catch (_) {
-    _runPostCommitCallbacks(callbacks);
+    _runPostCommitCallbacks(commitCallbacks);
     return;
   }
   if (db.autocommit) {
-    _runPostCommitCallbacks(callbacks);
+    _runPostCommitCallbacks(commitCallbacks);
     return;
   }
   // An outer `SqliteStore.transact` (e.g. from `fl_lib`'s `SyncRecords.write`)
@@ -51,7 +54,8 @@ void _flushOrDeferOuterCommit(List<void Function()> callbacks) {
   } on SqliteException {
     // Historical test fixtures may not have `sync_state`.
   }
-  final pending = List<void Function()>.of(callbacks);
+  final pendingCommit = List<void Function()>.of(commitCallbacks);
+  final pendingRollback = List<void Function()>.of(rollbackCallbacks);
   final capturedDb = db;
   scheduleMicrotask(() {
     if (sentinelWritten) {
@@ -60,36 +64,47 @@ void _flushOrDeferOuterCommit(List<void Function()> callbacks) {
           'SELECT 1 FROM sync_state WHERE k = ? LIMIT 1;',
           [sentinelKey],
         );
-        if (rows.isEmpty) return;
+        if (rows.isEmpty) {
+          _runPostCommitCallbacks(pendingRollback);
+          return;
+        }
         capturedDb.execute(
           'DELETE FROM sync_state WHERE k = ?;',
           [sentinelKey],
         );
       } catch (_) {
+        _runPostCommitCallbacks(pendingRollback);
         return;
       }
     }
-    _runPostCommitCallbacks(pending);
+    _runPostCommitCallbacks(pendingCommit);
   });
 }
 
 /// Runs [body] inside `SqliteStore.transact`, deferring callbacks registered
-/// via [afterStoreCommit] until the outermost transaction commits.
+/// via [afterStoreCommit] until the outermost transaction commits and running
+/// [onStoreRollback] callbacks if the transaction rolls back.
 T runStoreTransaction<T>(T Function() body) {
-  final frame = <void Function()>[];
-  _afterCommitStack.add(frame);
+  final commitFrame = <void Function()>[];
+  final rollbackFrame = <void Function()>[];
+  _afterCommitStack.add(commitFrame);
+  _onRollbackStack.add(rollbackFrame);
   final T result;
   try {
     result = SqliteStore.transact(body);
   } catch (_) {
     _afterCommitStack.removeLast();
+    _onRollbackStack.removeLast();
+    _runPostCommitCallbacks(rollbackFrame);
     rethrow;
   }
   _afterCommitStack.removeLast();
+  _onRollbackStack.removeLast();
   if (_afterCommitStack.isNotEmpty) {
-    _afterCommitStack.last.addAll(frame);
+    _afterCommitStack.last.addAll(commitFrame);
+    _onRollbackStack.last.addAll(rollbackFrame);
   } else {
-    _flushOrDeferOuterCommit(frame);
+    _flushOrDeferOuterCommit(commitFrame, rollbackFrame);
   }
   return result;
 }
@@ -101,6 +116,16 @@ void afterStoreCommit(void Function() callback) {
     _afterCommitStack.last.add(callback);
   } else {
     _flushOrDeferOuterCommit([callback]);
+  }
+}
+
+/// Schedules [callback] to run if the enclosing transaction rolls back.
+/// No-op when no transaction is active.
+void onStoreRollback(void Function() callback) {
+  if (_onRollbackStack.isNotEmpty) {
+    _onRollbackStack.last.add(callback);
+  } else {
+    _flushOrDeferOuterCommit(const [], [callback]);
   }
 }
 
@@ -388,7 +413,9 @@ abstract class EntityStore<T extends Object> {
       }
       rethrow;
     }
-    invalidate();
+    _clearCache();
+    onStoreRollback(_clearCache);
+    afterStoreCommit(invalidate);
   }
 
   static const _uniqueViolation = 2067; // SQLITE_CONSTRAINT_UNIQUE
@@ -439,6 +466,7 @@ abstract class EntityStore<T extends Object> {
 
   void deleteById(String id, {bool notify = true}) {
     runStoreTransaction(() {
+      onStoreRollback(_clearCache);
       // Children go with it: every child table declares ON DELETE CASCADE, so
       // this is one statement rather than the six the old code hand-wrote —
       // and the four it forgot.
@@ -457,6 +485,7 @@ abstract class EntityStore<T extends Object> {
   /// throw, so this only ever answers true.
   Future<bool> clear() async {
     runStoreTransaction(() {
+      onStoreRollback(_clearCache);
       for (final id in keys()) {
         synced.tombstone(id);
       }
@@ -476,16 +505,21 @@ abstract class EntityStore<T extends Object> {
 
   int get lastModTime => synced.lastModTime;
 
+  /// SQL returning active live `(id, updated_at)` rows for snapshot exports and
+  /// LWW merges. Subclasses whose rows inherit held state from an owning server
+  /// (`NodeStore`, `CredentialStore`) override this to exclude rows owned by
+  /// held servers so snapshot timestamps stay consistent with [readAll].
+  String get liveTimestampsSql =>
+      'SELECT $idColumn AS id, updated_at FROM $table'
+      '${hasHeldColumn ? ' WHERE held = 0' : ''};';
+
   /// When each record last changed, deletions included.
   ///
   /// A tombstone's id is in here with the time it was deleted and *not* in
   /// [getAllMap], which is what tells a merging peer the record was removed
   /// rather than never seen.
   Map<String, int> get timestamps => {
-    for (final row in db.select(
-      'SELECT $idColumn AS id, updated_at FROM $table'
-      '${hasHeldColumn ? ' WHERE held = 0' : ''};',
-    ))
+    for (final row in db.select(liveTimestampsSql))
       row['id'] as String: row['updated_at'] as int? ?? 0,
     for (final row in db.select(
       'SELECT row_id, deleted_at FROM tombstone WHERE tbl = ?;',
@@ -559,6 +593,7 @@ abstract class EntityStore<T extends Object> {
 
     var changed = false;
     runStoreTransaction(() {
+      onStoreRollback(_clearCache);
       final written = <T>[];
       for (final id in {...records, ...current.keys}) {
         final bakTs = incoming[id];
@@ -579,17 +614,49 @@ abstract class EntityStore<T extends Object> {
           // Only a record the backup knew about and no longer holds is a
           // delete; one it never had a timestamp for says nothing.
           if (!known || bakTs == null) continue;
+          final willBeHeld =
+              hasHeldColumn && HeldRows.isReferenced(db, table, id);
           if (table == 'server') {
-            ServerDependents.of(db, id).recordDeletion(at: at, keepNewerBmc: !force);
+            ServerDependents.of(db, id).recordDeletion(
+              at: at,
+              keepNewerBmc: !force,
+              recordOwned: !willBeHeld,
+              stampHostKeys: force,
+            );
           }
-          if (hasHeldColumn && HeldRows.isReferenced(db, table, id)) {
+          if (willBeHeld) {
             HeldRows.markHeld(db, table, id);
           } else {
+            String? deletedNodeKind;
+            String? deletedNodeUrl;
+            if (table == 'node') {
+              final row = db
+                  .select(
+                    'SELECT kind, url FROM node WHERE id = ? LIMIT 1;',
+                    [id],
+                  )
+                  .firstOrNull;
+              deletedNodeKind = row?['kind'] as String?;
+              deletedNodeUrl = row?['url'] as String?;
+            }
             db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
             if (table == 'server') {
               PendingRefs.clearForServer(db, id);
             } else if (table == 'node') {
               PendingRefs.clearForNode(db, id);
+              if (deletedNodeKind == 'ssh') {
+                afterStoreCommit(() {
+                  ServerDependents.forgetHostKeysIfGone(id, stamp: force);
+                });
+              } else if (deletedNodeKind == 'monitor') {
+                final url = deletedNodeUrl;
+                afterStoreCommit(() {
+                  ServerDependents.dropMonitorDevicesIfGone(
+                    id,
+                    oldEndpoint: url,
+                  );
+                });
+              }
             }
           }
           synced.tombstone(id, at: at);
@@ -663,6 +730,7 @@ abstract class EntityStore<T extends Object> {
     bool fromSync = false,
   }) {
     runStoreTransaction(() {
+      onStoreRollback(_clearCache);
       for (final id in keys()) {
         synced.tombstone(id);
       }

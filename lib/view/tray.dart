@@ -293,9 +293,10 @@ class TrayService with WidgetsBindingObserver {
     return null;
   }
 
+  // macOS terminates directly via `NSApp.terminate(nil)` in `TrayIcon.swift`;
+  // Windows and Linux route the tray Quit item through this window close path.
   Future<void> _quitWindow() async {
     _quitting = true;
-    if (isMacOS) await _invoke('prepareQuit');
     try {
       final window = _ensureWindow();
       if (window != null && window.close()) return;

@@ -1,11 +1,7 @@
-import 'dart:async';
 import 'dart:convert';
 
-import 'package:server_box/core/monitor/monitor_login_devices.dart';
-import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/store/entity_store.dart';
-import 'package:server_box/data/store/setting.dart';
-import 'package:server_box/data/store/stores.dart' show getIt;
+import 'package:server_box/data/store/server_dependents.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// A single unresolved route entry kept in `sync_state` when its destination
@@ -541,15 +537,59 @@ abstract final class HeldRows {
         for (final id in ids) {
           if (isReferenced(db, table, id)) continue;
           if (table == 'server') {
+            final serverDeletedAt =
+                db
+                        .select(
+                          "SELECT deleted_at FROM tombstone WHERE tbl = 'server' AND row_id = ? LIMIT 1;",
+                          [id],
+                        )
+                        .firstOrNull?['deleted_at']
+                    as int?;
+            int? tombstoneAt(int childUpdatedAt) {
+              if (serverDeletedAt == null) return null;
+              return serverDeletedAt > childUpdatedAt
+                  ? serverDeletedAt
+                  : childUpdatedAt + 1;
+            }
+            const nodeSync = SyncedTable('node');
             for (final row in db.select(
-              "SELECT id, kind, url FROM node WHERE owner_server_id = ? AND kind IN ('ssh', 'monitor');",
+              'SELECT id, kind, url, updated_at FROM node WHERE owner_server_id = ?;',
               [id],
             )) {
               final nid = row['id'] as String;
-              if (row['kind'] == 'ssh') {
+              final kind = row['kind'] as String?;
+              final childUpdatedAt = (row['updated_at'] as int?) ?? 0;
+              if (kind == 'ssh') {
                 forgottenSshNodes.add(nid);
-              } else {
+              } else if (kind == 'monitor') {
                 droppedMonitorNodes[nid] = row['url'] as String?;
+              }
+              PendingRefs.clearForNode(db, nid);
+              final hasTombstone = db
+                  .select(
+                    "SELECT 1 FROM tombstone WHERE tbl = 'node' AND row_id = ? LIMIT 1;",
+                    [nid],
+                  )
+                  .isNotEmpty;
+              if (!hasTombstone) {
+                nodeSync.tombstone(nid, at: tombstoneAt(childUpdatedAt));
+              }
+            }
+            const credSync = SyncedTable('credential');
+            for (final row in db.select(
+              'SELECT id, updated_at FROM credential WHERE owner_server_id = ?;',
+              [id],
+            )) {
+              final cid = row['id'] as String;
+              final childUpdatedAt = (row['updated_at'] as int?) ?? 0;
+              final hasTombstone = db
+                  .select(
+                    "SELECT 1 FROM tombstone WHERE tbl = 'credential' AND row_id = ? LIMIT 1;",
+                    [cid],
+                  )
+                  .isNotEmpty;
+              if (!hasTombstone) {
+                credSync.tombstone(cid, at: tombstoneAt(childUpdatedAt));
               }
             }
           } else if (table == 'node') {
@@ -576,17 +616,24 @@ abstract final class HeldRows {
         }
       }
     }
-    if (forgottenSshNodes.isNotEmpty && getIt.isRegistered<SettingStore>()) {
-      for (final nid in forgottenSshNodes) {
-        unawaited(forgetHostKeyFingerprints(nid));
-      }
+    if (forgottenSshNodes.isNotEmpty) {
+      final sshSnapshot = Set<String>.of(forgottenSshNodes);
+      // `stamp: false`: each device independently purges its own held rows once
+      // its last local reference disappears, so host-key cleanup converges
+      // across peers without emitting a synthetic settings sync op.
+      afterStoreCommit(() {
+        for (final nid in sshSnapshot) {
+          ServerDependents.forgetHostKeysIfGone(nid, stamp: false);
+        }
+      });
     }
     if (droppedMonitorNodes.isNotEmpty) {
       final snapshot = Map<String, String?>.of(droppedMonitorNodes);
       afterStoreCommit(() {
         for (final entry in snapshot.entries) {
-          unawaited(
-            MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+          ServerDependents.dropMonitorDevicesIfGone(
+            entry.key,
+            oldEndpoint: entry.value,
           );
         }
       });

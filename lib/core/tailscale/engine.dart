@@ -519,6 +519,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
   ReceivePort? _readerErrorPort;
   ReceivePort? _readerExitPort;
   ReceivePort? _writerExitPort;
+  var _writerHandshakePending = false;
   SendPort? _readerCtrlPort;
   var _heldCredits = 0;
   Future<void> _writeChain = Future<void>.value();
@@ -682,8 +683,21 @@ final class _NativeTailscaleConn implements TailscaleConn {
     final handshakePort = ReceivePort();
     final exitPort = ReceivePort();
     _writerExitPort = exitPort;
+    StreamSubscription<Object?>? handshakeSub;
+    var handshakeClosed = false;
+    _writerHandshakePending = true;
+    void closeHandshake() {
+      if (handshakeClosed) return;
+      handshakeClosed = true;
+      _writerHandshakePending = false;
+      unawaited(handshakeSub?.cancel());
+      handshakeSub = null;
+      handshakePort.close();
+    }
+
     late final StreamSubscription<Object?> exitSub;
     exitSub = exitPort.listen((_) {
+      closeHandshake();
       _markWriterExited();
       if (!_writerPortCompleter.isCompleted) {
         const err = TailscaleErr(
@@ -698,8 +712,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
       _writerExitPort = null;
     });
 
-    late final StreamSubscription<Object?> sub;
-    sub = handshakePort.listen((msg) {
+    handshakeSub = handshakePort.listen((msg) {
       if (msg is SendPort) {
         if (!_writerPortCompleter.isCompleted) {
           _writerPortCompleter.complete(msg);
@@ -721,8 +734,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
         }
         destroy();
       }
-      unawaited(sub.cancel());
-      handshakePort.close();
+      closeHandshake();
     });
 
     unawaited(
@@ -732,8 +744,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
         onExit: exitPort.sendPort,
         debugName: 'tailscale-writer-$_connId',
       ).then<void>((_) {}, onError: (Object e, StackTrace s) {
-        unawaited(sub.cancel());
-        handshakePort.close();
+        closeHandshake();
         unawaited(exitSub.cancel());
         exitPort.close();
         _writerExitPort = null;
@@ -1141,8 +1152,24 @@ final class _NativeTailscaleConn implements TailscaleConn {
     _receivePort?.close();
     _receivePort = null;
     _closeReaderLifecyclePorts();
-    _writerExitPort?.close();
-    _writerExitPort = null;
+    if (!_writerPortCompleter.isCompleted) {
+      _writerPortCompleter.completeError(
+        const TailscaleErr(
+          type: TailscaleErrType.io,
+          message: 'Tailscale connection closed before writer initialized.',
+        ),
+      );
+      unawaited(_writerPortCompleter.future.then((_) {}, onError: (_) {}));
+    }
+    // Keep both handshakePort and exitPort open while the writer isolate has
+    // not posted its SendPort yet: if the late SendPort arrives, the handshake
+    // listener sends `null` (because `_closed` is true) so the writer isolate
+    // exits cleanly and `exitSub` closes both ports; if the writer crashes
+    // before handshake, `exitSub` still closes `handshakePort`.
+    if (!_writerHandshakePending) {
+      _writerExitPort?.close();
+      _writerExitPort = null;
+    }
     if (!_controller.isClosed) {
       unawaited(_controller.close());
     }

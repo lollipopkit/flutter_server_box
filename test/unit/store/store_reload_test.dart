@@ -11,6 +11,7 @@ import 'package:server_box/data/provider/bmc/targets.dart';
 import 'package:server_box/data/provider/private_key.dart';
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/store_reload.dart';
+import 'package:server_box/data/store/store_invalidation.dart';
 import 'package:server_box/data/store/store_reload.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -89,5 +90,31 @@ void main() {
     expect(container.read(routeCredentialsProvider).map((e) => e.id), ['pc1']);
     expect(container.read(bmcCredentialProvider).creds.map((e) => e.id), ['c1']);
     expect(container.read(bmcTargetsProvider).targets.keys, ['t1']);
+  });
+
+  test('StoreInvalidation.after(keys: true) also invalidates credentials for key-deletion cascades', () {
+    // Seed a key and an SSH credential referencing it.
+    Stores.key.put(
+      const PrivateKeyInfo(id: 'k-del', name: 'Del Key', key: '-----BEGIN KEY-----'),
+    );
+    Stores.credential.put(
+      const route.SshCredential(
+        id: 'sc-1',
+        name: 'SSH Key Cred',
+        user: 'root',
+        keyIds: ['k-del'],
+      ),
+    );
+    expect(container.read(routeCredentialsProvider).single.id, 'sc-1');
+
+    // Simulate a sync-applied private_key delete that cascades credential_key
+    // without touching the credential table directly.
+    Stores.key.db.execute("DELETE FROM private_key WHERE id = 'k-del';");
+    StoreInvalidation.after(keys: true, fromSync: true);
+
+    final refreshed = container
+        .read(routeCredentialsProvider)
+        .single as route.SshCredential;
+    expect(refreshed.keyIds, isEmpty);
   });
 }

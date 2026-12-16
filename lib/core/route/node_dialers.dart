@@ -370,7 +370,7 @@ final class RouteDialContext {
     return [primaryHost];
   }
 
-  bool _hasRecordedHostKeyOrCertTrust(SshNode node) {
+  bool hasRecordedHostKeyOrCertTrust(SshNode node) {
     for (final k in knownHostFingerprints.keys) {
       if (splitHostKeyStorageKey(k).$1 == node.id) return true;
     }
@@ -396,7 +396,7 @@ final class RouteDialContext {
   bool sshHopRequiresInteraction(SshNode node) {
     // An unpinned bastion hop could raise a first-contact host-key prompt
     // while a direct route is still verifying, so keep it out of parallel races.
-    if (unattended == null && !_hasRecordedHostKeyOrCertTrust(node)) {
+    if (unattended == null && !hasRecordedHostKeyOrCertTrust(node)) {
       return true;
     }
     final cred = sshCredentialOf(node);

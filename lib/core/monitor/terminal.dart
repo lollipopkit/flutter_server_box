@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/monitor/ws_frames.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
+import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -92,6 +93,16 @@ class MonitorShellBackend implements ShellBackend {
   @override
   bool get supportsExec => false;
 
+  RouteMonitorHolder _ensureExecHolder() => _execHolder ??= RouteMonitorHolder(
+    (cancel) => RouteDialService.acquireMonitor(
+      _spi,
+      graph: _routeGraph,
+      preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
+      onlyNodeId: _onlyNodeId,
+      cancel: cancel,
+    ),
+  );
+
   /// Runs a short command over the agent's `/api/v1/exec` endpoint.
   ///
   /// Enforces [timeout] on the returned future rather than as Dio's
@@ -102,15 +113,7 @@ class MonitorShellBackend implements ShellBackend {
     String command, {
     Duration? timeout,
   }) {
-    final holder = _execHolder ??= RouteMonitorHolder(
-      (cancel) => RouteDialService.acquireMonitor(
-        _spi,
-        graph: _routeGraph,
-        preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
-        onlyNodeId: _onlyNodeId,
-        cancel: cancel,
-      ),
-    );
+    final holder = _ensureExecHolder();
     return _runExecOnHolder(
       holder,
       command,
@@ -315,17 +318,43 @@ class MonitorShellBackend implements ShellBackend {
     );
   }
 
-  /// The session heals dropped links on its own, so the only failure this can
-  /// report is one it cannot recover from.
+  /// The session heals dropped links on its own, so when a shell session is
+  /// active the only failure this reports is one it cannot recover from. When
+  /// no shell session is attached yet (for example, during reconnect before a
+  /// foreground PTY opens), probes the agent itself without interactive prompts
+  /// so transport-liveness checks do not report a dead Monitor link as healthy.
   @override
   Future<void> ping() async {
     if (_closed) throw StateError('Monitor terminal backend is closed');
     final session = _hasForegroundOwner
         ? _foregroundSession
         : _lastOpenedSession;
-    if (session != null && session._finished) {
-      throw StateError('Monitor terminal session has ended');
+    if (session != null) {
+      if (session._finished) {
+        throw StateError('Monitor terminal session has ended');
+      }
+      return;
     }
+    // Always acquire via `unattended` so even if a warm pooled lease has
+    // expired and needs re-dialing through an SSH jump hop, background ping
+    // never triggers an interactive host-key or passphrase prompt.
+    final lease = await RouteDialService.acquireMonitor(
+      _spi,
+      graph: _routeGraph,
+      preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
+      onlyNodeId: _onlyNodeId,
+      unattended: NonInteractiveSsh(),
+    );
+    try {
+      _preferredNodeId ??= lease.route.nodeId;
+      await lease.client.capabilities();
+    } catch (e) {
+      if (RouteDialService.isMonitorTransportError(e)) lease.invalidate();
+      rethrow;
+    } finally {
+      lease.release();
+    }
+    if (_closed) throw StateError('Monitor terminal backend is closed');
   }
 
   @override

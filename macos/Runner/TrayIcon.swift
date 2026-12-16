@@ -62,9 +62,6 @@ final class TrayIcon: NSObject, NSMenuDelegate {
                     self.keepRunning = value
                 }
                 result(nil)
-            case "prepareQuit":
-                self.isQuitting = true
-                result(nil)
             default:
                 result(FlutterMethodNotImplemented)
             }
@@ -176,7 +173,11 @@ final class TrayIcon: NSObject, NSMenuDelegate {
     @objc private func onCommand(_ sender: NSMenuItem) {
         guard let method = sender.representedObject as? String else { return }
         if method == "quit" {
-            isQuitting = true
+            // Terminate directly via AppKit instead of routing through Dart
+            // `window.close()`: closing the main window does not exit when
+            // launched hidden (`startMinimized`) or while the About panel is open.
+            NSApp.terminate(nil)
+            return
         }
         channel?.invokeMethod(method, arguments: nil)
     }

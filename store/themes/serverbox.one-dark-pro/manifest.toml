@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/fsbt-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/fsbt-manifest.schema.json
 # The colors are adapted from One Dark Pro (https://github.com/Binaryify/OneDark-Pro),
 # used under the MIT License, whose notice travels with this package:
 #

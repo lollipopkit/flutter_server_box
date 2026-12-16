@@ -1,9 +1,6 @@
-import 'dart:async';
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter/foundation.dart' show mapEquals;
-import 'package:server_box/core/monitor/monitor_login_devices.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -511,8 +508,16 @@ class ServerStore extends EntityStore<Spi> {
   @override
   void put(Spi item) {
     super.put(item);
-    _nodes?.invalidate();
-    _credentials?.invalidate();
+    _nodes?.dropCache();
+    _credentials?.dropCache();
+    onStoreRollback(() {
+      _nodes?.dropCache();
+      _credentials?.dropCache();
+    });
+    afterStoreCommit(() {
+      _nodes?.invalidate();
+      _credentials?.invalidate();
+    });
   }
 
   /// Persists a pre-v53 [LegacySpiData] record by lifting its connection fields
@@ -655,6 +660,8 @@ class ServerStore extends EntityStore<Spi> {
     bool notify = true,
     Set<String>? appliedIds,
     bool byName = true,
+    Set<String> promotedNodeIds = const {},
+    Set<String> promotedCredentialIds = const {},
   }) {
     final incoming = EntityStore.parseTimestamps(
       backupData[EntityStore.lastModKey],
@@ -677,8 +684,17 @@ class ServerStore extends EntityStore<Spi> {
 
         if (!records.contains(id)) {
           if (!known || bakTs == null) continue;
-          ServerDependents.of(db, id).recordDeletion(at: at, keepNewerBmc: !force);
-          if (hasHeldColumn && HeldRows.isReferenced(db, table, id)) {
+          final willBeHeld =
+              hasHeldColumn && HeldRows.isReferenced(db, table, id);
+          ServerDependents.of(db, id).recordDeletion(
+            at: at,
+            keepNewerBmc: !force,
+            recordOwned: !willBeHeld,
+            stampHostKeys: force,
+            promotedNodeIds: promotedNodeIds,
+            promotedCredentialIds: promotedCredentialIds,
+          );
+          if (willBeHeld) {
             HeldRows.markHeld(db, table, id);
           } else {
             db.execute('DELETE FROM $table WHERE $idColumn = ?;', [id]);
@@ -1317,10 +1333,13 @@ class ServerStore extends EntityStore<Spi> {
   }
 
   static void _scheduleForgetHostKeys(Iterable<String> sshNodeIds) {
-    if (sshNodeIds.isEmpty || !getIt.isRegistered<SettingStore>()) return;
-    for (final nid in sshNodeIds) {
-      unawaited(forgetHostKeyFingerprints(nid));
-    }
+    if (sshNodeIds.isEmpty) return;
+    final snapshot = Set<String>.of(sshNodeIds);
+    afterStoreCommit(() {
+      for (final nid in snapshot) {
+        ServerDependents.forgetHostKeysIfGone(nid);
+      }
+    });
   }
 
   static void _scheduleDropMonitorDevices(Map<String, String?> monitorNodes) {
@@ -1328,8 +1347,9 @@ class ServerStore extends EntityStore<Spi> {
     final snapshot = Map<String, String?>.of(monitorNodes);
     afterStoreCommit(() {
       for (final entry in snapshot.entries) {
-        unawaited(
-          MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
+        ServerDependents.dropMonitorDevicesIfGone(
+          entry.key,
+          oldEndpoint: entry.value,
         );
       }
     });
@@ -1495,15 +1515,7 @@ class ServerStore extends EntityStore<Spi> {
       dependents = ServerDependents.of(db, id);
       hadPve = _hasPve(id);
 
-      final ownNodes = db
-          .select('SELECT id, kind FROM node WHERE owner_server_id = ?;', [id])
-          .map((r) => (id: r['id'] as String, kind: r['kind'] as String))
-          .toList();
-      final ownNodeIds = {for (final n in ownNodes) n.id};
-      final ownCredIds = db
-          .select('SELECT id FROM credential WHERE owner_server_id = ?;', [id])
-          .map((r) => r['id'] as String)
-          .toList();
+      final ownNodeIds = {for (final n in dependents.ownedNodes) n.id};
 
       final closure = ownNodeIds.isEmpty
           ? const <String>{}
@@ -1561,9 +1573,9 @@ class ServerStore extends EntityStore<Spi> {
         );
       }
 
+      // Owned SSH/Monitor node cleanup is handled by `dependents.recordDeletion`;
+      // collect only external closure nodes here.
       sshNodeIdsToForget = <String>{
-        for (final n in ownNodes)
-          if (n.kind == 'ssh') n.id,
         for (final nid in externalClosureNodes)
           if (db.select(
             "SELECT 1 FROM node WHERE id = ? AND kind = 'ssh';",
@@ -1574,7 +1586,6 @@ class ServerStore extends EntityStore<Spi> {
 
       final at = SyncClock.now();
       final nodeSync = SyncedTable('node');
-      final credSync = SyncedTable('credential');
 
       dependents.recordDeletion(at: at);
       if (dependents.bmcTargets.isNotEmpty) {
@@ -1638,24 +1649,6 @@ class ServerStore extends EntityStore<Spi> {
         monitorNodesToDrop.addAll(cleaned.monitorNodes);
       }
 
-      // Record individual tombstones for this server's own nodes & credentials.
-      for (final nid in ownNodeIds) {
-        final row = db
-            .select(
-              "SELECT url FROM node WHERE id = ? AND kind = 'monitor' LIMIT 1;",
-              [nid],
-            )
-            .firstOrNull;
-        if (row != null) {
-          monitorNodesToDrop[nid] = row['url'] as String?;
-        }
-        PendingRefs.clearForNode(db, nid);
-        nodeSync.tombstone(nid, at: at);
-      }
-      for (final cid in ownCredIds) {
-        credSync.tombstone(cid, at: at);
-      }
-
       db.execute('DELETE FROM port_forward WHERE server_id = ?;', [id]);
       db.execute('DELETE FROM remote_desktop_profile WHERE server_id = ?;', [
         id,
@@ -1666,11 +1659,7 @@ class ServerStore extends EntityStore<Spi> {
       monitorNodesAfterTx.addAll(monitorNodesToDrop);
     });
     _scheduleDropMonitorDevices(monitorNodesAfterTx);
-    if (sshNodeIdsToForget.isNotEmpty && getIt.isRegistered<SettingStore>()) {
-      for (final nid in sshNodeIdsToForget) {
-        forgetHostKeyFingerprints(nid);
-      }
-    }
+    _scheduleForgetHostKeys(sshNodeIdsToForget);
     ConnectionStatsStore.invalidateCache();
     if (!notify) return affectedServerIds;
     _nodes?.invalidate();

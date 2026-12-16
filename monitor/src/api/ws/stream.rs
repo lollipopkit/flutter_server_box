@@ -315,6 +315,10 @@ fn claim_idle(phase: &Rc<RefCell<Phase>>) -> bool {
     }
 }
 
+fn is_opening(phase: &RefCell<Phase>) -> bool {
+    matches!(&*phase.borrow(), Phase::Opening)
+}
+
 async fn open(
     ctx: &Rc<WsCallerCtx>,
     sink: &WsSink,
@@ -333,13 +337,14 @@ async fn open(
     // the password can change while a ticket is outstanding, and the capabilities a
     // client was told earlier are not a boundary.
     let target = format!("{host}:{port}");
-    let caller = match ctx.caller().await {
-        Some(caller) => caller,
-        None => {
-            *phase.borrow_mut() = Phase::Done;
-            audit_connect(ctx, &target, Outcome::Denied).await;
-            return Some(error_frame("forbidden", "The password changed"));
-        }
+    let caller_opt = ctx.caller().await;
+    if !is_opening(phase) {
+        return None;
+    }
+    let Some(caller) = caller_opt else {
+        *phase.borrow_mut() = Phase::Done;
+        audit_connect(ctx, &target, Outcome::Denied).await;
+        return Some(error_frame("forbidden", "The password changed"));
     };
     if let Err(why) = caller.check(&ctx.state, ctx.secure) {
         *phase.borrow_mut() = Phase::Done;
@@ -352,7 +357,11 @@ async fn open(
 
     // Resolved first, so a name that does not resolve is logged as that
     // rather than as an address that did not answer.
-    let addrs: Vec<std::net::SocketAddr> = match tokio::net::lookup_host((host, port)).await {
+    let resolved = tokio::net::lookup_host((host, port)).await;
+    if !is_opening(phase) {
+        return None;
+    }
+    let addrs: Vec<std::net::SocketAddr> = match resolved {
         Ok(addrs) => addrs.collect(),
         Err(error) => {
             *phase.borrow_mut() = Phase::Done;
@@ -367,7 +376,11 @@ async fn open(
         return Some(error_frame("connect_failed", "Could not reach the target"));
     }
 
-    let stream = match TcpStream::connect(&addrs[..]).await {
+    let connected = TcpStream::connect(&addrs[..]).await;
+    if !is_opening(phase) {
+        return None;
+    }
+    let stream = match connected {
         Ok(stream) => stream,
         Err(error) => {
             *phase.borrow_mut() = Phase::Done;
@@ -410,7 +423,11 @@ async fn accept(
 ) -> Option<Message> {
     // Before the check, for the reason `open` gives.
     let changes = ctx.state.password_changed.subscribe();
-    if !ctx.still_admitted().await {
+    let admitted = ctx.still_admitted().await;
+    if !is_opening(phase) {
+        return None;
+    }
+    if !admitted {
         *phase.borrow_mut() = Phase::Done;
         return Some(error_frame("forbidden", "The password changed, or this link may not act"));
     }

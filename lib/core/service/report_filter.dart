@@ -16,6 +16,7 @@ import 'package:fl_lib/fl_lib.dart'
         SyncRefused;
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show McpTools;
 import 'package:icloud_storage_plus/models/exceptions.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/file/backend/ssh.dart' show SftpUnavailable;
 import 'package:server_box/data/model/app/error.dart';
@@ -72,6 +73,10 @@ abstract final class ReportFilter {
     // Userspace Tailscale network, auth, or account-configuration failures
     // are external/user conditions rather than app defects.
     TailscaleErr(:final type) when _tailscaleNonDefect.contains(type) => false,
+    // Cloudflare Access network, auth, policy, or configuration failures are
+    // external/user conditions rather than app defects.
+    CloudflareAccessErr(:final type) when _cloudflareNonDefect.contains(type) =>
+      false,
     // An MCP server the user added, wanting a sign-in or refusing a request.
     Object() when McpTools.isRemoteFailure(error) => false,
     _ => true,
@@ -86,6 +91,20 @@ abstract final class ReportFilter {
     TailscaleErrType.io,
     TailscaleErrType.accountNotFound,
     TailscaleErrType.unavailable,
+  };
+
+  static const _cloudflareNonDefect = {
+    CloudflareAccessErrType.loginRequired,
+    CloudflareAccessErrType.denied,
+    CloudflareAccessErrType.upgradeFailed,
+    CloudflareAccessErrType.loginTimeout,
+    CloudflareAccessErrType.loginCancelled,
+    CloudflareAccessErrType.metadataInvalid,
+    CloudflareAccessErrType.noAccessApp,
+    CloudflareAccessErrType.invalidHost,
+    CloudflareAccessErrType.invalidCredential,
+    CloudflareAccessErrType.transport,
+    CloudflareAccessErrType.closed,
   };
 
   static const _dioNetwork = {
