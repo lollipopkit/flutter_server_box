@@ -18,7 +18,7 @@ ServerBox Monitor 运行在服务器上，并将状态发送给 App。你无需�
 通过 SSH 在 <host> 上安装 ServerBox Monitor。
 
 安装脚本是
-https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh
+https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh
 它会自动识别 init 系统。通过管道交给 `sh` 时，默认会安装为当前用户的 `systemctl --user`
 服务。Alpine 上需要 `sudo sh` 才能写入 /etc/init.d，但 Monitor 仍以执行 sudo 的普通用户身份运行。
 
@@ -119,20 +119,20 @@ SSH 通常是最简单的连接方式。若当前网络无法访问 SSH 端口�
 
 ```sh
 # systemd：安装为 `systemctl --user` 服务，以当前用户运行
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sh -s -- install
 
 # 没有可下载的 release，或进行离线安装
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | SBM_INSTALL_PKG=/path/to/server-box-monitor sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | SBM_INSTALL_PKG=/path/to/server-box-monitor sh -s -- install
 
 # OpenRC（Alpine）：写入 /etc/init.d 需要 root，但 Monitor 仍以执行 sudo 前的用户运行
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sudo sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sudo sh -s -- install
 ```
 
 `sh -s --` 后面的参数会传给安装脚本；执行 `uninstall` 和 `upgrade` 时也使用相同方式。仓库中也包含该脚本，可在 checkout 根目录运行 `./monitor/install.sh install`。此时使用的是 checkout 中的版本，可能与上述命令从 `main` 下载的版本不同。
 
 默认情况下，Monitor 以当前普通用户身份运行。登录 Monitor 后即可执行该用户权限范围内的所有操作，详见[访问权限](#访问)。若传入 `--system`（配合 `sudo`）安装为 root 系统服务，登录后即拥有 root 权限。
 
-Monitor 从二进制文件所在目录读取 `config.toml`。所有可用配置项见 [`config.example.toml`](https://github.com/lollipopkit/flutter_server_box/blob/main/monitor/config.example.toml)。默认监听地址是 `0.0.0.0:3770`；该目录下存在 `frontend/dist` 时，Monitor 也会在此提供网页面板。
+Monitor 从二进制文件所在目录读取 `config.toml`。所有可用配置项见 [`config.example.toml`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/config.example.toml)。默认监听地址是 `0.0.0.0:3770`；该目录下存在 `frontend/dist` 时，Monitor 也会在此提供网页面板。
 
 无需直接编辑 `config.toml`，也可以修改采集间隔、告警规则、通知渠道、数据保留时间和允许的面板来源。在网页面板使用 **服务器设置**，或在 App 中打开已配置 Monitor 的服务器并点击顶部设置按钮。两个入口会修改同一个 Monitor 和配置文件。
 
@@ -149,7 +149,7 @@ JWT secret、`database_url` 和 `[remote_access]`（是否允许明文、SSH 地
 在服务器上，以安装 Monitor 时所用的账户运行：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sh -s -- upgrade
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sh -s -- upgrade
 ```
 
 它会安装最新的 `monitor-v*` release，保留 `config.toml` 和数据库。不加 `--user` 或 `--system` 时，安装脚本会自行识别已安装的形式：`systemctl --user` unit、系统 unit 或 OpenRC 服务。后两种会通过 `sudo` 重新运行自身，并要求输入密码。找不到已安装的 Monitor 时（例如运行在 Docker 中）不做任何修改；Docker 请拉取新镜像并重建容器。
@@ -294,7 +294,7 @@ Monitor 保存的外部凭据（BMC 与 Proxmox VE 密码、Agent 模式的模�
 
 ## 通知渠道
 
-每个 `[[push]]` 条目包含 `name`、`push_type` 和该类型的设置。文本字段中的 `{{message}}` 和 `{{name}}`（本服务器的名称）会被替换。所有类型的示例见 [`config.example.toml`](https://github.com/lollipopkit/flutter_server_box/blob/main/monitor/config.example.toml)。
+每个 `[[push]]` 条目包含 `name`、`push_type` 和该类型的设置。文本字段中的 `{{message}}` 和 `{{name}}`（本服务器的名称）会被替换。所有类型的示例见 [`config.example.toml`](https://github.com/lollipopkit/ServerBox/blob/main/monitor/config.example.toml)。
 
 | `push_type` | 必填 | 可选 |
 | --- | --- | --- |

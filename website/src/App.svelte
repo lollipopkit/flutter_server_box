@@ -134,7 +134,7 @@
     { shot: 'files', key: 'four', x: 24, y: -2, hoverSlot: 1.5, rotate: 8.5, hoverRotate: 1.8, motion: 20 },
   ]
 
-  const releases = 'https://github.com/lollipopkit/flutter_server_box/releases'
+  const releases = 'https://github.com/lollipopkit/ServerBox/releases'
   const moreServiceList = [
     { key: 'llmapi', href: 'https://cpa.lolli.tech' },
     { key: 'uptimer', href: 'https://up.lolli.tech' },
@@ -940,8 +940,8 @@
         <a href={compareHref(locale)}>{$LL.footer.compare()}</a>
         <a href="#other-apps" onclick={(event) => scrollToSection(event, 'other-apps')}>{$LL.nav.otherApps()}</a>
         <a href={docsHref(locale)}>{$LL.nav.docs()}</a>
-        <a href="https://github.com/lollipopkit/flutter_server_box">GitHub</a>
-        <a href="https://github.com/lollipopkit/flutter_server_box/releases">{$LL.footer.releases()}</a>
+        <a href="https://github.com/lollipopkit/ServerBox">GitHub</a>
+        <a href="https://github.com/lollipopkit/ServerBox/releases">{$LL.footer.releases()}</a>
       </div>
     </footer>
   </main>

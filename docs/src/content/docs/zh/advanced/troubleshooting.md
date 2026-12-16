@@ -120,6 +120,6 @@ SELECT name FROM sqlite_master;
 
 如果以上方法仍未解决问题：
 
-1. 搜索 [GitHub Issues](https://github.com/lollipopkit/flutter_server_box/issues)。
+1. 搜索 [GitHub Issues](https://github.com/lollipopkit/ServerBox/issues)。
 2. 提交 Issue，并注明 App 版本、平台、相关日志和复现步骤。
 3. 如果问题涉及 Monitor，也请提供其版本和相关配置；先删除密码、token 等敏感信息。

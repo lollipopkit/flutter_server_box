@@ -10,7 +10,7 @@ description: 主题包格式、校验与发布
 不接受这两项。
 
 主题包格式可参考
-[Aurora](https://github.com/lollipopkit/flutter_server_box/blob/main/docs/examples/aurora/manifest.toml)。
+[Aurora](https://github.com/lollipopkit/ServerBox/blob/main/docs/examples/aurora/manifest.toml)。
 开发时可在桌面端选择 **安装主题 → 文件夹**，导入主题源目录进行预览。应用会校验
 并复制文件；修改后重新选择该目录即可重新加载。分发时，将目录内容打成 ZIP，确保
 `manifest.toml` 位于压缩包根目录，再将扩展名设为 `.fsbt`。
@@ -114,15 +114,15 @@ manifest 可通过 JSON Schema 校验，编辑时即可发现未知表或字段�
 icon key，以及文件名与 key 不匹配的 icon：
 
 ```text
-https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/fsbt-manifest.schema.json
+https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/fsbt-manifest.schema.json
 ```
 
 支持 Taplo schema directive 的 TOML 编辑器（Taplo、VS Code 的 Even Better TOML、
-Tombi）会从文件第一行读取 schema。[示例](https://github.com/lollipopkit/flutter_server_box/blob/main/docs/examples/aurora/manifest.toml)
+Tombi）会从文件第一行读取 schema。[示例](https://github.com/lollipopkit/ServerBox/blob/main/docs/examples/aurora/manifest.toml)
 也使用了这种写法：
 
 ```toml
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/fsbt-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/fsbt-manifest.schema.json
 ```
 
 通过文件名关联 schema 的编辑器，则需在各自配置中填写同一个 URL。只有该 directive 可
@@ -422,7 +422,7 @@ repository URL 必须使用 HTTPS，可以指向 git 仓库或 tarball。对于 
 `<address>/archive/HEAD.tar.gz` 获取内容，以使用仓库的默认分支而不假设分支名称。
 
 随应用提供的 catalog 列出官方 repository，即本仓库的
-[`store/`](https://github.com/lollipopkit/flutter_server_box/tree/main/store)
+[`store/`](https://github.com/lollipopkit/ServerBox/tree/main/store)
 目录，由官网以 tarball 形式提供。发布官方主题的方法见
 [主题](/docs/zh/development/themes/#官方主题)。
 

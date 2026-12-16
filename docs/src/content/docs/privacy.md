@@ -266,7 +266,7 @@ Diagnostic data is not used for advertising, shared with other companies, or
 used to track you across apps or websites. The services may retain reports for as
 long as they are useful for fixing the problems they describe. To request
 removal of a report, open an issue at
-[github.com/lollipopkit/flutter_server_box](https://github.com/lollipopkit/flutter_server_box/issues)
+[github.com/lollipopkit/ServerBox](https://github.com/lollipopkit/ServerBox/issues)
 with the approximate time, app version and a short description of the problem.
 Do not include passwords, keys or other sensitive content in a public issue.
 
@@ -311,4 +311,4 @@ different arrangement.
 ## Contact
 
 Open an issue at
-[github.com/lollipopkit/flutter_server_box](https://github.com/lollipopkit/flutter_server_box/issues).
+[github.com/lollipopkit/ServerBox](https://github.com/lollipopkit/ServerBox/issues).

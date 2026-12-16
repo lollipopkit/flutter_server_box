@@ -51,7 +51,7 @@ Extreme values can make parts of the interface unusable.
 ## Find other settings
 
 The setting keys and their defaults are declared in
-[`setting.dart`](https://github.com/lollipopkit/flutter_server_box/blob/main/lib/data/store/setting.dart).
+[`setting.dart`](https://github.com/lollipopkit/ServerBox/blob/main/lib/data/store/setting.dart).
 
 Search for declarations in this form:
 

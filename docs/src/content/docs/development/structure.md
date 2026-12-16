@@ -9,7 +9,7 @@ Rust workspace, Monitor, documentation site, and project website.
 ## Monorepo layout
 
 ```text
-flutter_server_box/
+ServerBox/
 ├── lib/               # Flutter App
 ├── crates/
 │   ├── sbm_parser/    # Shared status parser for App and Monitor

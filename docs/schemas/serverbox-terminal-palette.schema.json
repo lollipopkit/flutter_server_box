@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/serverbox-terminal-palette.schema.json",
+  "$id": "https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/serverbox-terminal-palette.schema.json",
   "title": "ServerBox terminal palette",
   "description": "A terminal color palette used by ServerBox. Not a .fsbt theme package: those style the app, not the terminal.",
   "type": "object",

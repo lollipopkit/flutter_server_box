@@ -4,7 +4,7 @@ The client an installed desk app uses, from inside its sandboxed frame, to
 reach the ServerBox monitor's desk. The design, the permissions and the
 message protocol: [Developing Desk Apps](https://serverbox.lollipopkit.com/docs/development/desk-apps/)
 and the [Desk App Reference](https://serverbox.lollipopkit.com/docs/development/desk-app-reference/).
-A starting point: [`monitor/sdk/template`](https://github.com/lollipopkit/flutter_server_box/tree/main/monitor/sdk/template).
+A starting point: [`monitor/sdk/template`](https://github.com/lollipopkit/ServerBox/tree/main/monitor/sdk/template).
 
 ```sh
 npm install serverbox-desk

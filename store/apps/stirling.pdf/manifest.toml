@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/monitor-app.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/monitor-app.schema.json
 # Stirling-PDF, as the Monitor's PDF Tools app: the ultra-lite build, whose code
 # is MIT only. Deployed with Docker Compose from the file beside this one.
 #

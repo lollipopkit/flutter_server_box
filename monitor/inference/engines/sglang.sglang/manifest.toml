@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/monitor-app.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/monitor-app.schema.json
 # SGLang, a model server: deployed with Docker Compose from the file beside
 # this one, its OpenAI-compatible API offered to Agent mode. The Inference app
 # picks the model for this machine's GPU.

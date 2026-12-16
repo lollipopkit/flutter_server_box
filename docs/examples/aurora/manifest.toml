@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/fsbt-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/fsbt-manifest.schema.json
 # Import this folder with Install theme > Folder. Reimport after editing.
 # To distribute it, ZIP the folder contents and rename the archive to .fsbt.
 # See https://serverbox.lollipopkit.com/docs/development/theme-authoring/ for the

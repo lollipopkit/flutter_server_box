@@ -129,7 +129,7 @@ Agent 使用你在 **设置 → 应用 → AI → 提供商** 中配置的服务
 
 上报地址直接定义在开源代码中，因此基于未修改源码编译的构建版本同样使用该地址（除非编译者自行修改）。即便如此，自动诊断依然默认关闭，须由用户主动开启后才会生效。
 
-诊断数据绝不用于广告投放，不与任何第三方共享，也不用于跨应用或跨网站追踪。诊断服务仅在排查对应问题所需的期限内保留报告。如需申请删除已上报的数据，请在 [github.com/lollipopkit/flutter_server_box](https://github.com/lollipopkit/flutter_server_box/issues) 提交 Issue，并附上大致上报时间、应用版本号及问题简述。请勿在公开 Issue 中填写密码、密钥或其他敏感信息。
+诊断数据绝不用于广告投放，不与任何第三方共享，也不用于跨应用或跨网站追踪。诊断服务仅在排查对应问题所需的期限内保留报告。如需申请删除已上报的数据，请在 [github.com/lollipopkit/ServerBox](https://github.com/lollipopkit/ServerBox/issues) 提交 Issue，并附上大致上报时间、应用版本号及问题简述。请勿在公开 Issue 中填写密码、密钥或其他敏感信息。
 
 ## Watch 应用与桌面小组件
 
@@ -151,4 +151,4 @@ ServerBox 是一款面向系统管理员与开发者的服务器管理工具，�
 
 ## 联系方式
 
-如有隐私相关疑问，请在 [github.com/lollipopkit/flutter_server_box](https://github.com/lollipopkit/flutter_server_box/issues) 提交 Issue。
+如有隐私相关疑问，请在 [github.com/lollipopkit/ServerBox](https://github.com/lollipopkit/ServerBox/issues) 提交 Issue。

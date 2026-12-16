@@ -111,7 +111,7 @@ rustPlatform.buildRustPackage {
 
   meta = with lib; {
     description = "Server-side monitoring agent for ServerBox";
-    homepage = "https://github.com/lollipopkit/flutter_server_box";
+    homepage = "https://github.com/lollipopkit/ServerBox";
     license = licenses.agpl3Only;
     mainProgram = "server_box_monitor";
     platforms = platforms.linux;

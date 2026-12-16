@@ -1,7 +1,7 @@
 # Individual Contributor License Agreement
 
 **Project:** Flutter Server Box (ServerBox)
-**Repository:** <https://github.com/lollipopkit/flutter_server_box>
+**Repository:** <https://github.com/lollipopkit/ServerBox>
 **Maintainer:** lollipopkit (`10864310+lollipopkit@users.noreply.github.com`)
 
 Thank you for your interest in contributing to ServerBox.

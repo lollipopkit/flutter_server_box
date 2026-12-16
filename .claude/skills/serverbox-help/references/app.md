@@ -14,7 +14,7 @@ the top: tell the user what to search for rather than guessing a path.
 | Windows | zip from GitHub Releases |
 | watchOS | Comes with the iOS app |
 
-Releases: <https://github.com/lollipopkit/flutter_server_box/releases>.
+Releases: <https://github.com/lollipopkit/ServerBox/releases>.
 <https://serverbox.lollipopkit.com/docs/installation/> has the rest.
 
 ## Adding a server

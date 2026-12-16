@@ -64,4 +64,4 @@ depending on the detected distribution and current theme.
 
 debian, ubuntu, centos, fedora, opensuse, kali, alpine, arch, rocky, deepin, armbian, wrt, coreelec
 
-See [`dist.dart`](https://github.com/lollipopkit/flutter_server_box/blob/main/lib/data/model/server/dist.dart) for the complete list.
+See [`dist.dart`](https://github.com/lollipopkit/ServerBox/blob/main/lib/data/model/server/dist.dart) for the complete list.

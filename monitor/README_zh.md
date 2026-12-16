@@ -3,7 +3,7 @@
 # ServerBox Monitor
 
 ServerBox Monitor 是
-[ServerBox](https://github.com/lollipopkit/flutter_server_box) 的服务端组件，
+[ServerBox](https://github.com/lollipopkit/ServerBox) 的服务端组件，
 负责记录服务器指标、提供 Monitor HTTP API，并在需要时托管网页面板。
 不同版本之间可能会调整配置格式，升级后请重新检查 `config.example.toml`。
 
@@ -37,16 +37,16 @@ ServerBox Monitor 是
 
 ```sh
 # systemd: 安装为 `systemctl --user` 服务, 以你自己的账号运行
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sh -s -- install
 
 # OpenRC (Alpine): 写 /etc/init.d 需要 root, 但 Monitor 仍以你 sudo 前的账号运行
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sudo sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sudo sh -s -- install
 
 # 两种 init 系统, 都以 root 运行
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | sudo sh -s -- install --system
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | sudo sh -s -- install --system
 
 # 没有可下载的 release 时 —— 离线, 或使用未发布的构建
-curl -fsSL https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/monitor/install.sh | SBM_INSTALL_PKG=/path/to/server-box-monitor sh -s -- install
+curl -fsSL https://raw.githubusercontent.com/lollipopkit/ServerBox/main/monitor/install.sh | SBM_INSTALL_PKG=/path/to/server-box-monitor sh -s -- install
 ```
 
 `sh -s --` 之后的都是传给脚本的参数, `uninstall` 和 `upgrade` 同理。脚本本身
