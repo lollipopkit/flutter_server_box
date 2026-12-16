@@ -251,6 +251,56 @@ void main() {
       }, _RealHttp());
     });
 
+    test('outbound error after remote EOF surfaces from closeWrite instead of completing cleanly', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        server.listen((req) async {
+          final ws = await WebSocketTransformer.upgrade(req);
+          ws.listen((msg) {
+            if (msg is String) {
+              final json = jsonDecode(msg) as Map<String, dynamic>;
+              if (json['type'] == 'dial') {
+                ws.add(jsonEncode({'type': 'ready'}));
+                // Target closes its write side first (remote EOF), then fails
+                // mid-upload with an error frame while client is still writing.
+                ws.add(jsonEncode({'type': 'eof'}));
+                ws.add(
+                  jsonEncode({
+                    'type': 'error',
+                    'code': 'closed',
+                    'message': 'Upload target reset',
+                  }),
+                );
+                unawaited(ws.close());
+              }
+            }
+          });
+        });
+
+        final ws = await WebSocket.connect('ws://127.0.0.1:${server.port}');
+        final channel = await MonitorTunnelChannel.attachWebSocket(
+          ws,
+          const {'type': 'dial', 'host': '127.0.0.1', 'port': 22, 'halfClose': true},
+          halfClose: true,
+        );
+        final transport = MonitorTunnelRouteTransport(channel);
+
+        await transport.stream.drain<void>();
+        await channel.done.timeout(const Duration(seconds: 3));
+
+        expect(
+          () => transport.sink.add(utf8.encode('late-upload-chunk')),
+          throwsA(isA<MonitorHttpErr>()),
+        );
+        await expectLater(
+          transport.closeWrite(),
+          throwsA(isA<MonitorHttpErr>()),
+        );
+      }, _RealHttp());
+    });
+
     test('concurrent closeWrite calls both await the single half-close completion', () async {
       await HttpOverrides.runWithHttpOverrides(() async {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

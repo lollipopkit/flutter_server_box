@@ -12,6 +12,7 @@ import 'package:server_box/data/store/credential.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/server.dart';
+import 'package:server_box/data/store/server_dependents.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:server_box/data/store/tailscale_account.dart';
@@ -38,6 +39,12 @@ class NodeStore extends EntityStore<Node> {
 
   @override
   String? nameOf(Node item) => item.name;
+
+  @override
+  String get liveTimestampsSql =>
+      'SELECT n.id, n.updated_at FROM node n '
+      'LEFT JOIN server s ON s.id = n.owner_server_id '
+      'WHERE n.held = 0 AND (s.id IS NULL OR s.held = 0);';
 
   @override
   List<Node> readAll() => db
@@ -826,6 +833,7 @@ class NodeStore extends EntityStore<Node> {
       synced.tombstone(id, at: at);
       if (existing is MonitorNode) {
         afterStoreCommit(() {
+          if (ServerDependents.isNodeLive(id)) return;
           unawaited(
             MonitorLoginDevices.dropForNode(
               id,
@@ -836,8 +844,14 @@ class NodeStore extends EntityStore<Node> {
       }
       if (existing is SshNode) {
         afterStoreCommit(() {
+          if (ServerDependents.isNodeLive(id)) return;
           if (getIt.isRegistered<SettingStore>()) {
-            unawaited(forgetHostKeyFingerprints(id));
+            unawaited(
+              forgetHostKeyFingerprints(
+                id,
+                onlyIf: () => !ServerDependents.isNodeLive(id),
+              ),
+            );
           }
         });
       }

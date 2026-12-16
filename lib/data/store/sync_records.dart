@@ -15,6 +15,7 @@ import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/pending_ref.dart';
 import 'package:server_box/data/store/picked_files.dart';
+import 'package:server_box/data/store/server_dependents.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/store_invalidation.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -484,13 +485,21 @@ final class EntityRecords implements SyncTableRecords {
       afterStoreCommit(() {
         if (!getIt.isRegistered<SettingStore>()) return;
         for (final nid in sshSnapshot) {
-          unawaited(forgetHostKeyFingerprints(nid, stamp: false));
+          if (ServerDependents.isNodeLive(nid)) continue;
+          unawaited(
+            forgetHostKeyFingerprints(
+              nid,
+              stamp: false,
+              onlyIf: () => !ServerDependents.isNodeLive(nid),
+            ),
+          );
         }
       });
     }
     if (monitorNodesToDrop.isNotEmpty) {
       afterStoreCommit(() {
         for (final entry in monitorNodesToDrop.entries) {
+          if (ServerDependents.isNodeLive(entry.key)) continue;
           unawaited(
             MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
           );

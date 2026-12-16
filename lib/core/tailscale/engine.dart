@@ -519,7 +519,7 @@ final class _NativeTailscaleConn implements TailscaleConn {
   ReceivePort? _readerErrorPort;
   ReceivePort? _readerExitPort;
   ReceivePort? _writerExitPort;
-  void Function()? _closeWriterHandshake;
+  var _writerHandshakePending = false;
   SendPort? _readerCtrlPort;
   var _heldCredits = 0;
   Future<void> _writeChain = Future<void>.value();
@@ -685,17 +685,15 @@ final class _NativeTailscaleConn implements TailscaleConn {
     _writerExitPort = exitPort;
     StreamSubscription<Object?>? handshakeSub;
     var handshakeClosed = false;
+    _writerHandshakePending = true;
     void closeHandshake() {
       if (handshakeClosed) return;
       handshakeClosed = true;
-      if (identical(_closeWriterHandshake, closeHandshake)) {
-        _closeWriterHandshake = null;
-      }
+      _writerHandshakePending = false;
       unawaited(handshakeSub?.cancel());
       handshakeSub = null;
       handshakePort.close();
     }
-    _closeWriterHandshake = closeHandshake;
 
     late final StreamSubscription<Object?> exitSub;
     exitSub = exitPort.listen((_) {
@@ -1154,8 +1152,6 @@ final class _NativeTailscaleConn implements TailscaleConn {
     _receivePort?.close();
     _receivePort = null;
     _closeReaderLifecyclePorts();
-    _closeWriterHandshake?.call();
-    _closeWriterHandshake = null;
     if (!_writerPortCompleter.isCompleted) {
       _writerPortCompleter.completeError(
         const TailscaleErr(
@@ -1165,8 +1161,15 @@ final class _NativeTailscaleConn implements TailscaleConn {
       );
       unawaited(_writerPortCompleter.future.then((_) {}, onError: (_) {}));
     }
-    _writerExitPort?.close();
-    _writerExitPort = null;
+    // Keep both handshakePort and exitPort open while the writer isolate has
+    // not posted its SendPort yet: if the late SendPort arrives, the handshake
+    // listener sends `null` (because `_closed` is true) so the writer isolate
+    // exits cleanly and `exitSub` closes both ports; if the writer crashes
+    // before handshake, `exitSub` still closes `handshakePort`.
+    if (!_writerHandshakePending) {
+      _writerExitPort?.close();
+      _writerExitPort = null;
+    }
     if (!_controller.isClosed) {
       unawaited(_controller.close());
     }

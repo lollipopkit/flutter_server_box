@@ -550,13 +550,20 @@ abstract final class HeldRows {
                         )
                         .firstOrNull?['deleted_at']
                     as int?;
+            int? tombstoneAt(int childUpdatedAt) {
+              if (serverDeletedAt == null) return null;
+              return serverDeletedAt > childUpdatedAt
+                  ? serverDeletedAt
+                  : childUpdatedAt + 1;
+            }
             const nodeSync = SyncedTable('node');
             for (final row in db.select(
-              'SELECT id, kind, url FROM node WHERE owner_server_id = ?;',
+              'SELECT id, kind, url, updated_at FROM node WHERE owner_server_id = ?;',
               [id],
             )) {
               final nid = row['id'] as String;
               final kind = row['kind'] as String?;
+              final childUpdatedAt = (row['updated_at'] as int?) ?? 0;
               if (kind == 'ssh') {
                 forgottenSshNodes.add(nid);
               } else if (kind == 'monitor') {
@@ -570,15 +577,16 @@ abstract final class HeldRows {
                   )
                   .isNotEmpty;
               if (!hasTombstone) {
-                nodeSync.tombstone(nid, at: serverDeletedAt);
+                nodeSync.tombstone(nid, at: tombstoneAt(childUpdatedAt));
               }
             }
             const credSync = SyncedTable('credential');
             for (final row in db.select(
-              'SELECT id FROM credential WHERE owner_server_id = ?;',
+              'SELECT id, updated_at FROM credential WHERE owner_server_id = ?;',
               [id],
             )) {
               final cid = row['id'] as String;
+              final childUpdatedAt = (row['updated_at'] as int?) ?? 0;
               final hasTombstone = db
                   .select(
                     "SELECT 1 FROM tombstone WHERE tbl = 'credential' AND row_id = ? LIMIT 1;",
@@ -586,7 +594,7 @@ abstract final class HeldRows {
                   )
                   .isNotEmpty;
               if (!hasTombstone) {
-                credSync.tombstone(cid, at: serverDeletedAt);
+                credSync.tombstone(cid, at: tombstoneAt(childUpdatedAt));
               }
             }
           } else if (table == 'node') {
@@ -619,7 +627,13 @@ abstract final class HeldRows {
         if (!getIt.isRegistered<SettingStore>()) return;
         for (final nid in sshSnapshot) {
           if (ServerDependents.isNodeLive(nid)) continue;
-          unawaited(forgetHostKeyFingerprints(nid, stamp: false));
+          unawaited(
+            forgetHostKeyFingerprints(
+              nid,
+              stamp: false,
+              onlyIf: () => !ServerDependents.isNodeLive(nid),
+            ),
+          );
         }
       });
     }

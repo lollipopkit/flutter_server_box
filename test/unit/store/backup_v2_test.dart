@@ -1470,6 +1470,105 @@ void main() {
     );
 
     test(
+      'sync server delete rejects stale backup node older than local pre-delete stamp and cleans host key',
+      () async {
+        SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
+        final fx = sshServerFixture(
+          id: 'srv-stale-del',
+          name: 'stale-host',
+          host: '10.0.0.16',
+        );
+        fx.save();
+        final sshNode = fx.nodes.single as SshNode;
+        final sshCred = fx.credentials.single as route.SshCredential;
+        final baseTs = DateTime.now().millisecondsSinceEpoch;
+        Stores.node.db.execute(
+          'UPDATE node SET updated_at = ? WHERE id = ?;',
+          [baseTs + 10000, sshNode.id],
+        );
+        Stores.credential.db.execute(
+          'UPDATE credential SET updated_at = ? WHERE id = ?;',
+          [baseTs + 10000, sshCred.id],
+        );
+        Stores.setting.sshKnownHostFingerprints.put({
+          '${sshNode.id}::ssh-ed25519': 'SHA256:stale-drop',
+        });
+
+        final staleCred = sshCred.copyWith(
+          name: () => 'StaleCred',
+          ownerServerId: () => null,
+        );
+        final staleNode = sshNode.copyWith(
+          name: () => 'StaleJump',
+          ownerServerId: () => null,
+        );
+        // Remote deletes server at baseTs + 20s, but carries stale node/cred at
+        // baseTs + 5s (older than local pre-delete stamp baseTs + 10s).
+        final backup = BackupV2(
+          version: BackupV2.formatVer,
+          date: baseTs + 20000,
+          spis: {
+            EntityStore.lastModKey: {'srv-stale-del': baseTs + 20000},
+          },
+          nodes: {
+            staleNode.id: staleNode.toJson(),
+            EntityStore.lastModKey: {staleNode.id: baseTs + 5000},
+          },
+          credentials: {
+            staleCred.id: staleCred.toJson(),
+            EntityStore.lastModKey: {staleCred.id: baseTs + 5000},
+          },
+          snippets: const {},
+          keys: const {},
+          container: const {},
+          history: const {},
+          settings: const {},
+        );
+
+        await backup.merge(force: false);
+        await Future<void>.delayed(Duration.zero);
+        Stores.server.dropCache();
+        Stores.node.dropCache();
+        Stores.credential.dropCache();
+
+        expect(Stores.server.fetchOneRaw('srv-stale-del'), isNull);
+        expect(Stores.node.fetchOneRaw(staleNode.id), isNull);
+        expect(Stores.credential.fetchOneRaw(staleCred.id), isNull);
+        expect(Stores.setting.sshKnownHostFingerprints.get(), isEmpty);
+      },
+    );
+
+    test(
+      'held server owned nodes and credentials are omitted from snapshot timestamps as well as values',
+      () {
+        SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
+        final fx = sshServerFixture(
+          id: 'srv-held-snap',
+          name: 'held-snap',
+          host: '10.0.0.17',
+        );
+        fx.save();
+        final sshNodeId = fx.nodes.single.id;
+        final sshCredId = fx.credentials.single.id;
+        SqliteDb.instance.execute(
+          "UPDATE server SET held = 1 WHERE id = 'srv-held-snap';",
+        );
+        Stores.node.dropCache();
+        Stores.credential.dropCache();
+
+        final nodeSnap = Stores.node.getAllMap();
+        final nodeTs = nodeSnap[EntityStore.lastModKey] as Map<String, int>;
+        expect(nodeSnap.containsKey(sshNodeId), isFalse);
+        expect(nodeTs.containsKey(sshNodeId), isFalse);
+
+        final credSnap = Stores.credential.getAllMap();
+        final credTs = credSnap[EntityStore.lastModKey] as Map<String, int>;
+        expect(credSnap.containsKey(sshCredId), isFalse);
+        expect(credTs.containsKey(sshCredId), isFalse);
+      },
+    );
+
+    test(
       'restore remaps sudoPassword keys when a legacy server reconciles onto a local server id',
       () async {
         final local = sshServerFixture(

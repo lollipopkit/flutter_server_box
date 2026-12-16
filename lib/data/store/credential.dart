@@ -23,6 +23,12 @@ class CredentialStore extends EntityStore<Credential> {
   String? nameOf(Credential item) => item.name;
 
   @override
+  String get liveTimestampsSql =>
+      'SELECT c.id, c.updated_at FROM credential c '
+      'LEFT JOIN server s ON s.id = c.owner_server_id '
+      'WHERE c.held = 0 AND (s.id IS NULL OR s.held = 0);';
+
+  @override
   List<Credential> readAll() {
     final rows = db.select(
       'SELECT c.id, c.kind, c.name, c.owner_server_id, c.user, c.pwd, '

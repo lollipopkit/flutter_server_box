@@ -50,6 +50,8 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   Completer<void>? _outDrain;
 
   bool _finished = false;
+  Object? _failureError;
+  StackTrace? _failureStack;
   Future<void>? _closeWriteFuture;
   bool _localEofSent = false;
   bool _remoteEof = false;
@@ -64,7 +66,11 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   /// Waits until the outbound WebSocket stream can accept more frames (or the
   /// channel finishes), applying backpressure for chunked writers.
   Future<void> flush() {
-    if (_finished) return Future<void>.value();
+    if (_finished) {
+      final err = _failureError;
+      if (err != null) return Future<void>.error(err, _failureStack);
+      return Future<void>.value();
+    }
     final out = _out;
     if (out == null || out.isClosed || !out.hasListener || !out.isPaused) {
       return Future<void>.value();
@@ -191,7 +197,13 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   Future<void> closeWrite() => _closeWriteFuture ??= _doCloseWrite();
 
   Future<void> _doCloseWrite() async {
-    if (_finished) return;
+    if (_finished) {
+      final err = _failureError;
+      if (err != null) {
+        Error.throwWithStackTrace(err, _failureStack ?? StackTrace.current);
+      }
+      return;
+    }
     if (!halfClose) {
       await close();
       return;
@@ -203,17 +215,22 @@ class MonitorTunnelChannel implements SshTunnelChannel {
     try {
       await _bound;
     } catch (_) {}
-    if (!_finished) {
-      try {
-        _socket.add(jsonEncode(const {'type': 'eof'}));
-        _localEofSent = true;
-      } catch (e, s) {
-        _finish(e, s);
-        return;
+    if (_finished) {
+      final err = _failureError;
+      if (err != null) {
+        Error.throwWithStackTrace(err, _failureStack ?? StackTrace.current);
       }
-      if (_remoteEof) {
-        _finish();
-      }
+      return;
+    }
+    try {
+      _socket.add(jsonEncode(const {'type': 'eof'}));
+      _localEofSent = true;
+    } catch (e, s) {
+      _finish(e, s);
+      rethrow;
+    }
+    if (_remoteEof) {
+      _finish();
     }
   }
 
@@ -241,6 +258,10 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   void _finish([Object? error, StackTrace? stackTrace]) {
     if (_finished) return;
     _finished = true;
+    if (error != null) {
+      _failureError = error;
+      _failureStack = stackTrace;
+    }
     // Deliver mid-stream errors (after `ready` completed) so consumers such as
     // `LoopbackSocketBridge` abort instead of treating a truncated relay as a
     // clean EOF. Pre-ready errors are reported through `_ready` alone so an
@@ -262,10 +283,22 @@ class MonitorTunnelChannel implements SshTunnelChannel {
     _source = null;
     final sourceDone = _sourceDone;
     _sourceDone = null;
-    if (sourceDone != null && !sourceDone.isCompleted) sourceDone.complete();
+    if (sourceDone != null && !sourceDone.isCompleted) {
+      if (error != null) {
+        sourceDone.completeError(error, stackTrace);
+      } else {
+        sourceDone.complete();
+      }
+    }
     final outDrain = _outDrain;
     _outDrain = null;
-    if (outDrain != null && !outDrain.isCompleted) outDrain.complete();
+    if (outDrain != null && !outDrain.isCompleted) {
+      if (error != null) {
+        outDrain.completeError(error, stackTrace);
+      } else {
+        outDrain.complete();
+      }
+    }
     final out = _out;
     if (out != null && !out.isClosed) unawaited(out.close());
     // A WebSocket cannot close while bound, and dart:io has no way to abort
@@ -388,7 +421,14 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   }
 
   void _write(List<int> data) {
-    if (_finished || _closeWriteFuture != null || data.isEmpty) return;
+    if (_finished) {
+      final err = _failureError;
+      if (err != null) {
+        Error.throwWithStackTrace(err, _failureStack ?? StackTrace.current);
+      }
+      return;
+    }
+    if (_closeWriteFuture != null || data.isEmpty) return;
     final out = _outgoing();
     if (out.isClosed) return;
     monitorWsFrames(data).forEach(out.add);
@@ -397,11 +437,23 @@ class MonitorTunnelChannel implements SshTunnelChannel {
   /// Reads [stream] into the connection no faster than the connection takes
   /// it: paused whenever [_out] is.
   Future<void> _addStream(Stream<List<int>> stream) {
-    if (_finished) return Future<void>.value();
+    if (_finished) {
+      final err = _failureError;
+      if (err != null) return Future<void>.error(err, _failureStack);
+      return Future<void>.value();
+    }
     final out = _outgoing();
     final done = Completer<void>();
-    final sub = stream.listen(
-      _write,
+    late final StreamSubscription<List<int>> sub;
+    sub = stream.listen(
+      (data) {
+        try {
+          _write(data);
+        } catch (e, s) {
+          if (!done.isCompleted) done.completeError(e, s);
+          unawaited(sub.cancel());
+        }
+      },
       onError: (Object e, StackTrace s) {
         if (!done.isCompleted) done.completeError(e, s);
       },

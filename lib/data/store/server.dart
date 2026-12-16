@@ -1342,7 +1342,13 @@ class ServerStore extends EntityStore<Spi> {
     afterStoreCommit(() {
       if (!getIt.isRegistered<SettingStore>()) return;
       for (final nid in snapshot) {
-        unawaited(forgetHostKeyFingerprints(nid));
+        if (ServerDependents.isNodeLive(nid)) continue;
+        unawaited(
+          forgetHostKeyFingerprints(
+            nid,
+            onlyIf: () => !ServerDependents.isNodeLive(nid),
+          ),
+        );
       }
     });
   }
@@ -1352,6 +1358,7 @@ class ServerStore extends EntityStore<Spi> {
     final snapshot = Map<String, String?>.of(monitorNodes);
     afterStoreCommit(() {
       for (final entry in snapshot.entries) {
+        if (ServerDependents.isNodeLive(entry.key)) continue;
         unawaited(
           MonitorLoginDevices.dropForNode(entry.key, oldEndpoint: entry.value),
         );

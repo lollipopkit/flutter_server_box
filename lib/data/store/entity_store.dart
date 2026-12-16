@@ -507,16 +507,21 @@ abstract class EntityStore<T extends Object> {
 
   int get lastModTime => synced.lastModTime;
 
+  /// SQL returning active live `(id, updated_at)` rows for snapshot exports and
+  /// LWW merges. Subclasses whose rows inherit held state from an owning server
+  /// (`NodeStore`, `CredentialStore`) override this to exclude rows owned by
+  /// held servers so snapshot timestamps stay consistent with [readAll].
+  String get liveTimestampsSql =>
+      'SELECT $idColumn AS id, updated_at FROM $table'
+      '${hasHeldColumn ? ' WHERE held = 0' : ''};';
+
   /// When each record last changed, deletions included.
   ///
   /// A tombstone's id is in here with the time it was deleted and *not* in
   /// [getAllMap], which is what tells a merging peer the record was removed
   /// rather than never seen.
   Map<String, int> get timestamps => {
-    for (final row in db.select(
-      'SELECT $idColumn AS id, updated_at FROM $table'
-      '${hasHeldColumn ? ' WHERE held = 0' : ''};',
-    ))
+    for (final row in db.select(liveTimestampsSql))
       row['id'] as String: row['updated_at'] as int? ?? 0,
     for (final row in db.select(
       'SELECT row_id, deleted_at FROM tombstone WHERE tbl = ?;',
@@ -645,7 +650,13 @@ abstract class EntityStore<T extends Object> {
                 afterStoreCommit(() {
                   if (ServerDependents.isNodeLive(id)) return;
                   if (getIt.isRegistered<SettingStore>()) {
-                    unawaited(forgetHostKeyFingerprints(id, stamp: force));
+                    unawaited(
+                      forgetHostKeyFingerprints(
+                        id,
+                        stamp: force,
+                        onlyIf: () => !ServerDependents.isNodeLive(id),
+                      ),
+                    );
                   }
                 });
               } else if (deletedNodeKind == 'monitor') {

@@ -596,29 +596,59 @@ async fn a_target_gone_mid_stream_is_an_error_not_an_exit() {
 
 #[ntex::test]
 async fn closing_while_opening_leaves_no_live_relay() {
+    ensure_crypto_provider();
     let target = stalled_server().await;
-    let state = app_state().await;
+    let config = Config {
+        jwt_secret: Some("test-secret-that-is-long-enough-32ch".to_string()),
+        ..Default::default()
+    };
+    // A single-connection pool lets the test pause `open()` deterministically
+    // at `ctx.caller().await` while `phase == Phase::Opening`, close the
+    // WebSocket so `phase` transitions to `Phase::Done`, and then resume
+    // `open()` to assert that the phase guard stops it before connecting or
+    // registering a live relay.
+    let db = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations").run(&db).await.unwrap();
+    common::add_owner(&db).await;
+    let state = AppState::new(Arc::new(config), db);
+
     let ticket = state.tickets.issue(Purpose::Stream).unwrap();
     let srv = test_server(state.clone()).await;
     let (io, codec) = open_stream(&srv, &ticket).await;
 
+    // Hold the sole DB connection so `open()` blocks inside `ctx.caller().await`.
+    let held_conn = state.db.acquire().await.unwrap();
+
     let (host, port) = target.rsplit_once(':').unwrap();
     send_text(&io, &codec, &format!(r#"{{"type":"open","host":"{host}","port":{port}}}"#)).await;
-    // Close immediately while `open` is still in flight so `phase` transitions
-    // to `Done` before `open` finishes awaiting.
-    let _ = io.send(ws::Message::Close(None), &codec).await;
-    drop(io);
+    // Let the server frame handler process `open` and park on `ctx.caller().await`.
+    tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    loop {
-        if state.live.list().is_empty() {
-            break;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "closing during open left a live relay behind: {:?}",
-            state.live.list()
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    // Close the WebSocket while `open` is parked; the server processes Close
+    // (setting `phase = Phase::Done`) and closes the socket.
+    let _ = io.send(ws::Message::Close(None), &codec).await;
+    let _ = timeout(Duration::from_secs(2), io.recv(&codec)).await;
+    drop(io);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    // Release the DB connection so the parked `open` future resumes and runs to
+    // completion, then verify it neither registered a live relay nor audited a
+    // connect.
+    drop(held_conn);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    assert!(
+        state.live.list().is_empty(),
+        "closing during open left a live relay behind: {:?}",
+        state.live.list()
+    );
+    let (audit_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM access_log;")
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+    assert_eq!(audit_count, 0, "aborted open must not record a connect event");
 }
