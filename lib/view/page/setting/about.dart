@@ -17,6 +17,44 @@ import 'package:server_box/view/page/setting/group.dart';
 const _sponsorUrl = 'https://lollipopkit.com/donate';
 const _ackBoxBaseHeight = 112.0;
 
+final class _CommunityLink {
+  final String name;
+  final String url;
+  final IconData icon;
+  final Color? darkFg;
+  final Color? lightFg;
+
+  const _CommunityLink({
+    required this.name,
+    required this.url,
+    required this.icon,
+    this.darkFg,
+    this.lightFg,
+  });
+}
+
+const _communityLinks = <_CommunityLink>[
+  _CommunityLink(
+    name: 'X',
+    url: Urls.myX,
+    icon: MingCute.social_x_fill,
+  ),
+  _CommunityLink(
+    name: 'Discord',
+    url: Urls.discord,
+    icon: MingCute.discord_fill,
+    darkFg: Color(0xFF8EA1FF),
+    lightFg: Color(0xFF5865F2),
+  ),
+  _CommunityLink(
+    name: 'Telegram',
+    url: Urls.telegram,
+    icon: MingCute.telegram_fill,
+    darkFg: Color(0xFF38BDF8),
+    lightFg: Color(0xFF0284C7),
+  ),
+];
+
 final class _OtherApp {
   final String name;
   final String url;
@@ -63,7 +101,11 @@ final _otherApps = <_OtherApp>[
 ];
 
 final class AppAboutPage extends StatefulWidget {
-  const AppAboutPage({super.key});
+  const AppAboutPage({super.key, @visibleForTesting this.onLaunchUrl});
+
+  /// Test hook overriding external URL launches; defaults to `String.launchUrl`.
+  @visibleForTesting
+  final void Function(String url)? onLaunchUrl;
 
   @override
   State<AppAboutPage> createState() => _AppAboutPageState();
@@ -71,8 +113,17 @@ final class AppAboutPage extends StatefulWidget {
 
 final class _AppAboutPageState extends State<AppAboutPage>
     with AutomaticKeepAliveClientMixin {
+  void _launch(String url) {
+    final override = widget.onLaunchUrl;
+    if (override != null) {
+      override(url);
+      return;
+    }
+    url.launchUrl();
+  }
+
   late final TapGestureRecognizer _authorTap = TapGestureRecognizer()
-    ..onTap = Urls.myGithub.launchUrl;
+    ..onTap = () => _launch(Urls.myGithub);
   late final List<GhId> _contributors =
       GithubIds.contributors.toList(growable: false);
   late final List<GhId> _participants =
@@ -177,138 +228,278 @@ final class _AppAboutPageState extends State<AppAboutPage>
 
   Widget _buildHeroCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final textScale = (MediaQuery.textScalerOf(context).scale(14.0) / 14.0)
         .clamp(1.0, 2.5);
 
     return CardX(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-        child: LayoutBuilder(
-          builder: (context, cons) {
-            final innerWidth = cons.maxWidth;
-            final effectiveWidth = innerWidth / textScale;
-            final centered = effectiveWidth < 400;
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+            child: LayoutBuilder(
+              builder: (context, cons) {
+                final innerWidth = cons.maxWidth;
+                final effectiveWidth = innerWidth / textScale;
+                final centered = effectiveWidth < 400;
 
-            // Reserve enough room for icon + title/version/byline before allowing
-            // actions to sit inline on the right; bound the Wrap so long locales
-            // wrap neatly instead of crushing `info` or overflowing the Row.
-            final minInfoWidth = 210.0 * textScale.clamp(1.0, 1.8);
-            final maxActionsWidth = innerWidth - 54.0 - 32.0 - minInfoWidth;
-            final inline = effectiveWidth >= 660 && maxActionsWidth >= 240.0;
+                // Reserve enough room for icon + title/version/byline before allowing
+                // actions to sit inline on the right; bound the Wrap so long locales
+                // wrap neatly instead of crushing `info` or overflowing the Row.
+                final minInfoWidth = 210.0 * textScale.clamp(1.0, 1.8);
+                final maxActionsWidth = innerWidth - 54.0 - 32.0 - minInfoWidth;
+                final inline = effectiveWidth >= 660 && maxActionsWidth >= 220.0;
 
-            final icon = ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: SizedBox(width: 54, height: 54, child: UIs.appIcon),
-            );
+                final icon = ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: SizedBox(width: 54, height: 54, child: UIs.appIcon),
+                );
 
-            final nameAndVer = Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              alignment: centered ? WrapAlignment.center : WrapAlignment.start,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                const Text(
-                  BuildData.name,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
-                  ),
-                ),
-                _buildVersionPill(scheme),
-              ],
-            );
-
-            final info = Column(
-              crossAxisAlignment: centered
-                  ? CrossAxisAlignment.center
-                  : CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                nameAndVer,
-                const SizedBox(height: 5),
-                _buildMadeByLine(scheme, centered: centered),
-              ],
-            );
-
-            final secondaryStyle = OutlinedButton.styleFrom(
-              side: BorderSide(color: scheme.outlineVariant),
-            );
-            final actions = Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: centered
-                  ? WrapAlignment.center
-                  : inline
-                      ? WrapAlignment.end
+                final nameAndVer = Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: centered
+                      ? WrapAlignment.center
                       : WrapAlignment.start,
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: _sponsorUrl.launchUrl,
-                  icon: const Icon(MingCute.heart_fill, size: 16),
-                  label: Text(l10n.sponsor),
-                ),
-                OutlinedButton.icon(
-                  onPressed: Urls.appHelp.launchUrl,
-                  style: secondaryStyle,
-                  icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
-                  label: Text(libL10n.feedback),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _openLicenses,
-                  style: secondaryStyle,
-                  icon: const Icon(Icons.description_outlined, size: 16),
-                  label: Text(libL10n.license),
-                ),
-              ],
-            );
-
-            if (inline) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                spacing: 16,
-                children: [
-                  icon,
-                  Expanded(child: info),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxActionsWidth),
-                    child: actions,
-                  ),
-                ],
-              );
-            }
-
-            if (centered) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  icon,
-                  const SizedBox(height: 12),
-                  info,
-                  const SizedBox(height: 14),
-                  actions,
-                ],
-              );
-            }
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  spacing: 14,
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
-                    icon,
-                    Expanded(child: info),
+                    const Text(
+                      BuildData.name,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    _buildVersionPill(scheme),
                   ],
-                ),
-                const SizedBox(height: 14),
-                actions,
+                );
+
+                final info = Column(
+                  crossAxisAlignment: centered
+                      ? CrossAxisAlignment.center
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    nameAndVer,
+                    const SizedBox(height: 5),
+                    _buildMadeByLine(scheme, centered: centered),
+                  ],
+                );
+
+                const actionPadding = EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                );
+                const actionRadius = BorderRadius.all(Radius.circular(9));
+                final primaryStyle = TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.primary,
+                );
+                final secondaryStyle = TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurfaceVariant,
+                );
+
+                final actions = Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  alignment: centered
+                      ? WrapAlignment.center
+                      : inline
+                          ? WrapAlignment.end
+                          : WrapAlignment.start,
+                  children: [
+                    Material(
+                      color: scheme.primary.withValues(
+                        alpha: isDark ? 0.14 : 0.10,
+                      ),
+                      borderRadius: actionRadius,
+                      clipBehavior: Clip.antiAlias,
+                      child: Btn.row(
+                        onTap: () => _launch(_sponsorUrl),
+                        icon: Icon(
+                          MingCute.heart_fill,
+                          size: 15,
+                          color: scheme.primary,
+                        ),
+                        text: l10n.sponsor,
+                        textStyle: primaryStyle,
+                        gap: 5,
+                        padding: actionPadding,
+                        mainAxisSize: MainAxisSize.min,
+                        borderRadius: actionRadius,
+                      ),
+                    ),
+                    Btn.row(
+                      onTap: () => _launch(Urls.appHelp),
+                      icon: Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 15,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      text: libL10n.feedback,
+                      textStyle: secondaryStyle,
+                      gap: 5,
+                      padding: actionPadding,
+                      mainAxisSize: MainAxisSize.min,
+                      borderRadius: actionRadius,
+                    ),
+                    Btn.row(
+                      onTap: _openLicenses,
+                      icon: Icon(
+                        Icons.description_outlined,
+                        size: 15,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      text: libL10n.license,
+                      textStyle: secondaryStyle,
+                      gap: 5,
+                      padding: actionPadding,
+                      mainAxisSize: MainAxisSize.min,
+                      borderRadius: actionRadius,
+                    ),
+                  ],
+                );
+
+                if (inline) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    spacing: 16,
+                    children: [
+                      icon,
+                      Expanded(child: info),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxActionsWidth),
+                        child: actions,
+                      ),
+                    ],
+                  );
+                }
+
+                if (centered) {
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      icon,
+                      const SizedBox(height: 12),
+                      info,
+                      const SizedBox(height: 12),
+                      actions,
+                    ],
+                  );
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      spacing: 14,
+                      children: [
+                        icon,
+                        Expanded(child: info),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    actions,
+                  ],
+                );
+              },
+            ),
+          ),
+          Divider(
+            height: Hairline.thickness,
+            thickness: Hairline.thickness,
+            color: Hairline.color(context),
+          ),
+          _buildCommunityBar(
+            context,
+            scheme,
+            isDark: isDark,
+            textScale: textScale,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCommunityBar(
+    BuildContext context,
+    ColorScheme scheme, {
+    required bool isDark,
+    required double textScale,
+  }) {
+    final labelStyle = TextStyle(
+      fontSize: 12.5,
+      fontWeight: FontWeight.w500,
+      color: scheme.onSurface,
+    );
+
+    Widget buildButton(_CommunityLink link) {
+      final fg = (isDark ? link.darkFg : link.lightFg) ?? scheme.onSurface;
+      return Btn.row(
+        onTap: () => _launch(link.url),
+        icon: Icon(link.icon, size: 15, color: fg),
+        text: link.name,
+        textStyle: labelStyle,
+        gap: 6,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.max,
+        borderRadius: BorderRadius.zero,
+      );
+    }
+
+    return Material(
+      color: scheme.surfaceContainerHigh.withValues(
+        alpha: isDark ? 0.35 : 0.45,
+      ),
+      child: LayoutBuilder(
+        builder: (context, cons) {
+          final stacked = cons.maxWidth / textScale < 300;
+          if (stacked) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < _communityLinks.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: Hairline.thickness,
+                      thickness: Hairline.thickness,
+                      color: Hairline.color(context),
+                    ),
+                  buildButton(_communityLinks[i]),
+                ],
               ],
             );
-          },
-        ),
+          }
+
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < _communityLinks.length; i++) ...[
+                  if (i > 0)
+                    VerticalDivider(
+                      width: Hairline.thickness,
+                      thickness: Hairline.thickness,
+                      indent: 10,
+                      endIndent: 10,
+                      color: Hairline.color(context),
+                    ),
+                  Expanded(child: buildButton(_communityLinks[i])),
+                ],
+              ],
+            ),
+          );
+        },
       ),
     );
   }

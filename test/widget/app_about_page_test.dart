@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/res/github_id.dart';
+import 'package:server_box/data/res/url.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/generated/l10n/l10n_en.dart';
 import 'package:server_box/view/page/setting/about.dart';
@@ -23,6 +24,7 @@ void main() {
     bool disableAnimations = false,
     bool tickerEnabled = true,
     Locale locale = const Locale('en'),
+    void Function(String url)? onLaunchUrl,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -55,7 +57,7 @@ void main() {
                 builder: (context) {
                   app_locale.l10n = AppLocalizations.of(context)!;
                   context.setLibL10n();
-                  return const AppAboutPage();
+                  return AppAboutPage(onLaunchUrl: onLaunchUrl);
                 },
               ),
             ),
@@ -99,6 +101,30 @@ void main() {
         expect(find.text(app_locale.l10n.sponsor), findsOneWidget);
         expect(find.text(libL10n.feedback), findsOneWidget);
         expect(find.text(libL10n.license), findsOneWidget);
+        expect(find.text('X'), findsOneWidget);
+        expect(find.text('Discord'), findsOneWidget);
+        expect(find.text('Telegram'), findsOneWidget);
+
+        final xRect = tester.getRect(find.text('X'));
+        final discordRect = tester.getRect(find.text('Discord'));
+        final telegramRect = tester.getRect(find.text('Telegram'));
+        if ((size.width - 34) / textScale < 300) {
+          // Stacked vertically on extreme narrow/large-text viewports.
+          expect(discordRect.top, greaterThan(xRect.bottom));
+          expect(telegramRect.top, greaterThan(discordRect.bottom));
+        } else {
+          expect(discordRect.left, greaterThan(xRect.right));
+          expect(telegramRect.left, greaterThan(discordRect.right));
+        }
+
+        if (size.width == 390 && textScale == 1.0) {
+          // Compact fl_lib Btn.row actions stay well below chunky M3 height.
+          final sponsorBtn = find.ancestor(
+            of: find.text(app_locale.l10n.sponsor),
+            matching: find.byType(Btn),
+          );
+          expect(tester.getSize(sponsorBtn).height, lessThanOrEqualTo(36));
+        }
 
         // Other apps show descriptions only, without raw host links.
         expect(find.text('MosaicIt'), findsOneWidget);
@@ -176,6 +202,43 @@ void main() {
     await tester.tap(find.text('v${BuildData.build}'));
     await tester.pump();
     expect(copiedText, '${BuildData.name} v${BuildData.build}');
+  });
+
+  testWidgets('community bar buttons open X, Discord, and Telegram URLs', (
+    tester,
+  ) async {
+    final launched = <String>[];
+    await pumpAbout(
+      tester,
+      size: const Size(390, 844),
+      onLaunchUrl: launched.add,
+    );
+
+    for (final label in const ['X', 'Discord', 'Telegram']) {
+      final btn = find.ancestor(
+        of: find.text(label),
+        matching: find.byType(Btn),
+      );
+      expect(btn, findsOneWidget);
+      await tester.tap(btn);
+      await tester.pump();
+    }
+
+    expect(launched, [Urls.myX, Urls.discord, Urls.telegram]);
+  });
+
+  testWidgets('renders cleanly under RTL locale', (tester) async {
+    await pumpAbout(
+      tester,
+      size: const Size(390, 844),
+      locale: const Locale('fa'),
+    );
+    expect(tester.takeException(), isNull);
+    final xRect = tester.getRect(find.text('X'));
+    final discordRect = tester.getRect(find.text('Discord'));
+    final telegramRect = tester.getRect(find.text('Telegram'));
+    expect(xRect.left, greaterThan(discordRect.right));
+    expect(discordRect.left, greaterThan(telegramRect.right));
   });
 
   testWidgets(
