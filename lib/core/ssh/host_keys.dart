@@ -486,13 +486,22 @@ Map<String, String> remapHostKeys({
 /// Queued behind any acceptance still waiting to be written — see
 /// [_hostKeyPersistence]. Awaiting the returned future is optional; joining the
 /// queue is not.
-Future<void> forgetHostKeyFingerprints(String nodeId) =>
+///
+/// Pass [stamp] `false` for sync/restore-driven cleanups so local clocks and
+/// edit listeners are not dirtied with a new sync op.
+Future<void> forgetHostKeyFingerprints(String nodeId, {bool stamp = true}) =>
     _enqueueHostKeyWrite('Forget SSH host key fingerprints', () {
       final prop = Stores.setting.sshKnownHostFingerprints;
       final known = Map<String, String>.from(prop.get());
       final updated = withoutHostKeysFor(known, nodeId);
       if (updated.length == known.length) return;
-      prop.put(updated);
+      if (stamp) {
+        prop.put(updated);
+      } else {
+        SyncRecorder.applying(() {
+          Stores.setting.set(prop.key, updated, updateLastUpdateTsOnSet: false);
+        });
+      }
     });
 
 /// A stored key read back as the server id and the key type it was built from.

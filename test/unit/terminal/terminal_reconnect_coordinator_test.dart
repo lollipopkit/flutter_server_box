@@ -4,14 +4,19 @@ import 'dart:typed_data';
 import 'package:server_box/core/ssh/mosh.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/terminal/shell_backend.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/session_manager.dart';
 import 'package:server_box/data/terminal/terminal_reconnect_coordinator.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/data/terminal/tmux/tmux_export.dart';
 import 'package:test/test.dart';
+
+import '../../helpers/test_db.dart';
 
 void main() {
   const source = ServerSource(Spi(id: 'srv-1', name: 'srv'));
@@ -323,6 +328,150 @@ void main() {
     );
   });
   _abortTests(source);
+  _dualTransportTmuxFailoverTests();
+}
+
+void _dualTransportTmuxFailoverTests() {
+  group('dual-transport tmux reconnect failover', () {
+    setUp(() async => openTestDb());
+    tearDown(() async => closeTestDb());
+
+    Spi seedDualTransportServer() {
+      final spi = const Spi(
+        id: 'srv-dual-tmux',
+        name: 'dual',
+        routes: [
+          ServerRoute(nodeId: 'n-ssh'),
+          ServerRoute(nodeId: 'n-mon'),
+        ],
+      );
+      Stores.server.saveWithOwned(
+        spi,
+        credentials: const [
+          route.SshCredential(id: 'c-ssh', ownerServerId: 'srv-dual-tmux', user: 'root'),
+          route.MonitorCredential(id: 'c-mon', ownerServerId: 'srv-dual-tmux', pwd: 'pw'),
+        ],
+        nodes: [
+          const SshNode(
+            id: 'n-ssh',
+            ownerServerId: 'srv-dual-tmux',
+            host: '10.0.0.1',
+            port: 22,
+            credentialId: 'c-ssh',
+          ),
+          MonitorNode(
+            id: 'n-mon',
+            ownerServerId: 'srv-dual-tmux',
+            url: Uri.parse('https://10.0.0.1:3770'),
+            credentialId: 'c-mon',
+          ),
+        ],
+      );
+      return spi;
+    }
+
+    test('primary drop during tmux reattach fails over and reattaches tmux on alternate transport', () async {
+      final spi = seedDualTransportServer();
+      final primary = _FakeBackend(supportsTmux: true)..pingError = StateError('dead link');
+      final secondary = _FakeBackend(supportsTmux: true);
+      final session = _TestTerminalSession(
+        source: ServerSource(spi),
+        backend: primary,
+        transport: ServerTransport.ssh,
+      );
+      session.tmux.saveState(sessionName: 'work', windowIndex: 2);
+
+      final excluded = <Set<ServerTransport>>[];
+      final reattachOn = <ServerTransport?>[];
+      final events = <TerminalReconnectEvent>[];
+
+      final coordinator = TerminalReconnectCoordinator(
+        session: session,
+        isAdopted: false,
+        connectBackend: () async {
+          session.installBackend(primary, transport: ServerTransport.ssh);
+          return primary;
+        },
+        connectBackendExcluding: (ex) async {
+          excluded.add(Set<ServerTransport>.of(ex));
+          session.installBackend(secondary, transport: ServerTransport.monitorHttp);
+          return secondary;
+        },
+        reattachTmux: (name, {required isCurrent}) async {
+          reattachOn.add(session.backendTransport);
+          if (session.backendTransport == ServerTransport.ssh) {
+            return TmuxReattachResult.failed;
+          }
+          return TmuxReattachResult.attached;
+        },
+        canReconnect: () => true,
+        isOpeningTerminal: () => false,
+        isInitialConnectionReady: () => true,
+        isMoshFallbackAvailable: () => false,
+        confirmUserReconnect: () async => true,
+        onEvent: events.add,
+        maxReconnectAttempts: 1,
+        reconnectBaseInterval: const Duration(milliseconds: 1),
+      );
+
+      await coordinator.onConnectionLossSuspected();
+
+      expect(coordinator.phase, ReconnectPhase.idle);
+      expect(excluded, [{ServerTransport.ssh}]);
+      expect(reattachOn, [ServerTransport.ssh, ServerTransport.monitorHttp]);
+      expect(session.tmux.restoreState.sessionName, 'work');
+      final restoredEvent = events.whereType<ReconnectRestored>().single;
+      expect(restoredEvent.rawShell, isNull);
+
+      coordinator.dispose();
+      session.dispose();
+    });
+
+    test('failover to non-tmux alternate transport falls back to raw shell and clears tmux', () async {
+      final spi = seedDualTransportServer();
+      final primary = _FakeBackend(supportsTmux: true)..pingError = StateError('dead link');
+      final secondary = _FakeBackend(supportsTmux: false);
+      final session = _TestTerminalSession(
+        source: ServerSource(spi),
+        backend: primary,
+        transport: ServerTransport.ssh,
+      );
+      session.tmux.saveState(sessionName: 'work', windowIndex: 2);
+
+      final events = <TerminalReconnectEvent>[];
+      final coordinator = TerminalReconnectCoordinator(
+        session: session,
+        isAdopted: false,
+        connectBackend: () async {
+          session.installBackend(primary, transport: ServerTransport.ssh);
+          return primary;
+        },
+        connectBackendExcluding: (_) async {
+          session.installBackend(secondary, transport: ServerTransport.monitorHttp);
+          return secondary;
+        },
+        reattachTmux: (_, {required isCurrent}) async => TmuxReattachResult.failed,
+        canReconnect: () => true,
+        isOpeningTerminal: () => false,
+        isInitialConnectionReady: () => true,
+        isMoshFallbackAvailable: () => false,
+        confirmUserReconnect: () async => true,
+        onEvent: events.add,
+        maxReconnectAttempts: 1,
+        reconnectBaseInterval: const Duration(milliseconds: 1),
+      );
+
+      await coordinator.onConnectionLossSuspected();
+
+      expect(coordinator.phase, ReconnectPhase.idle);
+      expect(session.tmux.restoreState.sessionName, isNull);
+      final restoredEvent = events.whereType<ReconnectRestored>().single;
+      expect(restoredEvent.rawShell, isNotNull);
+
+      coordinator.dispose();
+      session.dispose();
+    });
+  });
 }
 
 void _abortTests(ServerSource source) {
@@ -520,17 +669,27 @@ void _abortTests(ServerSource source) {
 /// Subclass only to allow installing a fake backend during unit tests without
 /// opening a real socket.
 final class _TestTerminalSession extends TerminalSession {
-  _TestTerminalSession({required super.source, ShellBackend? backend})
-    : _overrideBackend = backend;
+  _TestTerminalSession({
+    required super.source,
+    ShellBackend? backend,
+    ServerTransport? transport,
+  }) : _overrideBackend = backend,
+       _overrideTransport = transport;
 
   ShellBackend? _overrideBackend;
+  ServerTransport? _overrideTransport;
 
-  void installBackend(ShellBackend backend) {
+  void installBackend(ShellBackend backend, {ServerTransport? transport}) {
     _overrideBackend = backend;
+    if (transport != null) _overrideTransport = transport;
   }
 
   @override
   ShellBackend? get backend => _overrideBackend ?? super.backend;
+
+  @override
+  ServerTransport? get backendTransport =>
+      _overrideTransport ?? super.backendTransport;
 
   @override
   Future<ShellSession?> openShell() async {
@@ -544,6 +703,7 @@ final class _TestTerminalSession extends TerminalSession {
   @override
   void dropBackend({required bool alive, ShellSession? unbound}) {
     _overrideBackend = null;
+    _overrideTransport = null;
     super.dropBackend(alive: alive, unbound: unbound);
   }
 }
@@ -555,6 +715,7 @@ final class _FakeBackend implements ShellBackend {
   bool isClosed = false;
 
   Object? openShellError;
+  Object? pingError;
 
   /// Holds [ping] until completed.
   Completer<void>? pingGate;
@@ -586,6 +747,7 @@ final class _FakeBackend implements ShellBackend {
   @override
   Future<void> ping() async {
     await pingGate?.future;
+    if (pingError != null) throw pingError!;
     if (isClosed) throw StateError('closed');
   }
 

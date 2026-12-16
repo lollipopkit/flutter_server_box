@@ -617,7 +617,7 @@ abstract final class LegacySpi {
             altEnabled: false,
           );
         }
-      } else if (hasTailcat || (!sshRouteEnabled && ssh.ip.trim().isEmpty)) {
+      } else if (hasTailcat) {
         final tcNodeId = RouteIds.tailcatNode(serverId);
         nodes.add(
           TailcatNode(

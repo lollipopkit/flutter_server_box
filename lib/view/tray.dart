@@ -295,7 +295,14 @@ class TrayService with WidgetsBindingObserver {
 
   Future<void> _quitWindow() async {
     _quitting = true;
-    if (isMacOS) await _invoke('prepareQuit');
+    if (isMacOS) {
+      try {
+        await _channel.invokeMethod('quit');
+        return;
+      } catch (e, s) {
+        Loggers.app.warning('Tray: terminating app', e, s);
+      }
+    }
     try {
       final window = _ensureWindow();
       if (window != null && window.close()) return;

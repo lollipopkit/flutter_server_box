@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show McpError, UnauthorizedError;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icloud_storage_plus/models/exceptions.dart';
+import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/service/report_filter.dart';
 import 'package:server_box/data/model/app/error.dart';
 
@@ -33,6 +34,18 @@ void main() {
       ),
       UnauthorizedError('Authentication required'),
       McpError(0, 'Error POSTing to endpoint (HTTP 401): {}'),
+      const CloudflareAccessErr(
+        type: CloudflareAccessErrType.loginRequired,
+        detail: 'Sign in required',
+      ),
+      const CloudflareAccessErr(
+        type: CloudflareAccessErrType.transport,
+        detail: 'Network unreachable',
+      ),
+      const CloudflareAccessErr(
+        type: CloudflareAccessErrType.denied,
+        detail: 'Rejected token',
+      ),
     ];
     for (final e in notDefects) {
       expect(ReportFilter.isDefect(e), isFalse, reason: '$e');
@@ -57,6 +70,11 @@ void main() {
       // An MCP protocol error is not the server's refusal: a request this
       // app built wrong would be one.
       McpError(-32602, 'Invalid params'),
+      // Local persistence failure while saving a Cloudflare token is a defect.
+      const CloudflareAccessErr(
+        type: CloudflareAccessErrType.notSaved,
+        detail: 'SQLite write failed',
+      ),
     ];
     for (final e in defects) {
       expect(ReportFilter.isDefect(e), isTrue, reason: '$e');

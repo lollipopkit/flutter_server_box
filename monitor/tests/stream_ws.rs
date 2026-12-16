@@ -593,3 +593,32 @@ async fn a_target_gone_mid_stream_is_an_error_not_an_exit() {
     assert_eq!(reply["type"], "error");
     assert_eq!(reply["code"], "closed");
 }
+
+#[ntex::test]
+async fn closing_while_opening_leaves_no_live_relay() {
+    let target = stalled_server().await;
+    let state = app_state().await;
+    let ticket = state.tickets.issue(Purpose::Stream).unwrap();
+    let srv = test_server(state.clone()).await;
+    let (io, codec) = open_stream(&srv, &ticket).await;
+
+    let (host, port) = target.rsplit_once(':').unwrap();
+    send_text(&io, &codec, &format!(r#"{{"type":"open","host":"{host}","port":{port}}}"#)).await;
+    // Close immediately while `open` is still in flight so `phase` transitions
+    // to `Done` before `open` finishes awaiting.
+    let _ = io.send(ws::Message::Close(None), &codec).await;
+    drop(io);
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        if state.live.list().is_empty() {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "closing during open left a live relay behind: {:?}",
+            state.live.list()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

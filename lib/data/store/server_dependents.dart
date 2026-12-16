@@ -1,10 +1,19 @@
+import 'dart:async';
+
+import 'package:fl_lib/fl_lib.dart' show SqliteDb;
+import 'package:server_box/core/monitor/monitor_login_devices.dart';
+import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/store/entity_store.dart';
+import 'package:server_box/data/store/pending_ref.dart';
+import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/stores.dart' show getIt;
 import 'package:sqlite3/sqlite3.dart';
 
 /// The synced records that name one server, read before it goes.
 final class ServerDependents {
   ServerDependents.of(Database db, String serverId)
-    : portForwards = _ids(
+    : _db = db,
+      portForwards = _ids(
         db,
         'SELECT id FROM port_forward WHERE server_id = ?;',
         serverId,
@@ -25,11 +34,33 @@ final class ServerDependents {
           [serverId],
         ))
           (id: row['id'] as String, updatedAt: (row['updated_at'] as int?) ?? 0),
-      ];
+      ],
+      ownedNodes = [
+        for (final row in db.select(
+          'SELECT id, kind, url FROM node WHERE owner_server_id = ?;',
+          [serverId],
+        ))
+          (
+            id: row['id'] as String,
+            kind: row['kind'] as String,
+            url: row['url'] as String?,
+          ),
+      ],
+      ownedCredentials = _ids(
+        db,
+        'SELECT id FROM credential WHERE owner_server_id = ?;',
+        serverId,
+      );
+
+  final Database _db;
 
   /// Deleted with the server (`ON DELETE CASCADE`).
   final List<String> portForwards;
   final List<String> remoteDesktops;
+
+  /// Owned route objects deleted with the server (`ON DELETE CASCADE`).
+  final List<({String id, String kind, String? url})> ownedNodes;
+  final List<String> ownedCredentials;
 
   /// Lose the server from their auto-run list.
   final List<String> snippets;
@@ -39,13 +70,46 @@ final class ServerDependents {
 
   /// Records the server's deletion on each, for both syncs: a tombstone for
   /// what goes with it, a stamp for what loses a reference to it. Without
-  /// the tombstones a peer still holding a forward or a profile reads its
-  /// absence as an addition and puts it back.
+  /// the tombstones a peer still holding a forward, profile, or owned route
+  /// reads its absence as an addition and puts it back.
   ///
+  /// Whether [nodeId] is currently a live (non-held) row in `node`.
+  ///
+  /// Checked inside post-commit cleanup callbacks so a node that was promoted
+  /// or restored later in the same transaction never loses its SSH host keys
+  /// or Monitor device registration.
+  static bool isNodeLive(String nodeId) {
+    try {
+      return SqliteDb.instance
+          .select(
+            'SELECT 1 FROM node WHERE id = ? AND held = 0 LIMIT 1;',
+            [nodeId],
+          )
+          .isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// [at]: the deletion's time, the clock's when null. [keepNewerBmc]: a BMC
   /// target edited after [at] keeps its own stamp (a merge, where the
   /// deletion is another device's and may be older than an edit here).
-  void recordDeletion({int? at, bool keepNewerBmc = false}) {
+  /// [recordOwned]: false when the server row is marked `held` instead of
+  /// deleted, so its owned route rows survive until purged.
+  /// [scheduleNodeCleanup]: schedules post-commit host-key and Monitor device
+  /// cleanup for cascade-deleted owned nodes.
+  /// [skipOwnedNodeIds] / [skipOwnedCredentialIds]: owned ids still present as
+  /// live records in the same restore (e.g. promoted to shared on another
+  /// device before the server was deleted).
+  void recordDeletion({
+    int? at,
+    bool keepNewerBmc = false,
+    bool recordOwned = true,
+    bool scheduleNodeCleanup = true,
+    bool stampHostKeys = true,
+    Set<String> skipOwnedNodeIds = const {},
+    Set<String> skipOwnedCredentialIds = const {},
+  }) {
     const forwards = SyncedTable('port_forward');
     for (final id in portForwards) {
       forwards.tombstone(id, at: at);
@@ -62,6 +126,49 @@ final class ServerDependents {
     for (final bmc in bmcTargets) {
       final newer = keepNewerBmc && at != null && bmc.updatedAt > at;
       bmcSync.stamp(bmc.id, at: newer ? bmc.updatedAt : at);
+    }
+    if (recordOwned) {
+      const nodeSync = SyncedTable('node');
+      for (final node in ownedNodes) {
+        if (skipOwnedNodeIds.contains(node.id)) continue;
+        PendingRefs.clearForNode(_db, node.id);
+        nodeSync.tombstone(node.id, at: at);
+      }
+      const credSync = SyncedTable('credential');
+      for (final cid in ownedCredentials) {
+        if (skipOwnedCredentialIds.contains(cid)) continue;
+        credSync.tombstone(cid, at: at);
+      }
+    }
+    if (recordOwned && scheduleNodeCleanup && ownedNodes.isNotEmpty) {
+      final sshNodes = <String>[
+        for (final n in ownedNodes)
+          if (n.kind == 'ssh' && !skipOwnedNodeIds.contains(n.id)) n.id,
+      ];
+      final monitorNodes = <String, String?>{
+        for (final n in ownedNodes)
+          if (n.kind == 'monitor' && !skipOwnedNodeIds.contains(n.id))
+            n.id: n.url,
+      };
+      if (sshNodes.isNotEmpty || monitorNodes.isNotEmpty) {
+        afterStoreCommit(() {
+          if (sshNodes.isNotEmpty && getIt.isRegistered<SettingStore>()) {
+            for (final nid in sshNodes) {
+              if (isNodeLive(nid)) continue;
+              unawaited(forgetHostKeyFingerprints(nid, stamp: stampHostKeys));
+            }
+          }
+          for (final entry in monitorNodes.entries) {
+            if (isNodeLive(entry.key)) continue;
+            unawaited(
+              MonitorLoginDevices.dropForNode(
+                entry.key,
+                oldEndpoint: entry.value,
+              ),
+            );
+          }
+        });
+      }
     }
   }
 

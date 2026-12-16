@@ -9,7 +9,9 @@ import 'package:server_box/data/model/app/bak/backup2.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
 import 'package:server_box/data/model/container/type.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/legacy_spi.dart';
+import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/port_forward.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
@@ -20,6 +22,7 @@ import 'package:server_box/data/model/server/server_sort.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/server/ssh_credential.dart';
 import 'package:server_box/data/provider/server/sort.dart';
+import 'package:server_box/data/store/entity_store.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/m008_settings_fixups.dart';
 import 'package:server_box/data/store/migrations/m009_grouped_settings.dart';
@@ -1253,6 +1256,255 @@ void main() {
           ).single['n'],
           0,
         );
+      },
+    );
+
+    test(
+      'shared Node/Credential merge reserves local LWW winners names so incoming collisions rename cleanly',
+      () async {
+        // Local shared proxy & credential are newer (ts = 2000).
+        const localCred = route.ProxyCredential(
+          id: 'cred-1',
+          name: 'ProxyAuth',
+          user: 'local',
+        );
+        const localNode = ProxyNode(
+          id: 'node-1',
+          name: 'Bastion',
+          type: ProxyType.socks5,
+          host: '10.0.0.1',
+          port: 1080,
+          credentialId: 'cred-1',
+        );
+        Stores.credential.put(localCred);
+        Stores.node.put(localNode);
+        Stores.credential.db.execute(
+          "UPDATE credential SET updated_at = 2000 WHERE id = 'cred-1';",
+        );
+        Stores.node.db.execute(
+          "UPDATE node SET updated_at = 2000 WHERE id = 'node-1';",
+        );
+
+        // Incoming backup has a stale version of cred-1/node-1 (ts = 1000,
+        // renamed to OldName) AND brand-new cred-2/node-2 trying to take
+        // 'ProxyAuth' and 'Bastion'. Because local cred-1/node-1 win LWW and
+        // keep their names, cred-2/node-2 must be renamed rather than failing
+        // the UNIQUE(name) constraint.
+        const staleCred = route.ProxyCredential(
+          id: 'cred-1',
+          name: 'OldProxyAuth',
+          user: 'stale',
+        );
+        const newCred = route.ProxyCredential(
+          id: 'cred-2',
+          name: 'ProxyAuth',
+          user: 'incoming',
+        );
+        const staleNode = ProxyNode(
+          id: 'node-1',
+          name: 'OldBastion',
+          type: ProxyType.socks5,
+          host: '10.0.0.9',
+          port: 1080,
+          credentialId: 'cred-1',
+        );
+        const newNode = ProxyNode(
+          id: 'node-2',
+          name: 'Bastion',
+          type: ProxyType.socks5,
+          host: '10.0.0.2',
+          port: 1080,
+          credentialId: 'cred-2',
+        );
+        final backup = BackupV2(
+          version: BackupV2.formatVer,
+          date: 3000,
+          spis: const {},
+          nodes: {
+            'node-1': staleNode.toJson(),
+            'node-2': newNode.toJson(),
+            EntityStore.lastModKey: const {'node-1': 1000, 'node-2': 3000},
+          },
+          credentials: {
+            'cred-1': staleCred.toJson(),
+            'cred-2': newCred.toJson(),
+            EntityStore.lastModKey: const {'cred-1': 1000, 'cred-2': 3000},
+          },
+          snippets: const {},
+          keys: const {},
+          container: const {},
+          history: const {},
+          settings: const {},
+        );
+
+        await backup.merge(force: false);
+        Stores.credential.dropCache();
+        Stores.node.dropCache();
+
+        expect(Stores.credential.fetchOneRaw('cred-1')?.name, 'ProxyAuth');
+        expect(Stores.credential.fetchOneRaw('cred-2')?.name, isNot('ProxyAuth'));
+        expect(Stores.node.fetchOneRaw('node-1')?.name, 'Bastion');
+        expect(Stores.node.fetchOneRaw('node-2')?.name, isNot('Bastion'));
+      },
+    );
+
+    test(
+      'sync server delete tombstones owned nodes/credentials and cleans host keys without bumping setting ts',
+      () async {
+        SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
+        final fx = sshServerFixture(id: 'srv-del', name: 'del-host', host: '10.0.0.8');
+        fx.save();
+        final sshNodeId = fx.nodes.single.id;
+        final sshCredId = fx.credentials.single.id;
+        Stores.setting.sshKnownHostFingerprints.put({
+          '$sshNodeId::ssh-ed25519': 'SHA256:abc',
+          'other-node::ssh-ed25519': 'SHA256:keep',
+        });
+        final tsBefore =
+            Stores.setting.lastUpdateTs?[Stores.setting.sshKnownHostFingerprints.key] ?? 0;
+
+        // Remote deletion of srv-del with a newer timestamp.
+        final backup = BackupV2(
+          version: BackupV2.formatVer,
+          date: DateTime.now().millisecondsSinceEpoch + 60000,
+          spis: {
+            EntityStore.lastModKey: {
+              'srv-del': DateTime.now().millisecondsSinceEpoch + 60000,
+            },
+          },
+          snippets: const {},
+          keys: const {},
+          container: const {},
+          history: const {},
+          settings: const {},
+        );
+
+        await backup.merge(force: false);
+        // Allow post-commit unawaited host-key cleanup microtask to settle.
+        await Future<void>.delayed(Duration.zero);
+        Stores.server.dropCache();
+        Stores.node.dropCache();
+        Stores.credential.dropCache();
+
+        expect(Stores.server.fetchOneRaw('srv-del'), isNull);
+        expect(Stores.node.tombstonedIds, contains(sshNodeId));
+        expect(Stores.credential.tombstonedIds, contains(sshCredId));
+        expect(
+          Stores.setting.sshKnownHostFingerprints.get(),
+          {'other-node::ssh-ed25519': 'SHA256:keep'},
+        );
+        expect(
+          Stores.setting.lastUpdateTs?[Stores.setting.sshKnownHostFingerprints.key] ?? 0,
+          tsBefore,
+        );
+      },
+    );
+
+    test(
+      'sync server delete preserves owned node/credential promoted to shared and keeps its host key',
+      () async {
+        SqliteDb.instance.execute('PRAGMA foreign_keys = ON;');
+        final fx = sshServerFixture(
+          id: 'srv-promote-del',
+          name: 'promote-host',
+          host: '10.0.0.15',
+        );
+        fx.save();
+        final sshNode = fx.nodes.single as SshNode;
+        final sshCred = fx.credentials.single as route.SshCredential;
+        Stores.setting.sshKnownHostFingerprints.put({
+          '${sshNode.id}::ssh-ed25519': 'SHA256:promoted-keep',
+        });
+
+        final baseTs = DateTime.now().millisecondsSinceEpoch;
+        final promotedCred = sshCred.copyWith(
+          name: () => 'PromotedCred',
+          ownerServerId: () => null,
+        );
+        final promotedNode = sshNode.copyWith(
+          name: () => 'PromotedJump',
+          ownerServerId: () => null,
+        );
+        // Remote promoted node/cred at baseTs + 20s and deleted server at baseTs + 30s.
+        final backup = BackupV2(
+          version: BackupV2.formatVer,
+          date: baseTs + 30000,
+          spis: {
+            EntityStore.lastModKey: {'srv-promote-del': baseTs + 30000},
+          },
+          nodes: {
+            promotedNode.id: promotedNode.toJson(),
+            EntityStore.lastModKey: {promotedNode.id: baseTs + 20000},
+          },
+          credentials: {
+            promotedCred.id: promotedCred.toJson(),
+            EntityStore.lastModKey: {promotedCred.id: baseTs + 20000},
+          },
+          snippets: const {},
+          keys: const {},
+          container: const {},
+          history: const {},
+          settings: const {},
+        );
+
+        await backup.merge(force: false);
+        await Future<void>.delayed(Duration.zero);
+        Stores.server.dropCache();
+        Stores.node.dropCache();
+        Stores.credential.dropCache();
+
+        expect(Stores.server.fetchOneRaw('srv-promote-del'), isNull);
+        final survivingNode = Stores.node.fetchOneRaw(promotedNode.id);
+        final survivingCred = Stores.credential.fetchOneRaw(promotedCred.id);
+        expect(survivingNode, isNotNull);
+        expect(survivingNode!.name, 'PromotedJump');
+        expect(survivingNode.ownerServerId, isNull);
+        expect(survivingCred, isNotNull);
+        expect(survivingCred!.name, 'PromotedCred');
+        expect(survivingCred.ownerServerId, isNull);
+        expect(
+          Stores.setting.sshKnownHostFingerprints.get(),
+          {'${sshNode.id}::ssh-ed25519': 'SHA256:promoted-keep'},
+        );
+      },
+    );
+
+    test(
+      'restore remaps sudoPassword keys when a legacy server reconciles onto a local server id',
+      () async {
+        final local = sshServerFixture(
+          id: 'srv-local-id',
+          name: 'prod-web',
+          host: '10.0.0.10',
+        );
+        local.save();
+
+        // Incoming legacy record keyed by name ('prod-web') adopts local id.
+        final backup = BackupV2(
+          version: BackupV2.formatVer,
+          date: DateTime.now().millisecondsSinceEpoch + 1000,
+          spis: const {
+            'prod-web': {
+              'id': '',
+              'name': 'prod-web',
+              'ssh': {'ip': '10.0.0.10', 'port': 22, 'user': 'root'},
+            },
+          },
+          snippets: const {},
+          keys: const {},
+          container: const {},
+          history: const {},
+          settings: const {},
+          stores: const {
+            'sudoPassword': {
+              'prod-web': 'secret-sudo',
+            },
+          },
+        );
+
+        await backup.merge(force: true);
+        expect(Stores.sudoPassword.get('srv-local-id'), 'secret-sudo');
+        expect(Stores.sudoPassword.get('prod-web'), isNull);
       },
     );
   });

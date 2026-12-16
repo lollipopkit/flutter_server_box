@@ -352,7 +352,7 @@ extension BackupV2Restore on BackupV2 {
     // (`SyncRecorder.applying`).
     T asChanged<T>(T Function() write) =>
         force ? write() : SyncRecorder.applying(write);
-    final changed = asChanged(() => SqliteStore.transact(() {
+    final changed = asChanged(() => runStoreTransaction(() {
       final keysChanged = Stores.key.merge(keys, force: force, notify: false);
       final credsChanged = Stores.bmcCredential.merge(
         bmcCredentials,
@@ -402,12 +402,26 @@ extension BackupV2Restore on BackupV2 {
       var serversChanged = false;
 
       if (carriesRoutesSection) {
+        final liveRouteNodeIds = {
+          for (final entry in restored.routeNodes.entries)
+            if (!entry.key.startsWith(StoreDefaults.prefixKey) &&
+                entry.value is Map)
+              entry.key,
+        };
+        final liveRouteCredentialIds = {
+          for (final entry in restored.routeCredentials.entries)
+            if (!entry.key.startsWith(StoreDefaults.prefixKey) &&
+                entry.value is Map)
+              entry.key,
+        };
         serversChanged = Stores.server.mergeLegacy(
           restored.servers,
           force: force,
           notify: false,
           appliedIds: appliedServerIds,
           byName: false,
+          keepOwnedNodeIds: liveRouteNodeIds,
+          keepOwnedCredentialIds: liveRouteCredentialIds,
         );
         final parkedCreds = _parkSharedRouteNames(
           restored.routeCredentials,
@@ -663,7 +677,12 @@ extension BackupV2Restore on BackupV2 {
                   Stores.setting.rememberKeyPassphrase.fetch()))
             store: _mergeSqliteStore(
               store,
-              _mergeDataForStore(store, _storeRows(name)),
+              _mergeDataForStore(
+                store,
+                store == Stores.sudoPassword
+                    ? _remapStoreServerIds(_storeRows(name), restored.serverIds)
+                    : _storeRows(name),
+              ),
               force: force,
             ),
       };
@@ -916,11 +935,13 @@ extension BackupV2Restore on BackupV2 {
       credentials,
       serverIds: serverIds,
       keyIds: keyIds,
+      force: force,
     );
     final routeNodes = _routeNodesWithRestoredIds(
       nodes,
       serverIds: serverIds,
       tailscaleIds: tailscaleIds,
+      force: force,
     );
 
     return (
@@ -941,24 +962,42 @@ extension BackupV2Restore on BackupV2 {
     Map<String, Object?> raw, {
     required Map<String, String> serverIds,
     required Map<String, String> keyIds,
+    required bool force,
   }) {
     if (raw.isEmpty) return const {};
-    // Track occupied shared credential names per kind so different-ID shared
-    // credentials in the backup never collide with surviving local rows or
-    // each other on `idx_credential_shared_name`.
+    // Track occupied shared credential names per kind using LWW outcomes so
+    // surviving local shared rows reserve their names and losing incoming rows
+    // never reserve or trigger spurious renames on winning entries.
+    final incomingTs = EntityStore.parseTimestamps(
+      raw[StoreDefaults.defaultLastUpdateTsKey],
+    );
+    final currentTs = Stores.credential.timestamps;
+    bool wins(String id) {
+      if (force) return true;
+      if (!currentTs.containsKey(id)) return true;
+      return (incomingTs[id] ?? 0) > (currentTs[id] ?? 0);
+    }
+
     final incomingIds = {
       for (final e in raw.entries)
         if (!_isInternalStoreKey(e.key) && e.value is Map) e.key,
     };
     final occupiedByKind = <String, Set<String>>{};
     for (final c in Stores.credential.fetchShared()) {
-      if (incomingIds.contains(c.id)) continue;
+      final isUpdated = incomingIds.contains(c.id) && wins(c.id);
+      final isDeleted =
+          !incomingIds.contains(c.id) &&
+          incomingTs.containsKey(c.id) &&
+          wins(c.id);
+      if (isUpdated || isDeleted) continue;
       if (c.name case final name?) {
         (occupiedByKind[c.kind.name] ??= {}).add(name);
       }
     }
 
     final out = <String, Object?>{};
+    final winningUpdates = <String, Map<String, Object?>>{};
+    final winningInserts = <String, Map<String, Object?>>{};
     for (final entry in raw.entries) {
       if (_isInternalStoreKey(entry.key) || entry.value is! Map) {
         out[entry.key] = entry.value;
@@ -975,20 +1014,33 @@ extension BackupV2Restore on BackupV2 {
           for (final id in kIds) id is String ? keyIds[id] ?? id : id,
         ];
       }
-      if (m['ownerServerId'] == null &&
-          m['name'] is String &&
-          m['kind'] is String) {
-        final kind = m['kind'] as String;
-        final taken = occupiedByKind[kind] ??= <String>{};
-        var name = m['name'] as String;
-        if (taken.contains(name)) {
-          name = _freeUniqueName(name, (m['id'] as String?) ?? entry.key, taken);
-          m['name'] = name;
-        }
-        taken.add(name);
-      }
       out[entry.key] = m;
+      if (!wins(entry.key)) continue;
+      if (currentTs.containsKey(entry.key)) {
+        winningUpdates[entry.key] = m;
+      } else {
+        winningInserts[entry.key] = m;
+      }
     }
+
+    void assignUniqueSharedName(String key, Map<String, Object?> m) {
+      if (m['ownerServerId'] != null ||
+          m['name'] is! String ||
+          m['kind'] is! String) {
+        return;
+      }
+      final kind = m['kind'] as String;
+      final taken = occupiedByKind[kind] ??= <String>{};
+      var name = m['name'] as String;
+      if (taken.contains(name)) {
+        name = _freeUniqueName(name, (m['id'] as String?) ?? key, taken);
+        m['name'] = name;
+      }
+      taken.add(name);
+    }
+
+    winningUpdates.forEach(assignUniqueSharedName);
+    winningInserts.forEach(assignUniqueSharedName);
     return out;
   }
 
@@ -996,18 +1048,37 @@ extension BackupV2Restore on BackupV2 {
     Map<String, Object?> raw, {
     required Map<String, String> serverIds,
     required Map<String, String> tailscaleIds,
+    required bool force,
   }) {
     if (raw.isEmpty) return const {};
+    final incomingTs = EntityStore.parseTimestamps(
+      raw[StoreDefaults.defaultLastUpdateTsKey],
+    );
+    final currentTs = Stores.node.timestamps;
+    bool wins(String id) {
+      if (force) return true;
+      if (!currentTs.containsKey(id)) return true;
+      return (incomingTs[id] ?? 0) > (currentTs[id] ?? 0);
+    }
+
     final incomingIds = {
       for (final e in raw.entries)
         if (!_isInternalStoreKey(e.key) && e.value is Map) e.key,
     };
-    final occupiedNames = <String>{
-      for (final n in Stores.node.fetchShared())
-        if (!incomingIds.contains(n.id) && n.name != null) n.name!,
-    };
+    final occupiedNames = <String>{};
+    for (final n in Stores.node.fetchShared()) {
+      final isUpdated = incomingIds.contains(n.id) && wins(n.id);
+      final isDeleted =
+          !incomingIds.contains(n.id) &&
+          incomingTs.containsKey(n.id) &&
+          wins(n.id);
+      if (isUpdated || isDeleted) continue;
+      if (n.name case final name?) occupiedNames.add(name);
+    }
 
     final out = <String, Object?>{};
+    final winningUpdates = <String, Map<String, Object?>>{};
+    final winningInserts = <String, Map<String, Object?>>{};
     for (final entry in raw.entries) {
       if (_isInternalStoreKey(entry.key) || entry.value is! Map) {
         out[entry.key] = entry.value;
@@ -1022,20 +1093,31 @@ extension BackupV2Restore on BackupV2 {
       if (accId is String && tailscaleIds.containsKey(accId)) {
         m['accountId'] = tailscaleIds[accId];
       }
-      if (m['ownerServerId'] == null && m['name'] is String) {
-        var name = m['name'] as String;
-        if (occupiedNames.contains(name)) {
-          name = _freeUniqueName(
-            name,
-            (m['id'] as String?) ?? entry.key,
-            occupiedNames,
-          );
-          m['name'] = name;
-        }
-        occupiedNames.add(name);
-      }
       out[entry.key] = m;
+      if (!wins(entry.key)) continue;
+      if (currentTs.containsKey(entry.key)) {
+        winningUpdates[entry.key] = m;
+      } else {
+        winningInserts[entry.key] = m;
+      }
     }
+
+    void assignUniqueSharedName(String key, Map<String, Object?> m) {
+      if (m['ownerServerId'] != null || m['name'] is! String) return;
+      var name = m['name'] as String;
+      if (occupiedNames.contains(name)) {
+        name = _freeUniqueName(
+          name,
+          (m['id'] as String?) ?? key,
+          occupiedNames,
+        );
+        m['name'] = name;
+      }
+      occupiedNames.add(name);
+    }
+
+    winningUpdates.forEach(assignUniqueSharedName);
+    winningInserts.forEach(assignUniqueSharedName);
     return out;
   }
 
@@ -1914,6 +1996,36 @@ extension BackupV2Restore on BackupV2 {
     // A malformed entry is passed on for `PveStore.restoreOne` to skip:
     // read as "none", it would delete the credentials here.
     return restoredPve[serverId] ?? const <String, Object?>{};
+  }
+
+  static Map<String, Object?> _remapStoreServerIds(
+    Map<String, Object?> raw,
+    Map<String, String> serverIds,
+  ) {
+    if (raw.isEmpty || serverIds.isEmpty) return raw;
+    final recordKeys = [
+      for (final k in raw.keys)
+        if (!_isInternalStoreKey(k)) k,
+    ];
+    final out = <String, Object?>{};
+    for (final entry in raw.entries) {
+      if (entry.key == StoreDefaults.defaultLastUpdateTsKey) {
+        final ts = _kvTimestamps(entry.value, recordKeys);
+        if (ts.isNotEmpty) {
+          out[entry.key] = {
+            for (final t in ts.entries)
+              serverIds[t.key] ?? t.key: t.value,
+          };
+        } else {
+          out[entry.key] = entry.value;
+        }
+      } else if (_isInternalStoreKey(entry.key)) {
+        out[entry.key] = entry.value;
+      } else {
+        out[serverIds[entry.key] ?? entry.key] = entry.value;
+      }
+    }
+    return out;
   }
 
   Map<String, Object?> _historyWithRestoredServerIds(

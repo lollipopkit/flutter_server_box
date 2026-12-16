@@ -479,10 +479,14 @@ final class EntityRecords implements SyncTableRecords {
       }
     }
     store.synced.tombstone(id);
-    if (sshNodesToForget.isNotEmpty && getIt.isRegistered<SettingStore>()) {
-      for (final nid in sshNodesToForget) {
-        unawaited(forgetHostKeyFingerprints(nid));
-      }
+    if (sshNodesToForget.isNotEmpty) {
+      final sshSnapshot = Set<String>.of(sshNodesToForget);
+      afterStoreCommit(() {
+        if (!getIt.isRegistered<SettingStore>()) return;
+        for (final nid in sshSnapshot) {
+          unawaited(forgetHostKeyFingerprints(nid, stamp: false));
+        }
+      });
     }
     if (monitorNodesToDrop.isNotEmpty) {
       afterStoreCommit(() {

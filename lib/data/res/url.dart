@@ -21,7 +21,7 @@ abstract final class Urls {
   static const themeCatalog = '$rawRepo/assets/catalog/repos.toml';
   static const githubReleasesApi = '$githubApi/ServerBox/releases';
   static const appStore = 'https://apps.apple.com/app/id1586449703';
-  static const appHelp = '$thisRepo#-help';
+  static const appHelp = '$thisRepo#help';
 
   /// Where a crash report goes.
   ///
@@ -37,6 +37,9 @@ abstract final class Urls {
   /// What `{DIST}` and `{BRIGHT}` mean, and what a usable image URL looks
   /// like.
   static const customLogoDoc = '$docs/advanced/custom-logo/';
+
+  /// How custom commands are defined and parsed per server.
+  static const customCmdDoc = '$docs/advanced/custom-commands/';
 
   /// How to author and publish a `.fsbt`, including the manifest format.
   ///
@@ -60,7 +63,8 @@ abstract final class Urls {
   /// How an agent installed by `install.sh` is upgraded, and what the
   /// upgrade of one from before it had a single account carries over.
   static const monitorInstallDoc = '$monitorAgentDoc#upgrade';
-  static const monitorUpgradeDoc = '$monitorAgentDoc#upgrading-from-an-agent-with-several-accounts';
+  static const monitorUpgradeDoc =
+      '$monitorAgentDoc#upgrading-from-a-monitor-with-several-accounts';
 
   /// How an alert rule is written: what a metric, a matcher and a threshold
   /// are, which combinations the agent actually evaluates, and when a rule

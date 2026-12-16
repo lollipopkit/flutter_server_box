@@ -475,6 +475,48 @@ final class TerminalReconnectCoordinator {
       var clearTmuxOnShellReady = false;
       ServerTransport? fallbackAfterTmuxDrop;
 
+      Future<({bool handled, bool restored, ShellSession? shell})>
+      failoverAndRestore({
+        required ServerTransport failedTransport,
+        required bool linkAlive,
+      }) async {
+        session.dropBackend(alive: linkAlive);
+        try {
+          await connectBackendExcluding!({failedTransport});
+          if (_reconnectAborted) {
+            return (handled: true, restored: false, shell: null);
+          }
+          if (tmuxSession != null && tmuxSession.isNotEmpty) {
+            if (session.backend?.supportsTmux ?? false) {
+              final outcome = await reattachTmux(
+                tmuxSession,
+                isCurrent: () => !_reconnectAborted,
+              );
+              if (_reconnectAborted) {
+                return (handled: true, restored: false, shell: null);
+              }
+              switch (outcome) {
+                case TmuxReattachResult.attached:
+                  startHealthTimer();
+                  _emit(const ReconnectRestored());
+                  return (handled: true, restored: true, shell: null);
+                case TmuxReattachResult.failed:
+                  return (handled: true, restored: false, shell: null);
+                case TmuxReattachResult.missing:
+                  clearTmuxOnShellReady = true;
+              }
+            } else {
+              clearTmuxOnShellReady = true;
+            }
+          }
+          final nextShell = await session.openShell();
+          return (handled: false, restored: false, shell: nextShell);
+        } on MoshException catch (moshErr) {
+          _emit(ReconnectMoshFailed(moshErr));
+          return (handled: true, restored: false, shell: null);
+        }
+      }
+
       if (tmuxSession != null && tmuxSession.isNotEmpty) {
         if (!(session.backend?.supportsTmux ?? false)) {
           Loggers.app.info(
@@ -511,7 +553,6 @@ final class TerminalReconnectCoordinator {
                   !(await answers(session.backend))) {
                 if (_reconnectAborted) return false;
                 fallbackAfterTmuxDrop = failedTransport;
-                clearTmuxOnShellReady = true;
               } else {
                 return false;
               }
@@ -532,15 +573,15 @@ final class TerminalReconnectCoordinator {
           'Reconnected transport ${failedTransport.name} dropped during tmux '
           'discovery, trying remaining transports',
         );
-        session.dropBackend(alive: false);
-        try {
-          await connectBackendExcluding!({failedTransport});
-          if (_reconnectAborted) return false;
-          shell = await session.openShell();
-        } on MoshException catch (moshErr) {
-          _emit(ReconnectMoshFailed(moshErr));
-          return false;
+        final failover = await failoverAndRestore(
+          failedTransport: failedTransport,
+          linkAlive: false,
+        );
+        if (failover.handled) {
+          restored = failover.restored;
+          return failover.restored;
         }
+        shell = failover.shell;
       } else {
         try {
           shell = await session.openShell();
@@ -563,35 +604,15 @@ final class TerminalReconnectCoordinator {
           );
           final linkAlive = await answers(session.backend);
           if (_reconnectAborted) return false;
-          session.dropBackend(alive: linkAlive);
-          try {
-            await connectBackendExcluding!({failedTransport});
-            if (_reconnectAborted) return false;
-            if (tmuxSession != null &&
-                tmuxSession.isNotEmpty &&
-                (session.backend?.supportsTmux ?? false)) {
-              final outcome = await reattachTmux(
-                tmuxSession,
-                isCurrent: () => !_reconnectAborted,
-              );
-              if (_reconnectAborted) return false;
-              switch (outcome) {
-                case TmuxReattachResult.attached:
-                  restored = true;
-                  startHealthTimer();
-                  _emit(const ReconnectRestored());
-                  return true;
-                case TmuxReattachResult.failed:
-                  return false;
-                case TmuxReattachResult.missing:
-                  clearTmuxOnShellReady = true;
-              }
-            }
-            shell = await session.openShell();
-          } on MoshException catch (moshErr) {
-            _emit(ReconnectMoshFailed(moshErr));
-            return false;
+          final failover = await failoverAndRestore(
+            failedTransport: failedTransport,
+            linkAlive: linkAlive,
+          );
+          if (failover.handled) {
+            restored = failover.restored;
+            return failover.restored;
           }
+          shell = failover.shell;
         }
       }
 

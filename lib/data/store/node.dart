@@ -834,10 +834,14 @@ class NodeStore extends EntityStore<Node> {
           );
         });
       }
+      if (existing is SshNode) {
+        afterStoreCommit(() {
+          if (getIt.isRegistered<SettingStore>()) {
+            unawaited(forgetHostKeyFingerprints(id));
+          }
+        });
+      }
     });
-    if (existing is SshNode && getIt.isRegistered<SettingStore>()) {
-      forgetHostKeyFingerprints(id);
-    }
     if (notify) invalidate();
   }
 

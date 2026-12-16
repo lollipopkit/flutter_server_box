@@ -92,6 +92,16 @@ class MonitorShellBackend implements ShellBackend {
   @override
   bool get supportsExec => false;
 
+  RouteMonitorHolder _ensureExecHolder() => _execHolder ??= RouteMonitorHolder(
+    (cancel) => RouteDialService.acquireMonitor(
+      _spi,
+      graph: _routeGraph,
+      preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
+      onlyNodeId: _onlyNodeId,
+      cancel: cancel,
+    ),
+  );
+
   /// Runs a short command over the agent's `/api/v1/exec` endpoint.
   ///
   /// Enforces [timeout] on the returned future rather than as Dio's
@@ -102,15 +112,7 @@ class MonitorShellBackend implements ShellBackend {
     String command, {
     Duration? timeout,
   }) {
-    final holder = _execHolder ??= RouteMonitorHolder(
-      (cancel) => RouteDialService.acquireMonitor(
-        _spi,
-        graph: _routeGraph,
-        preferNodeId: _preferredNodeId ?? _preferNodeId?.call(),
-        onlyNodeId: _onlyNodeId,
-        cancel: cancel,
-      ),
-    );
+    final holder = _ensureExecHolder();
     return _runExecOnHolder(
       holder,
       command,
@@ -315,17 +317,31 @@ class MonitorShellBackend implements ShellBackend {
     );
   }
 
-  /// The session heals dropped links on its own, so the only failure this can
-  /// report is one it cannot recover from.
+  /// The session heals dropped links on its own, so when a shell session is
+  /// active the only failure this reports is one it cannot recover from. When
+  /// no shell session is attached yet (for example, during reconnect before a
+  /// foreground PTY opens), probes the agent itself so transport-liveness checks
+  /// do not report a dead Monitor link as healthy.
   @override
   Future<void> ping() async {
     if (_closed) throw StateError('Monitor terminal backend is closed');
     final session = _hasForegroundOwner
         ? _foregroundSession
         : _lastOpenedSession;
-    if (session != null && session._finished) {
-      throw StateError('Monitor terminal session has ended');
+    if (session != null) {
+      if (session._finished) {
+        throw StateError('Monitor terminal session has ended');
+      }
+      return;
     }
+    final holder = _ensureExecHolder();
+    await holder.run(
+      (client) => client.capabilities(),
+      onLease: (lease) {
+        _preferredNodeId ??= lease.route.nodeId;
+      },
+    );
+    if (_closed) throw StateError('Monitor terminal backend is closed');
   }
 
   @override
