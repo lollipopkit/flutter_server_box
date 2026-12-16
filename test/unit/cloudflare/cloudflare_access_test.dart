@@ -1043,6 +1043,56 @@ void main() {
       );
     });
 
+    test('a legacy cloudflared draft matches a saved Cloudflare hop', () {
+      final legacyDraft = SshHostDraft(
+        name: 'box',
+        host: 'ssh.example.com',
+        proxyCommand: CloudflareNode.legacyProxyCommand,
+      );
+      const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
+      const cfHop = CloudflareNode(id: 'cf1', ownerServerId: 's1');
+      const sshNode = SshNode(
+        id: 'n1',
+        ownerServerId: 's1',
+        host: 'ssh.example.com',
+        credentialId: 'c1',
+        via: 'cf1',
+      );
+      expect(
+        DiscoveredSshHost.matchingRouteNodeId(
+          legacyDraft,
+          const Spi(id: 's1', name: 'box', routes: [ServerRoute(nodeId: 'n1')]),
+          user: false,
+          nodesById: const {'cf1': cfHop, 'n1': sshNode},
+          credentialsById: const {'c1': cred},
+        ),
+        'n1',
+      );
+    });
+
+    test('a token for the host\'s own app replaces an older binding', () {
+      final store = Stores.cloudflareToken;
+      final exp = DateTime.now().toUtc().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
+      store.saveToken(
+        appHostname: '*.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud-wild',
+        appToken: 'old',
+        expiresAtSec: exp,
+        forHost: 'ssh.example.com',
+      );
+      store.saveToken(
+        appHostname: 'ssh.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud-ssh',
+        appToken: 'new',
+        expiresAtSec: exp,
+        forHost: 'ssh.example.com',
+      );
+      expect(store.tokenForHost('ssh.example.com')?.appToken, 'new');
+      expect(store.tokenForHost('a.example.com')?.appToken, 'old');
+    });
+
     test('hop pool splits dials that may prompt but not open a browser only behind Cloudflare', () {
       const cred = SshCredential(id: 'c1', ownerServerId: 's1', user: 'root');
       const cfHop = CloudflareNode(id: 'cf1', ownerServerId: 's1');

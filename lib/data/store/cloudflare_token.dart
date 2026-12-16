@@ -179,8 +179,13 @@ class CloudflareTokenStore extends SqliteStore {
   void bindHost(String host, String appHostname) {
     final normHost = normalizeHost(host);
     final appKey = normalizeHost(appHostname);
-    if (normHost.isEmpty || appKey.isEmpty || normHost == appKey) return;
-    set('$_hostPrefix$normHost', appKey);
+    if (normHost.isEmpty || appKey.isEmpty) return;
+    // The host's own app needs no binding, and an older one would win.
+    if (normHost == appKey) {
+      remove('$_hostPrefix$normHost');
+    } else {
+      set('$_hostPrefix$normHost', appKey);
+    }
   }
 
   /// Whether [rec] is known to be [host]'s own app (its exact hostname or a

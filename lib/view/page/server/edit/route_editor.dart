@@ -1722,12 +1722,17 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     // that holds it: saving keeps a pending token on the same node id.
     final droppedPending =
         pendingCred != null && !keepPending && result.credentialId == null;
-    final nodeId =
+    final editInPlace =
         existing is CloudflareNode &&
-            existing.isOwned &&
-            existing.ownerServerId == widget.serverId &&
-            !droppedPending &&
-            !_isHopUsedByOtherRoute(existing.id, mergedNodes)
+        existing.isOwned &&
+        existing.ownerServerId == widget.serverId &&
+        !_isHopUsedByOtherRoute(existing.id, mergedNodes);
+    // A copy cannot carry a token that has not synced in yet.
+    if (keepPending && !editInPlace) {
+      Toast.show(l10n.routeErrPendingRef);
+      return;
+    }
+    final nodeId = editInPlace && !droppedPending
         ? existing.id
         : RouteDraftState.newId();
     final cfNode = CloudflareNode(

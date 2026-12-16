@@ -325,17 +325,19 @@ class CloudflareAccessManager {
     var flight = _inFlightLogins[normKey];
     if (flight == null || flight.flightCancel.isCancelled) {
       final flightCancel = DialCancel();
+      final refusedTokens = <String>{};
       final future = _runSignIn(
         host: trimmedHost,
         cancel: flightCancel,
         tokenStore: _resolveTokenStore(tokenStore),
         loginPrompt: loginPrompt ?? _loginPrompt,
         promptQueue: promptQueue ?? _promptQueue,
-        refusedToken: refusedToken,
+        refusedTokens: refusedTokens,
       );
       final created = _InFlightLogin(
         flightCancel: flightCancel,
         future: future,
+        refusedTokens: refusedTokens,
       );
       _inFlightLogins[normKey] = created;
       // Ignore the derived cleanup Future so failed/cancelled flights do not
@@ -348,6 +350,8 @@ class CloudflareAccessManager {
       flight = created;
     }
 
+    // A caller joining a flight still has the token Access refused it skipped.
+    if (refusedToken != null) flight.refusedTokens.add(refusedToken);
     flight.activeWaiters++;
     var released = false;
     void releaseWaiter({required bool cancelIfLast}) {
@@ -379,7 +383,7 @@ class CloudflareAccessManager {
     required CloudflareTokenStore? tokenStore,
     required CloudflareLoginPromptCallback loginPrompt,
     required PromptQueue promptQueue,
-    String? refusedToken,
+    required Set<String> refusedTokens,
   }) async {
     cancel.throwIfCancelled();
     final CloudflareLoginHandle? rawHandle;
@@ -413,7 +417,7 @@ class CloudflareAccessManager {
           // PromptQueue.
           final cached = tokenStore?.tokenForHost(host);
           if (cached != null && cached.aud == app.aud.trim()) {
-            if (cached.appToken == refusedToken) {
+            if (refusedTokens.contains(cached.appToken)) {
               tokenStore!.forgetApp(cached.appHostname);
             } else {
               handle.cancel();
@@ -496,10 +500,14 @@ final class _InFlightLogin {
   _InFlightLogin({
     required this.flightCancel,
     required this.future,
+    required this.refusedTokens,
   });
 
   final DialCancel flightCancel;
   final Future<CloudflareAccessTokenRecord> future;
+
+  /// Cached tokens Access refused a waiter; the flight never hands them back.
+  final Set<String> refusedTokens;
   int activeWaiters = 0;
 }
 

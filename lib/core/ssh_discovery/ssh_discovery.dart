@@ -197,7 +197,9 @@ final class DiscoveredSshHost {
       if (draft.tailscaleAccountId case final tsId?) {
         return existingHop == null && existingTsId == tsId;
       }
-      if (draft.isCloudflare) {
+      // TODO: drop the legacy command with CloudflareNode.legacyProxyCommand.
+      if (draft.isCloudflare ||
+          draft.proxyCommand == CloudflareNode.legacyProxyCommand) {
         if (existingTsId != null) return false;
         return switch (existingHop) {
           final CloudflareNode cf =>
@@ -205,7 +207,6 @@ final class DiscoveredSshHost {
                   cf.effectiveHostname(savedNode.host),
                 ) ==
                 CloudflareNode.normalizeHostname(draft.host),
-          // TODO: remove with CloudflareNode.legacyProxyCommand.
           final CommandNode cmd =>
             cmd.command == CloudflareNode.legacyProxyCommand,
           _ => false,

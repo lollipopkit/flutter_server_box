@@ -943,9 +943,12 @@ final class CloudflareNodeDialer implements NodeDialer {
       );
     }
     final cred = context.cloudflareCredentialOf(node);
-    if (node.credentialId != null && cred == null) {
+    if (node.credentialId != null &&
+        (cred == null ||
+            cred.clientId.trim().isEmpty ||
+            cred.clientSecret.trim().isEmpty)) {
       throw RouteConfigurationException(
-        'Missing Cloudflare credential ${node.credentialId} for hop ${node.id}',
+        'Missing or empty Cloudflare credential ${node.credentialId} for hop ${node.id}',
         nodeId: node.id,
       );
     }
