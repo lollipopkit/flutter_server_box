@@ -22,7 +22,7 @@ String credentialKindLabel(rc.CredentialKind kind) => switch (kind) {
   rc.CredentialKind.ssh => 'SSH',
   rc.CredentialKind.monitor => l10n.monitorAgent,
   rc.CredentialKind.proxy => l10n.sshProxy,
-  rc.CredentialKind.cloudflare => l10n.cloudflareAuthServiceToken,
+  rc.CredentialKind.cloudflare => 'Cloudflare',
 };
 
 IconData credentialKindIcon(rc.CredentialKind kind) => switch (kind) {
@@ -213,15 +213,17 @@ class _SharedCredentialsPageState extends ConsumerState<SharedCredentialsPage> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-          child: SegmentedTabs<rc.CredentialKind?>(
-            expand: true,
-            selected: _kindFilter,
-            onSelected: (v) => setState(() => _kindFilter = v),
-            segments: [
-              SegmentedTab(value: null, label: libL10n.all),
-              for (final kind in rc.CredentialKind.values)
-                SegmentedTab(value: kind, label: credentialKindLabel(kind)),
-            ],
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedTabs<rc.CredentialKind?>(
+              selected: _kindFilter,
+              onSelected: (v) => setState(() => _kindFilter = v),
+              segments: [
+                SegmentedTab(value: null, label: libL10n.all),
+                for (final kind in rc.CredentialKind.values)
+                  SegmentedTab(value: kind, label: credentialKindLabel(kind)),
+              ],
+            ),
           ),
         ),
         Divider(
@@ -747,7 +749,8 @@ class SharedCredentialTile extends StatelessWidget {
 
   final rc.CredentialKind kind;
 
-  /// The shared credentials of [kind] to pick from.
+  /// The shared credentials of [kind] to pick from. [selectedId] may name
+  /// another (one owned by a server, as a share installs it).
   final List<rc.Credential> credentials;
   final String? selectedId;
   final ValueChanged<String?> onChanged;
@@ -759,9 +762,17 @@ class SharedCredentialTile extends StatelessWidget {
   /// Where the editor opens; [NavTarget.root] from inside a sheet.
   final NavTarget? navTarget;
 
+  rc.Credential? get _current {
+    final id = selectedId;
+    if (id == null) return null;
+    final c = credentials.firstWhereOrNull((c) => c.id == id) ??
+        Stores.credential.fetchOne(id);
+    return c?.kind == kind ? c : null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final current = credentials.firstWhereOrNull((c) => c.id == selectedId);
+    final current = _current;
     final subtitle = current != null
         ? current.displayName
         : pendingId != null
@@ -788,11 +799,16 @@ class SharedCredentialTile extends StatelessWidget {
 
   /// Opens the pick sheet, or the editor when there is nothing to pick.
   Future<void> choose(BuildContext context) async {
-    if (credentials.isEmpty) return _create(context);
-    final current = credentials.firstWhereOrNull((c) => c.id == selectedId);
+    final current = _current;
+    final items = [
+      ?current,
+      for (final c in credentials)
+        if (c.id != current?.id) c,
+    ];
+    if (items.isEmpty) return _create(context);
     final picked = await context.showPickSheet<rc.Credential>(
       title: l10n.sharedCredentials,
-      items: credentials,
+      items: items,
       display: (c) => c.displayName,
       initial: current == null ? const [] : [current],
       multi: false,

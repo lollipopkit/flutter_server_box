@@ -1682,10 +1682,12 @@ class _RouteItemEditorBodyState extends ConsumerState<_RouteItemEditorBody> {
     );
     var credentialId = existing is CloudflareNode ? existing.credentialId : null;
     // A service token synced in without its row: kept unless replaced here.
-    final pendingCred = existing is CloudflareNode && credentialId == null
+    // Read whatever the draft holds, so a token picked earlier and dropped
+    // again still drops the stored pending one.
+    final pendingCred = existing is CloudflareNode
         ? PendingRefs.nodeCredOf(Stores.node.db, existing.id)
         : null;
-    var keepPending = pendingCred != null;
+    var keepPending = pendingCred != null && credentialId == null;
 
     final result = await context.showSheet<({String? hostname, String? credentialId})>(
       title: l10n.cloudflareSignInTitle,

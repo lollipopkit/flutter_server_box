@@ -957,12 +957,9 @@ final class CommandNode extends Node {
 /// Native Cloudflare Access / Tunnel hop on this device (`sbm_cloudflare`, #2130).
 ///
 /// [hostname] optionally overrides the carried SSH node's host when connecting
-/// to Cloudflare's edge. [serviceTokenId] and [serviceTokenSecret] are optional
-/// Cloudflare Access service-token credentials; when omitted, browser-acquired
-/// device-local Access tokens (or unauthenticated tunnel access) are used.
-///
-/// [serviceTokenSecret] is a secret and must never appear in display labels or
-/// logs.
+/// to Cloudflare's edge. [credentialId] names a [CloudflareCredential] (service
+/// token); without one, browser-acquired device-local Access tokens (or
+/// unauthenticated tunnel access) are used.
 final class CloudflareNode extends Node {
   const CloudflareNode({
     required super.id,

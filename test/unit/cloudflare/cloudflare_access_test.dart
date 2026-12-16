@@ -1043,6 +1043,83 @@ void main() {
       );
     });
 
+    test('a waiter joining a flight already settled on its refused token signs in again', () async {
+      final store = Stores.cloudflareToken;
+      final exp = BigInt.from(
+        DateTime.now().toUtc().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000,
+      );
+      store.saveToken(
+        appHostname: '*.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud-wild',
+        appToken: 'T1',
+        expiresAtSec: exp.toInt(),
+      );
+      final backend = _FakeAccessBackend()
+        ..onStartLogin = (host) async {
+          final handle = _FakeLoginHandle(
+            loginUrl: 'https://$host/cdn-cgi/access/cli',
+            app: const CloudflareAccessApp(
+              authDomain: 'team.cloudflareaccess.com',
+              aud: 'aud-wild',
+              hostname: '*.example.com',
+            ),
+          );
+          handle.completer.complete(
+            CloudflareTokens(appToken: 'T2', expiresAt: exp),
+          );
+          return handle;
+        };
+      final queue = _GatedPromptQueue();
+      final mgr = CloudflareAccessManager(
+        backend: backend,
+        promptQueue: queue,
+        loginPrompt: ({
+          required host,
+          required loginUrl,
+          required app,
+          required waitForTokens,
+          required cancelLogin,
+          required cancel,
+        }) => waitForTokens(),
+      );
+
+      final first = mgr.signIn(host: 'b.example.com', tokenStore: store);
+      await queue.firstAnswered.future;
+      final second = mgr.signIn(
+        host: 'b.example.com',
+        tokenStore: store,
+        refusedToken: 'T1',
+      );
+      queue.gate.complete();
+      expect((await first).appToken, 'T1');
+      expect((await second).appToken, 'T2');
+      expect(store.tokenForHost('b.example.com')?.appToken, 'T2');
+    });
+
+    test('an expired token for the host\'s own app is not replaced by a wildcard', () {
+      final store = Stores.cloudflareToken;
+      final now = DateTime.utc(2026, 12, 14, 12);
+      final valid = now.add(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
+      final expired = now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch ~/ 1000;
+      store.saveToken(
+        appHostname: '*.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud-wild',
+        appToken: 'wild',
+        expiresAtSec: valid,
+      );
+      store.saveToken(
+        appHostname: 'ssh.example.com',
+        authDomain: 'team.cloudflareaccess.com',
+        aud: 'aud-ssh',
+        appToken: 'own',
+        expiresAtSec: expired,
+      );
+      expect(store.tokenForHost('ssh.example.com', now: now), isNull);
+      expect(store.tokenForHost('a.example.com', now: now)?.appToken, 'wild');
+    });
+
     test('a legacy cloudflared draft matches a saved Cloudflare hop', () {
       final legacyDraft = SshHostDraft(
         name: 'box',
@@ -1318,6 +1395,22 @@ void main() {
       expect(store.tokenForHost('a.example.com')?.appToken, 'fresh');
     });
   });
+}
+
+/// Holds its first answer back until [gate] completes.
+final class _GatedPromptQueue extends PromptQueue {
+  final gate = Completer<void>();
+  final firstAnswered = Completer<void>();
+
+  @override
+  Future<T> add<T>(Future<T> Function() ask, {DialCancel? cancel}) async {
+    final value = await super.add(ask, cancel: cancel);
+    if (!firstAnswered.isCompleted) {
+      firstAnswered.complete();
+      await gate.future;
+    }
+    return value;
+  }
 }
 
 final class _FakeSshClient implements SSHClient {

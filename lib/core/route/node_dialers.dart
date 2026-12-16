@@ -189,14 +189,14 @@ final class RouteDialContext {
   bool get allowsInteractiveBrowserAuth =>
       allowBrowserAuth ?? (unattended == null);
 
-  /// Whether this dial may prompt yet not open a browser for a
-  /// [CloudflareNode] on [hop]'s `via` chain.
+  /// Whether this dial may prompt yet not open a browser for a browser
+  /// sign-in [CloudflareNode] on [hop]'s `via` chain.
   bool declinesBrowserSignInFor(Node hop) {
     if (unattended != null || allowsInteractiveBrowserAuth) return false;
     final visited = <String>{};
     Node? cur = hop;
     while (cur != null && visited.add(cur.id)) {
-      if (cur is CloudflareNode) return true;
+      if (cur is CloudflareNode && cur.credentialId == null) return true;
       cur = cur.via == null ? null : nodesById[cur.via!];
     }
     return false;

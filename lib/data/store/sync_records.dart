@@ -221,7 +221,7 @@ final class EntityRecords implements SyncTableRecords {
       });
     }
 
-    // Pass 2: link edges (`node.via`, `ProxyNode.credentialId`, `server_route`,
+    // Pass 2: link edges (`node.via`, optional `node.credentialId`, `server_route`,
     // `credential_key`, etc.) now that every row in the batch exists.
     // Link nodes before servers so server_route sees newly linked nodes.
     linked.sort(

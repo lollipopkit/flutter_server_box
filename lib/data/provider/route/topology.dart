@@ -79,8 +79,8 @@ class RouteNodesNotifier extends Notifier<List<Node>> {
   /// When [clearPendingVia] is false and [node.via] is null, any unresolved
   /// pending `via` reference in `sync_state` is preserved across unrelated edits
   /// (such as renaming the node). Likewise, when [clearPendingCred] is false
-  /// and a [ProxyNode]'s `credentialId` is null, any unresolved pending proxy
-  /// credential reference is preserved.
+  /// and an optional `credentialId` (proxy, cloudflare) is null, any
+  /// unresolved pending credential reference is preserved.
   void save(
     Node node, {
     bool clearPendingVia = false,

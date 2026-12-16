@@ -126,16 +126,17 @@ class CloudflareTokenStore extends SqliteStore {
     final norm = normalizeHost(host);
     if (norm.isEmpty) return null;
 
-    // 1. Direct host -> app mapping recorded during login.
+    // 1. Direct host -> app mapping recorded during login. The host's own
+    // app expired is no reason to try another's.
     final mappedApp = get<String>('$_hostPrefix$norm');
     if (mappedApp != null && mappedApp.isNotEmpty) {
       final rec = _readApp(mappedApp);
-      if (rec != null && !rec.isExpired(now: now)) return rec;
+      if (rec != null) return rec.isExpired(now: now) ? null : rec;
     }
 
     // 2. Exact match on app hostname.
     final exact = _readApp(norm);
-    if (exact != null && !exact.isExpired(now: now)) return exact;
+    if (exact != null) return exact.isExpired(now: now) ? null : exact;
 
     // 3. Wildcard match among cached Access apps (prefer longest matching suffix).
     CloudflareAccessTokenRecord? best;
@@ -147,6 +148,12 @@ class CloudflareTokenStore extends SqliteStore {
       }
     }
     return best;
+  }
+
+  /// The valid token saved for the Access app [appHostname] itself.
+  CloudflareAccessTokenRecord? tokenForApp(String appHostname, {DateTime? now}) {
+    final rec = _readApp(normalizeHost(appHostname));
+    return rec == null || rec.isExpired(now: now) ? null : rec;
   }
 
   /// Stores a freshly minted token for [appHostname] and associates [forHost]
@@ -171,6 +178,8 @@ class CloudflareTokenStore extends SqliteStore {
     );
     final ok = set('$_appPrefix$appKey', rec.toJson());
     if (!ok) return false;
+    // A host named like an exact app is that app's: an older binding would win.
+    if (!appKey.startsWith('*.')) remove('$_hostPrefix$appKey');
     if (forHost != null) bindHost(forHost, appKey);
     return true;
   }

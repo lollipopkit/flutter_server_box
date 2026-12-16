@@ -267,7 +267,7 @@ class CloudflareAccessManager {
       tokenStore: store,
       loginPrompt: loginPrompt,
       promptQueue: promptQueue,
-      refusedToken: cached?.appToken,
+      refusedToken: initialToken,
     );
     cancel.throwIfCancelled();
 
@@ -322,10 +322,44 @@ class CloudflareAccessManager {
       throw const CloudflareAccessErr(type: CloudflareAccessErrType.invalidHost);
     }
     final normKey = CloudflareTokenStore.normalizeHost(trimmedHost);
+    final record = await _joinSignIn(
+      trimmedHost: trimmedHost,
+      normKey: normKey,
+      effectiveCancel: effectiveCancel,
+      tokenStore: tokenStore,
+      loginPrompt: loginPrompt,
+      promptQueue: promptQueue,
+      refusedToken: refusedToken,
+    );
+    if (refusedToken == null || record.appToken != refusedToken) return record;
+    // Joined a flight that had already settled on the refused token: a fresh
+    // flight starts knowing it.
+    return _joinSignIn(
+      trimmedHost: trimmedHost,
+      normKey: normKey,
+      effectiveCancel: effectiveCancel,
+      tokenStore: tokenStore,
+      loginPrompt: loginPrompt,
+      promptQueue: promptQueue,
+      refusedToken: refusedToken,
+      fresh: true,
+    );
+  }
+
+  Future<CloudflareAccessTokenRecord> _joinSignIn({
+    required String trimmedHost,
+    required String normKey,
+    required DialCancel effectiveCancel,
+    required CloudflareTokenStore? tokenStore,
+    required CloudflareLoginPromptCallback? loginPrompt,
+    required PromptQueue? promptQueue,
+    required String? refusedToken,
+    bool fresh = false,
+  }) async {
     var flight = _inFlightLogins[normKey];
-    if (flight == null || flight.flightCancel.isCancelled) {
+    if (fresh || flight == null || flight.flightCancel.isCancelled) {
       final flightCancel = DialCancel();
-      final refusedTokens = <String>{};
+      final refusedTokens = <String>{?refusedToken};
       final future = _runSignIn(
         host: trimmedHost,
         cancel: flightCancel,
@@ -415,7 +449,7 @@ class CloudflareAccessManager {
           // Another sign-in (for example on a wildcard sibling subdomain) may
           // have already cached a valid token for this app while waiting in
           // PromptQueue.
-          final cached = tokenStore?.tokenForHost(host);
+          final cached = tokenStore?.tokenForApp(app.hostname);
           if (cached != null && cached.aud == app.aud.trim()) {
             if (refusedTokens.contains(cached.appToken)) {
               tokenStore!.forgetApp(cached.appHostname);
