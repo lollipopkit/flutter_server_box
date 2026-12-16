@@ -18,6 +18,7 @@
   "overrides": {
     "@expressive-code/core": {
       "postcss-nested": "8.0.1"
-    }
+    },
+    "css-what": "^8.1.0"
   }
 }

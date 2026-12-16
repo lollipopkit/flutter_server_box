@@ -9,8 +9,7 @@ assignees: ''
 
 
 <!--
-Before opening an issue, check for an existing report. Use Discussions for
-feature or UI suggestions.
+Before opening an issue, check for an existing report.
 -->
 
 ## Describe the bug

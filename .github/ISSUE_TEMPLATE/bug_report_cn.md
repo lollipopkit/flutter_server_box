@@ -8,7 +8,7 @@ assignees: ''
 ---
 
 <!--
-提交 issue 前请先查看是否已有相似问题。功能或 UI 建议请移步 Discussion。
+提交 issue 前请先查看是否已有相似问题。
 -->
 
 ## 描述 Bug
