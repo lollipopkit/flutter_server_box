@@ -56,10 +56,11 @@ Widget? sideMark({Widget? mark, Widget? badge}) {
   if (mark == null) return badge;
   if (badge == null) return mark;
   return Stack(
+    alignment: Alignment.center,
     clipBehavior: Clip.none,
     children: [
-      Center(child: mark),
-      Positioned(right: -2, bottom: -2, child: badge),
+      mark,
+      PositionedDirectional(end: -2, bottom: -2, child: badge),
     ],
   );
 }

@@ -244,7 +244,7 @@ class MonitorRow extends StatelessWidget {
     return ListTile(
       contentPadding: const EdgeInsets.only(left: 17, right: 9),
       minLeadingWidth: 23,
-      leading: SizedBox(width: 23, child: Center(child: leading)),
+      leading: SizedBox(width: 23, child: Center(heightFactor: 1, child: leading)),
       title: Text(
         title,
         maxLines: 2,
