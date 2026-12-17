@@ -12,7 +12,7 @@ use ntex::http::Method;
 use ntex::service::map_state_factory;
 use ntex::web::test::{self as web_test, TestServer};
 use ntex::web::{self, App};
-use sbm_app_runtime::background::{DEFAULT_NOTICE_MAX_PER_WINDOW, Notice, NoticeSeverity};
+use sbm_app_runtime::background::{DEFAULT_NOTICE_MAX_PER_WINDOW, Notice, NoticeSeverity, TaskCadence};
 use sbm_app_runtime::runtime::AppError;
 use serde_json::json;
 use server_box_monitor::api::auth::generate_token;
@@ -157,39 +157,73 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
 
     // 2. Schedule CRUD via Monitor backend + OS and invalid input guards.
     assert!(matches!(
-        background::set_schedule_for_os(&state, "lk.storage", "scrub", Some("weekly"), "03:00", 6, "macos").await,
+        background::set_schedule_for_os(
+            &state,
+            "lk.storage",
+            "scrub",
+            Some(TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 }),
+            "macos",
+        ).await,
         Err(AppError::FailedPrecondition(ref m)) if m == "unsupportedOs"
     ));
 
-    let rows = background::set_schedule_for_os(&state, "lk.storage", "scrub", Some("weekly"), "03:00", 6, "linux")
-        .await
-        .unwrap();
+    let rows = background::set_schedule_for_os(
+        &state,
+        "lk.storage",
+        "scrub",
+        Some(TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 }),
+        "linux",
+    )
+    .await
+    .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].task_id, "scrub");
-    assert_eq!(rows[0].every, "weekly");
-    assert_eq!(rows[0].at_time, "03:00");
-    assert_eq!(rows[0].day, 6);
+    assert_eq!(rows[0].cadence, TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 });
 
-    let rows = background::set_schedule_for_os(&state, "lk.storage", "smartShort", Some("monthly"), "02:30", 15, "linux")
-        .await
-        .unwrap();
+    let rows = background::set_schedule_for_os(
+        &state,
+        "lk.storage",
+        "smartShort",
+        Some(TaskCadence::Monthly { day: 15, hour: 2, minute: 30 }),
+        "linux",
+    )
+    .await
+    .unwrap();
     assert_eq!(rows.len(), 2);
 
     assert!(matches!(
-        background::set_schedule_for_os(&state, "lk.storage", "unknownTask", Some("weekly"), "03:00", 1, "linux").await,
+        background::set_schedule_for_os(
+            &state,
+            "lk.storage",
+            "unknownTask",
+            Some(TaskCadence::Weekly { weekday: 1, hour: 3, minute: 0 }),
+            "linux",
+        ).await,
         Err(AppError::InvalidArgument(_))
     ));
     assert!(matches!(
-        background::set_schedule_for_os(&state, "lk.storage", "scrub", Some("weekly"), "03:00", 9, "linux").await,
+        background::set_schedule_for_os(
+            &state,
+            "lk.storage",
+            "scrub",
+            Some(TaskCadence::Weekly { weekday: 9, hour: 3, minute: 0 }),
+            "linux",
+        ).await,
         Err(AppError::InvalidArgument(_))
     ));
     assert!(matches!(
-        background::set_schedule_for_os(&state, "lk.storage", "scrub", Some("monthly"), "99:99", 1, "linux").await,
+        background::set_schedule_for_os(
+            &state,
+            "lk.storage",
+            "scrub",
+            Some(TaskCadence::Monthly { day: 1, hour: 99, minute: 99 }),
+            "linux",
+        ).await,
         Err(AppError::InvalidArgument(_))
     ));
 
     // Disable smartShort.
-    let rows = background::set_schedule_for_os(&state, "lk.storage", "smartShort", None, "", 0, "linux")
+    let rows = background::set_schedule_for_os(&state, "lk.storage", "smartShort", None, "linux")
         .await
         .unwrap();
     assert_eq!(rows.len(), 1);
@@ -273,7 +307,7 @@ async fn plugin_notify_writes_desk_notification_and_enforces_rate_limit() {
         },
     )
     .await;
-    assert!(matches!(blocked, Err(AppError::Unavailable(ref m)) if m == "rateLimited"));
+    assert!(matches!(blocked, Err(AppError::ResourceExhausted(ref m)) if m == "rateLimited"));
 }
 
 #[ntex::test]
@@ -282,9 +316,15 @@ async fn scheduler_runs_due_task_once_per_slot_and_records_last_run() {
     let _sha = install_and_approve_storage(&srv).await;
 
     // Schedule `scrub` for Wednesday 03:00.
-    background::set_schedule_for_os(&state, "lk.storage", "scrub", Some("weekly"), "03:00", 2, "linux")
-        .await
-        .unwrap();
+    background::set_schedule_for_os(
+        &state,
+        "lk.storage",
+        "scrub",
+        Some(TaskCadence::Weekly { weekday: 2, hour: 3, minute: 0 }),
+        "linux",
+    )
+    .await
+    .unwrap();
 
     // A slot that predates `updated_at` must NOT fire immediately on creation.
     let before_creation = chrono::Local
@@ -375,9 +415,7 @@ async fn migration_046_moves_legacy_storage_maintenance_rows() {
     let migrated = background::list_schedules(&pool, "lk.storage").await.unwrap();
     assert_eq!(migrated.len(), 1);
     assert_eq!(migrated[0].task_id, "scrub");
-    assert_eq!(migrated[0].every, "weekly");
-    assert_eq!(migrated[0].at_time, "03:00");
-    assert_eq!(migrated[0].day, 6);
+    assert_eq!(migrated[0].cadence, TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 });
     assert_eq!(
         migrated[0].last_run.as_deref(),
         Some("2026-10-11T03:00:00+00:00")
@@ -412,24 +450,26 @@ async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
         .unwrap();
 
     // Pre-populate a schedule row to test GET serialization regardless of host OS.
-    background::set_schedule_for_os(&state, "lk.storage", "scrub", Some("weekly"), "03:00", 6, "linux")
-        .await
-        .unwrap();
+    background::set_schedule_for_os(
+        &state,
+        "lk.storage",
+        "scrub",
+        Some(TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 }),
+        "linux",
+    )
+    .await
+    .unwrap();
     let (st, body) = api_call(&srv, Method::GET, "/api/v1/apps/lk.storage/schedules", None).await;
     assert_eq!(st, 200, "GET schedules failed: {body}");
     let schedules = body["schedules"].as_array().unwrap();
     assert_eq!(schedules.len(), 1);
     assert_eq!(schedules[0]["taskId"], "scrub");
-    assert_eq!(schedules[0]["every"], "weekly");
-    assert_eq!(schedules[0]["atTime"], "03:00");
-    assert_eq!(schedules[0]["day"], 6);
+    assert_eq!(schedules[0]["cadence"], json!({ "every": "weekly", "weekday": 6, "hour": 3, "minute": 0 }));
 
     // 4. PUT invalid schedule -> 400.
     let bad = serde_json::to_vec(&json!({
         "taskId": "scrub",
-        "every": "weekly",
-        "atTime": "99:99",
-        "day": 6,
+        "cadence": { "every": "weekly", "weekday": 6, "hour": 99, "minute": 99 },
     }))
     .unwrap();
     let (st, body) = api_call(
@@ -442,12 +482,10 @@ async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
     assert_eq!(st, 400);
     assert_eq!(body["error"], "invalidArgument");
 
-    // 5. PUT disable (`every: null`) works on every OS.
+    // 5. PUT disable (`cadence: null`) works on every OS.
     let disable = serde_json::to_vec(&json!({
         "taskId": "scrub",
-        "every": null,
-        "atTime": "",
-        "day": 0,
+        "cadence": null,
     }))
     .unwrap();
     let (st, body) = api_call(

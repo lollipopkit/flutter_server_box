@@ -131,7 +131,7 @@ pub async fn run_monitoring_loop(app_state: Arc<AppState>) -> Result<()> {
                 }
 
                 // Update current metrics in app state before spawning probes so
-                // `host.status()` sees the latest sample on every cycle (including
+                // `sbm:app/metrics` sees the latest sample on every cycle (including
                 // cycle 0) and probes never delay the core monitoring loop.
                 *app_state.current_metrics.write().await = Some(metrics);
 
@@ -223,6 +223,18 @@ fn is_partition_suffix(suffix: &str) -> bool {
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
+fn truncate_metric_text(s: &str) -> String {
+    let max = sbm_app_runtime::metrics::MAX_TEXT_LEN;
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut end = max;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
 /// Bridges one Monitor [`SystemMetrics`] sample into the shared plugin
 /// [`MetricStore`] under the `core.*` namespace for target `"local"`.
 pub(crate) fn publish_core_metrics(
@@ -232,6 +244,63 @@ pub(crate) fn publish_core_metrics(
 ) {
     let ts_ms = metrics.timestamp.timestamp_millis().max(0) as u64;
     let mut samples: Vec<MetricSample> = Vec::with_capacity(64);
+
+    if !metrics.server_name.is_empty() {
+        samples.push(MetricSample {
+            key: "core.host.name".into(),
+            labels: vec![],
+            value: MetricValue::Text(truncate_metric_text(&metrics.server_name)),
+            ts_ms,
+            unit: None,
+        });
+    }
+    samples.push(MetricSample {
+        key: "core.host.os".into(),
+        labels: vec![],
+        value: MetricValue::Text(truncate_metric_text(std::env::consts::OS)),
+        ts_ms,
+        unit: None,
+    });
+    if let Some(ref uptime) = metrics.uptime
+        && !uptime.is_empty()
+    {
+        samples.push(MetricSample {
+            key: "core.host.uptime".into(),
+            labels: vec![],
+            value: MetricValue::Text(truncate_metric_text(uptime)),
+            ts_ms,
+            unit: None,
+        });
+    }
+    if let Some(ref kernel) = metrics.kernel
+        && !kernel.is_empty()
+    {
+        samples.push(MetricSample {
+            key: "core.host.kernel".into(),
+            labels: vec![],
+            value: MetricValue::Text(truncate_metric_text(kernel)),
+            ts_ms,
+            unit: None,
+        });
+    }
+    if let Some(ref sys) = metrics.sys
+        && !sys.is_empty()
+    {
+        samples.push(MetricSample {
+            key: "core.host.sys".into(),
+            labels: vec![],
+            value: MetricValue::Text(truncate_metric_text(sys)),
+            ts_ms,
+            unit: None,
+        });
+    }
+    samples.push(MetricSample {
+        key: "core.host.online".into(),
+        labels: vec![],
+        value: MetricValue::State("online".into()),
+        ts_ms,
+        unit: None,
+    });
 
     if prev.is_some() || system_type() != SystemType::Linux {
         push_gauge(&mut samples, ts_ms, "core.cpu.total", vec![], f64::from(metrics.cpu_usage), Some("%"));

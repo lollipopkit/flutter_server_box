@@ -11819,6 +11819,54 @@ abstract class AppLocalizations {
   /// **'Grant'**
   String get pluginGrant;
 
+  /// No description provided for @pluginPermProcess.
+  ///
+  /// In en, this message translates to:
+  /// **'Run arbitrary shell commands as the server user'**
+  String get pluginPermProcess;
+
+  /// No description provided for @pluginPermRoot.
+  ///
+  /// In en, this message translates to:
+  /// **'Run arbitrary commands as root (may prompt for sudo confirmation)'**
+  String get pluginPermRoot;
+
+  /// No description provided for @pluginPermStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Read server status and metrics'**
+  String get pluginPermStatus;
+
+  /// No description provided for @pluginPermMetrics.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish custom server metrics'**
+  String get pluginPermMetrics;
+
+  /// No description provided for @pluginPermNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Make outbound network requests'**
+  String get pluginPermNetwork;
+
+  /// No description provided for @pluginPermNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Send notifications'**
+  String get pluginPermNotifications;
+
+  /// No description provided for @pluginPermBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Run background tasks and schedules'**
+  String get pluginPermBackground;
+
+  /// No description provided for @pluginPermProviders.
+  ///
+  /// In en, this message translates to:
+  /// **'Access AI model providers and their keys'**
+  String get pluginPermProviders;
+
   /// Status badge indicating a past connection error has been resolved.
   ///
   /// In en, this message translates to:

@@ -7,6 +7,11 @@
 
 use std::collections::BTreeMap;
 
+#[doc(hidden)]
+pub use serde as __serde;
+
+pub mod store;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -386,8 +391,7 @@ pub struct UiFabSpec {
     pub action: UiActionSpec,
 }
 
-/// Declarative UI node produced by a plugin's `ui.spec`, `ui.render`, `ui.card`,
-/// or `ui.onEvent` call.
+/// Declarative UI node produced by a plugin's `sbm:app/ui` (`spec` or `card`).
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(

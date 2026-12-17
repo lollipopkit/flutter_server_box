@@ -8322,6 +8322,14 @@
   "pluginPermissions": "Permissions",
   "pluginPermissionsPending": "Permissions required",
   "pluginGrant": "Grant",
+  "pluginPermProcess": "Run arbitrary shell commands as the server user",
+  "pluginPermRoot": "Run arbitrary commands as root (may prompt for sudo confirmation)",
+  "pluginPermStatus": "Read server status and metrics",
+  "pluginPermMetrics": "Publish custom server metrics",
+  "pluginPermNetwork": "Make outbound network requests",
+  "pluginPermNotifications": "Send notifications",
+  "pluginPermBackground": "Run background tasks and schedules",
+  "pluginPermProviders": "Access AI model providers and their keys",
   "resolved": "Resolved",
   "@resolved": {
     "description": "Status badge indicating a past connection error has been resolved."

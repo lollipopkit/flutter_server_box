@@ -6968,6 +6968,33 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pluginGrant => 'Надати';
 
   @override
+  String get pluginPermProcess =>
+      'Виконувати довільні команди оболонки від імені користувача сервера';
+
+  @override
+  String get pluginPermRoot =>
+      'Виконувати довільні команди від імені root (може знадобитися підтвердження sudo)';
+
+  @override
+  String get pluginPermStatus => 'Читати стан і метрики сервера';
+
+  @override
+  String get pluginPermMetrics => 'Публікувати власні метрики сервера';
+
+  @override
+  String get pluginPermNetwork => 'Виконувати вихідні мережеві запити';
+
+  @override
+  String get pluginPermNotifications => 'Надсилати сповіщення';
+
+  @override
+  String get pluginPermBackground => 'Виконувати фонові завдання та розклади';
+
+  @override
+  String get pluginPermProviders =>
+      'Отримувати доступ до провайдерів ШІ-моделей та їхніх ключів';
+
+  @override
   String get resolved => 'Вирішено';
 
   @override

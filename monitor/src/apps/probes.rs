@@ -181,7 +181,9 @@ pub async fn run_scheduled_probes_at(
                     let perms = item.required_permissions.clone();
                     match tokio::task::spawn_blocking(move || read_files_local(&p, &perms)).await {
                         Ok(blobs) => ProbePayload::Files(blobs),
-                        Err(e) => ProbePayload::Failed(e.to_string()),
+                        Err(e) => ProbePayload::Failed(sbm_app_runtime::runtime::AppError::Internal(
+                            e.to_string(),
+                        )),
                     }
                 }
                 ProbeSource::ExecCmd(cmd) => {
@@ -193,13 +195,17 @@ pub async fn run_scheduled_probes_at(
                         max_request_bytes: base_limits.max_request_bytes,
                     };
                     match crate::api::exec::run(cmd, None, None, &limits).await {
-                        Ok(out) if out.timed_out => ProbePayload::Failed("deadlineExceeded".into()),
+                        Ok(out) if out.timed_out => {
+                            ProbePayload::Failed(sbm_app_runtime::runtime::AppError::DeadlineExceeded)
+                        }
                         Ok(out) => ProbePayload::CmdOutput(ProbeCmdOutput {
                             status: out.exit_code.unwrap_or(-1),
                             stdout: out.stdout.into_bytes(),
                             stderr: out.stderr.into_bytes(),
                         }),
-                        Err(e) => ProbePayload::Failed(e.to_string()),
+                        Err(e) => ProbePayload::Failed(
+                            sbm_app_runtime::runtime::AppError::Unavailable(e.to_string()),
+                        ),
                     }
                 }
             };

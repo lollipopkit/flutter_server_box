@@ -15,13 +15,14 @@ use tokio::sync::{broadcast, watch};
 use wasmtime::Engine;
 
 use crate::engine::{atomic_write_unique, remove_cached_component, shared_engine};
+use crate::hooks::{HookEvent, HookKind};
 use crate::metrics::MetricStore;
 use crate::package::{LoadedPackage, Manifest, PackageError, load_dev_dir, load_fsba};
 use crate::probes::{
     ProbeDef, ProbePlan, ProbeResult, ProbeScheduler, RegisteredPluginProbes, validate_probe_defs,
 };
 use crate::runtime::{
-    AppHost, ComponentBackend, ExportKind, ExportedMethod, InvokeError, PureSpecHost,
+    AppError, AppHost, ComponentBackend, ExportKind, ExportedMethod, InvokeError, PureSpecHost,
 };
 
 static ARCHIVE_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -88,9 +89,10 @@ pub struct PluginSnapshot {
     pub enabled: bool,
     pub is_dev: bool,
     pub has_native_ui: bool,
-    pub has_reactive_ui: bool,
     pub has_server_card: bool,
     pub has_probes: bool,
+    pub has_hooks: bool,
+    pub subscribed_hooks: Vec<HookKind>,
     pub has_web_ui: bool,
     pub methods: Vec<ExportedMethod>,
     pub source_path: String,
@@ -143,6 +145,8 @@ struct LivePlugin {
     backend: Arc<ComponentBackend>,
     /// Validated `probes.spec()` result cached once per plugin generation.
     probe_defs: Option<Vec<ProbeDef>>,
+    /// Subscribed `sbm:app/hooks` kinds cached once per plugin generation.
+    subscribed_hooks: Option<Vec<HookKind>>,
     /// Setting this watch channel to `true` cancels in-flight calls belonging
     /// to this generation when hot-reloaded, disabled, or unloaded.
     scope_cancel: watch::Sender<bool>,
@@ -198,9 +202,10 @@ impl LivePlugin {
             enabled: self.enabled,
             is_dev,
             has_native_ui: self.backend.has_native_ui(),
-            has_reactive_ui: self.backend.has_reactive_ui(),
             has_server_card: self.backend.has_server_card(),
             has_probes: self.backend.has_probes(),
+            has_hooks: self.backend.has_hooks(),
+            subscribed_hooks: self.subscribed_hooks.clone().unwrap_or_default(),
             has_web_ui: self.has_web_ui,
             methods: self.backend.exported_methods(),
             source_path,
@@ -362,6 +367,14 @@ impl PluginManager {
                     .insert(rec.id.clone(), rec);
                 continue;
             };
+            if !backend.missing_permissions(&pkg.manifest.permissions).is_empty() {
+                self.state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .unresolved
+                    .insert(rec.id.clone(), rec);
+                continue;
+            }
             let (tx, _) = watch::channel(false);
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let reg_id = st.alloc_reg_id();
@@ -380,6 +393,7 @@ impl PluginManager {
                     generation: 1,
                     backend: Arc::new(backend),
                     probe_defs: None,
+                    subscribed_hooks: None,
                     scope_cancel: tx,
                 },
             );
@@ -407,6 +421,20 @@ impl PluginManager {
             && &p.signer != new_signer
         {
             return Err(ManagerError::PublisherChanged);
+        }
+        Ok(())
+    }
+
+    fn check_import_permissions(
+        backend: &ComponentBackend,
+        declared: &[String],
+    ) -> Result<(), ManagerError> {
+        let missing = backend.missing_permissions(declared);
+        if !missing.is_empty() {
+            return Err(ManagerError::Package(PackageError::InvalidManifest(format!(
+                "missing permissions required by component imports: {}",
+                missing.join(", ")
+            ))));
         }
         Ok(())
     }
@@ -454,6 +482,7 @@ impl PluginManager {
             &self.cache_dir(),
         )
         .map_err(ManagerError::Compile)?;
+        Self::check_import_permissions(&backend, &pkg.manifest.permissions)?;
 
         // Write to an installation-unique archive filename so concurrent
         // installs or removals of the same ID can never clobber or unlink each
@@ -519,6 +548,7 @@ impl PluginManager {
             &self.cache_dir(),
         )
         .map_err(ManagerError::Compile)?;
+        Self::check_import_permissions(&backend, &pkg.manifest.permissions)?;
 
         let (snapshot, was_existing) = self.commit_install(
             pkg,
@@ -588,6 +618,13 @@ impl PluginManager {
                 return Err(ManagerError::Compile(e));
             }
         };
+        if let Err(err) = Self::check_import_permissions(&backend, &pkg.manifest.permissions) {
+            let _ = self.events.send(PluginEvent::ReloadFailed {
+                id: id.to_string(),
+                reason: err.to_string(),
+            });
+            return Err(err);
+        }
 
         let snapshot = self.commit_reload(id, expected_reg_id, pkg, source, backend, locale)?;
         self.emit_post_commit(&snapshot, true);
@@ -768,6 +805,7 @@ impl PluginManager {
                 generation,
                 backend,
                 probe_defs: None,
+                subscribed_hooks: None,
                 scope_cancel: tx,
             };
             snapshot = entry.snapshot(locale);
@@ -880,6 +918,7 @@ impl PluginManager {
                 generation: prev.generation + 1,
                 backend,
                 probe_defs: None,
+                subscribed_hooks: None,
                 scope_cancel: tx,
             };
             snapshot = entry.snapshot(locale);
@@ -1117,48 +1156,150 @@ impl PluginManager {
             .map_err(InvokeFailure::Invoke)
     }
 
-    /// Dispatches a lifecycle hook (e.g. `onServerConnected`, `onServerStatus`)
-    /// concurrently to every enabled plugin that exports it. Failures and
-    /// timeouts in one plugin are isolated so slow plugins cannot block others.
-    pub async fn dispatch_hook<F>(&self, hook_name: &str, args: &Value, mut host_for: F) -> Vec<(String, Result<Value, InvokeFailure>)>
-    where
-        F: FnMut(&str) -> Arc<dyn AppHost>,
-    {
-        let targets: Vec<_> = {
+    /// Maps a `hooks.subscribed()` error to either a deterministic cached empty
+    /// list or `None` when the failure is transient and should be retried later.
+    fn classify_hook_discovery_err(err: &InvokeError) -> Option<Vec<HookKind>> {
+        match err {
+            InvokeError::App(
+                AppError::Unavailable(_) | AppError::DeadlineExceeded | AppError::Cancelled,
+            ) => None,
+            InvokeError::App(_) | InvokeError::Trap(_) | InvokeError::InvalidArguments(_) => {
+                Some(Vec::new())
+            }
+            _ => None,
+        }
+    }
+
+    fn cache_discovered_hooks(
+        &self,
+        id: &str,
+        reg_id: u64,
+        generation: u64,
+        validated: Vec<HookKind>,
+    ) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = st.plugins.get_mut(id)
+            && entry.reg_id == reg_id
+            && entry.generation == generation
+        {
+            entry.subscribed_hooks = Some(validated);
+        }
+    }
+
+    async fn query_plugin_hooks(
+        backend: &ComponentBackend,
+        cancel_rx: watch::Receiver<bool>,
+    ) -> Option<Vec<HookKind>> {
+        let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
+        match backend.hooks_subscribed(Vec::new(), host, Some(cancel_rx)).await {
+            Ok(h) => Some(h),
+            Err(ref e) => Self::classify_hook_discovery_err(e),
+        }
+    }
+
+    /// Populates cached `sbm:app/hooks.subscribed()` declarations concurrently
+    /// for every enabled hook-exporting plugin whose generation is uncached.
+    pub async fn hydrate_hooks(&self) {
+        let uncached: Vec<_> = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.plugins
                 .values()
-                .filter(|p| p.enabled && p.backend.has_method(ExportKind::Hook, hook_name))
+                .filter(|p| p.enabled && p.backend.has_hooks() && p.subscribed_hooks.is_none())
                 .map(|p| {
                     (
                         p.manifest.id(),
+                        p.reg_id,
+                        p.generation,
                         p.backend.clone(),
-                        p.effective_permissions(),
                         p.scope_cancel.subscribe(),
                     )
                 })
                 .collect()
         };
-        if targets.is_empty() {
+        if uncached.is_empty() {
+            return;
+        }
+        let mut join_set = tokio::task::JoinSet::new();
+        for (id, reg_id, generation, backend, cancel_rx) in uncached {
+            join_set.spawn(async move {
+                let hooks = Self::query_plugin_hooks(&backend, cancel_rx).await;
+                (id, reg_id, generation, hooks)
+            });
+        }
+        while let Some(joined) = join_set.join_next().await {
+            if let Ok((id, reg_id, generation, Some(validated))) = joined {
+                self.cache_discovered_hooks(&id, reg_id, generation, validated);
+            }
+        }
+    }
+
+    /// Dispatches a typed lifecycle [`HookEvent`] concurrently to every enabled
+    /// plugin that subscribed to `event.kind()`. Cached subscribers begin
+    /// delivery immediately without waiting for unrelated uncached discovery,
+    /// and failures or timeouts in one plugin never block others.
+    pub async fn dispatch_hook<F>(&self, event: &HookEvent, mut host_for: F) -> Vec<(String, Result<(), InvokeFailure>)>
+    where
+        F: FnMut(&str) -> Arc<dyn AppHost>,
+    {
+        let kind = event.kind();
+        let candidates: Vec<_> = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            st.plugins
+                .values()
+                .filter(|p| p.enabled && p.backend.has_hooks())
+                .filter(|p| match &p.subscribed_hooks {
+                    Some(hooks) => hooks.contains(&kind),
+                    None => true,
+                })
+                .map(|p| {
+                    (
+                        p.manifest.id(),
+                        p.reg_id,
+                        p.generation,
+                        p.backend.clone(),
+                        p.effective_permissions(),
+                        p.subscribed_hooks.clone(),
+                        p.scope_cancel.subscribe(),
+                    )
+                })
+                .collect()
+        };
+        if candidates.is_empty() {
             return Vec::new();
         }
         let mut join_set = tokio::task::JoinSet::new();
-        for (idx, (id, backend, perms, cancel_rx)) in targets.into_iter().enumerate() {
+        for (idx, (id, reg_id, generation, backend, perms, cached, cancel_rx)) in
+            candidates.into_iter().enumerate()
+        {
             let host = host_for(&id);
-            let hook = hook_name.to_string();
-            let args_cloned = args.clone();
+            let ev = event.clone();
             join_set.spawn(async move {
+                let discovered = if cached.is_none() {
+                    let hooks = Self::query_plugin_hooks(&backend, cancel_rx.clone()).await;
+                    let should_run = hooks.as_ref().is_some_and(|list| list.contains(&kind));
+                    if !should_run {
+                        return (idx, id, reg_id, generation, hooks, None);
+                    }
+                    hooks
+                } else {
+                    None
+                };
                 let res = backend
-                    .invoke(ExportKind::Hook, &hook, &args_cloned, perms, host, Some(cancel_rx))
+                    .invoke_hook(&ev, perms, host, Some(cancel_rx))
                     .await
                     .map_err(InvokeFailure::Invoke);
-                (idx, id, res)
+                (idx, id, reg_id, generation, discovered, Some(res))
             });
         }
         let mut indexed = Vec::new();
         while let Some(joined) = join_set.join_next().await {
-            if let Ok(item) = joined {
-                indexed.push(item);
+            if let Ok((idx, id, reg_id, generation, discovered, outcome)) = joined {
+                if let Some(validated) = discovered {
+                    self.cache_discovered_hooks(&id, reg_id, generation, validated);
+                }
+                if let Some(res) = outcome {
+                    indexed.push((idx, id, res));
+                }
             }
         }
         indexed.sort_by_key(|(idx, _, _)| *idx);

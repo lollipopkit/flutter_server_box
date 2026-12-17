@@ -281,7 +281,7 @@ impl PluginStoreManager {
         validate_ident("bucket", bucket, MAX_BUCKET_BYTES)?;
         validate_ident("key", key, MAX_KEY_BYTES)?;
         if value.len() > MAX_VALUE_BYTES {
-            return Err(AppError::Unavailable("storageFull".into()));
+            return Err(AppError::ResourceExhausted("storageFull".into()));
         }
         let now_ms = now_epoch_ms();
         let expires_at_ms = ttl_secs.map(|s| {
@@ -322,12 +322,12 @@ impl PluginStoreManager {
                 .saturating_sub(existing_entry_bytes.max(0) as u64)
                 .saturating_add(incoming_entry_bytes);
             if projected_logical > max_bytes {
-                return Err(AppError::Unavailable("storageFull".into()));
+                return Err(AppError::ResourceExhausted("storageFull".into()));
             }
             let live_pages = live_page_bytes_conn(&mut tx).await?;
             let net_growth = incoming_entry_bytes.saturating_sub(existing_entry_bytes.max(0) as u64);
             if live_pages.saturating_add(net_growth) > max_bytes {
-                return Err(AppError::Unavailable("storageFull".into()));
+                return Err(AppError::ResourceExhausted("storageFull".into()));
             }
 
             sqlx::query(
@@ -618,11 +618,11 @@ impl PluginStoreManager {
 
         match write_series_tx(&store.pool, namespace, rows).await {
             Ok(()) => Ok(()),
-            Err(AppError::Unavailable(ref msg)) if msg == "storageFull" => {
+            Err(AppError::ResourceExhausted(ref msg)) if msg == "storageFull" => {
                 // Retry once after evicting the oldest series points + reclaiming pages.
                 let removed = trim_oldest_series(&store.pool, namespace).await?;
                 if removed == 0 {
-                    return Err(AppError::Unavailable("storageFull".into()));
+                    return Err(AppError::ResourceExhausted("storageFull".into()));
                 }
                 write_series_tx(&store.pool, namespace, rows).await
             }
@@ -1126,7 +1126,7 @@ fn map_sqlx_error(ctx: &str, err: sqlx::Error) -> AppError {
         let code = db_err.code().unwrap_or_default();
         let msg = db_err.message().to_ascii_lowercase();
         if code == "13" || msg.contains("database or disk is full") {
-            return AppError::Unavailable("storageFull".into());
+            return AppError::ResourceExhausted("storageFull".into());
         }
         if code == "5" || code == "6" || msg.contains("database is locked") || msg.contains("busy") {
             return AppError::DeadlineExceeded;
@@ -1414,7 +1414,7 @@ mod tests {
             .set("lk.alpha", "blobs", "huge", &vec![2u8; 56 * 1024], None)
             .await
             .unwrap_err();
-        assert!(matches!(err, AppError::Unavailable(ref s) if s == "storageFull"));
+        assert!(matches!(err, AppError::ResourceExhausted(ref s) if s == "storageFull"));
 
         let usage = mgr.usage("lk.alpha").await.unwrap();
         assert_eq!(usage.max_bytes, 64 * 1024);

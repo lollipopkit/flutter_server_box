@@ -6975,6 +6975,33 @@ class AppLocalizationsNl extends AppLocalizations {
   String get pluginGrant => 'Toestaan';
 
   @override
+  String get pluginPermProcess =>
+      'Willekeurige shell-opdrachten uitvoeren als de servergebruiker';
+
+  @override
+  String get pluginPermRoot =>
+      'Willekeurige opdrachten uitvoeren als root (kan om sudo-bevestiging vragen)';
+
+  @override
+  String get pluginPermStatus => 'Serverstatus en metrische gegevens lezen';
+
+  @override
+  String get pluginPermMetrics => 'Aangepaste servermetrieken publiceren';
+
+  @override
+  String get pluginPermNetwork => 'Uitgaande netwerkverzoeken doen';
+
+  @override
+  String get pluginPermNotifications => 'Meldingen verzenden';
+
+  @override
+  String get pluginPermBackground => 'Achtergrondtaken en planningen uitvoeren';
+
+  @override
+  String get pluginPermProviders =>
+      'Toegang tot AI-modelproviders en hun sleutels';
+
+  @override
   String get resolved => 'Opgelost';
 
   @override

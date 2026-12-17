@@ -28,9 +28,27 @@ Future<bool> showPluginPermissionSheet(
   final okColor = PluginGlyphBadge.resolveTone(context, 'ok');
   final warnColor = PluginGlyphBadge.resolveTone(context, 'warn');
 
+  String? describePermission(String perm) {
+    return switch (perm) {
+      'process' => l10n.pluginPermProcess,
+      'root' => l10n.pluginPermRoot,
+      'status' => l10n.pluginPermStatus,
+      'metrics' => l10n.pluginPermMetrics,
+      'network' => l10n.pluginPermNetwork,
+      'notifications' => l10n.pluginPermNotifications,
+      'background' => l10n.pluginPermBackground,
+      'providers' => l10n.pluginPermProviders,
+      _ => null,
+    };
+  }
+
   Widget permTile(String perm, {required bool elevated}) {
     final fg = elevated ? scheme.onErrorContainer : scheme.onSurface;
+    final subFg = elevated
+        ? scheme.onErrorContainer.withValues(alpha: 0.85)
+        : scheme.onSurfaceVariant;
     final bg = elevated ? scheme.errorContainer : scheme.surfaceContainerHigh;
+    final desc = describePermission(perm);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
       decoration: BoxDecoration(
@@ -38,24 +56,39 @@ Future<bool> showPluginPermissionSheet(
         borderRadius: BorderRadius.circular(11),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 10,
         children: [
-          Icon(
-            elevated ? Icons.gpp_maybe_outlined : Icons.shield_outlined,
-            size: 16,
-            color: elevated ? scheme.onErrorContainer : scheme.onSurfaceVariant,
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(
+              elevated ? Icons.gpp_maybe_outlined : Icons.shield_outlined,
+              size: 16,
+              color: elevated ? scheme.onErrorContainer : scheme.onSurfaceVariant,
+            ),
           ),
           Expanded(
-            child: Text(
-              perm,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: fg,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
+              children: [
+                Text(
+                  perm,
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (desc != null)
+                  Text(
+                    desc,
+                    style: TextStyle(fontSize: 12, color: subFg),
+                  ),
+              ],
             ),
           ),
         ],

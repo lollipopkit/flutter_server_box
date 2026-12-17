@@ -6978,6 +6978,35 @@ class AppLocalizationsPt extends AppLocalizations {
   String get pluginGrant => 'Conceder';
 
   @override
+  String get pluginPermProcess =>
+      'Executar comandos de shell arbitrários como usuário do servidor';
+
+  @override
+  String get pluginPermRoot =>
+      'Executar comandos arbitrários como root (pode solicitar confirmação sudo)';
+
+  @override
+  String get pluginPermStatus => 'Ler o status e as métricas do servidor';
+
+  @override
+  String get pluginPermMetrics =>
+      'Publicar métricas personalizadas do servidor';
+
+  @override
+  String get pluginPermNetwork => 'Fazer solicitações de rede externas';
+
+  @override
+  String get pluginPermNotifications => 'Enviar notificações';
+
+  @override
+  String get pluginPermBackground =>
+      'Executar tarefas e agendamentos em segundo plano';
+
+  @override
+  String get pluginPermProviders =>
+      'Acessar provedores de modelos de IA e suas chaves';
+
+  @override
   String get resolved => 'Resolvido';
 
   @override

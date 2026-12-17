@@ -10,7 +10,7 @@ pub use sbm_app_runtime::{sign, value};
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -141,7 +141,11 @@ impl Apps {
     pub fn new(db_file: Option<&Path>) -> Self {
         let dir = match db_file {
             Some(f) => std::path::absolute(Self::dir_beside(f)).unwrap_or_else(|_| Self::dir_beside(f)),
-            None => std::env::temp_dir().join(format!("sbm-apps-{}", std::process::id())),
+            None => {
+                static NEXT_EPHEMERAL_DIR: AtomicU64 = AtomicU64::new(0);
+                let seq = NEXT_EPHEMERAL_DIR.fetch_add(1, Ordering::Relaxed);
+                std::env::temp_dir().join(format!("sbm-apps-{}-{seq}", std::process::id()))
+            }
         };
         Self {
             cache: dir.join("cache"),

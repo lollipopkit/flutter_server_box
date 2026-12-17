@@ -661,21 +661,31 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
     if let (Some(sha), Some(bytes)) = (backend_sha_of(package), package.files.get("backend.wasm").cloned()) {
         match state.apps.backend(&sha, move || Some(bytes)).await {
             Err(e) => return Err(PutError::InvalidBackend(e)),
-            Ok(backend) if !package.files.contains_key("ui/index.html") && !backend.has_native_ui() => {
-                // Only evict the newly compiled artifact if no installed app references this digest.
-                let still_used: bool = sqlx::query_scalar(
-                    "SELECT COUNT(*) > 0 FROM desk_app_file WHERE path = 'backend.wasm' AND sha256 = ?",
-                )
-                .bind(&sha)
-                .fetch_one(&state.db)
-                .await
-                .unwrap_or(true);
-                if before.as_deref() != Some(sha.as_str()) && !still_used {
-                    state.apps.forget(&sha);
+            Ok(backend) => {
+                let missing = backend.missing_permissions(&package.manifest.permissions);
+                let no_ui = !package.files.contains_key("ui/index.html") && !backend.has_native_ui();
+                if !missing.is_empty() || no_ui {
+                    let still_used: bool = sqlx::query_scalar(
+                        "SELECT COUNT(*) > 0 FROM desk_app_file WHERE path = 'backend.wasm' AND sha256 = ?",
+                    )
+                    .bind(&sha)
+                    .fetch_one(&state.db)
+                    .await
+                    .unwrap_or(true);
+                    if before.as_deref() != Some(sha.as_str()) && !still_used {
+                        state.apps.forget(&sha);
+                    }
+                    if !missing.is_empty() {
+                        return Err(PutError::InvalidBackend(format!(
+                            "missing permissions required by component imports: {}",
+                            missing.join(", ")
+                        )));
+                    }
+                    return Err(PutError::InvalidBackend(
+                        "no ui/index.html and no exported sbm:app/ui".into(),
+                    ));
                 }
-                return Err(PutError::InvalidBackend("no ui/index.html and no exported ui.render".into()));
             }
-            Ok(_) => {}
         }
     }
     match store(&state.db, &state.blobs, package, how).await {

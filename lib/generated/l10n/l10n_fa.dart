@@ -6963,6 +6963,32 @@ class AppLocalizationsFa extends AppLocalizations {
   String get pluginGrant => 'اعطا';
 
   @override
+  String get pluginPermProcess => 'اجرای دستورات دلخواه شل به عنوان کاربر سرور';
+
+  @override
+  String get pluginPermRoot =>
+      'اجرای دستورات دلخواه به عنوان root (ممکن است تأیید sudo بخواهد)';
+
+  @override
+  String get pluginPermStatus => 'خواندن وضعیت و معیارهای سرور';
+
+  @override
+  String get pluginPermMetrics => 'انتشار معیارهای سفارشی سرور';
+
+  @override
+  String get pluginPermNetwork => 'ارسال درخواست‌های شبکه خروجی';
+
+  @override
+  String get pluginPermNotifications => 'ارسال اعلان‌ها';
+
+  @override
+  String get pluginPermBackground => 'اجرای وظایف و زمان‌بندی‌های پس‌زمینه';
+
+  @override
+  String get pluginPermProviders =>
+      'دسترسی به ارائه‌دهندگان مدل هوش مصنوعی و کلیدهای آن‌ها';
+
+  @override
   String get resolved => 'برطرف شد';
 
   @override

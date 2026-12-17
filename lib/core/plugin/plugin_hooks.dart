@@ -17,8 +17,8 @@ final class PluginHookDispatcher {
   final Set<String> _inFlight = {};
   bool _disposed = false;
 
-  /// Dispatches `onServerConnected` (on state transition into `finished`) and
-  /// throttled `onServerStatus` hooks concurrently to enabled plugins.
+  /// Dispatches typed `serverConnected` (on state transition into `finished`)
+  /// and throttled `serverStatus` hooks concurrently to enabled plugins.
   Future<void> onServerRefreshed({
     required ProviderContainer container,
     required String serverId,
@@ -37,27 +37,27 @@ final class PluginHookDispatcher {
     }
     if (state == null || state.plugins.isEmpty) return;
 
-    final args = <String, Object?>{
-      'serverId': serverId,
-      'transport': transport,
-    };
     final tasks = <Future<void>>[];
 
-    if (justConnected && _hasHookSubscriber(state.plugins, 'onServerConnected')) {
+    if (justConnected &&
+        _hasHookSubscriber(state.plugins, ffi.PluginHookKind.serverConnected)) {
       tasks.add(
         _dispatchOnce(
           container: container,
           serverId: serverId,
-          hookName: 'onServerConnected',
-          args: args,
+          kind: ffi.PluginHookKind.serverConnected,
+          event: ffi.PluginHookEvent.serverConnected(
+            serverId: serverId,
+            transport: transport,
+          ),
         ),
       );
     }
 
-    if (_hasHookSubscriber(state.plugins, 'onServerStatus')) {
+    if (_hasHookSubscriber(state.plugins, ffi.PluginHookKind.serverStatus)) {
       final now = DateTime.now();
       final last = _lastStatusAt[serverId];
-      final key = 'onServerStatus::$serverId';
+      final key = '${ffi.PluginHookKind.serverStatus.name}::$serverId';
       if (!_inFlight.contains(key) &&
           (last == null || now.difference(last) >= _statusMinInterval)) {
         _pruneStatusTimestamps(now);
@@ -66,8 +66,11 @@ final class PluginHookDispatcher {
           _dispatchOnce(
             container: container,
             serverId: serverId,
-            hookName: 'onServerStatus',
-            args: args,
+            kind: ffi.PluginHookKind.serverStatus,
+            event: ffi.PluginHookEvent.serverStatus(
+              serverId: serverId,
+              transport: transport,
+            ),
           ),
         );
       }
@@ -90,14 +93,12 @@ final class PluginHookDispatcher {
 
   static bool _hasHookSubscriber(
     List<ffi.PluginInfo> plugins,
-    String hookName,
+    ffi.PluginHookKind kind,
   ) {
     for (final p in plugins) {
-      if (!p.enabled) continue;
-      for (final m in p.methods) {
-        if (m.kind == ffi.PluginExportKind.hook && m.name == hookName) {
-          return true;
-        }
+      if (!p.enabled || !p.hasHooks) continue;
+      if (p.subscribedHooks.contains(kind)) {
+        return true;
       }
     }
     return false;
@@ -106,24 +107,23 @@ final class PluginHookDispatcher {
   Future<void> _dispatchOnce({
     required ProviderContainer container,
     required String serverId,
-    required String hookName,
-    required Map<String, Object?> args,
+    required ffi.PluginHookKind kind,
+    required ffi.PluginHookEvent event,
   }) async {
     if (_disposed) return;
-    final key = '$hookName::$serverId';
+    final key = '${kind.name}::$serverId';
     if (!_inFlight.add(key)) return;
     try {
       final svc = container.read(pluginServiceProvider);
       await svc.dispatchHook(
         container: container,
-        hookName: hookName,
-        args: args,
+        event: event,
         serverId: serverId,
       );
     } on StateError {
       // Container was disposed while the hook was running.
     } catch (e, s) {
-      _log.warning('hook $hookName for $serverId failed: $e', e, s);
+      _log.warning('hook ${kind.name} for $serverId failed: $e', e, s);
     } finally {
       _inFlight.remove(key);
     }

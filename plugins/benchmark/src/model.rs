@@ -345,7 +345,7 @@ pub fn format_decimal_bytes(bytes: f64) -> String {
     }
 }
 
-// --- Shell commands (run via `host::exec`, which already wraps in `sh -c`) ---
+// --- Shell commands (run via `shell::exec`, which already wraps in `sh -c`) ---
 
 pub fn probe_script() -> String {
     format!(

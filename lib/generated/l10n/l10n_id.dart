@@ -6911,6 +6911,34 @@ class AppLocalizationsId extends AppLocalizations {
   String get pluginGrant => 'Izinkan';
 
   @override
+  String get pluginPermProcess =>
+      'Menjalankan perintah shell apa pun sebagai pengguna server';
+
+  @override
+  String get pluginPermRoot =>
+      'Menjalankan perintah apa pun sebagai root (mungkin meminta konfirmasi sudo)';
+
+  @override
+  String get pluginPermStatus => 'Membaca status dan metrik server';
+
+  @override
+  String get pluginPermMetrics => 'Menerbitkan metrik server kustom';
+
+  @override
+  String get pluginPermNetwork => 'Melakukan permintaan jaringan keluar';
+
+  @override
+  String get pluginPermNotifications => 'Mengirim notifikasi';
+
+  @override
+  String get pluginPermBackground =>
+      'Menjalankan tugas dan jadwal latar belakang';
+
+  @override
+  String get pluginPermProviders =>
+      'Mengakses penyedia model AI beserta kuncinya';
+
+  @override
   String get resolved => 'Terselesaikan';
 
   @override

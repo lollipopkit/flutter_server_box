@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 part 'plugin.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `fan_out_and_parse`, `get_manager`, `invoke_inner`, `reply_err`, `run_local_probe_cmd`, `shared_metrics`, `slot_lock`
+// These functions are ignored because they are not marked as `pub`: `fan_out_and_parse`, `get_manager`, `host_store_clear_bucket`, `host_store_delete`, `host_store_get`, `host_store_list`, `host_store_set`, `host_store_usage`, `invoke_inner`, `reply_err`, `run_local_probe_cmd`, `shared_metrics`, `slot_lock`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DartHostBridge`, `ProbeParseHost`, `RuntimeSlot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `http_fetch`, `job_line`, `job_private_file`, `job_run_root`, `job_run`, `kv_get`, `kv_get`, `kv_remove`, `kv_remove`, `kv_set`, `kv_set`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `schedule_list`, `schedule_run_now`, `schedule_set`, `status`, `status`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `http_fetch`, `job_line`, `job_run_root`, `job_run`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `schedule_list`, `schedule_run_now`, `schedule_set`, `store_clear_bucket`, `store_clear_bucket`, `store_delete`, `store_delete`, `store_get`, `store_get`, `store_list`, `store_list`, `store_set`, `store_set`, `store_usage`, `store_usage`
 
 /// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
 PluginCancelToken pluginCancelToken() =>
@@ -127,16 +127,14 @@ Future<String> pluginInvokeCancellable({
   hostCall: hostCall,
 );
 
-/// Dispatches a lifecycle hook to every enabled plugin exporting `hooks.<hook_name>`.
-/// Returns the list of plugin IDs whose hook completed successfully.
+/// Dispatches a typed lifecycle hook event to every enabled plugin subscribed
+/// to `event`'s kind. Returns the list of plugin IDs that succeeded.
 Future<List<String>> pluginDispatchHook({
-  required String hookName,
-  required String argsJson,
+  required PluginHookEvent event,
   String? targetId,
   required FutureOr<PluginHostReply> Function(String, PluginHostCall) hostCall,
 }) => RustLib.instance.api.crateApiPluginPluginDispatchHook(
-  hookName: hookName,
-  argsJson: argsJson,
+  event: event,
   targetId: targetId,
   hostCall: hostCall,
 );
@@ -343,6 +341,22 @@ sealed class PluginBridgeError
 enum PluginExportKind { api, job, ui, hook, probe, background }
 
 @freezed
+sealed class PluginHookEvent with _$PluginHookEvent {
+  const PluginHookEvent._();
+
+  const factory PluginHookEvent.serverConnected({
+    required String serverId,
+    required String transport,
+  }) = PluginHookEvent_ServerConnected;
+  const factory PluginHookEvent.serverStatus({
+    required String serverId,
+    required String transport,
+  }) = PluginHookEvent_ServerStatus;
+}
+
+enum PluginHookKind { serverConnected, serverStatus }
+
+@freezed
 sealed class PluginHostCall with _$PluginHostCall {
   const PluginHostCall._();
 
@@ -362,15 +376,28 @@ sealed class PluginHostCall with _$PluginHostCall {
       PluginHostCall_JobRun;
   const factory PluginHostCall.jobRunRoot({required String script}) =
       PluginHostCall_JobRunRoot;
-  const factory PluginHostCall.status() = PluginHostCall_Status;
-  const factory PluginHostCall.kvGet({required String key}) =
-      PluginHostCall_KvGet;
-  const factory PluginHostCall.kvSet({
+  const factory PluginHostCall.storeGet({
+    required String bucket,
     required String key,
-    required String value,
-  }) = PluginHostCall_KvSet;
-  const factory PluginHostCall.kvRemove({required String key}) =
-      PluginHostCall_KvRemove;
+  }) = PluginHostCall_StoreGet;
+  const factory PluginHostCall.storeSet({
+    required String bucket,
+    required String key,
+    required Uint8List value,
+    int? ttlSecs,
+  }) = PluginHostCall_StoreSet;
+  const factory PluginHostCall.storeDelete({
+    required String bucket,
+    required String key,
+  }) = PluginHostCall_StoreDelete;
+  const factory PluginHostCall.storeClearBucket({required String bucket}) =
+      PluginHostCall_StoreClearBucket;
+  const factory PluginHostCall.storeList({
+    required String bucket,
+    String? prefix,
+    required int limit,
+  }) = PluginHostCall_StoreList;
+  const factory PluginHostCall.storeUsage() = PluginHostCall_StoreUsage;
   const factory PluginHostCall.httpFetch({
     required String method,
     required String url,
@@ -381,9 +408,7 @@ sealed class PluginHostCall with _$PluginHostCall {
   const factory PluginHostCall.scheduleList() = PluginHostCall_ScheduleList;
   const factory PluginHostCall.scheduleSet({
     required String taskId,
-    String? every,
-    required String atTime,
-    required int day,
+    PluginScheduleCadence? cadence,
   }) = PluginHostCall_ScheduleSet;
   const factory PluginHostCall.scheduleRunNow({required String taskId}) =
       PluginHostCall_ScheduleRunNow;
@@ -403,16 +428,32 @@ sealed class PluginHostReply with _$PluginHostReply {
       PluginHostReply_ExitCode;
   const factory PluginHostReply.text({required String value}) =
       PluginHostReply_Text;
-  const factory PluginHostReply.optionalText({String? value}) =
-      PluginHostReply_OptionalText;
+  const factory PluginHostReply.optionalBytes({Uint8List? value}) =
+      PluginHostReply_OptionalBytes;
+  const factory PluginHostReply.count({required BigInt value}) =
+      PluginHostReply_Count;
+  const factory PluginHostReply.storeEntries({
+    required List<PluginStoreEntry> entries,
+  }) = PluginHostReply_StoreEntries;
+  const factory PluginHostReply.storeUsage({
+    required BigInt usedBytes,
+    required BigInt maxBytes,
+  }) = PluginHostReply_StoreUsage;
   const factory PluginHostReply.httpResponse({
     required int status,
     required Uint8List body,
   }) = PluginHostReply_HttpResponse;
+  const factory PluginHostReply.deadlineExceeded() =
+      PluginHostReply_DeadlineExceeded;
+  const factory PluginHostReply.cancelled() = PluginHostReply_Cancelled;
   const factory PluginHostReply.permissionDenied({required String detail}) =
       PluginHostReply_PermissionDenied;
   const factory PluginHostReply.failedPrecondition({required String detail}) =
       PluginHostReply_FailedPrecondition;
+  const factory PluginHostReply.resourceExhausted({required String detail}) =
+      PluginHostReply_ResourceExhausted;
+  const factory PluginHostReply.unimplemented({required String detail}) =
+      PluginHostReply_Unimplemented;
   const factory PluginHostReply.unavailable({required String detail}) =
       PluginHostReply_Unavailable;
   const factory PluginHostReply.invalidArgument({required String detail}) =
@@ -437,9 +478,10 @@ class PluginInfo {
   final bool enabled;
   final bool isDev;
   final bool hasNativeUi;
-  final bool hasReactiveUi;
   final bool hasServerCard;
   final bool hasProbes;
+  final bool hasHooks;
+  final List<PluginHookKind> subscribedHooks;
   final bool hasWebUi;
   final List<PluginMethodInfo> methods;
   final String sourcePath;
@@ -460,9 +502,10 @@ class PluginInfo {
     required this.enabled,
     required this.isDev,
     required this.hasNativeUi,
-    required this.hasReactiveUi,
     required this.hasServerCard,
     required this.hasProbes,
+    required this.hasHooks,
+    required this.subscribedHooks,
     required this.hasWebUi,
     required this.methods,
     required this.sourcePath,
@@ -485,9 +528,10 @@ class PluginInfo {
       enabled.hashCode ^
       isDev.hashCode ^
       hasNativeUi.hashCode ^
-      hasReactiveUi.hashCode ^
       hasServerCard.hashCode ^
       hasProbes.hashCode ^
+      hasHooks.hashCode ^
+      subscribedHooks.hashCode ^
       hasWebUi.hashCode ^
       methods.hashCode ^
       sourcePath.hashCode;
@@ -512,9 +556,10 @@ class PluginInfo {
           enabled == other.enabled &&
           isDev == other.isDev &&
           hasNativeUi == other.hasNativeUi &&
-          hasReactiveUi == other.hasReactiveUi &&
           hasServerCard == other.hasServerCard &&
           hasProbes == other.hasProbes &&
+          hasHooks == other.hasHooks &&
+          subscribedHooks == other.subscribedHooks &&
           hasWebUi == other.hasWebUi &&
           methods == other.methods &&
           sourcePath == other.sourcePath;
@@ -721,6 +766,22 @@ class PluginProbeRunSummary {
           metricsRevision == other.metricsRevision;
 }
 
+@freezed
+sealed class PluginScheduleCadence with _$PluginScheduleCadence {
+  const PluginScheduleCadence._();
+
+  const factory PluginScheduleCadence.weekly({
+    required int weekday,
+    required int hour,
+    required int minute,
+  }) = PluginScheduleCadence_Weekly;
+  const factory PluginScheduleCadence.monthly({
+    required int day,
+    required int hour,
+    required int minute,
+  }) = PluginScheduleCadence_Monthly;
+}
+
 /// Single point in a numeric metric's time-series ring buffer.
 class PluginSeriesPoint {
   final BigInt tsMs;
@@ -738,6 +799,38 @@ class PluginSeriesPoint {
           runtimeType == other.runtimeType &&
           tsMs == other.tsMs &&
           value == other.value;
+}
+
+/// Single key-value entry returned by `sbm:app/store.list-entries`.
+class PluginStoreEntry {
+  final String key;
+  final Uint8List value;
+  final BigInt updatedAtMs;
+  final BigInt? expiresAtMs;
+
+  const PluginStoreEntry({
+    required this.key,
+    required this.value,
+    required this.updatedAtMs,
+    this.expiresAtMs,
+  });
+
+  @override
+  int get hashCode =>
+      key.hashCode ^
+      value.hashCode ^
+      updatedAtMs.hashCode ^
+      expiresAtMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginStoreEntry &&
+          runtimeType == other.runtimeType &&
+          key == other.key &&
+          value == other.value &&
+          updatedAtMs == other.updatedAtMs &&
+          expiresAtMs == other.expiresAtMs;
 }
 
 @freezed

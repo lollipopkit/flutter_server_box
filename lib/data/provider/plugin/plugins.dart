@@ -53,10 +53,11 @@ bool _pluginInfoListEquals(List<ffi.PluginInfo> a, List<ffi.PluginInfo> b) {
         x.enabled != y.enabled ||
         x.isDev != y.isDev ||
         x.hasNativeUi != y.hasNativeUi ||
-        x.hasReactiveUi != y.hasReactiveUi ||
         x.hasServerCard != y.hasServerCard ||
         x.hasProbes != y.hasProbes ||
+        x.hasHooks != y.hasHooks ||
         x.hasWebUi != y.hasWebUi ||
+        !listEquals(x.subscribedHooks, y.subscribedHooks) ||
         !listEquals(x.approvedPermissions, y.approvedPermissions) ||
         !listEquals(x.pendingPermissions, y.pendingPermissions)) {
       return false;
@@ -77,10 +78,11 @@ int _pluginInfoListHash(List<ffi.PluginInfo> list) => Object.hashAll(
       p.enabled,
       p.isDev,
       p.hasNativeUi,
-      p.hasReactiveUi,
       p.hasServerCard,
       p.hasProbes,
+      p.hasHooks,
       p.hasWebUi,
+      Object.hashAll(p.subscribedHooks),
       Object.hashAll(p.approvedPermissions),
       Object.hashAll(p.pendingPermissions),
     ),
@@ -104,7 +106,7 @@ final class ServerCardPlugins {
 }
 
 /// Value-equal projection of enabled plugins exposing an interactive UI
-/// (`ui.spec`, `ui.render`, or `ui/index.html`) for server quick-action bars.
+/// (`sbm:app/ui.spec` or `ui/index.html`) for server quick-action bars.
 final class RunnableUiPlugins {
   final List<ffi.PluginInfo> items;
 

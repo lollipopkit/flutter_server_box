@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use wasmtime::component::Val;
 
+use crate::TargetOs;
 use crate::runtime::AppError;
 
 pub const MAX_WATCHES_PER_PLUGIN: usize = 16;
 pub const MAX_TASKS_PER_PLUGIN: usize = 16;
 pub const MAX_OS_PER_ENTRY: usize = 8;
-pub const MAX_OS_BYTES: usize = 32;
 pub const MIN_WATCH_INTERVAL_SECS: u32 = 60;
 pub const MAX_WATCH_INTERVAL_SECS: u32 = 86_400;
 pub const DEFAULT_WATCH_TIMEOUT_SECS: u32 = 30;
@@ -59,7 +59,7 @@ pub struct Notice {
 #[serde(rename_all = "camelCase")]
 pub struct WatchDef {
     pub id: String,
-    pub os: Vec<String>,
+    pub os: Vec<TargetOs>,
     pub interval_secs: u32,
     pub timeout_secs: u32,
 }
@@ -69,7 +69,7 @@ pub struct WatchDef {
 #[serde(rename_all = "camelCase")]
 pub struct TaskDef {
     pub id: String,
-    pub os: Vec<String>,
+    pub os: Vec<TargetOs>,
     pub label: String,
     pub timeout_secs: u32,
 }
@@ -82,34 +82,74 @@ pub struct BackgroundSpec {
     pub tasks: Vec<TaskDef>,
 }
 
+/// Typed calendar cadence for a scheduled background task (`sbm:monitor/schedule`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "every", rename_all = "camelCase")]
+pub enum TaskCadence {
+    Weekly { weekday: u8, hour: u8, minute: u8 },
+    Monthly { day: u8, hour: u8, minute: u8 },
+}
+
+impl TaskCadence {
+    /// Validates weekday/day/hour/minute bounds.
+    pub fn validate(&self) -> Result<(), AppError> {
+        match *self {
+            Self::Weekly { weekday, hour, minute } => {
+                if weekday <= 6 && hour <= 23 && minute <= 59 {
+                    Ok(())
+                } else {
+                    Err(AppError::InvalidArgument("invalidSchedule".into()))
+                }
+            }
+            Self::Monthly { day, hour, minute } => {
+                if (1..=28).contains(&day) && hour <= 23 && minute <= 59 {
+                    Ok(())
+                } else {
+                    Err(AppError::InvalidArgument("invalidSchedule".into()))
+                }
+            }
+        }
+    }
+
+    /// Formats as legacy `(every, "HH:MM", day)` tuple for SQLite persistence.
+    pub fn to_db_parts(&self) -> (&'static str, String, u8) {
+        match *self {
+            Self::Weekly { weekday, hour, minute } => {
+                ("weekly", format!("{hour:02}:{minute:02}"), weekday)
+            }
+            Self::Monthly { day, hour, minute } => {
+                ("monthly", format!("{hour:02}:{minute:02}"), day)
+            }
+        }
+    }
+
+    /// Parses a `(every, "HH:MM", day)` tuple from SQLite or legacy JSON payloads.
+    pub fn from_db_parts(every: &str, at_time: &str, day: u8) -> Result<Self, AppError> {
+        let (hour, minute) = parse_hhmm(at_time)
+            .ok_or_else(|| AppError::InvalidArgument("invalidSchedule".into()))?;
+        let cadence = match every {
+            "weekly" => Self::Weekly { weekday: day, hour, minute },
+            "monthly" => Self::Monthly { day, hour, minute },
+            _ => return Err(AppError::InvalidArgument("invalidSchedule".into())),
+        };
+        cadence.validate()?;
+        Ok(cadence)
+    }
+}
+
 /// Monitor-persisted calendar schedule row returned via `sbm:monitor/schedule`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskSchedule {
     pub task_id: String,
-    pub every: String,
-    pub at_time: String,
-    pub day: u8,
+    pub cadence: TaskCadence,
     pub last_run: Option<String>,
     pub last_error: Option<String>,
 }
 
-/// Normalizes OS names so `"darwin"` / `"macos"` match uniformly across
-/// Rust's `std::env::consts::OS` and manifest declarations.
-pub fn normalize_os(os: &str) -> String {
-    match os.trim().to_ascii_lowercase().as_str() {
-        "darwin" | "macos" => "macos".to_string(),
-        other => other.to_string(),
-    }
-}
-
-/// Returns whether a list of target OS names matches [target_os] (empty = all).
-pub fn os_matches(declared: &[String], target_os: &str) -> bool {
-    if declared.is_empty() {
-        return true;
-    }
-    let target = normalize_os(target_os);
-    declared.iter().any(|item| normalize_os(item) == target)
+/// Returns whether a list of target OS families matches [target_os] (empty = all).
+pub fn os_matches(declared: &[TargetOs], target_os: &str) -> bool {
+    TargetOs::matches_str(declared, target_os)
 }
 
 pub fn valid_identifier(id: &str) -> bool {
@@ -184,21 +224,14 @@ pub fn validate_background_spec(spec: &BackgroundSpec) -> Result<BackgroundSpec,
     Ok(BackgroundSpec { watches, tasks })
 }
 
-fn validate_os_list(raw: &[String]) -> Result<Vec<String>, String> {
+fn validate_os_list(raw: &[TargetOs]) -> Result<Vec<TargetOs>, String> {
     if raw.len() > MAX_OS_PER_ENTRY {
         return Err(format!("too many os entries (max {MAX_OS_PER_ENTRY})"));
     }
     let mut out = Vec::with_capacity(raw.len());
-    for item in raw {
-        let norm = normalize_os(item);
-        if norm.is_empty() {
-            continue;
-        }
-        if norm.len() > MAX_OS_BYTES || !norm.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-            return Err(format!("invalid os entry `{item}`"));
-        }
-        if !out.contains(&norm) {
-            out.push(norm);
+    for &item in raw {
+        if !out.contains(&item) {
+            out.push(item);
         }
     }
     Ok(out)
@@ -258,43 +291,38 @@ pub fn validate_notice(notice: Notice) -> Result<Notice, AppError> {
 /// Validates schedule arguments passed to `sbm:monitor/schedule.set`.
 pub fn validate_schedule_input(
     task_id: &str,
-    every: Option<&str>,
-    at_time: &str,
-    day: u8,
+    cadence: Option<TaskCadence>,
 ) -> Result<(), AppError> {
     if !valid_identifier(task_id) {
         return Err(AppError::InvalidArgument("invalidTask".into()));
     }
-    let Some(every) = every else {
-        return Ok(());
-    };
-    let day_ok = match every {
-        "weekly" => day <= 6,
-        "monthly" => (1..=28).contains(&day),
-        _ => false,
-    };
-    if !day_ok || !is_valid_hhmm(at_time) {
-        return Err(AppError::InvalidArgument("invalidSchedule".into()));
+    if let Some(c) = cadence {
+        c.validate()?;
     }
     Ok(())
 }
 
-/// Checks whether [at] is a valid 24-hour `HH:MM` wall-clock string.
-pub fn is_valid_hhmm(at: &str) -> bool {
+/// Parses a 24-hour `HH:MM` wall-clock string into `(hour, minute)`.
+pub fn parse_hhmm(at: &str) -> Option<(u8, u8)> {
     let bytes = at.as_bytes();
     if bytes.len() != 5 || bytes[2] != b':' {
-        return false;
+        return None;
     }
     if !bytes[0].is_ascii_digit()
         || !bytes[1].is_ascii_digit()
         || !bytes[3].is_ascii_digit()
         || !bytes[4].is_ascii_digit()
     {
-        return false;
+        return None;
     }
     let hour = (bytes[0] - b'0') * 10 + (bytes[1] - b'0');
     let minute = (bytes[3] - b'0') * 10 + (bytes[4] - b'0');
-    hour <= 23 && minute <= 59
+    (hour <= 23 && minute <= 59).then_some((hour, minute))
+}
+
+/// Checks whether [at] is a valid 24-hour `HH:MM` wall-clock string.
+pub fn is_valid_hhmm(at: &str) -> bool {
+    parse_hhmm(at).is_some()
 }
 
 fn sanitize_single_line(input: &str, max_bytes: usize) -> String {
@@ -410,10 +438,10 @@ fn decode_watch_def_val(val: &Val) -> Result<WatchDef, String> {
             ("id", Val::String(s)) => id = s.clone(),
             ("os", Val::List(items)) => {
                 for item in items {
-                    if let Val::String(s) = item {
-                        os.push(s.clone());
+                    if let Val::Enum(s) = item {
+                        os.push(TargetOs::from_wit_enum(s)?);
                     } else {
-                        return Err("watch-def.os: expected string".into());
+                        return Err("watch-def.os: expected os enum".into());
                     }
                 }
             }
@@ -438,10 +466,10 @@ fn decode_task_def_val(val: &Val) -> Result<TaskDef, String> {
             ("id", Val::String(s)) => id = s.clone(),
             ("os", Val::List(items)) => {
                 for item in items {
-                    if let Val::String(s) = item {
-                        os.push(s.clone());
+                    if let Val::Enum(s) = item {
+                        os.push(TargetOs::from_wit_enum(s)?);
                     } else {
-                        return Err("task-def.os: expected string".into());
+                        return Err("task-def.os: expected os enum".into());
                     }
                 }
             }
@@ -462,13 +490,13 @@ mod tests {
         let spec = BackgroundSpec {
             watches: vec![WatchDef {
                 id: "arrays-pools".into(),
-                os: vec!["Darwin".into(), "linux".into()],
+                os: vec![TargetOs::Darwin, TargetOs::Linux, TargetOs::Darwin],
                 interval_secs: 5,
                 timeout_secs: 999,
             }],
             tasks: vec![TaskDef {
                 id: "scrub".into(),
-                os: vec!["linux".into()],
+                os: vec![TargetOs::Linux],
                 label: "ZFS\nscrub".into(),
                 timeout_secs: 0,
             }],
@@ -476,7 +504,8 @@ mod tests {
         let valid = validate_background_spec(&spec).unwrap();
         assert_eq!(valid.watches[0].interval_secs, MIN_WATCH_INTERVAL_SECS);
         assert_eq!(valid.watches[0].timeout_secs, MAX_WATCH_TIMEOUT_SECS);
-        assert_eq!(valid.watches[0].os, vec!["macos", "linux"]);
+        assert_eq!(valid.watches[0].os, vec![TargetOs::Darwin, TargetOs::Linux]);
+        assert!(os_matches(&valid.watches[0].os, "macos"));
         assert_eq!(valid.tasks[0].label, "ZFS scrub");
         assert_eq!(valid.tasks[0].timeout_secs, DEFAULT_TASK_TIMEOUT_SECS);
     }
@@ -544,12 +573,42 @@ mod tests {
 
     #[test]
     fn validates_schedule_inputs() {
-        assert!(validate_schedule_input("scrub", Some("weekly"), "03:00", 6).is_ok());
-        assert!(validate_schedule_input("scrub", Some("weekly"), "03:00", 7).is_err());
-        assert!(validate_schedule_input("scrub", Some("monthly"), "23:59", 28).is_ok());
-        assert!(validate_schedule_input("scrub", Some("monthly"), "23:59", 0).is_err());
-        assert!(validate_schedule_input("scrub", Some("monthly"), "24:00", 1).is_err());
-        assert!(validate_schedule_input("scrub", None, "", 0).is_ok());
+        assert!(
+            validate_schedule_input(
+                "scrub",
+                Some(TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 })
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_schedule_input(
+                "scrub",
+                Some(TaskCadence::Weekly { weekday: 7, hour: 3, minute: 0 })
+            )
+            .is_err()
+        );
+        assert!(
+            validate_schedule_input(
+                "scrub",
+                Some(TaskCadence::Monthly { day: 28, hour: 23, minute: 59 })
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_schedule_input(
+                "scrub",
+                Some(TaskCadence::Monthly { day: 0, hour: 23, minute: 59 })
+            )
+            .is_err()
+        );
+        assert!(
+            validate_schedule_input(
+                "scrub",
+                Some(TaskCadence::Monthly { day: 1, hour: 24, minute: 0 })
+            )
+            .is_err()
+        );
+        assert!(validate_schedule_input("scrub", None).is_ok());
     }
 
     #[test]

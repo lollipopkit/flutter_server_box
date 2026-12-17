@@ -106,6 +106,8 @@ fn failure(f: Failure) -> (u16, Refusal) {
                 "notFound" => 404,
                 "alreadyExists" | "failedPrecondition" => 409,
                 "permissionDenied" => 403,
+                "resourceExhausted" => 429,
+                "unimplemented" => 501,
                 "unavailable" => 503,
                 "deadlineExceeded" => 504,
                 "cancelled" => 499,
@@ -200,9 +202,9 @@ pub async fn call(
     }
 }
 
-/// Invokes a declarative native UI function (`ui.render` / `ui.onEvent`) on an
-/// approved `wasm` app and validates the resulting [`sbm_app_runtime::ui::UiNode`]
-/// tree against shared depth and node-count bounds.
+/// Invokes a native UI function (`sbm:app/ui`: `spec`, `action`, `card`) on an
+/// approved `wasm` app and validates the resulting [`sbm_app_runtime::ui`]
+/// payload against shared depth, node-count, and metric permission bounds.
 pub async fn ui(
     req: HttpRequest,
     id: web::types::Path<String>,
@@ -253,7 +255,10 @@ pub async fn ui(
                     Err(e) => Ok(refusal(422, "invalidUiTree", e)),
                 }
             }
-            _ => {
+            "card" => {
+                if value.is_null() {
+                    return Ok(HttpResponse::Ok().json(&json!({ "node": Value::Null })));
+                }
                 let parsed = match &value {
                     Value::String(s) => sbm_app_runtime::ui::parse_ui_tree_str(s),
                     other => sbm_app_runtime::ui::parse_ui_tree(other),
@@ -272,6 +277,7 @@ pub async fn ui(
                     Err(e) => Ok(refusal(422, "invalidUiTree", e)),
                 }
             }
+            _ => Ok(refusal(404, "unknownFunction", "")),
         },
         Err(f) => {
             let (status, r) = failure(f);
@@ -513,11 +519,7 @@ pub async fn metrics_series(
 pub struct SetScheduleBody {
     task_id: String,
     #[serde(default)]
-    every: Option<String>,
-    #[serde(default)]
-    at_time: String,
-    #[serde(default)]
-    day: u8,
+    cadence: Option<sbm_app_runtime::background::TaskCadence>,
 }
 
 async fn require_background_app(state: &AppState, id: &str) -> Result<(), HttpResponse> {
@@ -563,26 +565,17 @@ pub async fn set_schedule(
     require!(authz::acting_caller(&req, &state).await);
     require!(require_background_app(&state, &id).await);
     let body = body.into_inner();
-    match crate::apps::background::set_schedule(
-        &state,
-        &id,
-        &body.task_id,
-        body.every.as_deref(),
-        &body.at_time,
-        body.day,
-    )
-    .await
-    {
+    match crate::apps::background::set_schedule(&state, &id, &body.task_id, body.cadence).await {
         Ok(schedules) => {
+            let mode = match body.cadence {
+                Some(sbm_app_runtime::background::TaskCadence::Weekly { .. }) => "weekly",
+                Some(sbm_app_runtime::background::TaskCadence::Monthly { .. }) => "monthly",
+                None => "off",
+            };
             record(
                 &req,
                 &state,
-                format!(
-                    "app schedule {} {} {}",
-                    id.as_str(),
-                    body.task_id,
-                    body.every.as_deref().unwrap_or("off")
-                ),
+                format!("app schedule {} {} {mode}", id.as_str(), body.task_id),
             )
             .await;
             Ok(HttpResponse::Ok().json(&json!({ "schedules": schedules })))

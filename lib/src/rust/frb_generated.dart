@@ -1335,8 +1335,7 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<List<String>> crateApiPluginPluginDispatchHook({
-    required String hookName,
-    required String argsJson,
+    required PluginHookEvent event,
     String? targetId,
     required FutureOr<PluginHostReply> Function(String, PluginHostCall)
     hostCall,
@@ -11862,8 +11861,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @override
   Future<List<String>> crateApiPluginPluginDispatchHook({
-    required String hookName,
-    required String argsJson,
+    required PluginHookEvent event,
     String? targetId,
     required FutureOr<PluginHostReply> Function(String, PluginHostCall)
     hostCall,
@@ -11872,8 +11870,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(hookName, serializer);
-          sse_encode_String(argsJson, serializer);
+          sse_encode_box_autoadd_plugin_hook_event(event, serializer);
           sse_encode_opt_String(targetId, serializer);
           sse_encode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(
             hostCall,
@@ -11891,7 +11888,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_plugin_bridge_error,
         ),
         constMeta: kCrateApiPluginPluginDispatchHookConstMeta,
-        argValues: [hookName, argsJson, targetId, hostCall],
+        argValues: [event, targetId, hostCall],
         apiImpl: this,
       ),
     );
@@ -11900,7 +11897,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPluginPluginDispatchHookConstMeta =>
       const TaskConstMeta(
         debugName: "plugin_dispatch_hook",
-        argNames: ["hookName", "argsJson", "targetId", "hostCall"],
+        argNames: ["event", "targetId", "hostCall"],
       );
 
   @override
@@ -18927,11 +18924,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginHookEvent dco_decode_box_autoadd_plugin_hook_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_plugin_hook_event(raw);
+  }
+
+  @protected
   PluginInvokeRequest dco_decode_box_autoadd_plugin_invoke_request(
     dynamic raw,
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_plugin_invoke_request(raw);
+  }
+
+  @protected
+  PluginScheduleCadence dco_decode_box_autoadd_plugin_schedule_cadence(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_plugin_schedule_cadence(raw);
   }
 
   @protected
@@ -20673,6 +20684,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PluginHookKind> dco_decode_list_plugin_hook_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_plugin_hook_kind).toList();
+  }
+
+  @protected
   List<PluginInfo> dco_decode_list_plugin_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_plugin_info).toList();
@@ -20694,6 +20711,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   List<PluginSeriesPoint> dco_decode_list_plugin_series_point(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_plugin_series_point).toList();
+  }
+
+  @protected
+  List<PluginStoreEntry> dco_decode_list_plugin_store_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_plugin_store_entry).toList();
   }
 
   @protected
@@ -21547,6 +21570,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginScheduleCadence? dco_decode_opt_box_autoadd_plugin_schedule_cadence(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_plugin_schedule_cadence(raw);
+  }
+
+  @protected
   PluginWatchEvent? dco_decode_opt_box_autoadd_plugin_watch_event(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_plugin_watch_event(raw);
@@ -21951,6 +21984,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginHookEvent dco_decode_plugin_hook_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return PluginHookEvent_ServerConnected(
+          serverId: dco_decode_String(raw[1]),
+          transport: dco_decode_String(raw[2]),
+        );
+      case 1:
+        return PluginHookEvent_ServerStatus(
+          serverId: dco_decode_String(raw[1]),
+          transport: dco_decode_String(raw[2]),
+        );
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
+  PluginHookKind dco_decode_plugin_hook_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PluginHookKind.values[raw as int];
+  }
+
+  @protected
   PluginHostCall dco_decode_plugin_host_call(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     switch (raw[0]) {
@@ -21973,17 +22031,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 5:
         return PluginHostCall_JobRunRoot(script: dco_decode_String(raw[1]));
       case 6:
-        return PluginHostCall_Status();
+        return PluginHostCall_StoreGet(
+          bucket: dco_decode_String(raw[1]),
+          key: dco_decode_String(raw[2]),
+        );
       case 7:
-        return PluginHostCall_KvGet(key: dco_decode_String(raw[1]));
+        return PluginHostCall_StoreSet(
+          bucket: dco_decode_String(raw[1]),
+          key: dco_decode_String(raw[2]),
+          value: dco_decode_list_prim_u_8_strict(raw[3]),
+          ttlSecs: dco_decode_opt_box_autoadd_u_32(raw[4]),
+        );
       case 8:
-        return PluginHostCall_KvSet(
-          key: dco_decode_String(raw[1]),
-          value: dco_decode_String(raw[2]),
+        return PluginHostCall_StoreDelete(
+          bucket: dco_decode_String(raw[1]),
+          key: dco_decode_String(raw[2]),
         );
       case 9:
-        return PluginHostCall_KvRemove(key: dco_decode_String(raw[1]));
+        return PluginHostCall_StoreClearBucket(
+          bucket: dco_decode_String(raw[1]),
+        );
       case 10:
+        return PluginHostCall_StoreList(
+          bucket: dco_decode_String(raw[1]),
+          prefix: dco_decode_opt_String(raw[2]),
+          limit: dco_decode_u_32(raw[3]),
+        );
+      case 11:
+        return PluginHostCall_StoreUsage();
+      case 12:
         return PluginHostCall_HttpFetch(
           method: dco_decode_String(raw[1]),
           url: dco_decode_String(raw[2]),
@@ -21991,16 +22067,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           body: dco_decode_opt_list_prim_u_8_strict(raw[4]),
           timeoutSecs: dco_decode_u_32(raw[5]),
         );
-      case 11:
+      case 13:
         return PluginHostCall_ScheduleList();
-      case 12:
+      case 14:
         return PluginHostCall_ScheduleSet(
           taskId: dco_decode_String(raw[1]),
-          every: dco_decode_opt_String(raw[2]),
-          atTime: dco_decode_String(raw[3]),
-          day: dco_decode_u_8(raw[4]),
+          cadence: dco_decode_opt_box_autoadd_plugin_schedule_cadence(raw[2]),
         );
-      case 13:
+      case 15:
         return PluginHostCall_ScheduleRunNow(taskId: dco_decode_String(raw[1]));
       default:
         throw Exception("unreachable");
@@ -22024,29 +22098,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 3:
         return PluginHostReply_Text(value: dco_decode_String(raw[1]));
       case 4:
-        return PluginHostReply_OptionalText(
-          value: dco_decode_opt_String(raw[1]),
+        return PluginHostReply_OptionalBytes(
+          value: dco_decode_opt_list_prim_u_8_strict(raw[1]),
         );
       case 5:
+        return PluginHostReply_Count(value: dco_decode_u_64(raw[1]));
+      case 6:
+        return PluginHostReply_StoreEntries(
+          entries: dco_decode_list_plugin_store_entry(raw[1]),
+        );
+      case 7:
+        return PluginHostReply_StoreUsage(
+          usedBytes: dco_decode_u_64(raw[1]),
+          maxBytes: dco_decode_u_64(raw[2]),
+        );
+      case 8:
         return PluginHostReply_HttpResponse(
           status: dco_decode_u_16(raw[1]),
           body: dco_decode_list_prim_u_8_strict(raw[2]),
         );
-      case 6:
+      case 9:
+        return PluginHostReply_DeadlineExceeded();
+      case 10:
+        return PluginHostReply_Cancelled();
+      case 11:
         return PluginHostReply_PermissionDenied(
           detail: dco_decode_String(raw[1]),
         );
-      case 7:
+      case 12:
         return PluginHostReply_FailedPrecondition(
           detail: dco_decode_String(raw[1]),
         );
-      case 8:
+      case 13:
+        return PluginHostReply_ResourceExhausted(
+          detail: dco_decode_String(raw[1]),
+        );
+      case 14:
+        return PluginHostReply_Unimplemented(detail: dco_decode_String(raw[1]));
+      case 15:
         return PluginHostReply_Unavailable(detail: dco_decode_String(raw[1]));
-      case 9:
+      case 16:
         return PluginHostReply_InvalidArgument(
           detail: dco_decode_String(raw[1]),
         );
-      case 10:
+      case 17:
         return PluginHostReply_Internal(detail: dco_decode_String(raw[1]));
       default:
         throw Exception("unreachable");
@@ -22057,8 +22152,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PluginInfo dco_decode_plugin_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 21)
-      throw Exception('unexpected arr length: expect 21 but see ${arr.length}');
+    if (arr.length != 22)
+      throw Exception('unexpected arr length: expect 22 but see ${arr.length}');
     return PluginInfo(
       id: dco_decode_String(arr[0]),
       version: dco_decode_String(arr[1]),
@@ -22075,12 +22170,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       enabled: dco_decode_bool(arr[12]),
       isDev: dco_decode_bool(arr[13]),
       hasNativeUi: dco_decode_bool(arr[14]),
-      hasReactiveUi: dco_decode_bool(arr[15]),
-      hasServerCard: dco_decode_bool(arr[16]),
-      hasProbes: dco_decode_bool(arr[17]),
-      hasWebUi: dco_decode_bool(arr[18]),
-      methods: dco_decode_list_plugin_method_info(arr[19]),
-      sourcePath: dco_decode_String(arr[20]),
+      hasServerCard: dco_decode_bool(arr[15]),
+      hasProbes: dco_decode_bool(arr[16]),
+      hasHooks: dco_decode_bool(arr[17]),
+      subscribedHooks: dco_decode_list_plugin_hook_kind(arr[18]),
+      hasWebUi: dco_decode_bool(arr[19]),
+      methods: dco_decode_list_plugin_method_info(arr[20]),
+      sourcePath: dco_decode_String(arr[21]),
     );
   }
 
@@ -22186,6 +22282,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginScheduleCadence dco_decode_plugin_schedule_cadence(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    switch (raw[0]) {
+      case 0:
+        return PluginScheduleCadence_Weekly(
+          weekday: dco_decode_u_8(raw[1]),
+          hour: dco_decode_u_8(raw[2]),
+          minute: dco_decode_u_8(raw[3]),
+        );
+      case 1:
+        return PluginScheduleCadence_Monthly(
+          day: dco_decode_u_8(raw[1]),
+          hour: dco_decode_u_8(raw[2]),
+          minute: dco_decode_u_8(raw[3]),
+        );
+      default:
+        throw Exception("unreachable");
+    }
+  }
+
+  @protected
   PluginSeriesPoint dco_decode_plugin_series_point(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -22194,6 +22311,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return PluginSeriesPoint(
       tsMs: dco_decode_u_64(arr[0]),
       value: dco_decode_f_64(arr[1]),
+    );
+  }
+
+  @protected
+  PluginStoreEntry dco_decode_plugin_store_entry(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return PluginStoreEntry(
+      key: dco_decode_String(arr[0]),
+      value: dco_decode_list_prim_u_8_strict(arr[1]),
+      updatedAtMs: dco_decode_u_64(arr[2]),
+      expiresAtMs: dco_decode_opt_box_autoadd_u_64(arr[3]),
     );
   }
 
@@ -25754,11 +25885,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginHookEvent sse_decode_box_autoadd_plugin_hook_event(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_plugin_hook_event(deserializer));
+  }
+
+  @protected
   PluginInvokeRequest sse_decode_box_autoadd_plugin_invoke_request(
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_plugin_invoke_request(deserializer));
+  }
+
+  @protected
+  PluginScheduleCadence sse_decode_box_autoadd_plugin_schedule_cadence(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_plugin_schedule_cadence(deserializer));
   }
 
   @protected
@@ -28069,6 +28216,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PluginHookKind> sse_decode_list_plugin_hook_kind(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PluginHookKind>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_plugin_hook_kind(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<PluginInfo> sse_decode_list_plugin_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -28118,6 +28279,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <PluginSeriesPoint>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_plugin_series_point(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<PluginStoreEntry> sse_decode_list_plugin_store_entry(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PluginStoreEntry>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_plugin_store_entry(deserializer));
     }
     return ans_;
   }
@@ -29458,6 +29633,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginScheduleCadence? sse_decode_opt_box_autoadd_plugin_schedule_cadence(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_plugin_schedule_cadence(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   PluginWatchEvent? sse_decode_opt_box_autoadd_plugin_watch_event(
     SseDeserializer deserializer,
   ) {
@@ -30132,6 +30320,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginHookEvent sse_decode_plugin_hook_event(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_serverId = sse_decode_String(deserializer);
+        var var_transport = sse_decode_String(deserializer);
+        return PluginHookEvent_ServerConnected(
+          serverId: var_serverId,
+          transport: var_transport,
+        );
+      case 1:
+        var var_serverId = sse_decode_String(deserializer);
+        var var_transport = sse_decode_String(deserializer);
+        return PluginHookEvent_ServerStatus(
+          serverId: var_serverId,
+          transport: var_transport,
+        );
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
+  PluginHookKind sse_decode_plugin_hook_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return PluginHookKind.values[inner];
+  }
+
+  @protected
   PluginHostCall sse_decode_plugin_host_call(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -30158,18 +30378,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_script = sse_decode_String(deserializer);
         return PluginHostCall_JobRunRoot(script: var_script);
       case 6:
-        return PluginHostCall_Status();
+        var var_bucket = sse_decode_String(deserializer);
+        var var_key = sse_decode_String(deserializer);
+        return PluginHostCall_StoreGet(bucket: var_bucket, key: var_key);
       case 7:
+        var var_bucket = sse_decode_String(deserializer);
         var var_key = sse_decode_String(deserializer);
-        return PluginHostCall_KvGet(key: var_key);
+        var var_value = sse_decode_list_prim_u_8_strict(deserializer);
+        var var_ttlSecs = sse_decode_opt_box_autoadd_u_32(deserializer);
+        return PluginHostCall_StoreSet(
+          bucket: var_bucket,
+          key: var_key,
+          value: var_value,
+          ttlSecs: var_ttlSecs,
+        );
       case 8:
+        var var_bucket = sse_decode_String(deserializer);
         var var_key = sse_decode_String(deserializer);
-        var var_value = sse_decode_String(deserializer);
-        return PluginHostCall_KvSet(key: var_key, value: var_value);
+        return PluginHostCall_StoreDelete(bucket: var_bucket, key: var_key);
       case 9:
-        var var_key = sse_decode_String(deserializer);
-        return PluginHostCall_KvRemove(key: var_key);
+        var var_bucket = sse_decode_String(deserializer);
+        return PluginHostCall_StoreClearBucket(bucket: var_bucket);
       case 10:
+        var var_bucket = sse_decode_String(deserializer);
+        var var_prefix = sse_decode_opt_String(deserializer);
+        var var_limit = sse_decode_u_32(deserializer);
+        return PluginHostCall_StoreList(
+          bucket: var_bucket,
+          prefix: var_prefix,
+          limit: var_limit,
+        );
+      case 11:
+        return PluginHostCall_StoreUsage();
+      case 12:
         var var_method = sse_decode_String(deserializer);
         var var_url = sse_decode_String(deserializer);
         var var_headers = sse_decode_list_record_string_string(deserializer);
@@ -30182,20 +30423,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           body: var_body,
           timeoutSecs: var_timeoutSecs,
         );
-      case 11:
+      case 13:
         return PluginHostCall_ScheduleList();
-      case 12:
+      case 14:
         var var_taskId = sse_decode_String(deserializer);
-        var var_every = sse_decode_opt_String(deserializer);
-        var var_atTime = sse_decode_String(deserializer);
-        var var_day = sse_decode_u_8(deserializer);
+        var var_cadence = sse_decode_opt_box_autoadd_plugin_schedule_cadence(
+          deserializer,
+        );
         return PluginHostCall_ScheduleSet(
           taskId: var_taskId,
-          every: var_every,
-          atTime: var_atTime,
-          day: var_day,
+          cadence: var_cadence,
         );
-      case 13:
+      case 15:
         var var_taskId = sse_decode_String(deserializer);
         return PluginHostCall_ScheduleRunNow(taskId: var_taskId);
       default:
@@ -30227,25 +30466,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         var var_value = sse_decode_String(deserializer);
         return PluginHostReply_Text(value: var_value);
       case 4:
-        var var_value = sse_decode_opt_String(deserializer);
-        return PluginHostReply_OptionalText(value: var_value);
+        var var_value = sse_decode_opt_list_prim_u_8_strict(deserializer);
+        return PluginHostReply_OptionalBytes(value: var_value);
       case 5:
+        var var_value = sse_decode_u_64(deserializer);
+        return PluginHostReply_Count(value: var_value);
+      case 6:
+        var var_entries = sse_decode_list_plugin_store_entry(deserializer);
+        return PluginHostReply_StoreEntries(entries: var_entries);
+      case 7:
+        var var_usedBytes = sse_decode_u_64(deserializer);
+        var var_maxBytes = sse_decode_u_64(deserializer);
+        return PluginHostReply_StoreUsage(
+          usedBytes: var_usedBytes,
+          maxBytes: var_maxBytes,
+        );
+      case 8:
         var var_status = sse_decode_u_16(deserializer);
         var var_body = sse_decode_list_prim_u_8_strict(deserializer);
         return PluginHostReply_HttpResponse(status: var_status, body: var_body);
-      case 6:
+      case 9:
+        return PluginHostReply_DeadlineExceeded();
+      case 10:
+        return PluginHostReply_Cancelled();
+      case 11:
         var var_detail = sse_decode_String(deserializer);
         return PluginHostReply_PermissionDenied(detail: var_detail);
-      case 7:
+      case 12:
         var var_detail = sse_decode_String(deserializer);
         return PluginHostReply_FailedPrecondition(detail: var_detail);
-      case 8:
+      case 13:
+        var var_detail = sse_decode_String(deserializer);
+        return PluginHostReply_ResourceExhausted(detail: var_detail);
+      case 14:
+        var var_detail = sse_decode_String(deserializer);
+        return PluginHostReply_Unimplemented(detail: var_detail);
+      case 15:
         var var_detail = sse_decode_String(deserializer);
         return PluginHostReply_Unavailable(detail: var_detail);
-      case 9:
+      case 16:
         var var_detail = sse_decode_String(deserializer);
         return PluginHostReply_InvalidArgument(detail: var_detail);
-      case 10:
+      case 17:
         var var_detail = sse_decode_String(deserializer);
         return PluginHostReply_Internal(detail: var_detail);
       default:
@@ -30271,9 +30533,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_enabled = sse_decode_bool(deserializer);
     var var_isDev = sse_decode_bool(deserializer);
     var var_hasNativeUi = sse_decode_bool(deserializer);
-    var var_hasReactiveUi = sse_decode_bool(deserializer);
     var var_hasServerCard = sse_decode_bool(deserializer);
     var var_hasProbes = sse_decode_bool(deserializer);
+    var var_hasHooks = sse_decode_bool(deserializer);
+    var var_subscribedHooks = sse_decode_list_plugin_hook_kind(deserializer);
     var var_hasWebUi = sse_decode_bool(deserializer);
     var var_methods = sse_decode_list_plugin_method_info(deserializer);
     var var_sourcePath = sse_decode_String(deserializer);
@@ -30293,9 +30556,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       enabled: var_enabled,
       isDev: var_isDev,
       hasNativeUi: var_hasNativeUi,
-      hasReactiveUi: var_hasReactiveUi,
       hasServerCard: var_hasServerCard,
       hasProbes: var_hasProbes,
+      hasHooks: var_hasHooks,
+      subscribedHooks: var_subscribedHooks,
       hasWebUi: var_hasWebUi,
       methods: var_methods,
       sourcePath: var_sourcePath,
@@ -30427,6 +30691,37 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PluginScheduleCadence sse_decode_plugin_schedule_cadence(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var tag_ = sse_decode_i_32(deserializer);
+    switch (tag_) {
+      case 0:
+        var var_weekday = sse_decode_u_8(deserializer);
+        var var_hour = sse_decode_u_8(deserializer);
+        var var_minute = sse_decode_u_8(deserializer);
+        return PluginScheduleCadence_Weekly(
+          weekday: var_weekday,
+          hour: var_hour,
+          minute: var_minute,
+        );
+      case 1:
+        var var_day = sse_decode_u_8(deserializer);
+        var var_hour = sse_decode_u_8(deserializer);
+        var var_minute = sse_decode_u_8(deserializer);
+        return PluginScheduleCadence_Monthly(
+          day: var_day,
+          hour: var_hour,
+          minute: var_minute,
+        );
+      default:
+        throw UnimplementedError('');
+    }
+  }
+
+  @protected
   PluginSeriesPoint sse_decode_plugin_series_point(
     SseDeserializer deserializer,
   ) {
@@ -30434,6 +30729,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_tsMs = sse_decode_u_64(deserializer);
     var var_value = sse_decode_f_64(deserializer);
     return PluginSeriesPoint(tsMs: var_tsMs, value: var_value);
+  }
+
+  @protected
+  PluginStoreEntry sse_decode_plugin_store_entry(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_key = sse_decode_String(deserializer);
+    var var_value = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_updatedAtMs = sse_decode_u_64(deserializer);
+    var var_expiresAtMs = sse_decode_opt_box_autoadd_u_64(deserializer);
+    return PluginStoreEntry(
+      key: var_key,
+      value: var_value,
+      updatedAtMs: var_updatedAtMs,
+      expiresAtMs: var_expiresAtMs,
+    );
   }
 
   @protected
@@ -34514,12 +34824,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_plugin_hook_event(
+    PluginHookEvent self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_plugin_hook_event(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_plugin_invoke_request(
     PluginInvokeRequest self,
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_plugin_invoke_request(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_plugin_schedule_cadence(
+    PluginScheduleCadence self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_plugin_schedule_cadence(self, serializer);
   }
 
   @protected
@@ -36446,6 +36774,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_plugin_hook_kind(
+    List<PluginHookKind> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_plugin_hook_kind(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_plugin_info(
     List<PluginInfo> self,
     SseSerializer serializer,
@@ -36490,6 +36830,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_plugin_series_point(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_plugin_store_entry(
+    List<PluginStoreEntry> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_plugin_store_entry(item, serializer);
     }
   }
 
@@ -37692,6 +38044,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_plugin_schedule_cadence(
+    PluginScheduleCadence? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_plugin_schedule_cadence(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_plugin_watch_event(
     PluginWatchEvent? self,
     SseSerializer serializer,
@@ -38353,6 +38718,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_plugin_hook_event(
+    PluginHookEvent self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case PluginHookEvent_ServerConnected(
+        serverId: final serverId,
+        transport: final transport,
+      ):
+        sse_encode_i_32(0, serializer);
+        sse_encode_String(serverId, serializer);
+        sse_encode_String(transport, serializer);
+      case PluginHookEvent_ServerStatus(
+        serverId: final serverId,
+        transport: final transport,
+      ):
+        sse_encode_i_32(1, serializer);
+        sse_encode_String(serverId, serializer);
+        sse_encode_String(transport, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_plugin_hook_kind(
+    PluginHookKind self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_plugin_host_call(
     PluginHostCall self,
     SseSerializer serializer,
@@ -38379,18 +38777,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case PluginHostCall_JobRunRoot(script: final script):
         sse_encode_i_32(5, serializer);
         sse_encode_String(script, serializer);
-      case PluginHostCall_Status():
+      case PluginHostCall_StoreGet(bucket: final bucket, key: final key):
         sse_encode_i_32(6, serializer);
-      case PluginHostCall_KvGet(key: final key):
+        sse_encode_String(bucket, serializer);
+        sse_encode_String(key, serializer);
+      case PluginHostCall_StoreSet(
+        bucket: final bucket,
+        key: final key,
+        value: final value,
+        ttlSecs: final ttlSecs,
+      ):
         sse_encode_i_32(7, serializer);
+        sse_encode_String(bucket, serializer);
         sse_encode_String(key, serializer);
-      case PluginHostCall_KvSet(key: final key, value: final value):
+        sse_encode_list_prim_u_8_strict(value, serializer);
+        sse_encode_opt_box_autoadd_u_32(ttlSecs, serializer);
+      case PluginHostCall_StoreDelete(bucket: final bucket, key: final key):
         sse_encode_i_32(8, serializer);
+        sse_encode_String(bucket, serializer);
         sse_encode_String(key, serializer);
-        sse_encode_String(value, serializer);
-      case PluginHostCall_KvRemove(key: final key):
+      case PluginHostCall_StoreClearBucket(bucket: final bucket):
         sse_encode_i_32(9, serializer);
-        sse_encode_String(key, serializer);
+        sse_encode_String(bucket, serializer);
+      case PluginHostCall_StoreList(
+        bucket: final bucket,
+        prefix: final prefix,
+        limit: final limit,
+      ):
+        sse_encode_i_32(10, serializer);
+        sse_encode_String(bucket, serializer);
+        sse_encode_opt_String(prefix, serializer);
+        sse_encode_u_32(limit, serializer);
+      case PluginHostCall_StoreUsage():
+        sse_encode_i_32(11, serializer);
       case PluginHostCall_HttpFetch(
         method: final method,
         url: final url,
@@ -38398,27 +38817,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         body: final body,
         timeoutSecs: final timeoutSecs,
       ):
-        sse_encode_i_32(10, serializer);
+        sse_encode_i_32(12, serializer);
         sse_encode_String(method, serializer);
         sse_encode_String(url, serializer);
         sse_encode_list_record_string_string(headers, serializer);
         sse_encode_opt_list_prim_u_8_strict(body, serializer);
         sse_encode_u_32(timeoutSecs, serializer);
       case PluginHostCall_ScheduleList():
-        sse_encode_i_32(11, serializer);
+        sse_encode_i_32(13, serializer);
       case PluginHostCall_ScheduleSet(
         taskId: final taskId,
-        every: final every,
-        atTime: final atTime,
-        day: final day,
+        cadence: final cadence,
       ):
-        sse_encode_i_32(12, serializer);
+        sse_encode_i_32(14, serializer);
         sse_encode_String(taskId, serializer);
-        sse_encode_opt_String(every, serializer);
-        sse_encode_String(atTime, serializer);
-        sse_encode_u_8(day, serializer);
+        sse_encode_opt_box_autoadd_plugin_schedule_cadence(cadence, serializer);
       case PluginHostCall_ScheduleRunNow(taskId: final taskId):
-        sse_encode_i_32(13, serializer);
+        sse_encode_i_32(15, serializer);
         sse_encode_String(taskId, serializer);
     }
   }
@@ -38447,27 +38862,50 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case PluginHostReply_Text(value: final value):
         sse_encode_i_32(3, serializer);
         sse_encode_String(value, serializer);
-      case PluginHostReply_OptionalText(value: final value):
+      case PluginHostReply_OptionalBytes(value: final value):
         sse_encode_i_32(4, serializer);
-        sse_encode_opt_String(value, serializer);
-      case PluginHostReply_HttpResponse(status: final status, body: final body):
+        sse_encode_opt_list_prim_u_8_strict(value, serializer);
+      case PluginHostReply_Count(value: final value):
         sse_encode_i_32(5, serializer);
+        sse_encode_u_64(value, serializer);
+      case PluginHostReply_StoreEntries(entries: final entries):
+        sse_encode_i_32(6, serializer);
+        sse_encode_list_plugin_store_entry(entries, serializer);
+      case PluginHostReply_StoreUsage(
+        usedBytes: final usedBytes,
+        maxBytes: final maxBytes,
+      ):
+        sse_encode_i_32(7, serializer);
+        sse_encode_u_64(usedBytes, serializer);
+        sse_encode_u_64(maxBytes, serializer);
+      case PluginHostReply_HttpResponse(status: final status, body: final body):
+        sse_encode_i_32(8, serializer);
         sse_encode_u_16(status, serializer);
         sse_encode_list_prim_u_8_strict(body, serializer);
+      case PluginHostReply_DeadlineExceeded():
+        sse_encode_i_32(9, serializer);
+      case PluginHostReply_Cancelled():
+        sse_encode_i_32(10, serializer);
       case PluginHostReply_PermissionDenied(detail: final detail):
-        sse_encode_i_32(6, serializer);
+        sse_encode_i_32(11, serializer);
         sse_encode_String(detail, serializer);
       case PluginHostReply_FailedPrecondition(detail: final detail):
-        sse_encode_i_32(7, serializer);
+        sse_encode_i_32(12, serializer);
+        sse_encode_String(detail, serializer);
+      case PluginHostReply_ResourceExhausted(detail: final detail):
+        sse_encode_i_32(13, serializer);
+        sse_encode_String(detail, serializer);
+      case PluginHostReply_Unimplemented(detail: final detail):
+        sse_encode_i_32(14, serializer);
         sse_encode_String(detail, serializer);
       case PluginHostReply_Unavailable(detail: final detail):
-        sse_encode_i_32(8, serializer);
+        sse_encode_i_32(15, serializer);
         sse_encode_String(detail, serializer);
       case PluginHostReply_InvalidArgument(detail: final detail):
-        sse_encode_i_32(9, serializer);
+        sse_encode_i_32(16, serializer);
         sse_encode_String(detail, serializer);
       case PluginHostReply_Internal(detail: final detail):
-        sse_encode_i_32(10, serializer);
+        sse_encode_i_32(17, serializer);
         sse_encode_String(detail, serializer);
     }
   }
@@ -38490,9 +38928,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self.enabled, serializer);
     sse_encode_bool(self.isDev, serializer);
     sse_encode_bool(self.hasNativeUi, serializer);
-    sse_encode_bool(self.hasReactiveUi, serializer);
     sse_encode_bool(self.hasServerCard, serializer);
     sse_encode_bool(self.hasProbes, serializer);
+    sse_encode_bool(self.hasHooks, serializer);
+    sse_encode_list_plugin_hook_kind(self.subscribedHooks, serializer);
     sse_encode_bool(self.hasWebUi, serializer);
     sse_encode_list_plugin_method_info(self.methods, serializer);
     sse_encode_String(self.sourcePath, serializer);
@@ -38596,6 +39035,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_plugin_schedule_cadence(
+    PluginScheduleCadence self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    switch (self) {
+      case PluginScheduleCadence_Weekly(
+        weekday: final weekday,
+        hour: final hour,
+        minute: final minute,
+      ):
+        sse_encode_i_32(0, serializer);
+        sse_encode_u_8(weekday, serializer);
+        sse_encode_u_8(hour, serializer);
+        sse_encode_u_8(minute, serializer);
+      case PluginScheduleCadence_Monthly(
+        day: final day,
+        hour: final hour,
+        minute: final minute,
+      ):
+        sse_encode_i_32(1, serializer);
+        sse_encode_u_8(day, serializer);
+        sse_encode_u_8(hour, serializer);
+        sse_encode_u_8(minute, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_plugin_series_point(
     PluginSeriesPoint self,
     SseSerializer serializer,
@@ -38603,6 +39070,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_64(self.tsMs, serializer);
     sse_encode_f_64(self.value, serializer);
+  }
+
+  @protected
+  void sse_encode_plugin_store_entry(
+    PluginStoreEntry self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.key, serializer);
+    sse_encode_list_prim_u_8_strict(self.value, serializer);
+    sse_encode_u_64(self.updatedAtMs, serializer);
+    sse_encode_opt_box_autoadd_u_64(self.expiresAtMs, serializer);
   }
 
   @protected

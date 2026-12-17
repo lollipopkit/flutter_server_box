@@ -254,13 +254,14 @@ mod wasm_entry {
         generate_all,
     });
 
-    use exports::lk::iperf::{api, jobs, ui};
-    use sbm::app::{host, job, types::Error};
+    use exports::lk::iperf::{api, jobs};
+    use exports::sbm::app::ui;
+    use sbm::app::{job, shell, types::Error};
 
     struct IperfPlugin;
 
     fn probe_live() -> Result<IperfProbe, Error> {
-        let out = host::exec(model::PROBE_COMMAND, None)?;
+        let out = shell::exec(model::PROBE_COMMAND, None)?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         Ok(model::parse_probe(&stdout))
     }

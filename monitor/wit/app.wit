@@ -1,36 +1,52 @@
-/// What the agent offers a desk app's backend (`docs/src/content/docs/development/desk-app-reference.md`).
+/// Cross-client capabilities offered to every ServerBox plugin (both Flutter
+/// App and ServerBox Monitor) (`docs/src/content/docs/development/desk-app-reference.md`).
 ///
-/// An app's own package names its service, as a gRPC service is named:
+/// A plugin's own package names its custom `api` / `jobs` services, while
+/// standard UI, lifecycle hooks, and telemetry probes export the shared
+/// `sbm:app/*` interfaces:
 ///
-///     package acme:notes;
+///     package acme:notes@0.1.0;
 ///     interface api { list: func(folder: string) -> result<list<note>, error>; }
 ///     interface jobs { reindex: func() -> result<u32, error>; }
-///     world notes { include sbm:app/imports; export api; export jobs; }
+///     world notes {
+///       include sbm:app/imports@0.1.0;
+///       export api;
+///       export jobs;
+///       export sbm:app/ui@0.1.0;
+///     }
 ///
-/// `api` functions are unary calls, bounded in time; `jobs` functions run as
-/// the app's job (one at a time), their lines streamed to the frame, until
-/// they return or are cancelled. Every function returns `result<T, error>`.
-/// The frame names a function and passes its parameters as a JSON object;
-/// values cross as JSON (`docs/src/content/docs/development/desk-app-reference.md`, "The backend").
-///
-/// Each call or job is a fresh instance: what lasts goes through `kv`.
+/// Every exported function returns `result<T, error>`. Persistent state goes
+/// through `sbm:app/store`. Monitor-only capabilities live in `sbm:monitor@0.1.0`.
 package sbm:app@0.1.0;
 
 interface types {
-  /// gRPC's canonical status codes an app answers with, and the host too.
+  /// gRPC canonical status codes exchanged between host and plugin.
   variant error {
     invalid-argument(string),
     not-found(string),
     already-exists(string),
-    /// The app does not hold the permission, or no sudo password was given.
+    /// The plugin does not hold the permission, or no sudo password was given.
     permission-denied(string),
     /// The machine is not in the state this needs (not scanned, changed since).
     failed-precondition(string),
-    /// Busy, not on this platform, a tool missing.
+    /// Quota or rate limit exceeded (e.g. store byte cap, notice rate limit).
+    resource-exhausted(string),
+    /// Capability is not supported by this host or transport.
+    unimplemented(string),
+    /// Temporarily busy, unreachable, or missing a required remote tool.
     unavailable(string),
     deadline-exceeded,
     cancelled,
     internal(string),
+  }
+
+  /// Target operating system family for declarative probes and background tasks.
+  enum os {
+    linux,
+    darwin,
+    windows,
+    freebsd,
+    other,
   }
 
   record output {
@@ -40,109 +56,33 @@ interface types {
   }
 }
 
+/// Core host primitives available to every plugin without extra permissions.
 interface host {
-  use types.{error, output};
-
   enum level { debug, info, warn, error }
 
   log: func(level: level, message: string);
+}
 
-  /// `sh -c` with [script], as the agent's account (`process`); [stdin]
-  /// UTF-8 text.
+/// Unprivileged shell execution (`process` permission).
+interface shell {
+  use types.{error, output};
+
+  /// Runs [script] via `sh -c` as the target account (`process`); optional
+  /// [stdin] is passed through as raw bytes.
   exec: func(script: string, stdin: option<list<u8>>) -> result<output, error>;
-
-  /// As root (`root`), with the sudo password the caller confirmed in the
-  /// desk for this call or job; the app never sees it.
-  exec-root: func(script: string) -> result<output, error>;
-
-  /// The app's storage for the calling account: JSON texts by key.
-  kv-get: func(key: string) -> option<string>;
-  kv-set: func(key: string, value: string) -> result<_, error>;
-  kv-remove: func(key: string);
-
-  /// The agent's account's home directory.
-  home: func() -> option<string>;
-
-  /// The current status sample (`ServerStatus` JSON, `system`).
-  status: func() -> result<string, error>;
-
-  /// The app's own folder on this machine (made 0700 on first use, a tree
-  /// `/fs` never serves, removed with the app): for a script to keep what
-  /// it fetched or installed there.
-  data-dir: func() -> result<string, error>;
 }
 
-/// What only the agent knows about this machine.
-interface agent {
-  use types.{error};
+/// Privileged shell execution (`root` permission).
+interface root {
+  use types.{error, output};
 
-  /// Whether [path] holds the agent's own state (never to be removed).
-  holds-state: func(path: string) -> bool;
-
-  /// Folders under the web apps' directory no deployed app owns: (app id,
-  /// path).
-  stack-leftovers: func() -> list<tuple<string, string>>;
-
-  record web-app {
-    id: string,
-    /// Its title by locale (`en` always there).
-    title: list<tuple<string, string>>,
-    /// Where its web UI listens on this machine.
-    port: u16,
-  }
-
-  /// The web apps deployed here that have a web UI.
-  web-apps: func() -> list<web-app>;
-
-  /// One of Agent mode's providers with an address here: the operator's,
-  /// or a model server of this machine's.
-  record provider {
-    id: string,
-    name: string,
-    /// `openai-completions`, `openai-responses`, `anthropic-messages`.
-    api: string,
-    base-url: string,
-    models: list<string>,
-  }
-
-  /// Where a provider is reached, and its key.
-  record address {
-    api: string,
-    base-url: string,
-    key: option<string>,
-  }
-
-  /// The folder every web app shares (`{shared}`: downloads, media,
-  /// `models`).
-  shared-dir: func() -> string;
-
-  /// A deployed web app or model server, as the agent keeps it.
-  record stack-state {
-    id: string,
-    /// `installing`, `installed`, `failed`, …
-    state: string,
-    stopped: bool,
-    /// `healthy`, `starting`, `unhealthy`, `down`, `stopped`.
-    health: option<string>,
-    /// A model server's API port on this machine (its `[llm]` port).
-    llm-port: option<u16>,
-  }
-
-  /// Every deployed stack, model servers included.
-  stacks: func() -> list<stack-state>;
-
-  /// The model servers here changed (one started or stopped outside the
-  /// stacks): Agent mode works out which it offers again.
-  models-changed: func();
-
-  /// Agent mode's providers (`providers`).
-  providers: func() -> result<list<provider>, error>;
-  /// [id]'s address and key (`providers`); none for no such provider.
-  endpoint: func(id: string) -> result<option<address>, error>;
+  /// Runs [script] as root (`root`), using the sudo password confirmed by the
+  /// user for this call or job; the plugin never sees the password.
+  exec: func(script: string) -> result<output, error>;
 }
 
-/// HTTP from the agent (`network`): loopback reached directly, anything else
-/// through the agent's proxy settings; only a download follows redirects.
+/// Outbound HTTP (`network` permission): loopback reached directly, anything
+/// else through host proxy settings.
 interface http {
   use types.{error};
 
@@ -152,8 +92,7 @@ interface http {
     url: string,
     headers: list<tuple<string, string>>,
     body: option<list<u8>>,
-    /// 0: the default (30 s for `fetch`; none for `fetch-lines`, a job's
-    /// or a call's own bound applies).
+    /// 0 uses host default (30 s).
     timeout-secs: u32,
   }
 
@@ -163,39 +102,23 @@ interface http {
     body: list<u8>,
   }
 
-  /// A response's body read line by line as it comes.
-  resource lines {
-    /// The next line, without its line break; none at the end.
-    next: func() -> result<option<string>, error>;
-  }
-
   fetch: func(request: request) -> result<response, error>;
-  /// The status, and the body as it comes (Ollama's pull progress).
-  fetch-lines: func(request: request) -> result<tuple<u16, lines>, error>;
-  /// [url]'s body (at most 64 MiB) into the app's own folder as [name]
-  /// when its SHA-256 is [sha256] (lowercase hex); its path.
-  download: func(url: string, sha256: string, name: string) -> result<string, error>;
 }
 
-/// A job's own: nothing here works in a unary call.
+/// Streaming job context: only usable while executing an exported `jobs` call.
 interface job {
   use types.{error};
 
-  /// A line of the job's log, streamed to the caller.
+  /// Appends a line to the job log streamed to the caller.
   line: func(text: string);
 
-  /// As `host.exec-root`, its output going to the job's log line by line as
-  /// it comes; the exit status.
+  /// Runs [script] as root (`root`), streaming output to the job log; returns
+  /// the exit status.
   run-root: func(script: string) -> result<s32, error>;
 
-  /// [script] as the agent's account (`process`), its output going to the
-  /// job's log line by line as it comes; the exit status.
+  /// Runs [script] as the target account (`process`), streaming output to the
+  /// job log; returns the exit status.
   run: func(script: string) -> result<s32, error>;
-
-  /// A file holding [contents] (a token, a key) readable by the agent's
-  /// account alone, removed when the job ends; its path, for a script to
-  /// read it from, so the secret is never in a script, a log or an argument.
-  private-file: func(contents: list<u8>) -> result<string, error>;
 }
 
 /// Standard metric data plane shared across the host and plugins.
@@ -212,8 +135,8 @@ interface metrics {
   }
 
   record metric-sample {
-    /// Namespaced key: host core metrics use `core.*`; plugins publish under
-    /// `plugin.<publisher>.<name>.*`.
+    /// Namespaced key: host core metrics & host metadata use `core.*`;
+    /// plugins publish under `plugin.<publisher>.<name>.*`.
     key: string,
     /// Optional key-value labels (e.g. `dev=nvme0n1`, `core=0`).
     labels: list<tuple<string, string>>,
@@ -229,7 +152,8 @@ interface metrics {
   }
 
   /// Publishes a batch of samples into the host metric store for the current
-  /// target server. Every key must fall under `plugin.<self-id>.*`.
+  /// target server (`metrics` permission). Every key must fall under
+  /// `plugin.<self-id>.*`.
   publish: func(samples: list<metric-sample>) -> result<_, error>;
 
   /// Queries latest samples matching [prefix]. Own `plugin.<self-id>.*`
@@ -246,15 +170,99 @@ interface metrics {
   ) -> result<list<series-point>, error>;
 }
 
-/// Declarative telemetry probes scheduled and batched by the host.
-///
-/// Plugins that opt into host-orchestrated collection export this interface
-/// (`export sbm:app/probes@0.1.0;`). The host caches `spec()` per plugin
-/// generation, batches due probes (single-RTT SSH script or 0-fork Monitor
-/// `read-files`), and delivers raw payloads back to `parse()` using the
-/// resident instance pool.
+/// Isolated per-plugin persistent key-value store (bounded in size, read/write
+/// timed). Both Flutter App and ServerBox Monitor implement every operation.
+interface store {
+  use types.{error};
+
+  record store-entry {
+    key: string,
+    value: list<u8>,
+    updated-at-ms: u64,
+    expires-at-ms: option<u64>,
+  }
+
+  record store-usage {
+    used-bytes: u64,
+    max-bytes: u64,
+  }
+
+  /// Reads [key] from [bucket]; expired or missing entries return none.
+  get: func(bucket: string, key: string) -> result<option<list<u8>>, error>;
+
+  /// Writes [value] to [bucket]/[key] with optional relative TTL in seconds
+  /// (`none` = no expiry). Fails with `resource-exhausted` when over the
+  /// plugin's byte quota or `deadline-exceeded` on timeout.
+  set: func(
+    bucket: string,
+    key: string,
+    value: list<u8>,
+    ttl-secs: option<u32>,
+  ) -> result<_, error>;
+
+  /// Deletes [key] from [bucket].
+  delete: func(bucket: string, key: string) -> result<_, error>;
+
+  /// Deletes every key in [bucket], returning the number of entries removed.
+  clear-bucket: func(bucket: string) -> result<u64, error>;
+
+  /// Lists up to [limit] non-expired entries in [bucket], optionally matching
+  /// [prefix] (capped by host max limit).
+  list-entries: func(
+    bucket: string,
+    prefix: option<string>,
+    limit: u32,
+  ) -> result<list<store-entry>, error>;
+
+  /// Returns current used bytes and hard byte quota for this plugin's store.
+  usage: func() -> result<store-usage, error>;
+}
+
+/// Declarative reactive UI exported by cross-platform plugins
+/// (`export sbm:app/ui@0.1.0;`).
+interface ui {
+  use types.{error};
+
+  /// Reactive declarative UI specification (`sbm_plugin_sdk::UiSpec` JSON).
+  spec: func() -> result<string, error>;
+
+  /// Async state-mutation handler returning `sbm_plugin_sdk::UiActionResult` JSON.
+  action: func(action-id: string, payload: string) -> result<string, error>;
+
+  /// Compact server-detail card (`sbm_plugin_sdk::UiNode` JSON).
+  card: func() -> result<string, error>;
+}
+
+/// Typed host lifecycle hooks exported by plugins (`export sbm:app/hooks@0.1.0;`).
+interface hooks {
+  use types.{error};
+
+  enum hook-kind {
+    server-connected,
+    server-status,
+  }
+
+  record server-event {
+    server-id: string,
+    transport: string,
+  }
+
+  variant hook-event {
+    server-connected(server-event),
+    server-status(server-event),
+  }
+
+  /// Returns the hook kinds this plugin subscribes to (cached per generation).
+  subscribed: func() -> result<list<hook-kind>, error>;
+
+  /// Handles a subscribed lifecycle event.
+  on-event: func(event: hook-event) -> result<_, error>;
+}
+
+/// Declarative telemetry probes scheduled and batched by the host
+/// (`export sbm:app/probes@0.1.0;`).
 interface probes {
-  use types.{error, output};
+  use types.{error, os, output};
 
   enum probe-tier {
     /// 1..3s on focused server; throttled in background.
@@ -278,8 +286,8 @@ interface probes {
   record probe-def {
     /// Stable probe identifier within this plugin (e.g. `proc-load`, `mdstat`).
     id: string,
-    /// Target OS list (e.g. `["linux"]`, `["linux", "darwin"]`); empty = all.
-    os: list<string>,
+    /// Target OS families; empty = all OSes.
+    os: list<os>,
     /// Data acquisition source.
     source: probe-source,
     /// Scheduling frequency bucket.
@@ -287,8 +295,6 @@ interface probes {
     /// Priority `0..=255` (higher runs first and survives backpressure).
     priority: u8,
     /// Optional cross-plugin deduplication key (e.g. `linux:proc-loadavg`).
-    /// When multiple plugins declare the same `dedup-key` and identical
-    /// `source`, the host collects once per tick and fans out the payload.
     dedup-key: option<string>,
     /// When true, never scheduled in background batches.
     requires-root: bool,
@@ -299,13 +305,13 @@ interface probes {
   record file-blob {
     path: string,
     content: option<list<u8>>,
-    error: option<string>,
+    error: option<error>,
   }
 
   variant probe-payload {
     files(list<file-blob>),
     cmd-output(output),
-    failed(string),
+    failed(error),
   }
 
   record probe-result {
@@ -320,84 +326,11 @@ interface probes {
   parse: func(results: list<probe-result>) -> result<_, error>;
 }
 
-/// Isolated per-plugin persistent store (bounded in size, read/write timed).
-///
-/// Each plugin owns its own store namespace and may persist arbitrary
-/// bucket/key blobs and arbitrary named numeric time-series. The host enforces
-/// hard storage quotas and strict per-operation read/write timeouts.
-interface store {
-  use types.{error};
-  use metrics.{series-point};
-
-  record store-entry {
-    key: string,
-    value: list<u8>,
-    updated-at-ms: u64,
-    expires-at-ms: option<u64>,
-  }
-
-  record store-usage {
-    used-bytes: u64,
-    max-bytes: u64,
-  }
-
-  /// Reads [key] from [bucket]; expired or missing entries return none.
-  get: func(bucket: string, key: string) -> result<option<list<u8>>, error>;
-
-  /// Writes [value] to [bucket]/[key] with optional relative TTL in seconds
-  /// (`none` = no expiry). Fails with `unavailable("storageFull")` when over
-  /// the plugin's byte quota or `deadline-exceeded` on timeout.
-  set: func(
-    bucket: string,
-    key: string,
-    value: list<u8>,
-    ttl-secs: option<u32>,
-  ) -> result<_, error>;
-
-  /// Deletes [key] from [bucket].
-  delete: func(bucket: string, key: string) -> result<_, error>;
-
-  /// Deletes every key in [bucket], returning the number of entries removed.
-  clear-bucket: func(bucket: string) -> result<u64, error>;
-
-  /// Lists up to [limit] non-expired entries in [bucket], optionally matching
-  /// [prefix] (capped by host max limit).
-  list-entries: func(
-    bucket: string,
-    prefix: option<string>,
-    limit: u32,
-  ) -> result<list<store-entry>, error>;
-
-  /// Appends numeric points to an arbitrary named [series] in this plugin's
-  /// own store.
-  append-series: func(
-    series: string,
-    labels: list<tuple<string, string>>,
-    points: list<series-point>,
-  ) -> result<_, error>;
-
-  /// Queries numeric time-series [series] in `[from-ms, to-ms]`, downsampled
-  /// to at most [max-points] (`0` = host default, capped at 300).
-  query-series: func(
-    series: string,
-    labels: list<tuple<string, string>>,
-    from-ms: u64,
-    to-ms: u64,
-    max-points: u32,
-  ) -> result<list<series-point>, error>;
-
-  /// Deletes all points stored under [series], returning the rows removed.
-  delete-series: func(series: string) -> result<u64, error>;
-
-  /// Returns current used bytes and hard byte quota for this plugin's store.
-  usage: func() -> result<store-usage, error>;
-}
-
-/// What every app imports; an app's world includes it and exports `api`
-/// and, when it has jobs, `jobs`.
+/// Standard cross-client imports included by plugins.
 world imports {
   import host;
-  import agent;
+  import shell;
+  import root;
   import http;
   import job;
   import metrics;

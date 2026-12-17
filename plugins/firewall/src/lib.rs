@@ -1897,8 +1897,8 @@ mod guest {
     });
 
     use exports::lk::firewall::api::Guest as ApiGuest;
-    use exports::lk::firewall::ui::Guest as UiGuest;
-    use sbm::app::host;
+    use exports::sbm::app::ui::Guest as UiGuest;
+    use sbm::app::{root, shell};
     use sbm::app::types::Error;
 
     struct FirewallPlugin;
@@ -1924,7 +1924,7 @@ mod guest {
     }
 
     fn exec_self(cmd: &str) -> Result<CmdOut, Error> {
-        let out = host::exec(cmd, None)?;
+        let out = shell::exec(cmd, None)?;
         Ok(CmdOut {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -1934,9 +1934,9 @@ mod guest {
 
     fn exec_privileged(cmd: &str, already_root: bool) -> Result<CmdOut, Error> {
         let out = if already_root {
-            host::exec(cmd, None)?
+            shell::exec(cmd, None)?
         } else {
-            host::exec_root(cmd)?
+            root::exec(cmd)?
         };
         Ok(CmdOut {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),

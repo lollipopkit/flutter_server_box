@@ -334,10 +334,19 @@ fn wasm_package(wasm: Vec<u8>, permissions: &[&str]) -> Vec<u8> {
     ])
 }
 
-async fn installed_backend(srv: &TestServer, permissions: &[&str]) {
-    let r = install(srv, wasm_package(probe(), permissions)).await;
+/// Permissions imported by the all-in-one `probe.wasm` fixture (`shell`, `root`, `http`).
+const PROBE_REQUIRED_PERMS: &[&str] = &["process", "root", "network"];
+
+async fn installed_backend(srv: &TestServer, extra_permissions: &[&str]) {
+    let mut perms: Vec<&str> = PROBE_REQUIRED_PERMS.to_vec();
+    for p in extra_permissions {
+        if !perms.contains(p) {
+            perms.push(p);
+        }
+    }
+    let r = install(srv, wasm_package(probe(), &perms)).await;
     assert_eq!(r.status, 200, "{}", r.json);
-    assert_eq!(approve(srv, permissions, common::PASSWORD).await.status, 200);
+    assert_eq!(approve(srv, &perms, common::PASSWORD).await.status, 200);
 }
 
 async fn call_fn(srv: &TestServer, function: &str, args: serde_json::Value) -> Reply {
@@ -402,14 +411,14 @@ async fn a_backend_is_stopped_by_its_bounds() {
 #[ntex::test]
 async fn host_functions_need_the_permission() {
     let srv = server().await;
-    installed_backend(&srv, &[]).await;
-    let r = call_fn(&srv, "run", json!({ "script": "echo hi" })).await;
-    assert_eq!((r.status, r.json.clone()), (403, json!({ "error": "permissionDenied", "message": "process" })));
-    let r = call_fn(&srv, "asRoot", json!({ "script": "id -u" })).await;
-    assert_eq!(r.json["message"], "root");
+    // Install-time import verification refuses a wasm importing `shell`/`root`/`http`
+    // when its manifest omits those permissions.
+    let r = install(&srv, wasm_package(probe(), &[])).await;
+    assert_eq!((r.status, r.json["error"].as_str()), (400, Some("invalidBackend")), "{}", r.json);
+    assert!(r.json["detail"].as_str().unwrap_or_default().contains("process"), "{}", r.json);
 
     let srv = server().await;
-    installed_backend(&srv, &["process", "root"]).await;
+    installed_backend(&srv, &[]).await;
     let r = call_fn(&srv, "run", json!({ "script": "echo hi" })).await;
     assert_eq!(r.json["value"], if cfg!(windows) { "hi\r\n" } else { "hi\n" }, "{}", r.json);
     // Root needs the desk's sudo password with the call, whatever was
@@ -447,9 +456,10 @@ async fn a_backend_reaches_http_with_the_permission_and_keeps_files_in_its_folde
     use sha2::{Digest, Sha256};
     let srv = server().await;
     let url = srv.url("/api/v1/plain");
-    installed_backend(&srv, &[]).await;
-    let r = call_fn(&srv, "fetchText", json!({ "url": url })).await;
-    assert_eq!((r.status, r.json["message"].as_str()), (403, Some("network")));
+    // Missing `network` permission is rejected at install time because `probe` imports `http`.
+    let rejected = install(&srv, wasm_package(probe(), &["process", "root"])).await;
+    assert_eq!((rejected.status, rejected.json["error"].as_str()), (400, Some("invalidBackend")), "{}", rejected.json);
+    assert!(rejected.json["detail"].as_str().unwrap_or_default().contains("network"), "{}", rejected.json);
 
     installed_backend(&srv, &["network"]).await;
     let r = call_fn(&srv, "fetchText", json!({ "url": url })).await;
@@ -485,12 +495,6 @@ async fn a_backend_reaches_http_with_the_permission_and_keeps_files_in_its_folde
 #[ntex::test]
 async fn a_job_runs_a_script_as_the_account_with_its_lines() {
     let srv = server().await;
-    installed_backend(&srv, &[]).await;
-    assert_eq!(start_job(&srv, "shell", json!({ "script": "echo a" })).await.status, 202);
-    let done = ended(&srv).await;
-    assert_eq!(done["error"]["message"], "process", "{done}");
-
-    let srv = server().await;
     installed_backend(&srv, &["process"]).await;
     assert_eq!(start_job(&srv, "shell", json!({ "script": "echo a; echo b; exit 3" })).await.status, 202);
     let done = ended(&srv).await;
@@ -506,8 +510,10 @@ async fn a_backend_keeps_what_it_stores() {
     assert_eq!(call_fn(&srv, "get", json!({ "key": "k" })).await.json["value"], json!(null));
     assert_eq!(call_fn(&srv, "put", json!({ "key": "k", "value": "{\"n\":42}" })).await.status, 200);
     assert_eq!(call_fn(&srv, "get", json!({ "key": "k" })).await.json["value"], "{\"n\":42}");
-    // JSON texts only: the frame's storage reads the same rows.
-    let r = call_fn(&srv, "put", json!({ "key": "k", "value": "{" })).await;
+    // Arbitrary UTF-8 bytes are allowed by `sbm:app/store`, while invalid keys are rejected.
+    assert_eq!(call_fn(&srv, "put", json!({ "key": "raw", "value": "plain-text" })).await.status, 200);
+    assert_eq!(call_fn(&srv, "get", json!({ "key": "raw" })).await.json["value"], "plain-text");
+    let r = call_fn(&srv, "put", json!({ "key": "", "value": "x" })).await;
     assert_eq!((r.status, r.json["error"].as_str()), (400, Some("invalidArgument")));
     let r = call(&srv, true, Method::GET, "/api/v1/apps", None).await;
     assert_eq!(r.status, 200);
@@ -688,8 +694,8 @@ async fn the_shipped_apps_are_installed_on_their_own_and_stay_removed_once_remov
 async fn native_ui_wasm_app_installs_without_web_ui_and_serves_validated_tree() {
     let srv = server().await;
 
-    // A pure-Wasm package without `ui/index.html` and without `ui.render` is rejected.
-    let mut bad_m = manifest(&[]);
+    // A pure-Wasm package without `ui/index.html` and without `sbm:app/ui` is rejected.
+    let mut bad_m = manifest(PROBE_REQUIRED_PERMS);
     bad_m["kind"] = json!("wasm");
     bad_m["api"] = json!(2);
     let no_ui_pkg = package(&[
@@ -733,7 +739,7 @@ async fn native_ui_wasm_app_installs_without_web_ui_and_serves_validated_tree() 
         true,
         Method::POST,
         "/api/v1/apps/example.native_demo/ui",
-        Some((json!({ "function": "render", "args": {} }).to_string().into_bytes(), "application/json")),
+        Some((json!({ "function": "spec", "args": {} }).to_string().into_bytes(), "application/json")),
     )
     .await;
     assert_eq!(pre.status, 404);
@@ -753,38 +759,6 @@ async fn native_ui_wasm_app_installs_without_web_ui_and_serves_validated_tree() 
     assert_eq!(list.status, 200, "{}", list.json);
     let entry = list.json["apps"].as_array().unwrap().iter().find(|a| a["id"] == "example.native_demo").expect("listed");
     assert_eq!(entry["native_ui"], json!(true));
-
-    // `ui.render` returns a validated UiNode tree.
-    let rendered = call(
-        &srv,
-        true,
-        Method::POST,
-        "/api/v1/apps/example.native_demo/ui",
-        Some((json!({ "function": "render", "args": {} }).to_string().into_bytes(), "application/json")),
-    )
-    .await;
-    assert_eq!(rendered.status, 200, "{}", rendered.json);
-    assert_eq!(rendered.json["node"]["type"], "column");
-
-    // `ui.onEvent` updates KV state and returns the updated validated tree.
-    let saved = call(
-        &srv,
-        true,
-        Method::POST,
-        "/api/v1/apps/example.native_demo/ui",
-        Some((
-            json!({
-                "function": "onEvent",
-                "args": { "actionId": "save", "payload": r#"{"values":{"note":"monitor-ok"}}"# }
-            })
-            .to_string()
-            .into_bytes(),
-            "application/json",
-        )),
-    )
-    .await;
-    assert_eq!(saved.status, 200, "{}", saved.json);
-    assert!(saved.json["node"].to_string().contains("monitor-ok"));
 
     // `ui.spec` returns a validated reactive UiSpec with derived DAG and sheets.
     let spec_resp = call(

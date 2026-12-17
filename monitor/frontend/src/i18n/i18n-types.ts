@@ -5275,7 +5275,11 @@ type RootTranslation = {
 	 */
 	settingsPermStatus: string
 	/**
-	 * r​u​n​ ​p​r​o​g​r​a​m​s​ ​o​n​ ​t​h​i​s​ ​s​e​r​v​e​r​ ​a​s​ ​t​h​e​ ​M​o​n​i​t​o​r​'​s​ ​a​c​c​o​u​n​t
+	 * p​u​b​l​i​s​h​ ​c​u​s​t​o​m​ ​s​e​r​v​e​r​ ​m​e​t​r​i​c​s
+	 */
+	settingsPermMetrics: string
+	/**
+	 * r​u​n​ ​a​r​b​i​t​r​a​r​y​ ​s​h​e​l​l​ ​c​o​m​m​a​n​d​s​ ​o​n​ ​t​h​i​s​ ​s​e​r​v​e​r​ ​a​s​ ​t​h​e​ ​M​o​n​i​t​o​r​'​s​ ​a​c​c​o​u​n​t
 	 */
 	settingsPermProcess: string
 	/**
@@ -13464,7 +13468,11 @@ pveum acl modify / --tokens 'root@pam!serverbox' --roles PVEAuditor,PVEVMAdmin
 	 */
 	settingsPermStatus: () => LocalizedString
 	/**
-	 * run programs on this server as the Monitor's account
+	 * publish custom server metrics
+	 */
+	settingsPermMetrics: () => LocalizedString
+	/**
+	 * run arbitrary shell commands on this server as the Monitor's account
 	 */
 	settingsPermProcess: () => LocalizedString
 	/**

@@ -117,18 +117,26 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
   ) async {
     cardCalls++;
     final args = jsonDecode(req.argsJson) as Map<String, Object?>;
-    final sid = args['serverId'] as String?;
+    final sid = (args['serverId'] as String?) ?? req.targetId;
     invocations.add((req.method, sid));
     if (sid != null && failServerIds.contains(sid)) {
       throw const ffi.PluginBridgeError.trap(detail: 'server unreachable');
     }
     if (cardResponse != null) return cardResponse!;
-    return jsonEncode({
+    final statNode = {
       'type': 'stat',
       'label': sid == null ? 'Card load' : 'Server $sid',
       'value': '#$cardCalls',
       'tone': 'success',
-    });
+    };
+    if (req.method == 'spec') {
+      return jsonEncode({
+        'version': 1,
+        'root': statNode,
+        'initialState': const <String, Object?>{},
+      });
+    }
+    return jsonEncode(statNode);
   }
 
   @override
@@ -143,8 +151,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
 
   @override
   Future<List<String>> dispatchHook(
-    String hookName,
-    String argsJson,
+    ffi.PluginHookEvent event,
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
@@ -244,9 +251,10 @@ final class _StaticPluginsNotifier extends PluginsNotifier {
       enabled: prev.enabled,
       isDev: prev.isDev,
       hasNativeUi: prev.hasNativeUi,
-      hasReactiveUi: prev.hasReactiveUi,
       hasServerCard: prev.hasServerCard,
       hasProbes: prev.hasProbes,
+      hasHooks: prev.hasHooks,
+      subscribedHooks: prev.subscribedHooks,
       hasWebUi: prev.hasWebUi,
       methods: prev.methods,
       sourcePath: prev.sourcePath,
@@ -280,9 +288,10 @@ final class _StaticPluginsNotifier extends PluginsNotifier {
       enabled: prev.enabled,
       isDev: prev.isDev,
       hasNativeUi: prev.hasNativeUi,
-      hasReactiveUi: prev.hasReactiveUi,
       hasServerCard: prev.hasServerCard,
       hasProbes: prev.hasProbes,
+      hasHooks: prev.hasHooks,
+      subscribedHooks: prev.subscribedHooks,
       hasWebUi: prev.hasWebUi,
       methods: prev.methods,
       sourcePath: prev.sourcePath,
@@ -390,9 +399,10 @@ void main() {
       enabled: true,
       isDev: true,
       hasNativeUi: false,
-      hasReactiveUi: false,
       hasServerCard: false,
       hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
       hasWebUi: false,
       methods: const [],
       sourcePath: '/tmp/uptime',
@@ -459,14 +469,15 @@ void main() {
       enabled: true,
       isDev: false,
       hasNativeUi: true,
-      hasReactiveUi: false,
       hasServerCard: true,
       hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
           kind: ffi.PluginExportKind.ui,
-          name: 'render',
+          name: 'spec',
           params: [],
         ),
       ],
@@ -533,15 +544,16 @@ void main() {
       enabled: true,
       isDev: false,
       hasNativeUi: true,
-      hasReactiveUi: false,
       hasServerCard: false,
       hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
           kind: ffi.PluginExportKind.ui,
-          name: 'render',
-          params: ['serverId'],
+          name: 'spec',
+          params: [],
         ),
       ],
       sourcePath: '/tmp/native_demo.fsba',
@@ -628,15 +640,16 @@ void main() {
       enabled: true,
       isDev: false,
       hasNativeUi: true,
-      hasReactiveUi: false,
       hasServerCard: false,
       hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
           kind: ffi.PluginExportKind.ui,
-          name: 'render',
-          params: ['serverId'],
+          name: 'spec',
+          params: [],
         ),
       ],
       sourcePath: '/tmp/native_demo.fsba',
@@ -714,15 +727,16 @@ void main() {
       enabled: true,
       isDev: false,
       hasNativeUi: true,
-      hasReactiveUi: false,
       hasServerCard: false,
       hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
           kind: ffi.PluginExportKind.ui,
-          name: 'render',
-          params: ['serverId'],
+          name: 'spec',
+          params: [],
         ),
       ],
       sourcePath: '/tmp/native_demo.fsba',
@@ -779,15 +793,16 @@ void main() {
       enabled: true,
       isDev: false,
       hasNativeUi: true,
-      hasReactiveUi: false,
       hasServerCard: false,
       hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
           kind: ffi.PluginExportKind.ui,
-          name: 'render',
-          params: ['serverId'],
+          name: 'spec',
+          params: [],
         ),
       ],
       sourcePath: '/tmp/native_demo.fsba',
@@ -1000,9 +1015,10 @@ void main() {
       enabled: true,
       isDev: false,
       hasNativeUi: true,
-      hasReactiveUi: false,
       hasServerCard: true,
       hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(
@@ -1854,9 +1870,10 @@ void main() {
       enabled: true,
       isDev: false,
       hasNativeUi: true,
-      hasReactiveUi: true,
       hasServerCard: true,
       hasProbes: true,
+      hasHooks: false,
+      subscribedHooks: const [],
       hasWebUi: false,
       methods: const [
         ffi.PluginMethodInfo(

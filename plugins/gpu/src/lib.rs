@@ -479,21 +479,21 @@ mod guest {
         generate_all,
     });
 
-    use exports::lk::gpu::{api, ui};
-    use exports::sbm::app::probes;
-    use sbm::app::{host, metrics};
-    use sbm::app::types::Error;
+    use exports::lk::gpu::api;
+    use exports::sbm::app::{probes, ui};
+    use sbm::app::{metrics, shell};
+    use sbm::app::types::{Error, Os};
 
     struct GpuPlugin;
 
     fn probe_live_gpus() -> Result<Vec<GpuItem>, Error> {
-        let out = host::exec(model::LIVE_GPU_CMD, None)?;
+        let out = shell::exec(model::LIVE_GPU_CMD, None)?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         if stdout.contains("__SBM_NV_BEGIN__") {
             return Ok(model::parse_combined_live(&stdout));
         }
         // Fallback for native Windows hosts (`cmd.exe` rejects POSIX syntax).
-        let win_out = host::exec(model::WINDOWS_LIVE_GPU_CMD, None)?;
+        let win_out = shell::exec(model::WINDOWS_LIVE_GPU_CMD, None)?;
         let win_stdout = String::from_utf8_lossy(&win_out.stdout);
         if !win_stdout.contains("__SBM_NV_BEGIN__") {
             return Err(Error::Internal("gpu live probe failed".into()));
@@ -659,7 +659,7 @@ mod guest {
             Ok(vec![
                 probes::ProbeDef {
                     id: "nvidia-linux".into(),
-                    os: vec!["linux".into()],
+                    os: vec![Os::Linux],
                     source: probes::ProbeSource::ExecCmd(model::LINUX_NVIDIA_CMD.into()),
                     tier: probes::ProbeTier::Medium,
                     priority: 95,
@@ -669,7 +669,7 @@ mod guest {
                 },
                 probes::ProbeDef {
                     id: "drm-linux".into(),
-                    os: vec!["linux".into()],
+                    os: vec![Os::Linux],
                     source: probes::ProbeSource::ExecCmd(model::LINUX_DRM_CMD.into()),
                     tier: probes::ProbeTier::Medium,
                     priority: 90,
@@ -679,7 +679,7 @@ mod guest {
                 },
                 probes::ProbeDef {
                     id: "nvidia-win".into(),
-                    os: vec!["windows".into()],
+                    os: vec![Os::Windows],
                     source: probes::ProbeSource::ExecCmd(model::WINDOWS_NVIDIA_CMD.into()),
                     tier: probes::ProbeTier::Medium,
                     priority: 95,
@@ -689,7 +689,7 @@ mod guest {
                 },
                 probes::ProbeDef {
                     id: "amd-win".into(),
-                    os: vec!["windows".into()],
+                    os: vec![Os::Windows],
                     source: probes::ProbeSource::ExecCmd(model::WINDOWS_AMD_CMD.into()),
                     tier: probes::ProbeTier::Medium,
                     priority: 90,

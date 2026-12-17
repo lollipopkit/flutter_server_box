@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/plugin/plugin_dev_server.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 
 Future<Directory> _prepareNativeDemoDir(Directory tmp) async {
   final dir = await Directory('${tmp.path}/demo_pkg').create();
@@ -93,8 +94,9 @@ void main() {
       final listed = await svc.list(locale: 'en');
       final info1 = listed.firstWhere((p) => p.id == 'example.native_demo');
       expect(info1.hasNativeUi, isTrue);
-      expect(info1.hasReactiveUi, isTrue);
       expect(info1.hasServerCard, isTrue);
+      expect(info1.hasHooks, isTrue);
+      expect(info1.subscribedHooks, contains(ffi.PluginHookKind.serverConnected));
       expect(info1.pendingPermissions, contains('status'));
 
       // Approve permissions explicitly, then run real Wasmtime calls across FFI.
@@ -126,23 +128,18 @@ void main() {
       expect(actionRes.patch['note'], 'reactive-ffi-ok');
       expect(actionRes.effects, isNotEmpty);
 
-      // 1. Dispatch lifecycle hook `onServerConnected`.
+      // 1. Dispatch typed lifecycle hook `serverConnected`.
       final hookPlugins = await svc.dispatchHook(
         container: container,
-        hookName: 'onServerConnected',
-        args: const {'serverId': 'local-e2e', 'extraField': 1},
+        event: const ffi.PluginHookEvent.serverConnected(
+          serverId: 'local-e2e',
+          transport: 'ssh',
+        ),
         serverId: null,
       );
       expect(hookPlugins, contains('example.native_demo'));
 
-      // 2. Render full declarative UI and compact server card.
-      final ui = await svc.invokeUi(
-        container: container,
-        pluginId: 'example.native_demo',
-        method: 'render',
-      );
-      expect(ui, isA<PluginUiColumn>());
-
+      // 2. Render compact server card (`sbm:app/ui.card`).
       final card = await svc.invokeUi(
         container: container,
         pluginId: 'example.native_demo',
@@ -150,36 +147,37 @@ void main() {
       );
       expect(card, isA<PluginUiRow>());
 
-      // 3. Fire interactive `save`, `bump`, and `tab: metrics` events backed by real KV.
-      await svc.invokeUi(
+      // 3. Fire interactive `save` and `bump` reactive actions backed by real store.
+      await svc.invokeUiAction(
         container: container,
         pluginId: 'example.native_demo',
-        method: 'onEvent',
         args: {
           'actionId': 'save',
-          'payload': jsonEncode({
-            'values': {'note': 'e2e-real-ffi'},
-          }),
+          'payload': jsonEncode({'note': 'e2e-real-ffi'}),
         },
       );
-      await svc.invokeUi(
+      final bumpRes = await svc.invokeUiAction(
         container: container,
         pluginId: 'example.native_demo',
-        method: 'onEvent',
-        args: {'actionId': 'bump', 'payload': '{}'},
+        args: const {'actionId': 'bump', 'payload': '{}'},
       );
-      final metricsUi = await svc.invokeUi(
-        container: container,
-        pluginId: 'example.native_demo',
-        method: 'onEvent',
-        args: {
-          'actionId': 'tab',
-          'payload': jsonEncode({'value': 'metrics'}),
-        },
+      expect(bumpRes.patch['count'], 1);
+      expect(
+        utf8.decode(
+          (await svc.store.get('example.native_demo', 'default', 'note'))!,
+        ),
+        '"e2e-real-ffi"',
       );
-      expect(metricsUi, isA<PluginUiColumn>());
-      expect(await svc.kv.get('example.native_demo', 'note'), '"e2e-real-ffi"');
-      expect(await svc.kv.get('example.native_demo', 'last_server'), '"local-e2e"');
+      expect(
+        utf8.decode(
+          (await svc.store.get(
+            'example.native_demo',
+            'default',
+            'last_server',
+          ))!,
+        ),
+        '"local-e2e"',
+      );
 
       // 4. Push hot reload via CLI again and verify generation advances cleanly.
       final push2 = await Process.run('python3', [

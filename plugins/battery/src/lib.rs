@@ -217,21 +217,21 @@ mod guest {
         generate_all,
     });
 
-    use exports::lk::battery::{api, ui};
-    use exports::sbm::app::probes;
-    use sbm::app::{host, metrics};
-    use sbm::app::types::Error;
+    use exports::lk::battery::api;
+    use exports::sbm::app::{probes, ui};
+    use sbm::app::{metrics, shell};
+    use sbm::app::types::{Error, Os};
 
     struct BatteryPlugin;
 
     fn probe_live_batteries() -> Result<Vec<BatteryItem>, Error> {
-        let out = host::exec(model::LIVE_BATTERY_CMD, None)?;
+        let out = shell::exec(model::LIVE_BATTERY_CMD, None)?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         let trimmed = stdout.trim();
         if trimmed.is_empty() {
             if out.status != 0 {
                 // Fallback for native Windows hosts (`cmd.exe` rejects POSIX syntax).
-                let win_out = host::exec(model::WINDOWS_BATTERY_CMD, None)?;
+                let win_out = shell::exec(model::WINDOWS_BATTERY_CMD, None)?;
                 let win_stdout = String::from_utf8_lossy(&win_out.stdout);
                 let win_trimmed = win_stdout.trim();
                 if win_trimmed.is_empty() {
@@ -383,7 +383,7 @@ mod guest {
             Ok(vec![
                 probes::ProbeDef {
                     id: "battery-linux".into(),
-                    os: vec!["linux".into()],
+                    os: vec![Os::Linux],
                     source: probes::ProbeSource::ExecCmd(model::LINUX_BATTERY_CMD.into()),
                     tier: probes::ProbeTier::Slow,
                     priority: 75,
@@ -393,7 +393,7 @@ mod guest {
                 },
                 probes::ProbeDef {
                     id: "battery-darwin".into(),
-                    os: vec!["darwin".into()],
+                    os: vec![Os::Darwin],
                     source: probes::ProbeSource::ExecCmd(model::DARWIN_BATTERY_CMD.into()),
                     tier: probes::ProbeTier::Slow,
                     priority: 75,
@@ -403,7 +403,7 @@ mod guest {
                 },
                 probes::ProbeDef {
                     id: "battery-win".into(),
-                    os: vec!["windows".into()],
+                    os: vec![Os::Windows],
                     source: probes::ProbeSource::ExecCmd(model::WINDOWS_BATTERY_CMD.into()),
                     tier: probes::ProbeTier::Slow,
                     priority: 75,

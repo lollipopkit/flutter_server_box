@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
@@ -72,8 +74,7 @@ final class _StubInvokeFfiAdapter implements PluginFfiAdapter {
 
   @override
   Future<List<String>> dispatchHook(
-    String hookName,
-    String argsJson,
+    ffi.PluginHookEvent event,
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
@@ -278,6 +279,72 @@ void main() {
     expect(container.read(pluginMetricsRevisionProvider('srv-42')), 7);
   });
 
+  test('resolveCanonicalServerOs distinguishes macos, freebsd, linux, and windows', () {
+    final macStatus = _sampleStatus()
+      ..system = SystemType.bsd
+      ..kernel = 'Darwin 24.3.0'
+      ..more[StatusCmdType.sys] = 'macOS 15.3'
+      ..more[StatusCmdType.uptime] = '2 days';
+    expect(resolveCanonicalServerOs(macStatus), 'macos');
+    final macSamples = buildCoreServerMetricSamples(
+      macStatus,
+      serverName: 'studio',
+      tsMs: 1,
+    );
+    final byKey = {for (final s in macSamples) s.key: s.value};
+    expect(byKey['core.host.name'], const ffi.PluginMetricValue.text(value: 'studio'));
+    expect(byKey['core.host.os'], const ffi.PluginMetricValue.text(value: 'macos'));
+    expect(byKey['core.host.sys'], const ffi.PluginMetricValue.text(value: 'macOS 15.3'));
+    expect(byKey['core.host.kernel'], const ffi.PluginMetricValue.text(value: 'Darwin 24.3.0'));
+    expect(byKey['core.host.uptime'], const ffi.PluginMetricValue.text(value: '2 days'));
+    expect(byKey['core.host.online'], const ffi.PluginMetricValue.state(value: 'online'));
+
+    final bsdStatus = _sampleStatus()
+      ..system = SystemType.bsd
+      ..kernel = 'FreeBSD 14.2-RELEASE';
+    expect(resolveCanonicalServerOs(bsdStatus), 'freebsd');
+
+    final winStatus = _sampleStatus()..system = SystemType.windows;
+    expect(resolveCanonicalServerOs(winStatus), 'windows');
+
+    // Overlong UTF-8 host name is safely bounded to <= 256 UTF-8 bytes.
+    final longName = '主' * 120; // 360 UTF-8 bytes
+    final boundedSamples = buildCoreServerMetricSamples(
+      winStatus,
+      serverName: longName,
+      tsMs: 2,
+    );
+    final nameVal = boundedSamples
+        .firstWhere((s) => s.key == 'core.host.name')
+        .value as ffi.PluginMetricValue_Text;
+    expect(nameVal.value.length, lessThan(longName.length));
+    expect(nameVal.value.codeUnits.length, greaterThan(0));
+  });
+
+  test('publishCoreServerMetrics publishes offline-only state when status has error', () {
+    final backend = _InMemoryMetricsBackend();
+    final container = ProviderContainer(
+      overrides: [pluginMetricsBackendProvider.overrideWithValue(backend)],
+    );
+    addTearDown(container.dispose);
+
+    final errStatus = _sampleStatus()
+      ..err = SSHErr(type: SSHErrType.connect, message: 'down');
+    final reader = Provider<void>((ref) {
+      publishCoreServerMetrics(ref, 'srv-off', errStatus, serverName: 'alpha');
+    });
+    container.read(reader);
+
+    final published = backend.lastPublished['srv-off'];
+    expect(published, isNotNull);
+    expect(published, hasLength(1));
+    expect(published!.single.key, 'core.host.online');
+    expect(
+      published.single.value,
+      const ffi.PluginMetricValue.state(value: 'offline'),
+    );
+  });
+
   test('PluginService.dispatchHook forwards targetId and syncs metric revision', () async {
     final backend = _InMemoryMetricsBackend();
     final ffiStub = _StubInvokeFfiAdapter(
@@ -293,7 +360,10 @@ void main() {
 
     await service.dispatchHook(
       container: container,
-      hookName: 'onServerStatus',
+      event: const ffi.PluginHookEvent.serverStatus(
+        serverId: 'srv-99',
+        transport: 'ssh',
+      ),
       serverId: 'srv-99',
     );
 

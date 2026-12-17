@@ -2,7 +2,7 @@
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
 //! dependency: Linux (procps/BusyBox) and macOS/BSD process probing, I/O rate
-//! diffing via `host::kv_*`, PID-reuse-safe signaling (`pidfd_send_signal` +
+//! diffing via `sbm:app/store`, PID-reuse-safe signaling (`pidfd_send_signal` +
 //! POSIX fallback), and reactive UI live entirely inside this `wasm32-wasip2`
 //! plugin.
 
@@ -548,9 +548,11 @@ mod wasm_entry {
         generate_all,
     });
 
-    use exports::lk::process::{api, ui};
-    use exports::sbm::app::probes;
-    use sbm::app::{host, metrics, types::Error};
+    use exports::lk::process::api;
+    use exports::sbm::app::{probes, ui};
+    use sbm::app::{metrics, root, shell, types::{Error, Os}};
+
+    sbm_plugin_sdk::define_store!(mod kv, super::sbm::app::store, super::sbm::app::types::Error);
 
     struct ProcessPlugin;
 
@@ -561,15 +563,12 @@ mod wasm_entry {
     }
 
     fn probe_live() -> Result<ProcessTable, Error> {
-        let prev = host::kv_get(KV_PREV_IO)
-            .and_then(|s| serde_json::from_str::<model::IoSnapshot>(&s).ok());
-        let out = host::exec(model::PROBE_SCRIPT, None)?;
+        let prev = kv::get_json::<model::IoSnapshot>(KV_PREV_IO).ok().flatten();
+        let out = shell::exec(model::PROBE_SCRIPT, None)?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         let table = model::parse_probe(&stdout, prev.as_ref());
         let next_io = model::build_io_snapshot(&table);
-        if let Ok(encoded) = serde_json::to_string(&next_io) {
-            let _ = host::kv_set(KV_PREV_IO, &encoded);
-        }
+        let _ = kv::set_json(KV_PREV_IO, &next_io);
         Ok(table)
     }
 
@@ -650,11 +649,11 @@ mod wasm_entry {
                             .map_err(|e| Error::Internal(e.to_string()));
                     };
 
-                    let first_out = host::exec(&cmd, None)?;
+                    let first_out = shell::exec(&cmd, None)?;
                     let mut outcome =
                         model::parse_kill_outcome(&String::from_utf8_lossy(&first_out.stdout));
                     if outcome == model::KillOutcome::Denied {
-                        match host::exec_root(&cmd) {
+                        match root::exec(&cmd) {
                             Ok(root_out) => {
                                 outcome = model::parse_kill_outcome(
                                     &String::from_utf8_lossy(&root_out.stdout),
@@ -757,7 +756,7 @@ mod wasm_entry {
         fn spec() -> Result<Vec<probes::ProbeDef>, Error> {
             Ok(vec![probes::ProbeDef {
                 id: "proc-loadavg".into(),
-                os: vec!["linux".into()],
+                os: vec![Os::Linux],
                 source: probes::ProbeSource::ReadFiles(vec!["/proc/loadavg".into()]),
                 tier: probes::ProbeTier::Fast,
                 priority: 200,

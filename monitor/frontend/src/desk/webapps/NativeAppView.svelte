@@ -1,7 +1,5 @@
 <script lang="ts">
-  /// Native desk window host for declarative & reactive `wasm` apps (`POST /apps/{id}/ui`).
-  /// Probes reactive `ui.spec` first (Svelte 5 `$state` + `$derived` store) and
-  /// falls back cleanly to legacy `ui.render` + `ui.onEvent` for older plugins.
+  /// Native desk window host for `wasm` apps implementing `sbm:app/ui` (`spec` + `action`).
   /// Reuses `AppSudoDialog` when an interactive user action requires `root`.
 
   import { onDestroy, onMount } from 'svelte'
@@ -19,29 +17,19 @@
   import { useWindow } from '../sys/window.svelte'
   import AppSudoDialog from './AppSudoDialog.svelte'
   import type { SudoGiven } from './bridge.svelte'
-  import PluginUiView from './PluginUiView.svelte'
   import ReactivePluginView from './ReactivePluginView.svelte'
-  import {
-    collectInputDefaults,
-    type UiActionResult,
-    type UiNode,
-    type UiSpec,
-  } from './uiNode'
+  import type { UiActionResult, UiSpec } from './uiNode'
 
   const win = useWindow()
   const desk = useDesk()
 
   let spec = $state<UiSpec | null>(null)
-  let node = $state<UiNode | null>(null)
   let reactiveView = $state<{
     refresh: () => Promise<void>
     applyState: (patch: Record<string, unknown>) => void
   } | null>(null)
-  let values = $state<Record<string, string>>({})
-  let lastPluginValues: Record<string, string> = {}
   let loading = $state(false)
   let error = $state<string | null>(null)
-  let revision = $state(0)
   let seq = 0
   let destroyed = false
   let activeJob = $state<{
@@ -160,44 +148,18 @@
     }
   }
 
-  function syncValues(nextNode: UiNode, forceReset = false) {
-    const defaults = collectInputDefaults(nextNode)
-    const next: Record<string, string> = {}
-    for (const [k, defVal] of Object.entries(defaults)) {
-      const pluginChanged = !(k in lastPluginValues) || lastPluginValues[k] !== defVal
-      next[k] = forceReset || pluginChanged || !(k in values) ? defVal : values[k]
-    }
-    lastPluginValues = defaults
-    values = next
-  }
-
-  async function load(forceReset = false) {
+  async function load() {
     if (loading) return
     const reqSeq = ++seq
     loading = true
     error = null
     try {
-      try {
-        const res = await deskApi.appUiSpec(desk.entry, win.appId, {})
-        if (reqSeq !== seq) return
-        spec = res.spec as UiSpec
-        node = null
-        revision += 1
-        return
-      } catch (e) {
-        if (!(e instanceof ApiError && e.status === 404)) throw e
-      }
-      const res = await deskApi.appUi(desk.entry, win.appId, 'render', {})
+      const res = await deskApi.appUiSpec(desk.entry, win.appId, {})
       if (reqSeq !== seq) return
-      const nextNode = res.node as UiNode
-      spec = null
-      node = nextNode
-      syncValues(nextNode, forceReset)
-      revision += 1
+      spec = res.spec as UiSpec
     } catch (e) {
       if (reqSeq !== seq) return
       error = e instanceof Error ? e.message : String(e)
-      revision += 1
     } finally {
       if (reqSeq === seq) loading = false
     }
@@ -208,7 +170,7 @@
       await reactiveView.refresh()
       return
     }
-    await load(true)
+    await load()
   }
 
   async function handleReactiveAction(
@@ -227,34 +189,6 @@
         .then((res) => res.result as UiActionResult)
     if (isPoll) return call(undefined)
     return withSudoRetry(actionId, call)
-  }
-
-  async function handleLegacyAction(actionId: string, extra?: Record<string, unknown>) {
-    if (loading) return
-    const reqSeq = ++seq
-    loading = true
-    error = null
-    try {
-      const payload = JSON.stringify({ values: { ...values }, ...(extra ?? {}) })
-      const res = await withSudoRetry(actionId, (sudo) =>
-        deskApi.appUi(desk.entry, win.appId, 'onEvent', { actionId, payload }, sudo),
-      )
-      if (reqSeq !== seq) return
-      const nextNode = res.node as UiNode
-      node = nextNode
-      syncValues(nextNode, false)
-      revision += 1
-    } catch (e) {
-      if (reqSeq !== seq) return
-      error = e instanceof Error ? e.message : String(e)
-      revision += 1
-    } finally {
-      if (reqSeq === seq) loading = false
-    }
-  }
-
-  function handleInput(id: string, value: string) {
-    values = { ...values, [id]: value }
   }
 
   function stopJobPoll() {
@@ -392,7 +326,7 @@
   })
 
   onMount(() => {
-    void load(true)
+    void load()
   })
 
   onDestroy(() => {
@@ -409,7 +343,7 @@
 </AppToolbar>
 
 <div class="native-app-body">
-  {#if loading && !spec && !node}
+  {#if loading && !spec}
     <div class="native-app-center"><Spinner size="md" /></div>
   {:else if error}
     <Card>
@@ -419,8 +353,6 @@
 
   {#if spec}
     <ReactivePluginView bind:this={reactiveView} {spec} onaction={handleReactiveAction} onrunjob={handleRunJob} />
-  {:else if node}
-    <PluginUiView {node} {values} busy={loading} {revision} onaction={handleLegacyAction} oninput={handleInput} />
   {/if}
 
   {#if activeJob}

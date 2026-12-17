@@ -1,6 +1,6 @@
 <script lang="ts">
   /// Shared zero-copy chart & visualization renderer (`sparkline`,
-  /// `timeSeriesChart`, `heatGrid`) for both declarative (`PluginUiView`) and
+  /// `timeSeriesChart`, `heatGrid`) for reactive (`ReactivePluginView`) plugin UIs.
   /// reactive (`ReactivePluginNode`) native plugin windows. Reuses Monitor's
   /// native `LineChart.svelte` and `/api/v1/apps/metrics*`.
   import { untrack } from 'svelte'

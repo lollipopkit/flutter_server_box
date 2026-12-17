@@ -3165,11 +3165,11 @@ mod wasm_entry {
         generate_all,
     });
 
-    use exports::lk::storage::{api, ui};
-    use exports::sbm::app::probes;
+    use exports::lk::storage::api;
+    use exports::sbm::app::{probes, ui};
     use exports::sbm::monitor::background;
-    use sbm::app::{host, metrics, store};
-    use sbm::app::types::Error;
+    use sbm::app::{metrics, root, shell, store};
+    use sbm::app::types::{Error, Os};
     use sbm::monitor::{notify, schedule};
 
     const WATCH_BUCKET: &str = "watch";
@@ -3273,21 +3273,45 @@ mod wasm_entry {
         *pending = retained;
     }
 
+    fn cadence_parts(c: &schedule::Cadence) -> (String, String, u8) {
+        match c {
+            schedule::Cadence::Weekly(w) => (
+                "weekly".into(),
+                format!("{:02}:{:02}", w.hour, w.minute),
+                w.weekday,
+            ),
+            schedule::Cadence::Monthly(m) => (
+                "monthly".into(),
+                format!("{:02}:{:02}", m.hour, m.minute),
+                m.day,
+            ),
+        }
+    }
+
+    fn parse_hhmm(raw: &str) -> Option<(u8, u8)> {
+        let (h, m) = raw.split_once(':')?;
+        let hour = h.parse::<u8>().ok()?;
+        let minute = m.parse::<u8>().ok()?;
+        if hour > 23 || minute > 59 {
+            return None;
+        }
+        Some((hour, minute))
+    }
+
     fn load_maintenance_rows() -> Vec<Value> {
         let Ok(rows) = schedule::list_tasks() else {
             return Vec::new();
         };
-        let mapped: Vec<(String, String, String, u8, Option<String>, Option<String>)> = rows
-            .into_iter()
-            .map(|r| (r.task_id, r.every, r.at_time, r.day, r.last_run, r.last_error))
-            .collect();
-        build_maintenance_rows(&mapped)
+        map_maintenance_rows(rows)
     }
 
     fn map_maintenance_rows(rows: Vec<schedule::TaskSchedule>) -> Vec<Value> {
         let mapped: Vec<(String, String, String, u8, Option<String>, Option<String>)> = rows
             .into_iter()
-            .map(|r| (r.task_id, r.every, r.at_time, r.day, r.last_run, r.last_error))
+            .map(|r| {
+                let (every, at_time, day) = cadence_parts(&r.cadence);
+                (r.task_id, every, at_time, day, r.last_run, r.last_error)
+            })
             .collect();
         build_maintenance_rows(&mapped)
     }
@@ -3302,6 +3326,8 @@ mod wasm_entry {
             | Error::NotFound(m)
             | Error::AlreadyExists(m)
             | Error::FailedPrecondition(m)
+            | Error::ResourceExhausted(m)
+            | Error::Unimplemented(m)
             | Error::Unavailable(m)
             | Error::Internal(m) => {
                 if m.is_empty() { "failed".into() } else { m.clone() }
@@ -3338,7 +3364,7 @@ mod wasm_entry {
     }
 
     fn exec_shell(cmd: &str) -> Result<CmdOut, Error> {
-        let out = host::exec(cmd, None)?;
+        let out = shell::exec(cmd, None)?;
         Ok(CmdOut {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -3347,7 +3373,7 @@ mod wasm_entry {
     }
 
     fn exec_root_shell(cmd: &str) -> Result<CmdOut, Error> {
-        let out = host::exec_root(cmd)?;
+        let out = root::exec(cmd)?;
         Ok(CmdOut {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -3773,31 +3799,49 @@ mod wasm_entry {
                             .map_err(|e| Error::Internal(e.to_string()));
                     }
                     let every_raw = str_field(&payload, "formLayout");
-                    let every = match every_raw {
-                        "weekly" => Some("weekly"),
-                        "monthly" => Some("monthly"),
-                        _ => None,
-                    };
                     let at_time = str_field(&payload, "formName").trim();
-                    let day_raw = match every {
-                        Some("weekly") => str_field(&payload, "formatLabel").trim(),
-                        Some("monthly") => str_field(&payload, "mountPoint").trim(),
-                        _ => "",
-                    };
-                    let day: u8 = if every.is_none() {
-                        0
-                    } else {
-                        match day_raw.parse::<u8>() {
-                            Ok(d) => d,
-                            Err(_) => {
+                    let cadence = match every_raw {
+                        "weekly" => {
+                            let Some((hour, minute)) = parse_hhmm(at_time) else {
+                                return UiActionResult::new()
+                                    .toast(UiTone::Warning, "Invalid time (HH:MM)")
+                                    .to_json()
+                                    .map_err(|e| Error::Internal(e.to_string()));
+                            };
+                            let Ok(weekday) = str_field(&payload, "formatLabel").trim().parse::<u8>() else {
                                 return UiActionResult::new()
                                     .toast(UiTone::Warning, "Invalid day")
                                     .to_json()
                                     .map_err(|e| Error::Internal(e.to_string()));
-                            }
+                            };
+                            Some(schedule::Cadence::Weekly(schedule::WeeklyCadence {
+                                weekday,
+                                hour,
+                                minute,
+                            }))
                         }
+                        "monthly" => {
+                            let Some((hour, minute)) = parse_hhmm(at_time) else {
+                                return UiActionResult::new()
+                                    .toast(UiTone::Warning, "Invalid time (HH:MM)")
+                                    .to_json()
+                                    .map_err(|e| Error::Internal(e.to_string()));
+                            };
+                            let Ok(day) = str_field(&payload, "mountPoint").trim().parse::<u8>() else {
+                                return UiActionResult::new()
+                                    .toast(UiTone::Warning, "Invalid day")
+                                    .to_json()
+                                    .map_err(|e| Error::Internal(e.to_string()));
+                            };
+                            Some(schedule::Cadence::Monthly(schedule::MonthlyCadence {
+                                day,
+                                hour,
+                                minute,
+                            }))
+                        }
+                        _ => None,
                     };
-                    match schedule::set(task_id, every, at_time, day) {
+                    match schedule::set(task_id, cadence) {
                         Ok(rows) => patch_from(json!({
                             "maintenanceTasks": map_maintenance_rows(rows),
                         }))
@@ -4131,7 +4175,7 @@ mod wasm_entry {
             Ok(vec![
                 probes::ProbeDef {
                     id: "diskstats".into(),
-                    os: vec!["linux".into()],
+                    os: vec![Os::Linux],
                     source: probes::ProbeSource::ReadFiles(vec!["/proc/diskstats".into()]),
                     tier: probes::ProbeTier::Medium,
                     priority: 140,
@@ -4141,7 +4185,7 @@ mod wasm_entry {
                 },
                 probes::ProbeDef {
                     id: "mdstat".into(),
-                    os: vec!["linux".into()],
+                    os: vec![Os::Linux],
                     source: probes::ProbeSource::ReadFiles(vec!["/proc/mdstat".into()]),
                     tier: probes::ProbeTier::Slow,
                     priority: 120,
@@ -4151,7 +4195,7 @@ mod wasm_entry {
                 },
                 probes::ProbeDef {
                     id: "smart-linux".into(),
-                    os: vec!["linux".into()],
+                    os: vec![Os::Linux],
                     source: probes::ProbeSource::ExecCmd(model::SMART_PROBE_LINUX_COMMAND.into()),
                     tier: probes::ProbeTier::Slow,
                     priority: 80,
@@ -4161,7 +4205,7 @@ mod wasm_entry {
                 },
                 probes::ProbeDef {
                     id: "smart-darwin".into(),
-                    os: vec!["darwin".into()],
+                    os: vec![Os::Darwin],
                     source: probes::ProbeSource::ExecCmd(model::SMART_PROBE_DARWIN_COMMAND.into()),
                     tier: probes::ProbeTier::Slow,
                     priority: 80,
@@ -4255,13 +4299,13 @@ mod wasm_entry {
                 watches: vec![
                     background::WatchDef {
                         id: "arrays-pools".into(),
-                        os: vec!["linux".into()],
+                        os: vec![Os::Linux],
                         interval_secs: 300,
                         timeout_secs: 30,
                     },
                     background::WatchDef {
                         id: "smart".into(),
-                        os: vec!["linux".into()],
+                        os: vec![Os::Linux],
                         interval_secs: 3600,
                         timeout_secs: 60,
                     },
@@ -4269,19 +4313,19 @@ mod wasm_entry {
                 tasks: vec![
                     background::TaskDef {
                         id: Maintenance::Scrub.id().into(),
-                        os: vec!["linux".into()],
+                        os: vec![Os::Linux],
                         label: Maintenance::Scrub.label().into(),
                         timeout_secs: 300,
                     },
                     background::TaskDef {
                         id: Maintenance::SmartShort.id().into(),
-                        os: vec!["linux".into()],
+                        os: vec![Os::Linux],
                         label: Maintenance::SmartShort.label().into(),
                         timeout_secs: 120,
                     },
                     background::TaskDef {
                         id: Maintenance::SmartLong.id().into(),
-                        os: vec!["linux".into()],
+                        os: vec![Os::Linux],
                         label: Maintenance::SmartLong.label().into(),
                         timeout_secs: 120,
                     },

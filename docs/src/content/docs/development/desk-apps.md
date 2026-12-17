@@ -177,17 +177,18 @@ installed and refuses one whose functions take or answer resources or
 streams.
 
 The Monitor runs it with wasmtime, in a fresh instance for each call or job;
-what an app keeps goes through `kv`. It has no files, network or environment
-of its own. Host functions:
+what an app keeps goes through `sbm:app/store`. It has no files, network or
+environment of its own. Host functions:
 
 | Function | Needs |
 |---|---|
-| `log` | — |
-| `kv-get`, `kv-set`, `kv-remove` | — (the calling account's app storage, JSON texts) |
-| `status` | `status` |
-| `exec` | `process`: a script as the Monitor's system account |
-| `exec-root` | `root`, and the sudo password the desk asked for with this call or job |
-| `job.line`, `job.run-root` | In a job: a line of its log; a script as root, its output streamed to the log |
+| `host.log` | — |
+| `store.*` (`get`, `set`, `delete`, `clear-bucket`, `list-entries`, `usage`) | — (the plugin's isolated store; use `sbm_plugin_sdk::define_store!` for default-bucket KV helpers) |
+| `metrics.query-latest` / `metrics.query-series` | `status` for `core.*` (including `core.host.*`) |
+| `shell.exec` | `process`: a script as the Monitor's system account |
+| `root.exec` | `root`, and the sudo password the desk asked for with this call or job |
+| `job.line`, `job.run`, `job.run-root` | In a job: a line of its log; a script as the account (`process`) or root (`root`), output streamed to the log |
+| `sbm:monitor/*` (`agent`, `http`, `series`, `notify`, `schedule`) | Monitor-only host interfaces (permissions checked by import at install and at runtime) |
 
 To run as root, the frame asks with `sudo: { title, body, confirmWord? }`;
 the desk shows its own dialog with that text under the app's name, and sends

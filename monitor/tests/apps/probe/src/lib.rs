@@ -1,9 +1,10 @@
-wit_bindgen::generate!({ path: ["../../../wit", "wit"], world: "test:probe/probe", generate_all });
+wit_bindgen::generate!({ path: ["../../../wit", "../../../wit-monitor", "wit"], world: "test:probe/probe", generate_all });
 
 use exports::test::probe::api::{self, Echoed, Shade, Shape};
 use exports::test::probe::jobs;
 use sbm::app::types::Error;
-use sbm::app::{agent, host, http, job, metrics};
+use sbm::app::{http, job, metrics, root, shell, store};
+use sbm::monitor::{agent, http as monitor_http};
 
 struct Probe;
 
@@ -36,21 +37,26 @@ impl api::Guest for Probe {
     }
 
     fn run(script: String) -> Result<String, Error> {
-        let out = host::exec(&script, None)?;
+        let out = shell::exec(&script, None)?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     fn as_root(script: String) -> Result<String, Error> {
-        let out = host::exec_root(&script)?;
+        let out = root::exec(&script)?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     fn put(key: String, value: String) -> Result<(), Error> {
-        host::kv_set(&key, &value)
+        store::set("default", &key, value.as_bytes(), None)
     }
 
     fn get(key: String) -> Result<Option<String>, Error> {
-        Ok(host::kv_get(&key))
+        match store::get("default", &key)? {
+            Some(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|e| Error::Internal(e.to_string())),
+            None => Ok(None),
+        }
     }
 
     fn line_outside() -> Result<(), Error> {
@@ -73,7 +79,7 @@ impl api::Guest for Probe {
     }
 
     fn count_lines(url: String) -> Result<u32, Error> {
-        let (_, lines) = http::fetch_lines(&get(url))?;
+        let (_, lines) = monitor_http::fetch_lines(&get(url))?;
         let mut n = 0;
         while lines.next()?.is_some() {
             n += 1;
@@ -82,11 +88,11 @@ impl api::Guest for Probe {
     }
 
     fn save(url: String, sha256: String, name: String) -> Result<String, Error> {
-        http::download(&url, &sha256, &name)
+        monitor_http::download(&url, &sha256, &name)
     }
 
     fn own_dir() -> Result<String, Error> {
-        host::data_dir()
+        agent::data_dir()
     }
 
     fn publish_metric(

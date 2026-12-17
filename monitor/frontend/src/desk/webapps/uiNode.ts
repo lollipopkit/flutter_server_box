@@ -341,26 +341,6 @@ export interface UiActionResult {
   effects?: UiEffect[]
 }
 
-export function collectInputDefaults(node: UiNode, out: Record<string, string> = {}): Record<string, string> {
-  if (node.type === 'input') {
-    out[node.id] = node.value ?? ''
-    return out
-  }
-  if (
-    node.type === 'column' ||
-    node.type === 'row' ||
-    node.type === 'grid' ||
-    node.type === 'card' ||
-    node.type === 'settingsGroup' ||
-    node.type === 'expand'
-  ) {
-    for (const child of node.children ?? []) {
-      collectInputDefaults(child, out)
-    }
-  }
-  return out
-}
-
 function parseFiniteNumber(v: unknown): number | null {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null
   if (typeof v === 'string') {

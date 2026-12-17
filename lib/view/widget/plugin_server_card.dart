@@ -63,7 +63,8 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
 
   bool get _listensToMetrics =>
       widget.plugin.hasProbes ||
-      widget.plugin.approvedPermissions.contains('metrics:read');
+      widget.plugin.approvedPermissions.contains('status') ||
+      widget.plugin.approvedPermissions.contains('metrics');
 
   void _scheduleMetricsRefresh() {
     if (!mounted || !_listensToMetrics) return;
@@ -185,8 +186,8 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
 
   Future<void> _onAction(String actionId, Map<String, Object?> payload) async {
     if (_loading) return;
-    final eventMethod = _findUiMethod('onEvent');
-    if (eventMethod == null) return;
+    final actionMethod = _findUiMethod('action');
+    if (actionMethod == null) return;
     final reqSeq = ++_seq;
     setState(() {
       _loading = true;
@@ -194,11 +195,10 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
     });
     try {
       final svc = ref.read(pluginServiceProvider);
-      await svc.invokeUi(
+      await svc.invokeUiAction(
         container: ProviderScope.containerOf(context, listen: false),
         pluginId: widget.plugin.id,
-        method: 'onEvent',
-        args: _filteredArgs(eventMethod, {
+        args: _filteredArgs(actionMethod, {
           'actionId': actionId,
           'payload': jsonEncode(payload),
           'serverId': widget.serverId,

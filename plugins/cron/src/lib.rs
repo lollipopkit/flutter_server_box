@@ -364,16 +364,16 @@ mod guest {
     };
     use exports::lk::cron::api::Guest as ApiGuest;
     use exports::lk::cron::jobs::Guest as JobsGuest;
-    use exports::lk::cron::ui::Guest as UiGuest;
+    use exports::sbm::app::ui::Guest as UiGuest;
     use sbm::app::types::Error;
-    use sbm::app::{host, job};
+    use sbm::app::{job, shell};
     use sbm_plugin_sdk::{UiActionResult, UiEffect, UiNode, UiTone};
     use serde_json::{Value, json};
 
     struct CronPlugin;
 
     fn read_crontab() -> Result<CrontabDoc, Error> {
-        let out = host::exec("LC_ALL=C crontab -l", None)?;
+        let out = shell::exec("LC_ALL=C crontab -l", None)?;
         if out.status != 0 {
             let err = String::from_utf8_lossy(&out.stderr);
             if is_missing_crontab_error(&err) {
@@ -391,7 +391,7 @@ mod guest {
     }
 
     fn read_host_meta() -> (String, Option<WallClock>) {
-        let Ok(out) = host::exec("LC_ALL=C id -un && date '+%Y %m %d %H %M %w'", None) else {
+        let Ok(out) = shell::exec("LC_ALL=C id -un && date '+%Y %m %d %H %M %w'", None) else {
             return ("crontab".into(), None);
         };
         if out.status != 0 {
@@ -406,7 +406,7 @@ mod guest {
 
     fn write_crontab(doc: &CrontabDoc) -> Result<(), Error> {
         let serialized = doc.serialize();
-        let out = host::exec("crontab -", Some(serialized.as_bytes()))?;
+        let out = shell::exec("crontab -", Some(serialized.as_bytes()))?;
         if out.status != 0 {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             return Err(Error::Internal(if err.is_empty() {

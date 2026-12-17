@@ -584,26 +584,30 @@ mod wasm {
         generate_all,
     });
 
-    use exports::lk::benchmark::{api, ui};
-    use sbm::app::host;
+    use exports::lk::benchmark::api;
+    use exports::sbm::app::ui;
+    use sbm::app::shell;
     use sbm::app::types::Error;
+
+    sbm_plugin_sdk::define_store!(mod kv, super::sbm::app::store, super::sbm::app::types::Error);
 
     struct BenchmarkPlugin;
 
     fn load_runs() -> Vec<BenchRunRecord> {
-        host::kv_get(KV_RUNS)
-            .and_then(|raw| serde_json::from_str::<Vec<BenchRunRecord>>(&raw).ok())
+        kv::get_json::<Vec<BenchRunRecord>>(KV_RUNS)
+            .ok()
+            .flatten()
             .unwrap_or_default()
     }
 
     fn save_runs(runs: &mut Vec<BenchRunRecord>) -> Result<(), Error> {
         let encoded = fit_runs_to_budget(runs, MAX_KV_BUDGET_BYTES)
             .map_err(Error::Internal)?;
-        host::kv_set(KV_RUNS, &encoded)
+        kv::set_string(KV_RUNS, &encoded)
     }
 
     fn now_iso() -> String {
-        host::exec(now_iso_script(), None)
+        shell::exec(now_iso_script(), None)
             .ok()
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .filter(|s| !s.is_empty())
@@ -611,7 +615,7 @@ mod wasm {
     }
 
     fn exec_stdout(script: &str, stdin: Option<&[u8]>) -> Result<String, Error> {
-        let out = host::exec(script, stdin)?;
+        let out = shell::exec(script, stdin)?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
@@ -620,7 +624,7 @@ mod wasm {
         let dir = runs[idx].run_dir.clone();
         let run_id = runs[idx].id.clone();
 
-        let out = host::exec(&poll_script(&dir), None).ok()?;
+        let out = shell::exec(&poll_script(&dir), None).ok()?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         let state = BenchPollState::parse(&stdout);
         if !state.answered {
@@ -658,7 +662,7 @@ mod wasm {
         let saved = save_runs(runs).is_ok();
         if terminal && saved {
             if let Some(clean_cmd) = cleanup_script(&dir, &run_id) {
-                let _ = host::exec(&clean_cmd, None);
+                let _ = shell::exec(&clean_cmd, None);
             }
         }
         Some(state)
@@ -886,9 +890,9 @@ mod wasm {
                     if let Some(idx) = runs.iter().position(|r| r.status == "running") {
                         let dir = runs[idx].run_dir.clone();
                         let run_id = runs[idx].id.clone();
-                        let _ = host::exec(&cancel_script(&dir), None);
+                        let _ = shell::exec(&cancel_script(&dir), None);
                         if let Some(clean_cmd) = cleanup_script(&dir, &run_id) {
-                            let _ = host::exec(&clean_cmd, None);
+                            let _ = shell::exec(&clean_cmd, None);
                         }
                         runs[idx].status = "cancelled".into();
                         runs[idx].exit_code = Some(CANCELLED_EXIT_CODE);
@@ -948,7 +952,7 @@ mod wasm {
                         }
                         let run = runs.remove(pos);
                         if let Some(clean_cmd) = cleanup_script(&run.run_dir, &run.id) {
-                            if let Ok(out) = host::exec(&clean_cmd, None) {
+                            if let Ok(out) = shell::exec(&clean_cmd, None) {
                                 let _ = String::from_utf8_lossy(&out.stdout).contains(CLEANED);
                             }
                         }

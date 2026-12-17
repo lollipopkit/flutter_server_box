@@ -5,7 +5,7 @@
 //! models through its API on loopback. The container engines are the
 //! agent's stacks: their state is read from it.
 
-wit_bindgen::generate!({ path: ["../../wit", "wit"], world: "serverbox:inference/inference", generate_all });
+wit_bindgen::generate!({ path: ["../../wit", "../../wit-monitor", "wit"], world: "serverbox:inference/inference", generate_all });
 
 use exports::serverbox::inference::api::{
     self, Candidate, Deployed, EngineFit, Gpu, Hardware, Mlx, MlxService, Ollama, OllamaModel, Overview, Recommendation,
@@ -13,7 +13,8 @@ use exports::serverbox::inference::api::{
 use exports::serverbox::inference::jobs;
 use sbm::app::http::{self, Request};
 use sbm::app::types::Error;
-use sbm::app::{agent, host, job};
+use sbm::app::{job, shell};
+use sbm::monitor::{agent, http as monitor_http};
 use sbm_parser::inference::{self as model};
 use sbm_parser::script::shell_quote_unix as quote;
 use serde_json::{Value, json};
@@ -47,13 +48,13 @@ fn text(b: &[u8]) -> String {
 }
 
 fn hardware() -> Result<model::Hardware, Error> {
-    let out = host::exec(model::probe_command(), None)?;
+    let out = shell::exec(model::probe_command(), None)?;
     Ok(model::parse_probe(&text(&out.stdout)))
 }
 
 /// The app's own folder for [part] (`mlx`, `llmfit-<version>`).
 fn own(part: &str) -> Result<String, Error> {
-    Ok(format!("{}/{part}", host::data_dir()?))
+    Ok(format!("{}/{part}", agent::data_dir()?))
 }
 
 fn mlx_dir() -> Result<String, Error> {
@@ -115,12 +116,12 @@ fn base_of(instance: &str) -> Result<String, Error> {
 }
 
 fn mlx_service() -> Result<model::MlxService, Error> {
-    let out = host::exec(&model::mlx_status_command(), None)?;
+    let out = shell::exec(&model::mlx_status_command(), None)?;
     Ok(model::parse_mlx_status(&text(&out.stdout)))
 }
 
 fn mlx_installed() -> Result<bool, Error> {
-    Ok(host::exec(&format!("test -x {}/venv/bin/mlx_lm.server", quote(&mlx_dir()?)), None)?.status == 0)
+    Ok(shell::exec(&format!("test -x {}/venv/bin/mlx_lm.server", quote(&mlx_dir()?)), None)?.status == 0)
 }
 
 /// llmfit's models for [hw]: its release fetched and unpacked first when it
@@ -128,15 +129,15 @@ fn mlx_installed() -> Result<bool, Error> {
 fn llmfit(hw: &model::Hardware, query: &model::RecommendQuery) -> Result<Vec<model::LlmfitModel>, Error> {
     let args = model::recommend_args(hw, query).map_err(|e| Error::InvalidArgument(e.into()))?;
     let dir = llmfit_dir()?;
-    if host::exec(&format!("test -x {}/llmfit", quote(&dir)), None)?.status != 0 {
+    if shell::exec(&format!("test -x {}/llmfit", quote(&dir)), None)?.status != 0 {
         let asset = model::llmfit_asset(&hw.os, &hw.arch).ok_or_else(|| Error::Unavailable(format!("llmfit\nno release for {} {}", hw.os, hw.arch)))?;
-        let archive = http::download(&model::llmfit_url(asset), asset.sha256, &format!("llmfit-{}.tar.gz", model::LLMFIT_VERSION))?;
-        let out = host::exec(&model::llmfit_unpack_script(&archive, &dir), None)?;
+        let archive = monitor_http::download(&model::llmfit_url(asset), asset.sha256, &format!("llmfit-{}.tar.gz", model::LLMFIT_VERSION))?;
+        let out = shell::exec(&model::llmfit_unpack_script(&archive, &dir), None)?;
         if out.status != 0 {
             return Err(Error::Unavailable(format!("llmfit\n{}", text(&out.stderr).trim())));
         }
     }
-    let out = host::exec(&model::llmfit_command(&dir, &args), None)?;
+    let out = shell::exec(&model::llmfit_command(&dir, &args), None)?;
     if out.status != 0 {
         return Err(Error::Unavailable(format!("llmfit\nexited with {}: {}", out.status, text(&out.stderr).trim())));
     }
@@ -255,9 +256,9 @@ impl api::Guest for App {
         }
         // The models' folder: the Hugging Face cache vLLM and SGLang share.
         let hf_home = format!("{}/models/huggingface", agent::shared_dir());
-        host::exec(&format!("mkdir -p {}", quote(&hf_home)), None)?;
+        shell::exec(&format!("mkdir -p {}", quote(&hf_home)), None)?;
         let plist = model::mlx_plist(&mlx_dir()?, &model_ref, port, &hf_home);
-        let out = host::exec(&model::mlx_start_script(&plist), None)?;
+        let out = shell::exec(&model::mlx_start_script(&plist), None)?;
         if out.status != 0 {
             return Err(Error::Unavailable(format!("launchctl\n{}", text(&out.stderr).trim())));
         }
@@ -266,7 +267,7 @@ impl api::Guest for App {
     }
 
     fn mlx_stop() -> Result<(), Error> {
-        host::exec(&model::mlx_stop_script(), None)?;
+        shell::exec(&model::mlx_stop_script(), None)?;
         agent::models_changed();
         Ok(())
     }
@@ -288,7 +289,7 @@ impl jobs::Guest for App {
             return Err(Error::InvalidArgument("invalidModel".into()));
         }
         let base = base_of(&instance)?;
-        let (status, lines) = http::fetch_lines(&Request {
+        let (status, lines) = monitor_http::fetch_lines(&Request {
             method: "POST".into(),
             url: format!("{base}/api/pull"),
             headers: vec![("content-type".into(), "application/json".into())],

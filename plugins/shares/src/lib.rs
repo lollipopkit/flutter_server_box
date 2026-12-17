@@ -902,8 +902,9 @@ mod wasm_entry {
         generate_all,
     });
 
-    use exports::lk::shares::{api, jobs, ui};
-    use sbm::app::{host, job, types::Error};
+    use exports::lk::shares::{api, jobs};
+    use exports::sbm::app::ui;
+    use sbm::app::{job, root, shell, types::Error};
 
     struct SharesPlugin;
 
@@ -914,7 +915,7 @@ mod wasm_entry {
     }
 
     fn exec_shell(cmd: &str) -> Result<CmdOut, Error> {
-        let out = host::exec(cmd, None)?;
+        let out = shell::exec(cmd, None)?;
         Ok(CmdOut {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -923,7 +924,7 @@ mod wasm_entry {
     }
 
     fn exec_root_shell(cmd: &str) -> Result<CmdOut, Error> {
-        let out = host::exec_root(cmd)?;
+        let out = root::exec(cmd)?;
         Ok(CmdOut {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),

@@ -748,14 +748,12 @@ class MonitorHttpClient {
     });
   }
 
-  /// Creates, updates, or disables (`every == null`) a background task schedule
-  /// for [appId] on this Monitor (`PUT /api/v1/apps/{id}/schedules`).
+  /// Creates, updates, or disables (`cadence == null`) a background task
+  /// schedule for [appId] on this Monitor (`PUT /api/v1/apps/{id}/schedules`).
   Future<MonitorPluginScheduleResponse> setPluginSchedule(
     String appId, {
     required String taskId,
-    String? every,
-    required String atTime,
-    required int day,
+    Map<String, Object?>? cadence,
     CancelToken? cancelToken,
   }) {
     if (cancelToken?.isCancelled ?? false) {
@@ -769,9 +767,7 @@ class MonitorHttpClient {
         '/api/v1/apps/$encoded/schedules',
         data: {
           'taskId': taskId,
-          'every': every,
-          'atTime': atTime,
-          'day': day,
+          'cadence': cadence,
         },
         options: _scheduleResponseOptions,
         cancelToken: cancelToken,

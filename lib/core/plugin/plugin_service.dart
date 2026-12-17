@@ -10,11 +10,10 @@ import 'package:fl_tty/fl_tty.dart' show LocalExec;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:server_box/core/local/device.dart';
-import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/plugin/plugin_bundled.dart';
-import 'package:server_box/core/plugin/plugin_kv.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
+import 'package:server_box/core/plugin/plugin_store.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
@@ -23,10 +22,8 @@ import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/core/utils/privileged_exec.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/app/error.dart';
-import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/model/route/node.dart';
-import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
@@ -218,8 +215,7 @@ abstract interface class PluginFfiAdapter {
     FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
   );
   Future<List<String>> dispatchHook(
-    String hookName,
-    String argsJson,
+    ffi.PluginHookEvent event,
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
@@ -360,14 +356,12 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
 
   @override
   Future<List<String>> dispatchHook(
-    String hookName,
-    String argsJson,
+    ffi.PluginHookEvent event,
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
   }) => ffi.pluginDispatchHook(
-    hookName: hookName,
-    argsJson: argsJson,
+    event: event,
     targetId: targetId,
     hostCall: hostCall,
   );
@@ -483,7 +477,7 @@ final class PluginService {
   final Map<String, int> _probeTargetEpochs = <String, int>{};
   final Set<String> _probesInFlight = <String>{};
   Directory? _rootDir;
-  PluginKvStore? _kv;
+  PluginStore? _store;
   BundledPluginTracker? _bundledTracker;
   Future<void>? _bundledSeedFuture;
   Future<void>? _initFuture;
@@ -532,12 +526,12 @@ final class PluginService {
     return dir;
   }
 
-  PluginKvStore get kv {
-    final store = _kv;
-    if (store == null) {
+  PluginStore get store {
+    final s = _store;
+    if (s == null) {
       throw StateError('PluginService.init() must be called first');
     }
-    return store;
+    return s;
   }
 
   /// Idempotent and concurrency-safe initialization.
@@ -556,7 +550,7 @@ final class PluginService {
     final dir = rootDir ?? Directory('${Paths.doc}/plugins');
     await dir.create(recursive: true);
     _rootDir = dir;
-    _kv = PluginKvStore(dir);
+    _store = PluginStore(dir);
     _bundledTracker = BundledPluginTracker(dir.path);
     await _ffi.init(dir.path);
   }
@@ -732,7 +726,7 @@ final class PluginService {
       }
       rethrow;
     }
-    await _kv?.deletePlugin(id);
+    await _store?.deletePlugin(id);
   }
 
   /// Invokes an exported `api`, `job`, or `ui` function of [pluginId] bound to
@@ -831,18 +825,16 @@ final class PluginService {
     return _ffi.trimIdleInstances(maxAge);
   }
 
-  /// Dispatches a lifecycle hook (e.g. `onServerConnected`, `onServerStatus`)
-  /// to all enabled plugins exporting `hooks.<hookName>`.
+  /// Dispatches a typed lifecycle [event] to all enabled plugins subscribed to
+  /// its kind.
   Future<List<String>> dispatchHook({
     required ProviderContainer container,
-    required String hookName,
-    Map<String, Object?> args = const {},
+    required ffi.PluginHookEvent event,
     String? serverId,
   }) async {
     try {
       return await _ffi.dispatchHook(
-        hookName,
-        jsonEncode(args),
+        event,
         (pluginId, call) => handleHostCall(
           container: container,
           pluginId: pluginId,
@@ -1160,9 +1152,9 @@ final class PluginService {
     return decoded;
   }
 
-  /// Invokes a plugin's declarative native UI function (`ui.render`, `ui.card`,
-  /// `ui.onEvent`). The Rust FFI layer already validates bounds inline in a
-  /// single hop, avoiding a redundant second FFI roundtrip.
+  /// Invokes a plugin's declarative native UI function (`sbm:app/ui.card`).
+  /// The Rust FFI layer already validates bounds inline in a single hop,
+  /// avoiding a redundant second FFI roundtrip.
   Future<PluginUiNode> invokeUi({
     required ProviderContainer container,
     required String pluginId,
@@ -1303,38 +1295,118 @@ final class PluginService {
         _emitDevLog(pluginId, level.name, message);
         return const ffi.PluginHostReply.unit();
 
-      case ffi.PluginHostCall_KvGet(:final key):
+      case ffi.PluginHostCall_StoreGet(:final bucket, :final key):
         try {
-          final val = await kv.get(pluginId, key, scope: serverId);
-          return ffi.PluginHostReply.optionalText(value: val);
-        } catch (e) {
-          return ffi.PluginHostReply.internal(detail: e.toString());
-        }
-
-      case ffi.PluginHostCall_KvSet(:final key, :final value):
-        try {
-          await kv.set(pluginId, key, value, scope: serverId);
-          return const ffi.PluginHostReply.unit();
-        } on PluginStorageFullException {
-          return const ffi.PluginHostReply.unavailable(detail: 'storageFull');
+          final val = await store.get(pluginId, bucket, key, scope: serverId);
+          return ffi.PluginHostReply.optionalBytes(value: val);
         } on ArgumentError catch (e) {
           return ffi.PluginHostReply.invalidArgument(detail: e.toString());
-        } on FormatException catch (e) {
-          return ffi.PluginHostReply.invalidArgument(detail: e.message);
+        } on TimeoutException {
+          return const ffi.PluginHostReply.deadlineExceeded();
         } catch (e) {
           return ffi.PluginHostReply.internal(detail: e.toString());
         }
 
-      case ffi.PluginHostCall_KvRemove(:final key):
+      case ffi.PluginHostCall_StoreSet(
+        :final bucket,
+        :final key,
+        :final value,
+        :final ttlSecs,
+      ):
         try {
-          await kv.remove(pluginId, key, scope: serverId);
+          await store.set(
+            pluginId,
+            bucket,
+            key,
+            value,
+            ttlSecs: ttlSecs,
+            scope: serverId,
+          );
           return const ffi.PluginHostReply.unit();
+        } on PluginStorageFullException {
+          return const ffi.PluginHostReply.resourceExhausted(
+            detail: 'storageFull',
+          );
+        } on ArgumentError catch (e) {
+          return ffi.PluginHostReply.invalidArgument(detail: e.toString());
+        } on TimeoutException {
+          return const ffi.PluginHostReply.deadlineExceeded();
         } catch (e) {
           return ffi.PluginHostReply.internal(detail: e.toString());
         }
 
-      case ffi.PluginHostCall_Status():
-        return _handleStatus(container, serverId);
+      case ffi.PluginHostCall_StoreDelete(:final bucket, :final key):
+        try {
+          await store.delete(pluginId, bucket, key, scope: serverId);
+          return const ffi.PluginHostReply.unit();
+        } on ArgumentError catch (e) {
+          return ffi.PluginHostReply.invalidArgument(detail: e.toString());
+        } on TimeoutException {
+          return const ffi.PluginHostReply.deadlineExceeded();
+        } catch (e) {
+          return ffi.PluginHostReply.internal(detail: e.toString());
+        }
+
+      case ffi.PluginHostCall_StoreClearBucket(:final bucket):
+        try {
+          final removed = await store.clearBucket(
+            pluginId,
+            bucket,
+            scope: serverId,
+          );
+          return ffi.PluginHostReply.count(value: BigInt.from(removed));
+        } on ArgumentError catch (e) {
+          return ffi.PluginHostReply.invalidArgument(detail: e.toString());
+        } on TimeoutException {
+          return const ffi.PluginHostReply.deadlineExceeded();
+        } catch (e) {
+          return ffi.PluginHostReply.internal(detail: e.toString());
+        }
+
+      case ffi.PluginHostCall_StoreList(:final bucket, :final prefix, :final limit):
+        try {
+          final entries = await store.listEntries(
+            pluginId,
+            bucket,
+            prefix: prefix,
+            limit: limit,
+            scope: serverId,
+          );
+          return ffi.PluginHostReply.storeEntries(
+            entries: [
+              for (final e in entries)
+                ffi.PluginStoreEntry(
+                  key: e.key,
+                  value: e.value,
+                  updatedAtMs: BigInt.from(e.updatedAtMs < 0 ? 0 : e.updatedAtMs),
+                  expiresAtMs: e.expiresAtMs == null
+                      ? null
+                      : BigInt.from(e.expiresAtMs! < 0 ? 0 : e.expiresAtMs!),
+                ),
+            ],
+          );
+        } on ArgumentError catch (e) {
+          return ffi.PluginHostReply.invalidArgument(detail: e.toString());
+        } on TimeoutException {
+          return const ffi.PluginHostReply.deadlineExceeded();
+        } catch (e) {
+          return ffi.PluginHostReply.internal(detail: e.toString());
+        }
+
+      case ffi.PluginHostCall_StoreUsage():
+        try {
+          final u = await store.usage(pluginId, scope: serverId);
+          return ffi.PluginHostReply.storeUsage(
+            usedBytes: BigInt.from(u.usedBytes < 0 ? 0 : u.usedBytes),
+            maxBytes: BigInt.from(u.maxBytes < 0 ? 0 : u.maxBytes),
+          );
+        } on ArgumentError catch (e) {
+          return ffi.PluginHostReply.invalidArgument(detail: e.toString());
+        } on TimeoutException {
+          return const ffi.PluginHostReply.deadlineExceeded();
+        } catch (e) {
+          return ffi.PluginHostReply.internal(detail: e.toString());
+        }
 
       case ffi.PluginHostCall_Exec(:final script, :final stdin):
         return _handleExec(container, serverId, script, stdin, cancel: cancel);
@@ -1392,12 +1464,32 @@ final class PluginService {
               client.pluginSchedules(pluginId, cancelToken: cancelToken),
         );
 
-      case ffi.PluginHostCall_ScheduleSet(
-        :final taskId,
-        :final every,
-        :final atTime,
-        :final day,
-      ):
+      case ffi.PluginHostCall_ScheduleSet(:final taskId, :final cadence):
+        final cadenceJson = switch (cadence) {
+          null => null,
+          ffi.PluginScheduleCadence_Weekly(
+            :final weekday,
+            :final hour,
+            :final minute,
+          ) =>
+            <String, Object?>{
+              'every': 'weekly',
+              'weekday': weekday,
+              'hour': hour,
+              'minute': minute,
+            },
+          ffi.PluginScheduleCadence_Monthly(
+            :final day,
+            :final hour,
+            :final minute,
+          ) =>
+            <String, Object?>{
+              'every': 'monthly',
+              'day': day,
+              'hour': hour,
+              'minute': minute,
+            },
+        };
         return _handleSchedule(
           container,
           serverId,
@@ -1406,9 +1498,7 @@ final class PluginService {
           run: (client, cancelToken) => client.setPluginSchedule(
             pluginId,
             taskId: taskId,
-            every: every,
-            atTime: atTime,
-            day: day,
+            cadence: cadenceJson,
             cancelToken: cancelToken,
           ),
         );
@@ -1432,7 +1522,7 @@ final class PluginService {
   /// Forwards `sbm:monitor/schedule` calls to a target `MonitorNode`'s persistent
   /// scheduler API (`/api/v1/apps/{id}/schedules*`). Direct SSH targets and the
   /// local device have no persistent background daemon and return
-  /// `Unavailable("schedulesNotSupported")`.
+  /// `Unimplemented("schedulesNotSupported")`.
   Future<ffi.PluginHostReply> _handleSchedule(
     ProviderContainer container,
     String? serverId,
@@ -1446,18 +1536,18 @@ final class PluginService {
     bool unitReply = false,
   }) async {
     if (cancel?.isCancelled ?? false) {
-      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+      return const ffi.PluginHostReply.cancelled();
     }
     if (serverId == null ||
         serverId.isEmpty ||
         serverId == LocalDevice.id) {
-      return const ffi.PluginHostReply.unavailable(
+      return const ffi.PluginHostReply.unimplemented(
         detail: 'schedulesNotSupported',
       );
     }
     final spi = container.read(serversProvider).servers[serverId];
     if (spi == null || SpiRouteQuery.enabledMonitorNodesOf(spi).isEmpty) {
-      return const ffi.PluginHostReply.unavailable(
+      return const ffi.PluginHostReply.unimplemented(
         detail: 'schedulesNotSupported',
       );
     }
@@ -1488,15 +1578,15 @@ final class PluginService {
         cancel: dialCancel,
       );
       if (cancel?.isCancelled ?? false) {
-        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+        return const ffi.PluginHostReply.cancelled();
       }
       final resp = await run(lease.client, httpCancel);
       return mapMonitorScheduleReply(resp, unitReply: unitReply);
     } on DialCancelledException {
-      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+      return const ffi.PluginHostReply.cancelled();
     } on MonitorHttpErr catch (e) {
       if (e.type == MonitorHttpErrType.cancelled) {
-        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+        return const ffi.PluginHostReply.cancelled();
       }
       if (RouteDialService.isMonitorTransportError(e)) {
         lease?.invalidate();
@@ -1543,72 +1633,24 @@ final class PluginService {
       case 403:
         return ffi.PluginHostReply.permissionDenied(detail: detail);
       case 404:
-        return const ffi.PluginHostReply.unavailable(
+      case 501:
+        return const ffi.PluginHostReply.unimplemented(
           detail: 'schedulesNotSupported',
         );
       case 409:
         return ffi.PluginHostReply.failedPrecondition(detail: detail);
-      case 499:
-        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
       case 429:
+        return ffi.PluginHostReply.resourceExhausted(detail: detail);
+      case 499:
+        return const ffi.PluginHostReply.cancelled();
+      case 504:
+        return const ffi.PluginHostReply.deadlineExceeded();
       case 502:
       case 503:
-      case 504:
         return ffi.PluginHostReply.unavailable(detail: detail);
       default:
         return ffi.PluginHostReply.internal(detail: detail);
     }
-  }
-
-  ffi.PluginHostReply _handleStatus(
-    ProviderContainer container,
-    String? serverId,
-  ) {
-    if (serverId == null || serverId.isEmpty) {
-      return const ffi.PluginHostReply.unavailable(
-        detail: 'No target server selected',
-      );
-    }
-    if (serverId == LocalDevice.id) {
-      if (!LocalDevice.isOffered) {
-        return const ffi.PluginHostReply.unavailable(
-          detail: 'Local device access is disabled',
-        );
-      }
-      final payload = <String, Object?>{
-        'server_id': LocalDevice.id,
-        'server_name': Platform.localHostname,
-        'system': LocalServer.systemType.name,
-        'online': true,
-      };
-      return ffi.PluginHostReply.text(value: jsonEncode(payload));
-    }
-
-    final servers = container.read(serversProvider).servers;
-    final spi = servers[serverId];
-    if (spi == null) {
-      return ffi.PluginHostReply.unavailable(
-        detail: 'Server not found: $serverId',
-      );
-    }
-    final state = container.read(serverProvider(spi.id));
-    final status = state.status;
-    final sshNode = SpiRouteQuery.primarySshNodeOf(spi);
-    final payload = <String, Object?>{
-      'server_id': spi.id,
-      'server_name': spi.name,
-      'ip': sshNode?.host,
-      'port': sshNode?.port,
-      'system': status.system.name,
-      'kernel': status.kernel,
-      'uptime': status.more[StatusCmdType.uptime],
-      'cpu_usage': status.cpu.usedPercent(),
-      'mem_used_percent': status.mem.usedPercent,
-      'load_avg': status.loadAvg,
-      'ips': status.ips,
-      'online': state.conn == ServerConn.finished,
-    };
-    return ffi.PluginHostReply.text(value: jsonEncode(payload));
   }
 
   static Uint8List _boundedUtf8(String text) {

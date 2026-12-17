@@ -6990,6 +6990,35 @@ class AppLocalizationsIt extends AppLocalizations {
   String get pluginGrant => 'Concedi';
 
   @override
+  String get pluginPermProcess =>
+      'Eseguire comandi shell arbitrari come utente del server';
+
+  @override
+  String get pluginPermRoot =>
+      'Eseguire comandi arbitrari come root (potrebbe richiedere conferma sudo)';
+
+  @override
+  String get pluginPermStatus => 'Leggere lo stato e le metriche del server';
+
+  @override
+  String get pluginPermMetrics =>
+      'Pubblicare metriche personalizzate del server';
+
+  @override
+  String get pluginPermNetwork => 'Effettuare richieste di rete in uscita';
+
+  @override
+  String get pluginPermNotifications => 'Inviare notifiche';
+
+  @override
+  String get pluginPermBackground =>
+      'Eseguire attività e pianificazioni in background';
+
+  @override
+  String get pluginPermProviders =>
+      'Accedere ai provider di modelli IA e alle relative chiavi';
+
+  @override
   String get resolved => 'Risolto';
 
   @override

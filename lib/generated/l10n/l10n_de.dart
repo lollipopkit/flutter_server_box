@@ -7002,6 +7002,35 @@ class AppLocalizationsDe extends AppLocalizations {
   String get pluginGrant => 'Erteilen';
 
   @override
+  String get pluginPermProcess =>
+      'Beliebige Shell-Befehle als Server-Benutzer ausführen';
+
+  @override
+  String get pluginPermRoot =>
+      'Beliebige Befehle als root ausführen (fordert ggf. sudo-Bestätigung an)';
+
+  @override
+  String get pluginPermStatus => 'Serverstatus und Metriken lesen';
+
+  @override
+  String get pluginPermMetrics =>
+      'Benutzerdefinierte Servermetriken veröffentlichen';
+
+  @override
+  String get pluginPermNetwork => 'Ausgehende Netzwerkanfragen senden';
+
+  @override
+  String get pluginPermNotifications => 'Benachrichtigungen senden';
+
+  @override
+  String get pluginPermBackground =>
+      'Hintergrundaufgaben und Zeitpläne ausführen';
+
+  @override
+  String get pluginPermProviders =>
+      'Auf KI-Modellanbieter und deren Schlüssel zugreifen';
+
+  @override
   String get resolved => 'Behoben';
 
   @override

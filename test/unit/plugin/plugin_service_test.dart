@@ -14,9 +14,9 @@ import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_catalog.dart';
 import 'package:server_box/core/plugin/plugin_dev_server.dart';
 import 'package:server_box/core/plugin/plugin_hooks.dart';
-import 'package:server_box/core/plugin/plugin_kv.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
+import 'package:server_box/core/plugin/plugin_store.dart';
 import 'package:server_box/core/plugin/plugin_web_preview.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
@@ -51,9 +51,8 @@ final class _FakeCancelHandle implements PluginCancelHandle {
 final class _FakeFfiAdapter implements PluginFfiAdapter {
   int initCalls = 0;
   String? lastInvokeResult;
-  final List<String> dispatchedHooks = [];
-  String? lastHookName;
-  String? lastHookArgsJson;
+  final List<ffi.PluginHookEvent> dispatchedHooks = [];
+  ffi.PluginHookEvent? lastHookEvent;
   Future<String> Function(
     ffi.PluginInvokeRequest req,
     PluginCancelHandle cancel,
@@ -119,10 +118,22 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
     ffi.PluginInvokeRequest req,
     FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
   ) async {
-    await hostCall(const ffi.PluginHostCall.kvSet(key: 'k', value: '"v"'));
-    final got = await hostCall(const ffi.PluginHostCall.kvGet(key: 'k'));
+    await hostCall(
+      ffi.PluginHostCall.storeSet(
+        bucket: PluginStore.defaultBucket,
+        key: 'k',
+        value: Uint8List.fromList(utf8.encode('"v"')),
+      ),
+    );
+    final got = await hostCall(
+      const ffi.PluginHostCall.storeGet(
+        bucket: PluginStore.defaultBucket,
+        key: 'k',
+      ),
+    );
     lastInvokeResult = switch (got) {
-      ffi.PluginHostReply_OptionalText(:final value) => value,
+      ffi.PluginHostReply_OptionalBytes(:final value) when value != null =>
+        utf8.decode(value),
       _ => null,
     };
     return jsonEncode({'type': 'text', 'text': 'hello'});
@@ -144,18 +155,20 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
 
   @override
   Future<List<String>> dispatchHook(
-    String hookName,
-    String argsJson,
+    ffi.PluginHookEvent event,
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
   }) async {
-    dispatchedHooks.add(hookName);
-    lastHookName = hookName;
-    lastHookArgsJson = argsJson;
+    dispatchedHooks.add(event);
+    lastHookEvent = event;
     await hostCall(
       'example.uptime',
-      const ffi.PluginHostCall.kvSet(key: 'hook_ran', value: 'true'),
+      ffi.PluginHostCall.storeSet(
+        bucket: PluginStore.defaultBucket,
+        key: 'hook_ran',
+        value: Uint8List.fromList(utf8.encode('true')),
+      ),
     );
     return const ['example.uptime'];
   }
@@ -213,13 +226,18 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
 }
 
 void main() {
-  group('PluginKvStore', () {
+  group('PluginStore', () {
     late Directory tmp;
-    late PluginKvStore kv;
+    late DateTime clock;
+    late PluginStore store;
+
+    Uint8List bytes(String s) => Uint8List.fromList(utf8.encode(s));
+    String? decode(Uint8List? b) => b == null ? null : utf8.decode(b);
 
     setUp(() async {
-      tmp = await Directory.systemTemp.createTemp('sbm_plugin_kv_test_');
-      kv = PluginKvStore(tmp);
+      tmp = await Directory.systemTemp.createTemp('sbm_plugin_store_test_');
+      clock = DateTime.utc(2026, 12, 16, 12, 0, 0);
+      store = PluginStore(tmp, maxStoreBytes: 64 * 1024, now: () => clock);
     });
 
     tearDown(() async {
@@ -227,85 +245,171 @@ void main() {
     });
 
     test('persists, serializes concurrent writes, and cleans up', () async {
-      // Concurrent writes on the same plugin must not clobber each other.
       await Future.wait([
-        kv.set('example.uptime', 'a', '"1"'),
-        kv.set('example.uptime', 'b', '"2"'),
-        kv.set('example.uptime', 'c', '3'),
+        store.set('example.uptime', 'default', 'a', bytes('1')),
+        store.set('example.uptime', 'default', 'b', bytes('2')),
+        store.set('example.uptime', 'cache', 'c', bytes('3')),
       ]);
-      final reopened = PluginKvStore(tmp);
-      expect(await reopened.get('example.uptime', 'a'), '"1"');
-      expect(await reopened.get('example.uptime', 'b'), '"2"');
-      expect(await reopened.get('example.uptime', 'c'), '3');
+      final reopened = PluginStore(tmp, maxStoreBytes: 64 * 1024, now: () => clock);
+      expect(decode(await reopened.get('example.uptime', 'default', 'a')), '1');
+      expect(decode(await reopened.get('example.uptime', 'default', 'b')), '2');
+      expect(decode(await reopened.get('example.uptime', 'cache', 'c')), '3');
+      expect(await reopened.get('example.uptime', 'default', 'c'), isNull);
 
-      await reopened.remove('example.uptime', 'a');
-      expect(await reopened.get('example.uptime', 'a'), isNull);
+      await reopened.delete('example.uptime', 'default', 'a');
+      expect(await reopened.get('example.uptime', 'default', 'a'), isNull);
+
+      expect(await reopened.clearBucket('example.uptime', 'cache'), 1);
+      expect(await reopened.get('example.uptime', 'cache', 'c'), isNull);
+      expect(decode(await reopened.get('example.uptime', 'default', 'b')), '2');
 
       await reopened.deletePlugin('example.uptime');
-      expect(await reopened.get('example.uptime', 'b'), isNull);
+      expect(await reopened.get('example.uptime', 'default', 'b'), isNull);
     });
 
-    test('isolates scoped KV stores per server and deletes all scopes with plugin', () async {
-      await kv.set('lk.benchmark', 'runs_v1', '"server-a"', scope: 'srv-a');
-      await kv.set('lk.benchmark', 'runs_v1', '"server-b"', scope: 'srv-b');
-      await kv.set('lk.benchmark', 'runs_v1', '"global"');
+    test('supports TTL expiry, prefix listing, and usage accounting', () async {
+      await store.set('example.uptime', 'cache', 'a_1', bytes('one'), ttlSecs: 10);
+      await store.set('example.uptime', 'cache', 'a_2', bytes('two'));
+      await store.set('example.uptime', 'cache', 'b_1', bytes('three'));
 
-      final reopened = PluginKvStore(tmp);
-      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-a'), '"server-a"');
-      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-b'), '"server-b"');
-      expect(await reopened.get('lk.benchmark', 'runs_v1'), '"global"');
+      final listed = await store.listEntries(
+        'example.uptime',
+        'cache',
+        prefix: 'a_',
+        limit: 10,
+      );
+      expect(listed.map((e) => e.key).toList(), ['a_1', 'a_2']);
 
-      await reopened.remove('lk.benchmark', 'runs_v1', scope: 'srv-a');
-      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-a'), isNull);
-      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-b'), '"server-b"');
+      final usageBefore = await store.usage('example.uptime');
+      expect(usageBefore.usedBytes, greaterThan(0));
+      expect(usageBefore.maxBytes, 64 * 1024);
+
+      clock = clock.add(const Duration(seconds: 11));
+      expect(await store.get('example.uptime', 'cache', 'a_1'), isNull);
+      final listedAfter = await store.listEntries(
+        'example.uptime',
+        'cache',
+        prefix: 'a_',
+        limit: 10,
+      );
+      expect(listedAfter.map((e) => e.key).toList(), ['a_2']);
+    });
+
+    test('isolates scoped stores per server and deletes all scopes with plugin', () async {
+      await store.set('lk.benchmark', 'default', 'runs_v1', bytes('server-a'), scope: 'srv-a');
+      await store.set('lk.benchmark', 'default', 'runs_v1', bytes('server-b'), scope: 'srv-b');
+      await store.set('lk.benchmark', 'default', 'runs_v1', bytes('global'));
+
+      final reopened = PluginStore(tmp, maxStoreBytes: 64 * 1024, now: () => clock);
+      expect(decode(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-a')), 'server-a');
+      expect(decode(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-b')), 'server-b');
+      expect(decode(await reopened.get('lk.benchmark', 'default', 'runs_v1')), 'global');
+
+      await reopened.delete('lk.benchmark', 'default', 'runs_v1', scope: 'srv-a');
+      expect(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-a'), isNull);
+      expect(decode(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-b')), 'server-b');
 
       await reopened.deletePlugin('lk.benchmark');
-      expect(await reopened.get('lk.benchmark', 'runs_v1', scope: 'srv-b'), isNull);
-      expect(await reopened.get('lk.benchmark', 'runs_v1'), isNull);
+      expect(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-b'), isNull);
+      expect(await reopened.get('lk.benchmark', 'default', 'runs_v1'), isNull);
     });
 
-    test('rejects invalid ids, non-JSON values, and oversized payloads', () async {
+    test('rejects invalid ids, invalid buckets/keys, and oversized payloads', () async {
       await expectLater(
-        kv.set('../escape', 'k', '"v"'),
+        store.set('../escape', 'default', 'k', bytes('v')),
         throwsArgumentError,
       );
       await expectLater(
-        kv.set('example.uptime', 'k', 'not json'),
-        throwsFormatException,
+        store.set('example.uptime', '', 'k', bytes('v')),
+        throwsArgumentError,
       );
-      await kv.set('example.uptime', 'small', '"ok"');
       await expectLater(
-        kv.set(
+        store.set('example.uptime', 'default', 'bad\nkey', bytes('v')),
+        throwsArgumentError,
+      );
+      await expectLater(
+        store.set('example.uptime', 'default', 'bad\u0085key', bytes('v')),
+        throwsArgumentError,
+      );
+      await expectLater(
+        store.set('example.uptime', 'default', 'k', bytes('v'), ttlSecs: -1),
+        throwsArgumentError,
+      );
+      await expectLater(
+        store.set(
           'example.uptime',
+          'default',
+          'k',
+          bytes('v'),
+          ttlSecs: PluginStore.maxTtlSecs + 1,
+        ),
+        throwsArgumentError,
+      );
+      await store.set('example.uptime', 'default', 'small', bytes('ok'));
+      await expectLater(
+        store.set(
+          'example.uptime',
+          'default',
           'huge',
-          jsonEncode('x' * (PluginKvStore.maxStoreBytes + 1)),
+          Uint8List(64 * 1024 + 1),
         ),
         throwsA(isA<PluginStorageFullException>()),
       );
-      expect(await kv.get('example.uptime', 'small'), '"ok"');
-      expect(await kv.get('example.uptime', 'huge'), isNull);
+      expect(decode(await store.get('example.uptime', 'default', 'small')), 'ok');
+      expect(await store.get('example.uptime', 'default', 'huge'), isNull);
+    });
+
+    test('enforces encoded file size cap against small-key amplification', () async {
+      final tiny = PluginStore(
+        tmp,
+        maxStoreBytes: 64 * 1024,
+        maxEncodedBytes: 256,
+        now: () => clock,
+      );
+      await tiny.set('example.amp', 'default', 'k0', bytes(''));
+      await expectLater(() async {
+        for (var i = 1; i < 40; i++) {
+          await tiny.set('example.amp', 'default', 'k$i', bytes(''));
+        }
+      }, throwsA(isA<PluginStorageFullException>()));
+      expect(decode(await tiny.get('example.amp', 'default', 'k0')), '');
+    });
+
+    test('serializes deletePlugin barrier against concurrent scoped ops', () async {
+      await store.set('example.race', 'default', 'k', bytes('old'), scope: 'srv-a');
+      final delFuture = store.deletePlugin('example.race');
+      final readAfter = store.get('example.race', 'default', 'k', scope: 'srv-a');
+      await delFuture;
+      expect(await readAfter, isNull);
     });
 
     test('propagates read I/O errors without caching empty state', () async {
-      // Create a directory at the KV file path to force a FileSystemException on read.
-      final kvDir = Directory('${tmp.path}/kv');
-      await kvDir.create(recursive: true);
-      final badPath = Directory('${kvDir.path}/example.broken.json');
+      final storeDir = Directory('${tmp.path}/store');
+      await storeDir.create(recursive: true);
+      final badPath = Directory('${storeDir.path}/example.broken.json');
       await badPath.create();
 
       await expectLater(
-        kv.get('example.broken', 'k'),
+        store.get('example.broken', 'default', 'k'),
         throwsA(isA<FileSystemException>()),
       );
       await expectLater(
-        kv.set('example.broken', 'k', '"v"'),
+        store.set('example.broken', 'default', 'k', bytes('v')),
         throwsA(isA<FileSystemException>()),
       );
 
-      // Once the obstacle is replaced with valid stored data, reads succeed cleanly.
       await badPath.delete();
-      await File('${kvDir.path}/example.broken.json').writeAsString('{"k":"\\"saved\\""}');
-      expect(await kv.get('example.broken', 'k'), '"saved"');
+      await File('${storeDir.path}/example.broken.json').writeAsString(
+        jsonEncode({
+          'v': 1,
+          'buckets': {
+            'default': {
+              'k': {'v': base64Encode(utf8.encode('saved')), 'u': 1},
+            },
+          },
+        }),
+      );
+      expect(decode(await store.get('example.broken', 'default', 'k')), 'saved');
     });
   });
 
@@ -439,7 +543,7 @@ void main() {
       final ui = await svc.invokeUi(
         container: container,
         pluginId: 'example.uptime',
-        method: 'render',
+        method: 'card',
       );
       expect(ui, isA<PluginUiText>());
       expect((ui as PluginUiText).text, 'hello');
@@ -449,12 +553,53 @@ void main() {
         container: container,
         pluginId: 'example.uptime',
         serverId: null,
-        call: ffi.PluginHostCall.kvSet(
+        call: ffi.PluginHostCall.storeSet(
+          bucket: PluginStore.defaultBucket,
           key: 'big',
-          value: jsonEncode('x' * (PluginKvStore.maxStoreBytes + 1)),
+          value: Uint8List(PluginStore.maxValueBytes + 1),
         ),
       );
-      expect(fullReply, isA<ffi.PluginHostReply_Unavailable>());
+      expect(fullReply, isA<ffi.PluginHostReply_ResourceExhausted>());
+
+      final listReply = await svc.handleHostCall(
+        container: container,
+        pluginId: 'example.uptime',
+        serverId: null,
+        call: const ffi.PluginHostCall.storeList(
+          bucket: PluginStore.defaultBucket,
+          limit: 10,
+        ),
+      );
+      expect(listReply, isA<ffi.PluginHostReply_StoreEntries>());
+      expect(
+        (listReply as ffi.PluginHostReply_StoreEntries).entries
+            .map((e) => e.key)
+            .toList(),
+        ['k'],
+      );
+
+      final usageReply = await svc.handleHostCall(
+        container: container,
+        pluginId: 'example.uptime',
+        serverId: null,
+        call: const ffi.PluginHostCall.storeUsage(),
+      );
+      expect(usageReply, isA<ffi.PluginHostReply_StoreUsage>());
+      expect(
+        (usageReply as ffi.PluginHostReply_StoreUsage).usedBytes > BigInt.zero,
+        isTrue,
+      );
+
+      final clearReply = await svc.handleHostCall(
+        container: container,
+        pluginId: 'example.uptime',
+        serverId: null,
+        call: const ffi.PluginHostCall.storeClearBucket(
+          bucket: PluginStore.defaultBucket,
+        ),
+      );
+      expect(clearReply, isA<ffi.PluginHostReply_Count>());
+      expect((clearReply as ffi.PluginHostReply_Count).value, BigInt.one);
 
       final badHttp = await svc.handleHostCall(
         container: container,
@@ -471,19 +616,38 @@ void main() {
 
       final fired = await svc.dispatchHook(
         container: container,
-        hookName: 'onServerConnected',
-        args: const {'serverId': 'srv-1'},
+        event: const ffi.PluginHookEvent.serverConnected(
+          serverId: 'srv-1',
+          transport: 'ssh',
+        ),
         serverId: 'srv-1',
       );
       expect(fired, ['example.uptime']);
-      expect(fake.lastHookName, 'onServerConnected');
-      expect(jsonDecode(fake.lastHookArgsJson!), {'serverId': 'srv-1'});
       expect(
-        await svc.kv.get('example.uptime', 'hook_ran', scope: 'srv-1'),
+        fake.lastHookEvent,
+        const ffi.PluginHookEvent.serverConnected(
+          serverId: 'srv-1',
+          transport: 'ssh',
+        ),
+      );
+      expect(
+        utf8.decode(
+          (await svc.store.get(
+            'example.uptime',
+            PluginStore.defaultBucket,
+            'hook_ran',
+            scope: 'srv-1',
+          ))!,
+        ),
         'true',
       );
       expect(
-        await svc.kv.get('example.uptime', 'hook_ran', scope: 'srv-2'),
+        await svc.store.get(
+          'example.uptime',
+          PluginStore.defaultBucket,
+          'hook_ran',
+          scope: 'srv-2',
+        ),
         isNull,
       );
     });
@@ -722,9 +886,10 @@ void main() {
         enabled: enabled,
         isDev: false,
         hasNativeUi: false,
-        hasReactiveUi: false,
         hasServerCard: false,
         hasProbes: false,
+        hasHooks: false,
+        subscribedHooks: const [],
         hasWebUi: false,
         methods: const [
           ffi.PluginMethodInfo(
@@ -734,7 +899,7 @@ void main() {
           ),
           ffi.PluginMethodInfo(
             kind: ffi.PluginExportKind.ui,
-            name: 'render',
+            name: 'spec',
             params: [],
           ),
         ],
@@ -803,9 +968,10 @@ void main() {
             enabled: true,
             isDev: false,
             hasNativeUi: true,
-            hasReactiveUi: false,
             hasServerCard: false,
-        hasProbes: false,
+            hasProbes: false,
+            hasHooks: false,
+            subscribedHooks: const [],
             hasWebUi: false,
             methods: const [],
             sourcePath: '/tmp/demo.fsba',
@@ -1176,22 +1342,15 @@ void main() {
                     enabled: true,
                     isDev: false,
                     hasNativeUi: false,
-                    hasReactiveUi: false,
                     hasServerCard: false,
-        hasProbes: false,
-                    hasWebUi: false,
-                    methods: const [
-                      ffi.PluginMethodInfo(
-                        kind: ffi.PluginExportKind.hook,
-                        name: 'onServerConnected',
-                        params: ['serverId'],
-                      ),
-                      ffi.PluginMethodInfo(
-                        kind: ffi.PluginExportKind.hook,
-                        name: 'onServerStatus',
-                        params: ['serverId'],
-                      ),
+                    hasProbes: false,
+                    hasHooks: true,
+                    subscribedHooks: const [
+                      ffi.PluginHookKind.serverConnected,
+                      ffi.PluginHookKind.serverStatus,
                     ],
+                    hasWebUi: false,
+                    methods: const [],
                     sourcePath: '/tmp/h',
                   ),
                 ],
@@ -1209,14 +1368,23 @@ void main() {
         justConnected: true,
         transport: 'ssh',
       );
-      // Second immediate refresh should throttle `onServerStatus` and not fire connected.
+      // Second immediate refresh should throttle `serverStatus` and not fire connected.
       await dispatcher.onServerRefreshed(
         container: warm,
         serverId: 'srv-1',
         justConnected: false,
         transport: 'ssh',
       );
-      expect(fake.dispatchedHooks, ['onServerConnected', 'onServerStatus']);
+      expect(fake.dispatchedHooks, const [
+        ffi.PluginHookEvent.serverConnected(
+          serverId: 'srv-1',
+          transport: 'ssh',
+        ),
+        ffi.PluginHookEvent.serverStatus(
+          serverId: 'srv-1',
+          transport: 'ssh',
+        ),
+      ]);
 
       // Disposed container must be ignored without throwing unhandled StateError.
       warm.dispose();
@@ -1592,7 +1760,7 @@ void main() {
         PluginService.mapMonitorScheduleReply(
           const MonitorPluginScheduleResponse(statusCode: 404),
         ),
-        isA<ffi.PluginHostReply_Unavailable>().having(
+        isA<ffi.PluginHostReply_Unimplemented>().having(
           (r) => r.detail,
           'detail',
           'schedulesNotSupported',
@@ -1633,11 +1801,7 @@ void main() {
         PluginService.mapMonitorScheduleReply(
           const MonitorPluginScheduleResponse(statusCode: 499),
         ),
-        isA<ffi.PluginHostReply_Unavailable>().having(
-          (r) => r.detail,
-          'detail',
-          'cancelled',
-        ),
+        isA<ffi.PluginHostReply_Cancelled>(),
       );
 
       expect(
@@ -1648,11 +1812,7 @@ void main() {
             message: 'timedOut',
           ),
         ),
-        isA<ffi.PluginHostReply_Unavailable>().having(
-          (r) => r.detail,
-          'detail',
-          'timedOut',
-        ),
+        isA<ffi.PluginHostReply_DeadlineExceeded>(),
       );
     });
 
@@ -1760,9 +1920,10 @@ ffi.PluginInfo _stubPluginInfo({
   enabled: true,
   isDev: false,
   hasNativeUi: true,
-  hasReactiveUi: true,
   hasServerCard: true,
   hasProbes: false,
+  hasHooks: false,
+  subscribedHooks: const [],
   hasWebUi: false,
   methods: const [],
   sourcePath: '/tmp/$id.fsba',

@@ -7015,6 +7015,35 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pluginGrant => 'Accorder';
 
   @override
+  String get pluginPermProcess =>
+      'Exécuter des commandes shell arbitraires en tant qu\'utilisateur du serveur';
+
+  @override
+  String get pluginPermRoot =>
+      'Exécuter des commandes arbitraires en tant que root (peut demander une confirmation sudo)';
+
+  @override
+  String get pluginPermStatus => 'Lire l\'état et les métriques du serveur';
+
+  @override
+  String get pluginPermMetrics =>
+      'Publier des métriques serveur personnalisées';
+
+  @override
+  String get pluginPermNetwork => 'Effectuer des requêtes réseau sortantes';
+
+  @override
+  String get pluginPermNotifications => 'Envoyer des notifications';
+
+  @override
+  String get pluginPermBackground =>
+      'Exécuter des tâches et planifications en arrière-plan';
+
+  @override
+  String get pluginPermProviders =>
+      'Accéder aux fournisseurs de modèles IA et à leurs clés';
+
+  @override
   String get resolved => 'Résolu';
 
   @override

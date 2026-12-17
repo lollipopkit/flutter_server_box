@@ -1127,8 +1127,8 @@ mod guest {
         parse_detail, parse_list,
     };
     use exports::lk::users::api::Guest as ApiGuest;
-    use exports::lk::users::ui::Guest as UiGuest;
-    use sbm::app::host;
+    use exports::sbm::app::ui::Guest as UiGuest;
+    use sbm::app::{root, shell};
     use sbm::app::types::Error;
     use sbm_plugin_sdk::{UiActionResult, UiEffect, UiNode, UiTone};
     use serde_json::{Value, json};
@@ -1149,7 +1149,7 @@ mod guest {
     }
 
     fn read_catalog() -> Result<CatalogRead, Error> {
-        let out = host::exec(LIST_SCRIPT, None)?;
+        let out = shell::exec(LIST_SCRIPT, None)?;
         if out.status != 0 {
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
             return Err(Error::Internal(if stderr.is_empty() {
@@ -1200,7 +1200,7 @@ mod guest {
     }
 
     fn run_root_script(script: &str) -> Result<(), Error> {
-        let out = host::exec_root(script)?;
+        let out = root::exec(script)?;
         if out.status != 0 {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
             let fallback = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -1353,7 +1353,7 @@ mod guest {
                         .find(name)
                         .ok_or_else(|| Error::NotFound(format!("user '{name}' not found")))?;
                     let script = detail_script(user).map_err(map_user_err)?;
-                    let detail = host::exec(&script, None)
+                    let detail = shell::exec(&script, None)
                         .ok()
                         .map(|o| parse_detail(&String::from_utf8_lossy(&o.stdout), &user.name));
 

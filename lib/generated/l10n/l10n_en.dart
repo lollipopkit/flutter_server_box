@@ -6926,6 +6926,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pluginGrant => 'Grant';
 
   @override
+  String get pluginPermProcess =>
+      'Run arbitrary shell commands as the server user';
+
+  @override
+  String get pluginPermRoot =>
+      'Run arbitrary commands as root (may prompt for sudo confirmation)';
+
+  @override
+  String get pluginPermStatus => 'Read server status and metrics';
+
+  @override
+  String get pluginPermMetrics => 'Publish custom server metrics';
+
+  @override
+  String get pluginPermNetwork => 'Make outbound network requests';
+
+  @override
+  String get pluginPermNotifications => 'Send notifications';
+
+  @override
+  String get pluginPermBackground => 'Run background tasks and schedules';
+
+  @override
+  String get pluginPermProviders => 'Access AI model providers and their keys';
+
+  @override
   String get resolved => 'Resolved';
 
   @override

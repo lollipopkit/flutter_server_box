@@ -6671,6 +6671,30 @@ class AppLocalizationsKo extends AppLocalizations {
   String get pluginGrant => '허용';
 
   @override
+  String get pluginPermProcess => '서버 사용자로 임의의 셸 명령 실행';
+
+  @override
+  String get pluginPermRoot => 'root 권한으로 임의의 명령 실행 (sudo 확인이 필요할 수 있음)';
+
+  @override
+  String get pluginPermStatus => '서버 상태 및 메트릭 읽기';
+
+  @override
+  String get pluginPermMetrics => '사용자 지정 서버 메트릭 게시';
+
+  @override
+  String get pluginPermNetwork => '외부 네트워크 요청 수행';
+
+  @override
+  String get pluginPermNotifications => '알림 전송';
+
+  @override
+  String get pluginPermBackground => '백그라운드 작업 및 일정 실행';
+
+  @override
+  String get pluginPermProviders => 'AI 모델 제공자 및 키 접근';
+
+  @override
   String get resolved => '해결됨';
 
   @override

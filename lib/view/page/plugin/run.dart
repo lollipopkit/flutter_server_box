@@ -59,7 +59,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       PluginReactiveController();
   (BigInt, String?, String)? _attemptedRenderKey;
   int _uiRequestSeq = 0;
-  PluginUiNode? _uiTree;
   PluginUiSpec? _uiSpec;
   String? _uiTreeServerId;
   String? _uiError;
@@ -103,7 +102,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       _reactiveSessionBase = 'plugin_run_${++_sessionSeq}_$_pluginId';
       _uiRequestSeq++;
       _attemptedRenderKey = null;
-      _uiTree = null;
       _uiSpec = null;
       _uiTreeServerId = null;
       _uiError = null;
@@ -225,12 +223,10 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     if (!plugin.enabled || !plugin.hasNativeUi) return;
     final reqSeq = ++_uiRequestSeq;
     final targetServerId = _serverId;
-    final useReactive = plugin.hasReactiveUi;
-    final uiMethod = _findUiMethod(plugin, useReactive ? 'spec' : 'render');
+    final uiMethod = _findUiMethod(plugin, 'spec');
     setState(() {
       _attemptedRenderKey = _renderKeyFor(plugin, targetServerId);
       if (_uiTreeServerId != targetServerId) {
-        _uiTree = null;
         _uiSpec = null;
         _uiTreeServerId = null;
       }
@@ -245,36 +241,18 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
         'serverId': ?targetServerId,
         'locale': locale,
       });
-      if (useReactive) {
-        final spec = await svc.invokeUiSpec(
-          container: container,
-          pluginId: plugin.id,
-          args: args,
-          serverId: targetServerId,
-          sudoPrompt: _sudoPrompt,
-        );
-        if (!mounted || reqSeq != _uiRequestSeq) return;
-        setState(() {
-          _uiSpec = spec;
-          _uiTree = null;
-          _uiTreeServerId = targetServerId;
-        });
-      } else {
-        final node = await svc.invokeUi(
-          container: container,
-          pluginId: plugin.id,
-          method: 'render',
-          args: args,
-          serverId: targetServerId,
-          sudoPrompt: _sudoPrompt,
-        );
-        if (!mounted || reqSeq != _uiRequestSeq) return;
-        setState(() {
-          _uiTree = node;
-          _uiSpec = null;
-          _uiTreeServerId = targetServerId;
-        });
-      }
+      final spec = await svc.invokeUiSpec(
+        container: container,
+        pluginId: plugin.id,
+        args: args,
+        serverId: targetServerId,
+        sudoPrompt: _sudoPrompt,
+      );
+      if (!mounted || reqSeq != _uiRequestSeq) return;
+      setState(() {
+        _uiSpec = spec;
+        _uiTreeServerId = targetServerId;
+      });
     } on ffi.PluginBridgeError catch (e) {
       if (!mounted || reqSeq != _uiRequestSeq) return;
       setState(() => _uiError = formatPluginBridgeError(e));
@@ -311,54 +289,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       // Suppress interactive sudo prompts on background poll ticks.
       sudoPrompt: isPoll ? null : _sudoPrompt,
     );
-  }
-
-  Future<void> _onUiAction(
-    ffi.PluginInfo plugin,
-    String actionId,
-    Map<String, Object?> payload,
-  ) async {
-    if (!plugin.enabled || _uiTreeServerId != _serverId) return;
-    final targetServerId = _serverId;
-    final eventMethod = _findUiMethod(plugin, 'onEvent');
-    if (eventMethod == null) {
-      await _renderUi(plugin);
-      return;
-    }
-    final reqSeq = ++_uiRequestSeq;
-    setState(() {
-      _loadingUi = true;
-      _uiError = null;
-    });
-    try {
-      final svc = ref.read(pluginServiceProvider);
-      final next = await svc.invokeUi(
-        container: ProviderScope.containerOf(context, listen: false),
-        pluginId: plugin.id,
-        method: 'onEvent',
-        args: _filteredArgs(eventMethod, {
-          'actionId': actionId,
-          'payload': jsonEncode(payload),
-          'serverId': ?targetServerId,
-        }),
-        serverId: targetServerId,
-      );
-      if (!mounted || reqSeq != _uiRequestSeq) return;
-      setState(() {
-        _uiTree = next;
-        _uiTreeServerId = targetServerId;
-      });
-    } on ffi.PluginBridgeError catch (e) {
-      if (!mounted || reqSeq != _uiRequestSeq) return;
-      setState(() => _uiError = formatPluginBridgeError(e));
-    } catch (e) {
-      if (!mounted || reqSeq != _uiRequestSeq) return;
-      setState(() => _uiError = e.toString());
-    } finally {
-      if (mounted && reqSeq == _uiRequestSeq) {
-        setState(() => _loadingUi = false);
-      }
-    }
   }
 
   Future<void> _approvePendingPermissions(ffi.PluginInfo plugin) async {
@@ -501,7 +431,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       _serverId = picked;
       _uiRequestSeq++;
       _attemptedRenderKey = null;
-      _uiTree = null;
       _uiSpec = null;
       _uiTreeServerId = null;
       _uiError = null;
@@ -966,7 +895,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
   }) {
     final hasCurrentUi = _uiTreeServerId == _serverId;
     final currentSpec = hasCurrentUi ? _uiSpec : null;
-    final currentTree = hasCurrentUi ? _uiTree : null;
     final list = ListView(
       physics: currentSpec?.refreshAction != null
           ? const AlwaysScrollableScrollPhysics()
@@ -1011,7 +939,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
             ),
           )
         else if (plugin.hasNativeUi) ...[
-          if (_loadingUi && currentTree == null && currentSpec == null)
+          if (_loadingUi && currentSpec == null)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
               child: SizedLoading.medium,
@@ -1055,13 +983,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                     payload,
                     isPoll: isPoll,
                   ),
-            )
-          else if (currentTree != null)
-            PluginUiView(
-              root: currentTree,
-              busy: _loadingUi,
-              serverId: _serverId,
-              onAction: (id, payload) => _onUiAction(plugin, id, payload),
             ),
         ] else if (plugin.hasWebUi)
           Padding(

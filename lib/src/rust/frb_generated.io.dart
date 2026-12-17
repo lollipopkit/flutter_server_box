@@ -700,7 +700,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginHookEvent dco_decode_box_autoadd_plugin_hook_event(dynamic raw);
+
+  @protected
   PluginInvokeRequest dco_decode_box_autoadd_plugin_invoke_request(dynamic raw);
+
+  @protected
+  PluginScheduleCadence dco_decode_box_autoadd_plugin_schedule_cadence(
+    dynamic raw,
+  );
 
   @protected
   PluginWatchEvent dco_decode_box_autoadd_plugin_watch_event(dynamic raw);
@@ -1207,6 +1215,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PendingField> dco_decode_list_pending_field(dynamic raw);
 
   @protected
+  List<PluginHookKind> dco_decode_list_plugin_hook_kind(dynamic raw);
+
+  @protected
   List<PluginInfo> dco_decode_list_plugin_info(dynamic raw);
 
   @protected
@@ -1217,6 +1228,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PluginSeriesPoint> dco_decode_list_plugin_series_point(dynamic raw);
+
+  @protected
+  List<PluginStoreEntry> dco_decode_list_plugin_store_entry(dynamic raw);
 
   @protected
   List<PowerAction> dco_decode_list_power_action(dynamic raw);
@@ -1531,6 +1545,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MoshConnectData? dco_decode_opt_box_autoadd_mosh_connect_data(dynamic raw);
 
   @protected
+  PluginScheduleCadence? dco_decode_opt_box_autoadd_plugin_schedule_cadence(
+    dynamic raw,
+  );
+
+  @protected
   PluginWatchEvent? dco_decode_opt_box_autoadd_plugin_watch_event(dynamic raw);
 
   @protected
@@ -1683,6 +1702,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PluginExportKind dco_decode_plugin_export_kind(dynamic raw);
 
   @protected
+  PluginHookEvent dco_decode_plugin_hook_event(dynamic raw);
+
+  @protected
+  PluginHookKind dco_decode_plugin_hook_kind(dynamic raw);
+
+  @protected
   PluginHostCall dco_decode_plugin_host_call(dynamic raw);
 
   @protected
@@ -1713,7 +1738,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PluginProbeRunSummary dco_decode_plugin_probe_run_summary(dynamic raw);
 
   @protected
+  PluginScheduleCadence dco_decode_plugin_schedule_cadence(dynamic raw);
+
+  @protected
   PluginSeriesPoint dco_decode_plugin_series_point(dynamic raw);
+
+  @protected
+  PluginStoreEntry dco_decode_plugin_store_entry(dynamic raw);
 
   @protected
   PluginWatchEvent dco_decode_plugin_watch_event(dynamic raw);
@@ -2708,7 +2739,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginHookEvent sse_decode_box_autoadd_plugin_hook_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PluginInvokeRequest sse_decode_box_autoadd_plugin_invoke_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginScheduleCadence sse_decode_box_autoadd_plugin_schedule_cadence(
     SseDeserializer deserializer,
   );
 
@@ -3325,6 +3366,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PluginHookKind> sse_decode_list_plugin_hook_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PluginInfo> sse_decode_list_plugin_info(SseDeserializer deserializer);
 
   @protected
@@ -3339,6 +3385,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<PluginSeriesPoint> sse_decode_list_plugin_series_point(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PluginStoreEntry> sse_decode_list_plugin_store_entry(
     SseDeserializer deserializer,
   );
 
@@ -3737,6 +3788,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginScheduleCadence? sse_decode_opt_box_autoadd_plugin_schedule_cadence(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PluginWatchEvent? sse_decode_opt_box_autoadd_plugin_watch_event(
     SseDeserializer deserializer,
   );
@@ -3947,6 +4003,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PluginExportKind sse_decode_plugin_export_kind(SseDeserializer deserializer);
 
   @protected
+  PluginHookEvent sse_decode_plugin_hook_event(SseDeserializer deserializer);
+
+  @protected
+  PluginHookKind sse_decode_plugin_hook_kind(SseDeserializer deserializer);
+
+  @protected
   PluginHostCall sse_decode_plugin_host_call(SseDeserializer deserializer);
 
   @protected
@@ -3985,9 +4047,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginScheduleCadence sse_decode_plugin_schedule_cadence(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PluginSeriesPoint sse_decode_plugin_series_point(
     SseDeserializer deserializer,
   );
+
+  @protected
+  PluginStoreEntry sse_decode_plugin_store_entry(SseDeserializer deserializer);
 
   @protected
   PluginWatchEvent sse_decode_plugin_watch_event(SseDeserializer deserializer);
@@ -5175,8 +5245,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_plugin_hook_event(
+    PluginHookEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_plugin_invoke_request(
     PluginInvokeRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_plugin_schedule_cadence(
+    PluginScheduleCadence self,
     SseSerializer serializer,
   );
 
@@ -5943,6 +6025,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_plugin_hook_kind(
+    List<PluginHookKind> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_plugin_info(
     List<PluginInfo> self,
     SseSerializer serializer,
@@ -5963,6 +6051,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_plugin_series_point(
     List<PluginSeriesPoint> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plugin_store_entry(
+    List<PluginStoreEntry> self,
     SseSerializer serializer,
   );
 
@@ -6488,6 +6582,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_plugin_schedule_cadence(
+    PluginScheduleCadence? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_plugin_watch_event(
     PluginWatchEvent? self,
     SseSerializer serializer,
@@ -6743,6 +6843,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_plugin_hook_event(
+    PluginHookEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_hook_kind(
+    PluginHookKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_plugin_host_call(
     PluginHostCall self,
     SseSerializer serializer,
@@ -6797,8 +6909,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_plugin_schedule_cadence(
+    PluginScheduleCadence self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_plugin_series_point(
     PluginSeriesPoint self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_store_entry(
+    PluginStoreEntry self,
     SseSerializer serializer,
   );
 

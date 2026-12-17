@@ -6568,6 +6568,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pluginGrant => '授权';
 
   @override
+  String get pluginPermProcess => '以服务器用户身份执行任意命令';
+
+  @override
+  String get pluginPermRoot => '以 root 身份执行任意命令（可能需要 sudo 确认）';
+
+  @override
+  String get pluginPermStatus => '读取服务器状态和指标';
+
+  @override
+  String get pluginPermMetrics => '发布自定义服务器指标';
+
+  @override
+  String get pluginPermNetwork => '发起外部网络请求';
+
+  @override
+  String get pluginPermNotifications => '发送通知';
+
+  @override
+  String get pluginPermBackground => '运行后台任务和定时计划';
+
+  @override
+  String get pluginPermProviders => '访问 AI 模型提供商及其密钥';
+
+  @override
   String get resolved => '已解决';
 
   @override
@@ -13283,6 +13307,30 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get pluginGrant => '授權';
+
+  @override
+  String get pluginPermProcess => '以伺服器使用者身分執行任意命令';
+
+  @override
+  String get pluginPermRoot => '以 root 身分執行任意命令（可能需要 sudo 確認）';
+
+  @override
+  String get pluginPermStatus => '讀取伺服器狀態與指標';
+
+  @override
+  String get pluginPermMetrics => '發布自訂伺服器指標';
+
+  @override
+  String get pluginPermNetwork => '發起外部網路請求';
+
+  @override
+  String get pluginPermNotifications => '發送通知';
+
+  @override
+  String get pluginPermBackground => '執行背景工作與排程';
+
+  @override
+  String get pluginPermProviders => '存取 AI 模型供應商及其金鑰';
 
   @override
   String get resolved => '已解決';

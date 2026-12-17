@@ -12,6 +12,9 @@ use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use wasmtime::component::Val;
 
+use crate::TargetOs;
+use crate::runtime::{AppError, encode_app_error_val};
+
 pub const MAX_PROBES_PER_PLUGIN: usize = 16;
 pub const MAX_FILES_PER_PROBE: usize = 16;
 pub const MAX_PROBE_ID_LEN: usize = 64;
@@ -67,7 +70,7 @@ pub enum ProbeSource {
 #[serde(rename_all = "camelCase")]
 pub struct ProbeDef {
     pub id: String,
-    pub os: Vec<String>,
+    pub os: Vec<TargetOs>,
     pub source: ProbeSource,
     pub tier: ProbeTier,
     pub priority: u8,
@@ -77,12 +80,11 @@ pub struct ProbeDef {
 }
 
 /// Result of reading a single file in a `read-files` probe.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct FileBlob {
     pub path: String,
     pub content: Option<Vec<u8>>,
-    pub error: Option<String>,
+    pub error: Option<AppError>,
 }
 
 /// Output of a single `exec-cmd` probe.
@@ -95,17 +97,15 @@ pub struct ProbeCmdOutput {
 }
 
 /// Raw payload delivered to a plugin's `probes.parse()`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", content = "value", rename_all = "kebab-case")]
+#[derive(Debug, Clone)]
 pub enum ProbePayload {
     Files(Vec<FileBlob>),
     CmdOutput(ProbeCmdOutput),
-    Failed(String),
+    Failed(AppError),
 }
 
 /// Per-probe result item passed to a plugin's `probes.parse()`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ProbeResult {
     pub probe_id: String,
     pub payload: ProbePayload,
@@ -328,16 +328,6 @@ pub fn validate_probe_def(def: &ProbeDef) -> Result<(), String> {
     if def.os.len() > MAX_OS_ENTRIES {
         return Err(format!("probe `{}` declares too many OS entries", def.id));
     }
-    for os in &def.os {
-        if os.is_empty()
-            || os.len() > 32
-            || !os
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
-        {
-            return Err(format!("probe `{}` has invalid OS `{os}`", def.id));
-        }
-    }
     if let Some(ref key) = def.dedup_key
         && !is_valid_ident(key, MAX_DEDUP_KEY_LEN)
     {
@@ -437,7 +427,7 @@ pub fn read_files_local_with_root(
                     return FileBlob {
                         path: path.clone(),
                         content: None,
-                        error: Some(e),
+                        error: Some(AppError::PermissionDenied(e)),
                     };
                 }
             };
@@ -445,14 +435,14 @@ pub fn read_files_local_with_root(
                 return FileBlob {
                     path: path.clone(),
                     content: None,
-                    error: Some(format!("permissionDenied:{}", tier.permission())),
+                    error: Some(AppError::PermissionDenied(tier.permission().into())),
                 };
             }
             if remaining_total == 0 {
                 return FileBlob {
                     path: path.clone(),
                     content: None,
-                    error: Some("probeByteLimitExceeded".into()),
+                    error: Some(AppError::ResourceExhausted("probeByteLimitExceeded".into())),
                 };
             }
 
@@ -467,7 +457,7 @@ pub fn read_files_local_with_root(
                     return FileBlob {
                         path: path.clone(),
                         content: None,
-                        error: Some(io_error_tag(&e)),
+                        error: Some(io_error_to_app_error(&e)),
                     };
                 }
             };
@@ -476,7 +466,7 @@ pub fn read_files_local_with_root(
                 return FileBlob {
                     path: path.clone(),
                     content: None,
-                    error: Some("symlinkEscapeBlocked".into()),
+                    error: Some(AppError::PermissionDenied("symlinkEscapeBlocked".into())),
                 };
             }
 
@@ -492,22 +482,22 @@ pub fn read_files_local_with_root(
                         error: None,
                     }
                 }
-                Err(code) => FileBlob {
+                Err(err) => FileBlob {
                     path: path.clone(),
                     content: None,
-                    error: Some(code),
+                    error: Some(err),
                 },
             }
         })
         .collect()
 }
 
-fn io_error_tag(e: &std::io::Error) -> String {
+fn io_error_to_app_error(e: &std::io::Error) -> AppError {
     use std::io::ErrorKind;
     match e.kind() {
-        ErrorKind::NotFound => "notFound".into(),
-        ErrorKind::PermissionDenied => "permissionDenied".into(),
-        _ => "ioError".into(),
+        ErrorKind::NotFound => AppError::NotFound("notFound".into()),
+        ErrorKind::PermissionDenied => AppError::PermissionDenied("permissionDenied".into()),
+        _ => AppError::Unavailable("ioError".into()),
     }
 }
 
@@ -600,7 +590,7 @@ fn is_resolved_path_safe(
     }
 }
 
-fn open_and_read_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, String> {
+fn open_and_read_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, AppError> {
     let mut opts = File::options();
     opts.read(true);
     #[cfg(unix)]
@@ -611,18 +601,18 @@ fn open_and_read_bounded(path: &Path, max_bytes: usize) -> Result<Vec<u8>, Strin
         // across `/proc`, `/sys`, and `/etc/os-release`.
         opts.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
     }
-    let file = opts.open(path).map_err(|e| io_error_tag(&e))?;
-    let meta = file.metadata().map_err(|e| io_error_tag(&e))?;
+    let file = opts.open(path).map_err(|e| io_error_to_app_error(&e))?;
+    let meta = file.metadata().map_err(|e| io_error_to_app_error(&e))?;
     if !meta.is_file() {
-        return Err("notRegularFile".into());
+        return Err(AppError::FailedPrecondition("notRegularFile".into()));
     }
     let mut buf = Vec::new();
     let limit = (max_bytes as u64).saturating_add(1);
     file.take(limit)
         .read_to_end(&mut buf)
-        .map_err(|e| io_error_tag(&e))?;
+        .map_err(|e| io_error_to_app_error(&e))?;
     if buf.len() > max_bytes {
-        return Err("fileTooLarge".into());
+        return Err(AppError::ResourceExhausted("fileTooLarge".into()));
     }
     Ok(buf)
 }
@@ -692,7 +682,9 @@ impl ProbePlan {
             let payload = slot_payloads
                 .get(&item.slot_id)
                 .cloned()
-                .unwrap_or_else(|| ProbePayload::Failed("missingProbeOutput".into()));
+                .unwrap_or_else(|| {
+                    ProbePayload::Failed(AppError::Unavailable("missingProbeOutput".into()))
+                });
             for sub in &item.subscribers {
                 out.entry((sub.plugin_id.clone(), sub.reg_id, sub.generation))
                     .or_default()
@@ -715,17 +707,8 @@ pub struct ProbeScheduler {
     last_run_ms: HashMap<(String, String, String), u64>,
 }
 
-fn os_matches(declared: &[String], target_os: &str) -> bool {
-    if declared.is_empty() {
-        return true;
-    }
-    declared.iter().any(|o| match (o.as_str(), target_os) {
-        (a, b) if a == b => true,
-        ("darwin", "macos") | ("macos", "darwin") => true,
-        ("bsd", "darwin" | "macos" | "freebsd" | "openbsd" | "netbsd") => true,
-        ("darwin" | "macos" | "freebsd" | "openbsd" | "netbsd", "bsd") => true,
-        _ => false,
-    })
+fn os_matches(declared: &[TargetOs], target_os: &str) -> bool {
+    TargetOs::matches_str(declared, target_os)
 }
 
 impl ProbeScheduler {
@@ -1042,18 +1025,27 @@ pub fn parse_ssh_batch_output(
                 let start_marker = format!("__SBM_P_{}_{}_S__\n", batch.nonce, slot_id);
                 let end_prefix = format!("\n__SBM_P_{}_{}_E_", batch.nonce, slot_id);
                 let Some(rel_start) = find_bytes(&stdout[cursor..], start_marker.as_bytes()) else {
-                    results.insert(slot_id.clone(), ProbePayload::Failed("truncated".into()));
+                    results.insert(
+                        slot_id.clone(),
+                        ProbePayload::Failed(AppError::Unavailable("truncated".into())),
+                    );
                     continue;
                 };
                 let body_start = cursor + rel_start + start_marker.len();
                 let Some(rel_end) = find_bytes(&stdout[body_start..], end_prefix.as_bytes()) else {
-                    results.insert(slot_id.clone(), ProbePayload::Failed("truncated".into()));
+                    results.insert(
+                        slot_id.clone(),
+                        ProbePayload::Failed(AppError::Unavailable("truncated".into())),
+                    );
                     continue;
                 };
                 let body = &stdout[body_start..body_start + rel_end];
                 let after_prefix = body_start + rel_end + end_prefix.len();
                 let Some(rel_close) = find_bytes(&stdout[after_prefix..], b"__\n") else {
-                    results.insert(slot_id.clone(), ProbePayload::Failed("truncated".into()));
+                    results.insert(
+                        slot_id.clone(),
+                        ProbePayload::Failed(AppError::Unavailable("truncated".into())),
+                    );
                     continue;
                 };
                 let rc_str = std::str::from_utf8(&stdout[after_prefix..after_prefix + rel_close])
@@ -1083,7 +1075,7 @@ pub fn parse_ssh_batch_output(
                         blobs.push(FileBlob {
                             path: path.clone(),
                             content: None,
-                            error: Some("truncated".into()),
+                            error: Some(AppError::Unavailable("truncated".into())),
                         });
                         continue;
                     };
@@ -1099,7 +1091,7 @@ pub fn parse_ssh_batch_output(
                                 blobs.push(FileBlob {
                                     path: path.clone(),
                                     content: None,
-                                    error: Some("truncated".into()),
+                                    error: Some(AppError::Unavailable("truncated".into())),
                                 });
                                 continue;
                             };
@@ -1113,19 +1105,21 @@ pub fn parse_ssh_batch_output(
                                 blobs.push(FileBlob {
                                     path: path.clone(),
                                     content: None,
-                                    error: Some(format!("readFailed:{rc}")),
+                                    error: Some(AppError::Unavailable(format!("readFailed:{rc}"))),
                                 });
                             } else if body.len() > MAX_READ_FILE_BYTES {
                                 blobs.push(FileBlob {
                                     path: path.clone(),
                                     content: None,
-                                    error: Some("fileTooLarge".into()),
+                                    error: Some(AppError::ResourceExhausted("fileTooLarge".into())),
                                 });
                             } else if body.len() > remaining_total {
                                 blobs.push(FileBlob {
                                     path: path.clone(),
                                     content: None,
-                                    error: Some("probeByteLimitExceeded".into()),
+                                    error: Some(AppError::ResourceExhausted(
+                                        "probeByteLimitExceeded".into(),
+                                    )),
                                 });
                             } else {
                                 remaining_total -= body.len();
@@ -1142,7 +1136,7 @@ pub fn parse_ssh_batch_output(
                                 blobs.push(FileBlob {
                                     path: path.clone(),
                                     content: None,
-                                    error: Some("truncated".into()),
+                                    error: Some(AppError::Unavailable("truncated".into())),
                                 });
                                 continue;
                             };
@@ -1154,14 +1148,14 @@ pub fn parse_ssh_batch_output(
                             blobs.push(FileBlob {
                                 path: path.clone(),
                                 content: None,
-                                error: Some(err_code),
+                                error: Some(AppError::Unavailable(err_code)),
                             });
                         }
                         _ => {
                             blobs.push(FileBlob {
                                 path: path.clone(),
                                 content: None,
-                                error: Some("truncated".into()),
+                                error: Some(AppError::Unavailable("truncated".into())),
                             });
                         }
                     }
@@ -1202,6 +1196,19 @@ fn expect_string_list(val: &Val, what: &str) -> Result<Vec<String>, String> {
         .collect()
 }
 
+fn expect_os_list(val: &Val, what: &str) -> Result<Vec<TargetOs>, String> {
+    let Val::List(items) = val else {
+        return Err(format!("expected list<os> for `{what}`"));
+    };
+    items
+        .iter()
+        .map(|v| match v {
+            Val::Enum(name) => TargetOs::from_wit_enum(name),
+            _ => Err(format!("expected os enum for `{what}`")),
+        })
+        .collect()
+}
+
 /// Decodes the `ok` value returned by `probes.spec()` (`list<probe-def>`).
 pub fn decode_probe_defs_val(val: &Val) -> Result<Vec<ProbeDef>, String> {
     let Val::List(items) = val else {
@@ -1213,7 +1220,7 @@ pub fn decode_probe_defs_val(val: &Val) -> Result<Vec<ProbeDef>, String> {
             return Err("probe-def must be a record".into());
         };
         let id = expect_string(field(fields, "id")?, "id")?;
-        let os = expect_string_list(field(fields, "os")?, "os")?;
+        let os = expect_os_list(field(fields, "os")?, "os")?;
         let source = match field(fields, "source")? {
             Val::Variant(tag, Some(payload)) if tag == "read-files" => {
                 ProbeSource::ReadFiles(expect_string_list(payload, "read-files")?)
@@ -1296,7 +1303,7 @@ pub fn encode_probe_results_val(results: &[ProbeResult]) -> Val {
                                             Val::Option(
                                                 b.error
                                                     .as_ref()
-                                                    .map(|e| Box::new(Val::String(e.clone()))),
+                                                    .map(|e| Box::new(encode_app_error_val(e))),
                                             ),
                                         ),
                                     ])
@@ -1312,8 +1319,8 @@ pub fn encode_probe_results_val(results: &[ProbeResult]) -> Val {
                             ("stderr".into(), bytes_to_val(&out.stderr)),
                         ]))),
                     ),
-                    ProbePayload::Failed(reason) => {
-                        Val::Variant("failed".into(), Some(Box::new(Val::String(reason.clone()))))
+                    ProbePayload::Failed(err) => {
+                        Val::Variant("failed".into(), Some(Box::new(encode_app_error_val(err))))
                     }
                 };
                 Val::Record(vec![
@@ -1457,15 +1464,27 @@ mod tests {
         let blobs = read_files_local_with_root(Some(root), &paths, &["status".into()]);
         assert_eq!(blobs[0].content.as_deref(), Some(&b"0.12 0.34 0.56 1/200 123\n"[..]));
         assert!(blobs[0].error.is_none());
-        assert_eq!(blobs[1].error.as_deref(), Some("permissionDenied:process"));
+        assert!(matches!(
+            blobs[1].error,
+            Some(AppError::PermissionDenied(ref s)) if s == "process"
+        ));
         #[cfg(unix)]
         {
             assert_eq!(blobs[2].content.as_deref(), Some(&b"45000\n"[..]));
-            assert_eq!(blobs[3].error.as_deref(), Some("symlinkEscapeBlocked"));
-            assert_eq!(blobs[4].error.as_deref(), Some("symlinkEscapeBlocked"));
+            assert!(matches!(
+                blobs[3].error,
+                Some(AppError::PermissionDenied(ref s)) if s == "symlinkEscapeBlocked"
+            ));
+            assert!(matches!(
+                blobs[4].error,
+                Some(AppError::PermissionDenied(ref s)) if s == "symlinkEscapeBlocked"
+            ));
             assert_eq!(blobs[5].content.as_deref(), Some(&b"/dev/sda1 / ext4 rw 0 0\n"[..]));
             assert_eq!(blobs[6].content.as_deref(), Some(&b"eth0: 100 0 0 0\n"[..]));
-            assert_eq!(blobs[7].error.as_deref(), Some("symlinkEscapeBlocked"));
+            assert!(matches!(
+                blobs[7].error,
+                Some(AppError::PermissionDenied(ref s)) if s == "symlinkEscapeBlocked"
+            ));
         }
 
         // With `process` permission: `/proc/42/comm` succeeds.
@@ -1486,7 +1505,7 @@ mod tests {
                 probes: vec![
                     ProbeDef {
                         id: "load".into(),
-                        os: vec!["linux".into()],
+                        os: vec![TargetOs::Linux],
                         source: ProbeSource::ReadFiles(vec!["/proc/loadavg".into()]),
                         tier: ProbeTier::Fast,
                         priority: 100,
@@ -1496,7 +1515,7 @@ mod tests {
                     },
                     ProbeDef {
                         id: "root-only".into(),
-                        os: vec!["linux".into()],
+                        os: vec![TargetOs::Linux],
                         source: ProbeSource::ExecCmd("smartctl -a /dev/sda".into()),
                         tier: ProbeTier::Fast,
                         priority: 255,
@@ -1506,7 +1525,7 @@ mod tests {
                     },
                     ProbeDef {
                         id: "on-demand".into(),
-                        os: vec!["linux".into()],
+                        os: vec![TargetOs::Linux],
                         source: ProbeSource::ReadFiles(vec!["/proc/mdstat".into()]),
                         tier: ProbeTier::OnDemand,
                         priority: 200,
@@ -1524,7 +1543,7 @@ mod tests {
                 probes: vec![
                     ProbeDef {
                         id: "shared-load".into(),
-                        os: vec!["linux".into()],
+                        os: vec![TargetOs::Linux],
                         source: ProbeSource::ReadFiles(vec!["/proc/loadavg".into()]),
                         tier: ProbeTier::Fast,
                         priority: 220,
@@ -1534,7 +1553,7 @@ mod tests {
                     },
                     ProbeDef {
                         id: "denied-cmd".into(),
-                        os: vec!["linux".into()],
+                        os: vec![TargetOs::Linux],
                         source: ProbeSource::ExecCmd("echo hi".into()),
                         tier: ProbeTier::Fast,
                         priority: 250,
@@ -1623,37 +1642,34 @@ mod tests {
         assert!(output.status.success(), "batch wrapper failed: {:?}", output.stderr);
 
         let parsed = parse_ssh_batch_output(&compiled, &output.stdout);
-        assert_eq!(
-            parsed.get("p0"),
-            Some(&ProbePayload::CmdOutput(ProbeCmdOutput {
-                status: 0,
-                stdout: b"hello\nworld".to_vec(),
-                stderr: vec![],
-            }))
-        );
-        assert_eq!(
-            parsed.get("p1"),
-            Some(&ProbePayload::CmdOutput(ProbeCmdOutput {
-                status: 17,
-                stdout: b"err-body".to_vec(),
-                stderr: vec![],
-            }))
-        );
-        assert_eq!(
-            parsed.get("p2"),
-            Some(&ProbePayload::Files(vec![
-                FileBlob {
-                    path: sample.to_string_lossy().into_owned(),
-                    content: Some(b"line1\nline2\n".to_vec()),
-                    error: None,
-                },
-                FileBlob {
-                    path: dir.path().join("missing.txt").to_string_lossy().into_owned(),
-                    content: None,
-                    error: Some("unreadable".into()),
-                },
-            ]))
-        );
+        match parsed.get("p0") {
+            Some(ProbePayload::CmdOutput(out)) => {
+                assert_eq!(out.status, 0);
+                assert_eq!(out.stdout, b"hello\nworld");
+                assert!(out.stderr.is_empty());
+            }
+            other => panic!("unexpected p0: {other:?}"),
+        }
+        match parsed.get("p1") {
+            Some(ProbePayload::CmdOutput(out)) => {
+                assert_eq!(out.status, 17);
+                assert_eq!(out.stdout, b"err-body");
+                assert!(out.stderr.is_empty());
+            }
+            other => panic!("unexpected p1: {other:?}"),
+        }
+        match parsed.get("p2") {
+            Some(ProbePayload::Files(blobs)) => {
+                assert_eq!(blobs.len(), 2);
+                assert_eq!(blobs[0].path, sample.to_string_lossy());
+                assert_eq!(blobs[0].content.as_deref(), Some(&b"line1\nline2\n"[..]));
+                assert!(blobs[0].error.is_none());
+                assert_eq!(blobs[1].path, dir.path().join("missing.txt").to_string_lossy());
+                assert!(blobs[1].content.is_none());
+                assert!(matches!(blobs[1].error, Some(AppError::Unavailable(ref s)) if s == "unreadable"));
+            }
+            other => panic!("unexpected p2: {other:?}"),
+        }
     }
 
     #[test]
@@ -1682,25 +1698,25 @@ mod tests {
         let compiled = compile_ssh_batch_with_nonce(&plan, "deadbeef00112233".into()).unwrap();
         let truncated = b"__SBM_P_deadbeef00112233_p0_S__\nok\n__SBM_P_deadbeef00112233_p0_E_0__\n__SBM_P_deadbeef00112233_p1_S__\npartial";
         let parsed = parse_ssh_batch_output(&compiled, truncated);
-        assert_eq!(
-            parsed.get("p0"),
-            Some(&ProbePayload::CmdOutput(ProbeCmdOutput {
-                status: 0,
-                stdout: b"ok".to_vec(),
-                stderr: vec![],
-            }))
-        );
-        assert_eq!(
+        match parsed.get("p0") {
+            Some(ProbePayload::CmdOutput(out)) => {
+                assert_eq!(out.status, 0);
+                assert_eq!(out.stdout, b"ok");
+                assert!(out.stderr.is_empty());
+            }
+            other => panic!("unexpected p0: {other:?}"),
+        }
+        assert!(matches!(
             parsed.get("p1"),
-            Some(&ProbePayload::Failed("truncated".into()))
-        );
+            Some(ProbePayload::Failed(AppError::Unavailable(s))) if s == "truncated"
+        ));
     }
 
     #[test]
     fn probe_def_val_decode_and_results_val_encode() {
         let defs_val = Val::List(vec![Val::Record(vec![
             ("id".into(), Val::String("load".into())),
-            ("os".into(), Val::List(vec![Val::String("linux".into())])),
+            ("os".into(), Val::List(vec![Val::Enum("linux".into())])),
             (
                 "source".into(),
                 Val::Variant(

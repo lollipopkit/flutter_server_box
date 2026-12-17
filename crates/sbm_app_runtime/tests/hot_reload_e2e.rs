@@ -8,15 +8,56 @@ use serde_json::json;
 use tempfile::tempdir;
 
 use sbm_app_runtime::engine::build_engine;
+use sbm_app_runtime::hooks::{HookEvent, HookKind, ServerEvent};
 use sbm_app_runtime::manager::{InvokeFailure, ManagerError, PluginEvent, PluginManager};
+use sbm_app_runtime::metrics::{MetricSample, MetricStore, MetricValue};
 use sbm_app_runtime::runtime::{AppError, AppHost, ExecOutput, ExportKind, InvokeError};
 
-struct MockHost;
+fn make_core_metrics(host_name: &str, uptime: &str, cpu: f64) -> Arc<MetricStore> {
+    let store = Arc::new(MetricStore::new());
+    store
+        .publish_core(
+            "test-target",
+            vec![
+                MetricSample {
+                    key: "core.host.name".into(),
+                    labels: vec![],
+                    value: MetricValue::Text(host_name.into()),
+                    ts_ms: 0,
+                    unit: None,
+                },
+                MetricSample {
+                    key: "core.host.uptime".into(),
+                    labels: vec![],
+                    value: MetricValue::Text(uptime.into()),
+                    ts_ms: 0,
+                    unit: None,
+                },
+                MetricSample {
+                    key: "core.cpu.total".into(),
+                    labels: vec![],
+                    value: MetricValue::Gauge(cpu),
+                    ts_ms: 0,
+                    unit: Some("%".into()),
+                },
+            ],
+        )
+        .unwrap();
+    store
+}
+
+struct MockHost {
+    metrics: Arc<MetricStore>,
+}
 
 #[async_trait]
 impl AppHost for MockHost {
-    async fn status(&self) -> Result<String, AppError> {
-        Ok(r#"{"server_name":"test-node","uptime":"5 days","cpu_usage":42.5}"#.into())
+    fn metric_target(&self) -> Option<String> {
+        Some("test-target".into())
+    }
+
+    fn metric_store(&self) -> Option<Arc<MetricStore>> {
+        Some(self.metrics.clone())
     }
 
     async fn exec(&self, script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
@@ -60,13 +101,14 @@ async fn atomic_hot_reload_permission_guard_and_id_hijack_defense() {
     let Some(wasm) = find_uptime_wasm() else {
         return;
     };
-    let manifest_status_only = br#"{"publisher":"example","name":"uptime","version":"1.0.0","api":2,"kind":"wasm","title":{"en":"Uptime"},"permissions":["status"]}"#;
-    let manifest_escalated = br#"{"publisher":"example","name":"uptime","version":"1.1.0","api":2,"kind":"wasm","title":{"en":"Uptime v2"},"permissions":["status","process"]}"#;
-    let manifest_hijack = br#"{"publisher":"evil","name":"other","version":"1.2.0","api":2,"kind":"wasm","title":{"en":"Hijack"},"permissions":[]}"#;
+    let manifest_missing_process = br#"{"publisher":"example","name":"uptime","version":"1.0.0","api":2,"kind":"wasm","title":{"en":"Uptime"},"permissions":["status"]}"#;
+    let manifest_base = br#"{"publisher":"example","name":"uptime","version":"1.0.0","api":2,"kind":"wasm","title":{"en":"Uptime"},"permissions":["status","process"]}"#;
+    let manifest_escalated = br#"{"publisher":"example","name":"uptime","version":"1.1.0","api":2,"kind":"wasm","title":{"en":"Uptime v2"},"permissions":["status","process","network"]}"#;
+    let manifest_hijack = br#"{"publisher":"evil","name":"other","version":"1.2.0","api":2,"kind":"wasm","title":{"en":"Hijack"},"permissions":["process"]}"#;
 
     let root = tempdir().unwrap();
     let dev = tempdir().unwrap();
-    std::fs::write(dev.path().join("manifest.json"), manifest_status_only).unwrap();
+    std::fs::write(dev.path().join("manifest.json"), manifest_missing_process).unwrap();
     std::fs::write(dev.path().join("backend.wasm"), &wasm).unwrap();
 
     #[cfg(feature = "pulley")]
@@ -76,16 +118,37 @@ async fn atomic_hot_reload_permission_guard_and_id_hijack_defense() {
     let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
     let mut rx = mgr.subscribe();
 
-    let snap1 = mgr.mount_dev_dir(dev.path().to_path_buf(), "en", true).unwrap();
+    // Install-time import verification rejects missing `process` permission for `sbm:app/shell`.
+    let missing_err = mgr.mount_dev_dir(dev.path().to_path_buf(), "en", true);
+    assert!(matches!(
+        missing_err,
+        Err(ManagerError::Package(sbm_app_runtime::package::PackageError::InvalidManifest(ref msg)))
+            if msg.contains("process")
+    ));
+
+    std::fs::write(dev.path().join("manifest.json"), manifest_base).unwrap();
+    let snap1 = mgr.mount_dev_dir(dev.path().to_path_buf(), "en", false).unwrap();
     assert_eq!(snap1.id, "example.uptime");
     assert_eq!(snap1.generation, 1);
-    assert_eq!(snap1.approved_permissions, vec!["status"]);
-    assert!(snap1.pending_permissions.is_empty());
+    assert!(snap1.approved_permissions.is_empty());
+    assert_eq!(snap1.pending_permissions, vec!["status", "process"]);
     assert!(matches!(rx.try_recv(), Ok(PluginEvent::Installed { generation: 1, .. })));
 
-    let host: Arc<dyn AppHost> = Arc::new(MockHost);
+    let host: Arc<dyn AppHost> = Arc::new(MockHost {
+        metrics: make_core_metrics("test-node", "5 days", 42.5),
+    });
+    // Unapproved `process` is denied at runtime until explicitly granted.
+    let denied = mgr.invoke("example.uptime", ExportKind::Api, "who", &json!({}), host.clone()).await;
+    assert!(matches!(denied, Err(InvokeFailure::Invoke(InvokeError::App(AppError::PermissionDenied(_))))));
+
+    // After explicit approval, both `status` (via metrics) and `who` (via shell) succeed.
+    let snap_approved = mgr.approve_permissions("example.uptime", "en").unwrap();
+    assert!(snap_approved.pending_permissions.is_empty());
+    while rx.try_recv().is_ok() {}
     let status = mgr.invoke("example.uptime", ExportKind::Api, "status", &json!({}), host.clone()).await.unwrap();
     assert_eq!(status["host"], "test-node");
+    let who = mgr.invoke("example.uptime", ExportKind::Api, "who", &json!({}), host.clone()).await.unwrap();
+    assert_eq!(who, "ran:who");
 
     // Corrupt wasm on disk: reload fails and keeps generation 1 alive.
     std::fs::write(dev.path().join("backend.wasm"), b"not-a-valid-wasm").unwrap();
@@ -99,20 +162,16 @@ async fn atomic_hot_reload_permission_guard_and_id_hijack_defense() {
     assert!(matches!(mgr.reload("example.uptime", "en"), Err(ManagerError::IdMismatch { .. })));
     let _ = rx.try_recv();
 
-    // Reloading with newly declared `process` permission must NOT grant it silently.
+    // Reloading with newly declared `network` permission must NOT grant it silently.
     std::fs::write(dev.path().join("manifest.json"), manifest_escalated).unwrap();
     let snap2 = mgr.reload("example.uptime", "en").unwrap();
     assert_eq!(snap2.generation, 2);
-    assert_eq!(snap2.approved_permissions, vec!["status"]);
-    assert_eq!(snap2.pending_permissions, vec!["process"]);
-    let denied = mgr.invoke("example.uptime", ExportKind::Api, "who", &json!({}), host.clone()).await;
-    assert!(matches!(denied, Err(InvokeFailure::Invoke(InvokeError::App(AppError::PermissionDenied(_))))));
+    assert_eq!(snap2.approved_permissions, vec!["status", "process"]);
+    assert_eq!(snap2.pending_permissions, vec!["network"]);
 
-    // After explicit approval, `who` succeeds.
-    let snap_approved = mgr.approve_permissions("example.uptime", "en").unwrap();
-    assert!(snap_approved.pending_permissions.is_empty());
-    let who = mgr.invoke("example.uptime", ExportKind::Api, "who", &json!({}), host.clone()).await.unwrap();
-    assert_eq!(who, "ran:who");
+    // After explicit approval, pending permissions clear.
+    let snap_approved2 = mgr.approve_permissions("example.uptime", "en").unwrap();
+    assert!(snap_approved2.pending_permissions.is_empty());
 
     // Install `.fsba` over same id advances generation to 3.
     let fsba = make_fsba(manifest_escalated, &wasm);
@@ -129,21 +188,32 @@ async fn atomic_hot_reload_permission_guard_and_id_hijack_defense() {
 }
 
 struct KvMockHost {
-    kv: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
+    store: std::sync::Mutex<std::collections::BTreeMap<(String, String), Vec<u8>>>,
+    metrics: Arc<MetricStore>,
 }
 
 #[async_trait]
 impl AppHost for KvMockHost {
-    async fn status(&self) -> Result<String, AppError> {
-        Ok(r#"{"server_name":"demo-box","uptime":"2h","cpu_usage":18.4}"#.into())
+    fn metric_target(&self) -> Option<String> {
+        Some("test-target".into())
     }
 
-    async fn kv_get(&self, key: String) -> Option<String> {
-        self.kv.lock().unwrap().get(&key).cloned()
+    fn metric_store(&self) -> Option<Arc<MetricStore>> {
+        Some(self.metrics.clone())
     }
 
-    async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
-        self.kv.lock().unwrap().insert(key, value);
+    async fn store_get(&self, bucket: String, key: String) -> Result<Option<Vec<u8>>, AppError> {
+        Ok(self.store.lock().unwrap().get(&(bucket, key)).cloned())
+    }
+
+    async fn store_set(
+        &self,
+        bucket: String,
+        key: String,
+        value: Vec<u8>,
+        _ttl_secs: Option<u32>,
+    ) -> Result<(), AppError> {
+        self.store.lock().unwrap().insert((bucket, key), value);
         Ok(())
     }
 }
@@ -184,11 +254,18 @@ async fn native_ui_component_render_and_event_roundtrip() {
     let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
     assert_eq!(snap.id, "example.native_demo");
     assert!(snap.has_native_ui);
-    assert!(snap.has_reactive_ui);
     assert!(snap.has_server_card);
+    assert!(snap.has_hooks);
     assert!(!snap.has_web_ui);
 
-    let host: Arc<dyn AppHost> = Arc::new(KvMockHost { kv: Default::default() });
+    let host: Arc<dyn AppHost> = Arc::new(KvMockHost {
+        store: Default::default(),
+        metrics: make_core_metrics("demo-box", "2h", 18.4),
+    });
+    mgr.hydrate_hooks().await;
+    let hydrated = mgr.list("en");
+    assert_eq!(hydrated[0].subscribed_hooks, vec![HookKind::ServerConnected]);
+
     // Reactive `ui.spec` + `ui.action` roundtrip validated against DAG & patch bounds.
     let raw_spec = mgr.invoke("example.native_demo", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     let spec = sbm_app_runtime::ui::parse_ui_spec_str(raw_spec.as_str().unwrap()).unwrap();
@@ -210,22 +287,18 @@ async fn native_ui_component_render_and_event_roundtrip() {
     assert_eq!(action_res.patch.get("note").and_then(|v| v.as_str()), Some("reactive-note"));
     assert_eq!(action_res.effects.len(), 1);
 
-    let raw_ui = mgr.invoke("example.native_demo", ExportKind::Ui, "render", &json!({}), host.clone()).await.unwrap();
-    let ui_val: serde_json::Value = serde_json::from_str(raw_ui.as_str().unwrap()).unwrap();
-    let tree = sbm_app_runtime::ui::parse_ui_tree(&ui_val).unwrap();
-    assert!(sbm_app_runtime::ui::validate_tree(&tree).unwrap() >= 6);
-
     // Compact server card export `ui.card` produces a valid UiNode tree.
     let raw_card = mgr.invoke("example.native_demo", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     let card_val: serde_json::Value = serde_json::from_str(raw_card.as_str().unwrap()).unwrap();
     sbm_app_runtime::ui::parse_ui_tree(&card_val).unwrap();
 
-    // Lifecycle hook `hooks.on-server-connected` dispatches concurrently and
-    // ignores extra host-supplied fields for forward compatibility.
+    // Typed lifecycle hook `sbm:app/hooks` dispatches only to subscribed kinds.
     let fired = mgr
         .dispatch_hook(
-            "onServerConnected",
-            &json!({"serverId": "srv-42", "extraHostField": true}),
+            &HookEvent::ServerConnected(ServerEvent {
+                server_id: "srv-42".into(),
+                transport: "ssh".into(),
+            }),
             |_| host.clone(),
         )
         .await;
@@ -233,43 +306,32 @@ async fn native_ui_component_render_and_event_roundtrip() {
     assert_eq!(fired[0].0, "example.native_demo");
     assert!(fired[0].1.is_ok(), "{:?}", fired[0].1);
 
-    // Fire `save` event to persist note into KV and `bump` to increment counter.
-    let _ = mgr
-        .invoke(
-            "example.native_demo",
-            ExportKind::Ui,
-            "onEvent",
-            &json!({"actionId": "save", "payload": r#"{"values":{"note":"hello-native"}}"#}),
-            host.clone(),
+    // Unsubscribed hook kind skips plugin without invoking it.
+    let skipped = mgr
+        .dispatch_hook(
+            &HookEvent::ServerStatus(ServerEvent {
+                server_id: "srv-42".into(),
+                transport: "ssh".into(),
+            }),
+            |_| host.clone(),
         )
-        .await
-        .unwrap();
-    let updated = mgr
+        .await;
+    assert!(skipped.is_empty());
+
+    // `bump` action increments counter and includes hook-recorded `srv-42` in rows.
+    let bumped = mgr
         .invoke(
             "example.native_demo",
             ExportKind::Ui,
-            "onEvent",
+            "action",
             &json!({"actionId": "bump", "payload": "{}"}),
             host.clone(),
         )
         .await
         .unwrap();
-    assert!(updated.as_str().unwrap().contains("hello-native"));
-
-    // Switch tab to `metrics` and verify the table includes the hook-recorded server id.
-    let metrics = mgr
-        .invoke(
-            "example.native_demo",
-            ExportKind::Ui,
-            "onEvent",
-            &json!({"actionId": "tab", "payload": r#"{"value":"metrics"}"#}),
-            host.clone(),
-        )
-        .await
-        .unwrap();
-    let metrics_val: serde_json::Value = serde_json::from_str(metrics.as_str().unwrap()).unwrap();
-    sbm_app_runtime::ui::parse_ui_tree(&metrics_val).unwrap();
-    assert!(metrics.as_str().unwrap().contains("srv-42"));
+    let bump_res = sbm_app_runtime::ui::parse_ui_action_result_str(bumped.as_str().unwrap()).unwrap();
+    assert_eq!(bump_res.patch.get("count").and_then(|v| v.as_u64()), Some(1));
+    assert!(bumped.as_str().unwrap().contains("srv-42"));
 
     let ping = mgr.invoke("example.native_demo", ExportKind::Api, "ping", &json!({}), host).await.unwrap();
     assert_eq!(ping, "pong from demo-box (refreshes: 1)");
@@ -408,7 +470,7 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
 
     let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
     assert_eq!(snap.id, "lk.cron");
-    assert!(snap.has_reactive_ui);
+    assert!(snap.has_native_ui);
     assert!(snap.has_server_card);
 
     let host = Arc::new(MockCronHost {
@@ -590,7 +652,7 @@ async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
 
     let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
     assert_eq!(snap.id, "lk.users");
-    assert!(snap.has_reactive_ui);
+    assert!(snap.has_native_ui);
     assert!(snap.has_server_card);
 
     let host = Arc::new(MockUsersHost { root_scripts: std::sync::Mutex::new(Vec::new()) });
@@ -797,7 +859,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
 
     let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
     assert_eq!(snap.id, "lk.services");
-    assert!(snap.has_reactive_ui);
+    assert!(snap.has_native_ui);
     assert!(snap.has_server_card);
 
     let host = Arc::new(MockServicesHost {
@@ -989,7 +1051,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     let bytes = std::fs::read(&fsba_path).unwrap();
     let snap = mgr.install_fsba(&bytes, "en", true).unwrap();
     assert_eq!(snap.id, "lk.firewall");
-    assert!(snap.has_reactive_ui);
+    assert!(snap.has_native_ui);
 
     let host = Arc::new(MockFirewallHost {
         root_calls: std::sync::atomic::AtomicUsize::new(0),
@@ -1168,7 +1230,7 @@ async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
     let bytes = std::fs::read(&fsba_path).unwrap();
     let snap = mgr.install_fsba(&bytes, "en", true).unwrap();
     assert_eq!(snap.id, "lk.storage");
-    assert!(snap.has_reactive_ui);
+    assert!(snap.has_native_ui);
 
     let host = Arc::new(MockStorageHost {
         root_calls: std::sync::atomic::AtomicUsize::new(0),
@@ -1298,7 +1360,7 @@ async fn bundled_lk_shares_plugin_runs_end_to_end_in_wasmtime() {
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
     assert_eq!(snap.id, "lk.shares");
-    assert!(snap.has_reactive_ui);
+    assert!(snap.has_native_ui);
 
     let host = Arc::new(MockSharesHost {
         root_calls: std::sync::atomic::AtomicUsize::new(0),
@@ -1368,7 +1430,7 @@ async fn bundled_lk_iperf_plugin_runs_end_to_end_in_wasmtime() {
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
     assert_eq!(snap.id, "lk.iperf");
-    assert!(snap.has_reactive_ui);
+    assert!(snap.has_native_ui);
 
     let host = Arc::new(MockIperfHost {
         root_calls: std::sync::atomic::AtomicUsize::new(0),
@@ -1447,7 +1509,7 @@ async fn bundled_lk_process_plugin_runs_end_to_end_in_wasmtime() {
 
     struct MockProcHost {
         root_calls: std::sync::atomic::AtomicUsize,
-        kv: std::sync::Mutex<std::collections::HashMap<String, String>>,
+        store: std::sync::Mutex<std::collections::HashMap<(String, String), Vec<u8>>>,
     }
 
     #[async_trait]
@@ -1484,12 +1546,22 @@ async fn bundled_lk_process_plugin_runs_end_to_end_in_wasmtime() {
             Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
         }
 
-        async fn kv_get(&self, key: String) -> Option<String> {
-            self.kv.lock().unwrap().get(&key).cloned()
+        async fn store_get(
+            &self,
+            bucket: String,
+            key: String,
+        ) -> Result<Option<Vec<u8>>, AppError> {
+            Ok(self.store.lock().unwrap().get(&(bucket, key)).cloned())
         }
 
-        async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
-            self.kv.lock().unwrap().insert(key, value);
+        async fn store_set(
+            &self,
+            bucket: String,
+            key: String,
+            value: Vec<u8>,
+            _ttl_secs: Option<u32>,
+        ) -> Result<(), AppError> {
+            self.store.lock().unwrap().insert((bucket, key), value);
             Ok(())
         }
     }
@@ -1498,11 +1570,11 @@ async fn bundled_lk_process_plugin_runs_end_to_end_in_wasmtime() {
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
     assert_eq!(snap.id, "lk.process");
-    assert!(snap.has_reactive_ui);
+    assert!(snap.has_native_ui);
 
     let host = Arc::new(MockProcHost {
         root_calls: std::sync::atomic::AtomicUsize::new(0),
-        kv: std::sync::Mutex::new(std::collections::HashMap::new()),
+        store: std::sync::Mutex::new(std::collections::HashMap::new()),
     });
 
     let spec_val = mgr.invoke("lk.process", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
@@ -1549,7 +1621,7 @@ async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
 
     struct MockBenchHost {
         root_calls: std::sync::atomic::AtomicUsize,
-        kv: std::sync::Mutex<std::collections::HashMap<String, String>>,
+        store: std::sync::Mutex<std::collections::HashMap<(String, String), Vec<u8>>>,
         installed: std::sync::atomic::AtomicBool,
     }
 
@@ -1609,12 +1681,22 @@ async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
             Ok(ExecOutput { status: 0, stdout: Vec::new(), stderr: Vec::new() })
         }
 
-        async fn kv_get(&self, key: String) -> Option<String> {
-            self.kv.lock().unwrap().get(&key).cloned()
+        async fn store_get(
+            &self,
+            bucket: String,
+            key: String,
+        ) -> Result<Option<Vec<u8>>, AppError> {
+            Ok(self.store.lock().unwrap().get(&(bucket, key)).cloned())
         }
 
-        async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
-            self.kv.lock().unwrap().insert(key, value);
+        async fn store_set(
+            &self,
+            bucket: String,
+            key: String,
+            value: Vec<u8>,
+            _ttl_secs: Option<u32>,
+        ) -> Result<(), AppError> {
+            self.store.lock().unwrap().insert((bucket, key), value);
             Ok(())
         }
     }
@@ -1623,11 +1705,11 @@ async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
     assert_eq!(snap.id, "lk.benchmark");
-    assert!(snap.has_reactive_ui);
+    assert!(snap.has_native_ui);
 
     let host = Arc::new(MockBenchHost {
         root_calls: std::sync::atomic::AtomicUsize::new(0),
-        kv: std::sync::Mutex::new(std::collections::HashMap::new()),
+        store: std::sync::Mutex::new(std::collections::HashMap::new()),
         installed: std::sync::atomic::AtomicBool::new(false),
     });
 

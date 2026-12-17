@@ -7,21 +7,9 @@ interface api {
     list-catalog: func() -> result<string, error>;
 }
 
-interface ui {
-    use sbm:app/types@0.1.0.{error};
-
-    /// Reactive declarative UI specification (`sbm_plugin_sdk::UiSpec` JSON).
-    spec: func() -> result<string, error>;
-
-    /// Async state-mutation handler returning `UiActionResult` JSON.
-    action: func(action-id: string, payload: string) -> result<string, error>;
-
-    /// Compact server-detail card (`UiNode` JSON).
-    card: func() -> result<string, error>;
-}
 
 world users {
     include sbm:app/imports@0.1.0;
     export api;
-    export ui;
+    export sbm:app/ui@0.1.0;
 }

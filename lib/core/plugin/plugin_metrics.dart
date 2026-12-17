@@ -1,15 +1,19 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
+import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
+import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/src/rust/frb_generated.dart' show RustLib;
 
 final _log = Logger('PluginMetrics');
 
 const _kMaxLabelBytes = 64;
+const _kMaxTextBytes = 256;
 const _kMaxPerCategory = 32;
 final _kMaxU64 = (BigInt.one << 64) - BigInt.one;
 
@@ -166,16 +170,101 @@ Iterable<Disk> _flattenDisks(List<Disk> disks) sync* {
   }
 }
 
+String _truncateUtf8Bytes(String value, int maxBytes) {
+  final encoded = utf8.encode(value);
+  if (encoded.length <= maxBytes) return value;
+  var end = maxBytes;
+  while (end > 0 && (encoded[end] & 0xC0) == 0x80) {
+    end--;
+  }
+  return utf8.decode(encoded.sublist(0, end), allowMalformed: false);
+}
+
+/// Resolves a canonical OS identifier (`linux`, `macos`, `freebsd`, `windows`,
+/// or `bsd`) matching Monitor's `std::env::consts::OS` and `TargetOs::from_str_lossy`.
+String resolveCanonicalServerOs(ServerStatus status, {bool isLocal = false}) {
+  if (isLocal) {
+    return switch (Platform.operatingSystem) {
+      'macos' => 'macos',
+      'linux' => 'linux',
+      'windows' => 'windows',
+      'freebsd' => 'freebsd',
+      final other => other,
+    };
+  }
+  return switch (status.system) {
+    SystemType.linux => 'linux',
+    SystemType.windows => 'windows',
+    SystemType.bsd => () {
+      final sys = (status.more[StatusCmdType.sys] ?? '').toLowerCase();
+      final kernel = (status.kernel ?? '').toLowerCase();
+      if (sys.contains('darwin') ||
+          sys.contains('macos') ||
+          sys.contains('mac os') ||
+          kernel.contains('darwin')) {
+        return 'macos';
+      }
+      if (sys.contains('freebsd') || kernel.contains('freebsd')) {
+        return 'freebsd';
+      }
+      return 'bsd';
+    }(),
+  };
+}
+
 /// Converts a [ServerStatus] snapshot into normalized `core.*` metric samples
 /// matching ServerBox Monitor's schema and units.
 List<ffi.PluginMetricSample> buildCoreServerMetricSamples(
   ServerStatus status, {
   int? tsMs,
+  String? serverName,
+  bool isLocal = false,
 }) {
   final timestamp = BigInt.from(
     tsMs ?? DateTime.now().millisecondsSinceEpoch,
   );
   final samples = <ffi.PluginMetricSample>[];
+
+  void addText(String key, String value) {
+    if (value.isEmpty) return;
+    final bounded = _truncateUtf8Bytes(value, _kMaxTextBytes);
+    if (bounded.isEmpty) return;
+    samples.add(
+      ffi.PluginMetricSample(
+        key: key,
+        labels: const [],
+        value: ffi.PluginMetricValue.text(value: bounded),
+        tsMs: timestamp,
+      ),
+    );
+  }
+
+  void addState(String key, String value) {
+    if (value.isEmpty) return;
+    samples.add(
+      ffi.PluginMetricSample(
+        key: key,
+        labels: const [],
+        value: ffi.PluginMetricValue.state(value: value),
+        tsMs: timestamp,
+      ),
+    );
+  }
+
+  if (serverName != null && serverName.isNotEmpty) {
+    addText('core.host.name', serverName);
+  }
+  addText('core.host.os', resolveCanonicalServerOs(status, isLocal: isLocal));
+  if (status.more[StatusCmdType.sys] case final sys? when sys.isNotEmpty) {
+    addText('core.host.sys', sys);
+  }
+  if (status.kernel case final k? when k.isNotEmpty) {
+    addText('core.host.kernel', k);
+  }
+  if (status.more[StatusCmdType.uptime] case final up? when up.isNotEmpty) {
+    addText('core.host.uptime', up);
+  }
+  addState('core.host.online', status.err == null ? 'online' : 'offline');
 
   void addGauge(
     String key,
@@ -328,11 +417,36 @@ List<ffi.PluginMetricSample> buildCoreServerMetricSamples(
   return samples;
 }
 
-/// Bridges a healthy [ServerStatus] reading into the shared Rust `MetricStore`
-/// and bumps [pluginMetricsRevisionProvider] for [serverId].
-void publishCoreServerMetrics(Ref ref, String serverId, ServerStatus status) {
-  if (serverId.isEmpty || status.err != null) return;
-  final samples = buildCoreServerMetricSamples(status);
+/// Bridges a [ServerStatus] reading into the shared Rust `MetricStore` and
+/// bumps [pluginMetricsRevisionProvider] for [serverId].
+///
+/// Errored readings publish only `core.host.online = "offline"` so subscribers
+/// observe the offline transition without recording stale numeric samples.
+void publishCoreServerMetrics(
+  Ref ref,
+  String serverId,
+  ServerStatus status, {
+  String? serverName,
+  bool isLocal = false,
+}) {
+  if (serverId.isEmpty) return;
+  final List<ffi.PluginMetricSample> samples;
+  if (status.err != null) {
+    samples = [
+      ffi.PluginMetricSample(
+        key: 'core.host.online',
+        labels: const [],
+        value: const ffi.PluginMetricValue.state(value: 'offline'),
+        tsMs: BigInt.from(DateTime.now().millisecondsSinceEpoch),
+      ),
+    ];
+  } else {
+    samples = buildCoreServerMetricSamples(
+      status,
+      serverName: serverName,
+      isLocal: isLocal,
+    );
+  }
   if (samples.isEmpty) return;
   try {
     final rev = ref

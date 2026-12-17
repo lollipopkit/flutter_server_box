@@ -1,12 +1,137 @@
-/// ServerBox Monitor daemon capabilities: persistent calendar task schedules,
-/// periodic background watches, and Desk + external push notifications.
+/// ServerBox Monitor daemon capabilities: local machine agent inspection,
+/// streaming HTTP downloads, persistent numeric time-series, Desk + external
+/// push notifications, and always-on calendar schedules / background watches.
 ///
-/// Only the always-on ServerBox Monitor daemon executes `background` watches
-/// and scheduled tasks; mobile/desktop clients connected directly over SSH do
-/// not run background schedules and answer `Unavailable("schedulesNotSupported")`.
-/// When connected to a `MonitorNode`, the Flutter App forwards `schedule` calls
-/// to the target Monitor's HTTP API (`/api/v1/apps/{id}/schedules*`).
+/// Plugins that import interfaces from `sbm:monitor@0.1.0` rely on Monitor's
+/// daemon services (the Flutter App forwards `schedule` calls to Monitor when
+/// connected to a `MonitorNode`, and returns `unimplemented` on direct SSH).
 package sbm:monitor@0.1.0;
+
+/// Local Monitor machine & Desk agent state (`providers` permission for
+/// `providers`/`endpoint`; `process` or `root` required for machine state).
+interface agent {
+  use sbm:app/types@0.1.0.{error};
+
+  /// The Monitor account's home directory on this machine.
+  home: func() -> option<string>;
+
+  /// The plugin's own folder on this machine (made 0700 on first use, never
+  /// served by `/fs`, removed with the plugin).
+  data-dir: func() -> result<string, error>;
+
+  /// Writes [contents] (e.g. a token or key) into a `0600` file readable only
+  /// by the Monitor account and deleted when the running job ends; returns its
+  /// path. Only callable inside an exported `jobs` execution.
+  private-file: func(contents: list<u8>) -> result<string, error>;
+
+  /// Whether [path] holds Monitor's own state (never to be removed).
+  holds-state: func(path: string) -> bool;
+
+  /// Folders under the web apps directory no deployed app owns: `(app-id, path)`.
+  stack-leftovers: func() -> list<tuple<string, string>>;
+
+  record web-app {
+    id: string,
+    /// Title by locale (`en` always present).
+    title: list<tuple<string, string>>,
+    /// Local port where its web UI listens.
+    port: u16,
+  }
+
+  /// Deployed web apps on this machine that expose a web UI.
+  web-apps: func() -> list<web-app>;
+
+  /// An AI Agent mode provider reachable on this machine.
+  record provider {
+    id: string,
+    name: string,
+    /// Protocol identifier (e.g. `openai-completions`, `openai-responses`, `anthropic-messages`).
+    api: string,
+    base-url: string,
+    models: list<string>,
+  }
+
+  /// Provider endpoint address and optional API key.
+  record address {
+    api: string,
+    base-url: string,
+    key: option<string>,
+  }
+
+  /// Shared directory across web apps (`{shared}`: downloads, media, `models`).
+  shared-dir: func() -> string;
+
+  /// A deployed web app or model server stack tracked by Monitor.
+  record stack-state {
+    id: string,
+    /// Lifecycle state (e.g. `installing`, `installed`, `failed`).
+    state: string,
+    stopped: bool,
+    /// Health indicator (e.g. `healthy`, `starting`, `unhealthy`, `down`, `stopped`).
+    health: option<string>,
+    /// Local API port for a model server (`[llm]` port).
+    llm-port: option<u16>,
+  }
+
+  /// Every deployed stack, model servers included.
+  stacks: func() -> list<stack-state>;
+
+  /// Signals that locally hosted model servers changed outside stacks.
+  models-changed: func();
+
+  /// Agent mode providers (`providers` permission).
+  providers: func() -> result<list<provider>, error>;
+
+  /// Provider address and optional key (`providers` permission); none if absent.
+  endpoint: func(id: string) -> result<option<address>, error>;
+}
+
+/// Monitor-only streaming HTTP and verified file downloads into `data-dir`
+/// (`network` permission).
+interface http {
+  use sbm:app/types@0.1.0.{error};
+  use sbm:app/http@0.1.0.{request};
+
+  /// A response body read line by line as it arrives.
+  resource lines {
+    /// Next line without its line break; none at EOF.
+    next: func() -> result<option<string>, error>;
+  }
+
+  /// Streams a response line by line (e.g. Ollama pull progress).
+  fetch-lines: func(request: request) -> result<tuple<u16, lines>, error>;
+
+  /// Downloads [url] (at most 64 MiB) into the plugin's `data-dir` as [name]
+  /// after verifying its lowercase hex SHA-256 equals [sha256]; returns path.
+  download: func(url: string, sha256: string, name: string) -> result<string, error>;
+}
+
+/// Persistent plugin-owned numeric time-series backed by Monitor's isolated
+/// per-plugin SQLite store (distinct from the shared `sbm:app/metrics` bus).
+interface series {
+  use sbm:app/types@0.1.0.{error};
+  use sbm:app/metrics@0.1.0.{series-point};
+
+  /// Appends numeric points to named [series] in this plugin's SQLite store.
+  append: func(
+    series: string,
+    labels: list<tuple<string, string>>,
+    points: list<series-point>,
+  ) -> result<_, error>;
+
+  /// Queries numeric time-series [series] in `[from-ms, to-ms]`, downsampled
+  /// to at most [max-points] (`0` = host default, capped at 300).
+  query: func(
+    series: string,
+    labels: list<tuple<string, string>>,
+    from-ms: u64,
+    to-ms: u64,
+    max-points: u32,
+  ) -> result<list<series-point>, error>;
+
+  /// Deletes all points stored under [series], returning the rows removed.
+  delete: func(series: string) -> result<u64, error>;
+}
 
 /// Structured notifications dispatched to Monitor's Desk feed and optional
 /// external push channels (`notifications` permission).
@@ -40,15 +165,33 @@ interface notify {
 interface schedule {
   use sbm:app/types@0.1.0.{error};
 
+  record weekly-cadence {
+    /// `0` Monday .. `6` Sunday.
+    weekday: u8,
+    /// `0..=23` in Monitor's local time.
+    hour: u8,
+    /// `0..=59`.
+    minute: u8,
+  }
+
+  record monthly-cadence {
+    /// `1..=28`.
+    day: u8,
+    /// `0..=23` in Monitor's local time.
+    hour: u8,
+    /// `0..=59`.
+    minute: u8,
+  }
+
+  variant cadence {
+    weekly(weekly-cadence),
+    monthly(monthly-cadence),
+  }
+
   record task-schedule {
     /// Task identifier declared in `background.spec().tasks`.
     task-id: string,
-    /// `weekly` or `monthly`.
-    every: string,
-    /// `HH:MM` in the Monitor machine's local time.
-    at-time: string,
-    /// Weekly: `0` Monday .. `6` Sunday. Monthly: `1` .. `28`.
-    day: u8,
+    cadence: cadence,
     /// RFC 3339 timestamp of the last recorded execution.
     last-run: option<string>,
     /// Last recorded error string, if the most recent run failed.
@@ -58,13 +201,11 @@ interface schedule {
   /// Returns all configured task schedules for this plugin on Monitor.
   list-tasks: func() -> result<list<task-schedule>, error>;
 
-  /// Creates, updates, or disables (`every = none`) a task schedule on Monitor
-  /// and returns the updated schedule list.
+  /// Creates, updates, or disables (`cadence = none`) a task schedule on
+  /// Monitor and returns the updated schedule list.
   set: func(
     task-id: string,
-    every: option<string>,
-    at-time: string,
-    day: u8,
+    cadence: option<cadence>,
   ) -> result<list<task-schedule>, error>;
 
   /// Triggers a declared task asynchronously on Monitor in unattended mode.
@@ -75,14 +216,14 @@ interface schedule {
 /// opting into ServerBox Monitor's persistent background scheduler
 /// (`export sbm:monitor/background@0.1.0;`).
 interface background {
-  use sbm:app/types@0.1.0.{error};
+  use sbm:app/types@0.1.0.{error, os};
 
   /// Periodic background watch hook.
   record watch-def {
     /// Stable watch identifier within this plugin (e.g. `arrays-pools`, `smart`).
     id: string,
-    /// Target OS list (e.g. `["linux"]`); empty = all OSes.
-    os: list<string>,
+    /// Target OS families; empty = all OSes.
+    os: list<os>,
     /// Minimum interval between runs in seconds (clamped by Monitor to `60..=86400`).
     interval-secs: u32,
     /// Per-run wall timeout in seconds (`0` = Monitor default, clamped <= `120`).
@@ -93,8 +234,8 @@ interface background {
   record task-def {
     /// Stable task identifier within this plugin (e.g. `scrub`, `smartShort`).
     id: string,
-    /// Target OS list (e.g. `["linux"]`); empty = all OSes.
-    os: list<string>,
+    /// Target OS families; empty = all OSes.
+    os: list<os>,
     /// Human-readable fallback label.
     label: string,
     /// Per-run wall timeout in seconds (`0` = Monitor default, clamped <= `1800`).
@@ -116,9 +257,13 @@ interface background {
   run-task: func(task-id: string) -> result<_, error>;
 }
 
-/// Imports offered by ServerBox Monitor to plugins opting into background
-/// orchestration and notifications.
+/// Imports offered by ServerBox Monitor to plugins opting into daemon
+/// capabilities (agent state, streaming HTTP, persistent time-series,
+/// notifications, and calendar schedules).
 world imports {
+  import agent;
+  import http;
+  import series;
   import notify;
   import schedule;
 }

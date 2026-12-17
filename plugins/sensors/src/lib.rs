@@ -259,15 +259,15 @@ mod guest {
         generate_all,
     });
 
-    use exports::lk::sensors::{api, ui};
-    use exports::sbm::app::probes;
-    use sbm::app::{host, metrics};
-    use sbm::app::types::Error;
+    use exports::lk::sensors::api;
+    use exports::sbm::app::{probes, ui};
+    use sbm::app::{metrics, shell};
+    use sbm::app::types::{Error, Os};
 
     struct SensorsPlugin;
 
     fn probe_live_chips() -> Result<Vec<SensorChip>, Error> {
-        let out = host::exec(model::LIVE_SENSORS_CMD, None)?;
+        let out = shell::exec(model::LIVE_SENSORS_CMD, None)?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         let trimmed = stdout.trim();
         if trimmed.is_empty() {
@@ -424,7 +424,7 @@ mod guest {
             Ok(vec![
                 probes::ProbeDef {
                     id: "lm-sensors".into(),
-                    os: vec!["linux".into()],
+                    os: vec![Os::Linux],
                     source: probes::ProbeSource::ExecCmd(model::LINUX_SENSORS_CMD.into()),
                     tier: probes::ProbeTier::Medium,
                     priority: 90,
@@ -434,7 +434,7 @@ mod guest {
                 },
                 probes::ProbeDef {
                     id: "win-sensors".into(),
-                    os: vec!["windows".into()],
+                    os: vec![Os::Windows],
                     source: probes::ProbeSource::ExecCmd(model::WINDOWS_SENSORS_CMD.into()),
                     tier: probes::ProbeTier::Medium,
                     priority: 90,

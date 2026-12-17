@@ -6970,6 +6970,34 @@ class AppLocalizationsRu extends AppLocalizations {
   String get pluginGrant => 'Разрешить';
 
   @override
+  String get pluginPermProcess =>
+      'Выполнять произвольные команды оболочки от имени пользователя сервера';
+
+  @override
+  String get pluginPermRoot =>
+      'Выполнять произвольные команды от имени root (может потребоваться подтверждение sudo)';
+
+  @override
+  String get pluginPermStatus => 'Читать состояние и метрики сервера';
+
+  @override
+  String get pluginPermMetrics =>
+      'Публиковать пользовательские метрики сервера';
+
+  @override
+  String get pluginPermNetwork => 'Выполнять исходящие сетевые запросы';
+
+  @override
+  String get pluginPermNotifications => 'Отправлять уведомления';
+
+  @override
+  String get pluginPermBackground => 'Выполнять фоновые задачи и расписания';
+
+  @override
+  String get pluginPermProviders =>
+      'Использовать провайдеров ИИ-моделей и их ключи';
+
+  @override
   String get resolved => 'Решено';
 
   @override

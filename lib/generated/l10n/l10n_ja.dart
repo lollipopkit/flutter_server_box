@@ -6669,6 +6669,30 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pluginGrant => '許可';
 
   @override
+  String get pluginPermProcess => 'サーバーユーザーとして任意のシェルコマンドを実行';
+
+  @override
+  String get pluginPermRoot => 'root として任意のコマンドを実行（sudo 確認が求められる場合があります）';
+
+  @override
+  String get pluginPermStatus => 'サーバーの状態とメトリクスを読み取り';
+
+  @override
+  String get pluginPermMetrics => 'カスタムサーバーメトリクスを公開';
+
+  @override
+  String get pluginPermNetwork => '外部へのネットワークリクエストを実行';
+
+  @override
+  String get pluginPermNotifications => '通知を送信';
+
+  @override
+  String get pluginPermBackground => 'バックグラウンドタスクとスケジュールを実行';
+
+  @override
+  String get pluginPermProviders => 'AI モデルプロバイダーとそのキーにアクセス';
+
+  @override
   String get resolved => '解決済み';
 
   @override

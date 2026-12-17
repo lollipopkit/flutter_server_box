@@ -156,15 +156,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
-name = "roxmltree"
-version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1964b10c76125c36f8afe190065a4bf9a87bf324842c05701330bba9f1cacbb"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "sbm_app_proxy"
 version = "0.1.0"
 dependencies = [
@@ -180,7 +171,6 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "regex",
- "roxmltree",
  "semver",
  "serde",
  "serde_json",

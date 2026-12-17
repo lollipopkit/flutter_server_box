@@ -897,15 +897,16 @@ mod guest {
 
     use exports::lk::services::api::Guest as ApiGuest;
     use exports::lk::services::jobs::Guest as JobsGuest;
-    use exports::lk::services::ui::Guest as UiGuest;
-    use sbm::app::host;
+    use exports::sbm::app::ui::Guest as UiGuest;
     use sbm::app::job;
+    use sbm::app::root;
+    use sbm::app::shell;
     use sbm::app::types::Error;
 
     struct ServicesPlugin;
 
     fn exec_cmd(cmd: &str) -> Result<CommandOutput, Error> {
-        let out = host::exec(cmd, None)?;
+        let out = shell::exec(cmd, None)?;
         Ok(CommandOutput {
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -1066,6 +1067,8 @@ mod guest {
             | Error::NotFound(s)
             | Error::AlreadyExists(s)
             | Error::FailedPrecondition(s)
+            | Error::ResourceExhausted(s)
+            | Error::Unimplemented(s)
             | Error::Unavailable(s)
             | Error::Internal(s) => s.clone(),
             Error::DeadlineExceeded => "timed out".into(),
@@ -1184,9 +1187,9 @@ mod guest {
                     let unit = require_unit(&listing, key)?.clone();
                     let cmd = manager.command_for(&unit, op);
                     let out = if manager.needs_root(&unit) {
-                        host::exec_root(&cmd)?
+                        root::exec(&cmd)?
                     } else {
-                        host::exec(&cmd, None)?
+                        shell::exec(&cmd, None)?
                     };
                     if out.status != 0 {
                         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();

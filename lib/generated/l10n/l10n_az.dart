@@ -6910,6 +6910,34 @@ class AppLocalizationsAz extends AppLocalizations {
   String get pluginGrant => 'Ver';
 
   @override
+  String get pluginPermProcess =>
+      'Server istifadəçisi kimi istənilən shell əmrlərini icra et';
+
+  @override
+  String get pluginPermRoot =>
+      'root kimi istənilən əmrləri icra et (sudo təsdiqi istənilə bilər)';
+
+  @override
+  String get pluginPermStatus => 'Server statusunu və metrikalarını oxu';
+
+  @override
+  String get pluginPermMetrics => 'Fərdi server metrikalarını dərc et';
+
+  @override
+  String get pluginPermNetwork => 'Xarici şəbəkə sorğuları göndər';
+
+  @override
+  String get pluginPermNotifications => 'Bildirişlər göndər';
+
+  @override
+  String get pluginPermBackground =>
+      'Arxa plan tapşırıqlarını və cədvəllərini icra et';
+
+  @override
+  String get pluginPermProviders =>
+      'AI model provayderlərinə və açarlarına daxil ol';
+
+  @override
   String get resolved => 'Həll edildi';
 
   @override

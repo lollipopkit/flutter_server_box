@@ -4,16 +4,17 @@
 //! All Wasmtime compilation, caching, WIT marshalling, memory/table/CPU
 //! budgeting, and isolation live in `sbm_app_runtime`; this module implements
 //! [`AppHost`] against Monitor's local machine services (`exec`, `sudo`,
-//! `desk_storage`, `stacks`, `agent`, `reqwest`, `Job`).
+//! `stores`, `stacks`, `agent`, `reqwest`, `Job`).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use sbm_app_runtime::background::{BackgroundSpec, Notice, NoticeSeverity, TaskSchedule};
+use sbm_app_runtime::background::{BackgroundSpec, Notice, NoticeSeverity, TaskCadence, TaskSchedule};
 use sbm_app_runtime::probes::{ProbeDef, ProbeResult};
-use sbm_app_runtime::runtime::wit::sbm::app::{agent as wit_agent, host as wit_host, http as wit_http};
+use sbm_app_runtime::runtime::wit::sbm::app::{host as wit_host, http as wit_http};
+use sbm_app_runtime::runtime::wit::sbm::monitor::agent as wit_agent;
 use sbm_app_runtime::runtime::{
     AppHost, ComponentBackend, ExecOutput, ExportKind, HttpLineStream, HttpLines, InvokeError,
     PureSpecHost,
@@ -40,9 +41,6 @@ const MAX_LOG: usize = sbm_app_runtime::runtime::MAX_LOG;
 const MAX_PRIVATE_FILE: usize = 64 << 10;
 #[cfg(unix)]
 const MAX_PRIVATE_FILES: usize = 8;
-/// A JSON text an app keeps under one key (the app's whole storage is
-/// bounded by `desk_storage`).
-const MAX_KV_VALUE: usize = 256 << 10;
 /// What `http.fetch` reads of a body.
 const MAX_FETCH: usize = 8 << 20;
 /// What `http.download` writes.
@@ -131,12 +129,13 @@ impl Backend {
         self.inner.names(kind.into())
     }
 
-    /// Whether the component exports reactive declarative UI (`ui.spec`).
-    pub fn has_reactive_ui(&self) -> bool {
-        self.inner.has_reactive_ui()
+    /// Permissions statically required by the component's imported WIT interfaces
+    /// that are absent from [declared].
+    pub fn missing_permissions(&self, declared: &[String]) -> Vec<String> {
+        self.inner.missing_permissions(declared)
     }
 
-    /// Whether the component exports declarative native UI (`ui.spec` or `ui.render`).
+    /// Whether the component exports declarative native UI (`sbm:app/ui`).
     pub fn has_native_ui(&self) -> bool {
         self.inner.has_native_ui()
     }
@@ -161,8 +160,8 @@ impl Backend {
     }
 
     /// Delivers host-collected probe payloads to `probes.parse()` using a
-    /// restricted background host (allows `log`, `status`, `metrics`; denies
-    /// `exec`, `exec_root`, `http`, and per-user `kv`).
+    /// restricted background host (allows `log`, `status`, `metrics`, and the
+    /// plugin's isolated `store`; denies `exec`, `exec_root`, and `http`).
     pub async fn probe_parse(
         &self,
         app_id: String,
@@ -287,8 +286,8 @@ impl Backend {
 }
 
 /// Restricted host for background `probes.parse()` invocations: permits `log`,
-/// `status`, and `metrics` (`publish`/`query_*`) while refusing command
-/// execution, network egress, and per-user storage.
+/// `status`, `metrics` (`publish`/`query_*`), and the plugin's isolated `store`
+/// while refusing command execution and network egress.
 struct ProbeParseHost {
     app_id: String,
     state: Arc<AppState>,
@@ -341,12 +340,6 @@ impl AppHost for ProbeParseHost {
         Err(AppError::PermissionDenied("probeParseNoExec".into()))
     }
 
-    async fn status(&self) -> Result<String, AppError> {
-        let metrics = self.state.current_metrics.read().await;
-        let m = metrics.as_ref().ok_or_else(|| AppError::Unavailable("noSample".into()))?;
-        serde_json::to_string(m).map_err(|e| AppError::Internal(e.to_string()))
-    }
-
     fn store_read_timeout(&self) -> Duration {
         self.state.apps.stores.config().read_timeout
     }
@@ -394,7 +387,7 @@ impl AppHost for ProbeParseHost {
             .await
     }
 
-    async fn store_append_series(
+    async fn series_append(
         &self,
         series: String,
         labels: Vec<(String, String)>,
@@ -407,7 +400,7 @@ impl AppHost for ProbeParseHost {
             .await
     }
 
-    async fn store_query_series(
+    async fn series_query(
         &self,
         series: String,
         labels: Vec<(String, String)>,
@@ -429,7 +422,7 @@ impl AppHost for ProbeParseHost {
             .await
     }
 
-    async fn store_delete_series(&self, series: String) -> Result<u64, AppError> {
+    async fn series_delete(&self, series: String) -> Result<u64, AppError> {
         self.state.apps.stores.delete_series(&self.app_id, &series).await
     }
 
@@ -446,7 +439,7 @@ pub async fn dispatch_plugin_notice(
     notice: Notice,
 ) -> Result<(), AppError> {
     if !state.apps.notice_limiter.locked().allow(app_id, Instant::now()) {
-        return Err(AppError::Unavailable("rateLimited".into()));
+        return Err(AppError::ResourceExhausted("rateLimited".into()));
     }
     let level = match notice.level {
         NoticeSeverity::Info => crate::api::desk::Level::Info,
@@ -526,7 +519,7 @@ async fn exec_root_unattended(script: &str, timeout: Duration) -> Result<ExecOut
     #[cfg(not(unix))]
     {
         let _ = (script, timeout);
-        return Err(AppError::Unavailable("notUnix".into()));
+        return Err(AppError::Unimplemented("notUnix".into()));
     }
     #[cfg(unix)]
     {
@@ -726,13 +719,6 @@ impl AppHost for BackgroundHost {
         exec_root_unattended(&script, left).await
     }
 
-    async fn status(&self) -> Result<String, AppError> {
-        self.check_alive()?;
-        let metrics = self.state.current_metrics.read().await;
-        let m = metrics.as_ref().ok_or_else(|| AppError::Unavailable("noSample".into()))?;
-        serde_json::to_string(m).map_err(|e| AppError::Internal(e.to_string()))
-    }
-
     fn store_read_timeout(&self) -> Duration {
         self.state.apps.stores.config().read_timeout
     }
@@ -785,7 +771,7 @@ impl AppHost for BackgroundHost {
             .await
     }
 
-    async fn store_append_series(
+    async fn series_append(
         &self,
         series: String,
         labels: Vec<(String, String)>,
@@ -799,7 +785,7 @@ impl AppHost for BackgroundHost {
             .await
     }
 
-    async fn store_query_series(
+    async fn series_query(
         &self,
         series: String,
         labels: Vec<(String, String)>,
@@ -815,7 +801,7 @@ impl AppHost for BackgroundHost {
             .await
     }
 
-    async fn store_delete_series(&self, series: String) -> Result<u64, AppError> {
+    async fn series_delete(&self, series: String) -> Result<u64, AppError> {
         self.check_alive()?;
         self.state.apps.stores.delete_series(&self.app_id, &series).await
     }
@@ -874,7 +860,7 @@ pub fn error_code(e: &AppError) -> (&'static str, String) {
 pub struct Grant {
     pub state: Arc<AppState>,
     pub app: String,
-    /// The calling account (`users.id`): whose app storage.
+    /// The calling account (`users.id`), used to scope resident instances.
     pub user: i64,
     /// What the admin approved for the app.
     pub permissions: Vec<String>,
@@ -1191,37 +1177,6 @@ impl AppHost for Ctx {
         Ok(ExecOutput { status, stdout, stderr })
     }
 
-    async fn kv_get(&self, key: String) -> Option<String> {
-        if !crate::api::desk_storage::key_ok(&key) {
-            return None;
-        }
-        let items = crate::api::desk_storage::items(&self.grant.state.db, self.grant.user, &self.grant.app).await.ok()?;
-        items.get(&key).map(Value::to_string)
-    }
-
-    async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
-        if !crate::api::desk_storage::key_ok(&key) {
-            return Err(AppError::InvalidArgument("key".into()));
-        }
-        if value.len() > MAX_KV_VALUE || serde_json::from_str::<Value>(&value).is_err() {
-            return Err(AppError::InvalidArgument("value: a JSON text".into()));
-        }
-        match crate::api::desk_storage::store(&self.grant.state.db, self.grant.user, &self.grant.app, &key, &value).await {
-            Ok(true) => Ok(()),
-            Ok(false) => Err(AppError::Unavailable("storageFull".into())),
-            Err(e) => {
-                tracing::error!("app kv: {e}");
-                Err(AppError::Internal("storage".into()))
-            }
-        }
-    }
-
-    async fn kv_remove(&self, key: String) {
-        if crate::api::desk_storage::key_ok(&key) {
-            let _ = crate::api::desk_storage::remove_key(&self.grant.state.db, self.grant.user, &self.grant.app, &key).await;
-        }
-    }
-
     fn store_read_timeout(&self) -> Duration {
         self.grant.state.apps.stores.config().read_timeout
     }
@@ -1286,7 +1241,7 @@ impl AppHost for Ctx {
             .await
     }
 
-    async fn store_append_series(
+    async fn series_append(
         &self,
         series: String,
         labels: Vec<(String, String)>,
@@ -1300,7 +1255,7 @@ impl AppHost for Ctx {
             .await
     }
 
-    async fn store_query_series(
+    async fn series_query(
         &self,
         series: String,
         labels: Vec<(String, String)>,
@@ -1323,7 +1278,7 @@ impl AppHost for Ctx {
             .await
     }
 
-    async fn store_delete_series(&self, series: String) -> Result<u64, AppError> {
+    async fn series_delete(&self, series: String) -> Result<u64, AppError> {
         self.grant
             .state
             .apps
@@ -1338,12 +1293,6 @@ impl AppHost for Ctx {
 
     async fn home(&self) -> Option<String> {
         std::env::var("HOME").ok()
-    }
-
-    async fn status(&self) -> Result<String, AppError> {
-        let metrics = self.grant.state.current_metrics.read().await;
-        let m = metrics.as_ref().ok_or_else(|| AppError::Unavailable("noSample".into()))?;
-        serde_json::to_string(m).map_err(|e| AppError::Internal(e.to_string()))
     }
 
     async fn data_dir(&self) -> Result<String, AppError> {
@@ -1515,7 +1464,7 @@ impl AppHost for Ctx {
         {
             let mut private = self.private.locked();
             if private.len() >= MAX_PRIVATE_FILES {
-                return Err(AppError::Unavailable("tooMany".into()));
+                return Err(AppError::ResourceExhausted("tooMany".into()));
             }
             let text = String::from_utf8(contents).map_err(|_| AppError::InvalidArgument("utf8".into()))?;
             let file = crate::api::machine::PrivateScript::write(&text).map_err(|e| AppError::Internal(e.to_string()))?;
@@ -1526,7 +1475,7 @@ impl AppHost for Ctx {
         #[cfg(not(unix))]
         {
             let _ = contents;
-            Err(AppError::Unavailable("notUnix".into()))
+            Err(AppError::Unimplemented("notUnix".into()))
         }
     }
 
@@ -1541,17 +1490,13 @@ impl AppHost for Ctx {
     async fn schedule_set(
         &self,
         task_id: String,
-        every: Option<String>,
-        at_time: String,
-        day: u8,
+        cadence: Option<TaskCadence>,
     ) -> Result<Vec<TaskSchedule>, AppError> {
         crate::apps::background::set_schedule(
             &self.grant.state,
             &self.grant.app,
             &task_id,
-            every.as_deref(),
-            &at_time,
-            day,
+            cadence,
         )
         .await
     }

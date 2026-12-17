@@ -27,16 +27,16 @@
 
 // Section: imports
 
-use crate::api::ssh_crypto::*;
-use crate::api::bmc::*;
 use crate::api::agent_pipe::*;
+use crate::api::control_master::*;
+use crate::api::cloudflare::*;
+use crate::api::pve::*;
+use crate::api::mosh::*;
+use crate::api::ssh_crypto::*;
+use crate::api::remote_desktop::*;
 use crate::api::virt::*;
 use crate::api::plugin::*;
-use crate::api::remote_desktop::*;
-use crate::api::cloudflare::*;
-use crate::api::mosh::*;
-use crate::api::control_master::*;
-use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -3736,12 +3736,11 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
                 FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec,_,_,_>(flutter_rust_bridge::for_generated::TaskInfo{ debug_name: "plugin_dispatch_hook", port: Some(port_), mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal }, move || {
             let message = unsafe { flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(ptr_, rust_vec_len_, data_len_) };
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_hook_name = <String>::sse_decode(&mut deserializer);
-let api_args_json = <String>::sse_decode(&mut deserializer);
+            let api_event = <crate::api::plugin::PluginHookEvent>::sse_decode(&mut deserializer);
 let api_target_id = <Option<String>>::sse_decode(&mut deserializer);
 let api_host_call = decode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(<flutter_rust_bridge::DartOpaque>::sse_decode(&mut deserializer));deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::api::plugin::PluginBridgeError>((move || async move {
-                         let output_ok = crate::api::plugin::plugin_dispatch_hook(api_hook_name, api_args_json, api_target_id, api_host_call).await?;   std::result::Result::Ok(output_ok)
+                         let output_ok = crate::api::plugin::plugin_dispatch_hook(api_event, api_target_id, api_host_call).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
             }fn wire__crate__api__plugin__plugin_has_known_id_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -8173,6 +8172,14 @@ return crate::api::virt_model::Limits{host_cpus: var_hostCpus, host_memory_bytes
         return ans_;}
                 }
                 
+                impl SseDecode for Vec<crate::api::plugin::PluginHookKind> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ { ans_.push(<crate::api::plugin::PluginHookKind>::sse_decode(deserializer)); }
+        return ans_;}
+                }
+                
                 impl SseDecode for Vec<crate::api::plugin::PluginInfo> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
@@ -8202,6 +8209,14 @@ return crate::api::virt_model::Limits{host_cpus: var_hostCpus, host_memory_bytes
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ { ans_.push(<crate::api::plugin::PluginSeriesPoint>::sse_decode(deserializer)); }
+        return ans_;}
+                }
+                
+                impl SseDecode for Vec<crate::api::plugin::PluginStoreEntry> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ { ans_.push(<crate::api::plugin::PluginStoreEntry>::sse_decode(deserializer)); }
         return ans_;}
                 }
                 
@@ -9081,6 +9096,15 @@ return crate::api::virt_view::Node{name: var_name, online: var_online, cpu: var_
             }}
                 }
                 
+                impl SseDecode for Option<crate::api::plugin::PluginScheduleCadence> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {if (<bool>::sse_decode(deserializer)) {
+                return Some(<crate::api::plugin::PluginScheduleCadence>::sse_decode(deserializer));
+            } else {
+                return None;
+            }}
+                }
+                
                 impl SseDecode for Option<crate::api::plugin::PluginWatchEvent> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {if (<bool>::sse_decode(deserializer)) {
@@ -9560,6 +9584,28 @@ return crate::api::plugin::PluginBridgeError::Io{detail: var_detail}; }
         };}
                 }
                 
+                impl SseDecode for crate::api::plugin::PluginHookEvent {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut tag_ = <i32>::sse_decode(deserializer);
+            match tag_ {0 => { let mut var_serverId = <String>::sse_decode(deserializer);
+let mut var_transport = <String>::sse_decode(deserializer);
+return crate::api::plugin::PluginHookEvent::ServerConnected{server_id: var_serverId, transport: var_transport}; }
+1 => { let mut var_serverId = <String>::sse_decode(deserializer);
+let mut var_transport = <String>::sse_decode(deserializer);
+return crate::api::plugin::PluginHookEvent::ServerStatus{server_id: var_serverId, transport: var_transport}; }
+ _ => { unimplemented!(""); }}}
+                }
+                
+                impl SseDecode for crate::api::plugin::PluginHookKind {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::plugin::PluginHookKind::ServerConnected,
+1 => crate::api::plugin::PluginHookKind::ServerStatus,
+            _ => unreachable!("Invalid variant for PluginHookKind: {}", inner),
+        };}
+                }
+                
                 impl SseDecode for crate::api::plugin::PluginHostCall {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut tag_ = <i32>::sse_decode(deserializer);
@@ -9577,27 +9623,35 @@ return crate::api::plugin::PluginHostCall::JobLine{text: var_text}; }
 return crate::api::plugin::PluginHostCall::JobRun{script: var_script}; }
 5 => { let mut var_script = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostCall::JobRunRoot{script: var_script}; }
-6 => { return crate::api::plugin::PluginHostCall::Status; }
-7 => { let mut var_key = <String>::sse_decode(deserializer);
-return crate::api::plugin::PluginHostCall::KvGet{key: var_key}; }
-8 => { let mut var_key = <String>::sse_decode(deserializer);
-let mut var_value = <String>::sse_decode(deserializer);
-return crate::api::plugin::PluginHostCall::KvSet{key: var_key, value: var_value}; }
-9 => { let mut var_key = <String>::sse_decode(deserializer);
-return crate::api::plugin::PluginHostCall::KvRemove{key: var_key}; }
-10 => { let mut var_method = <String>::sse_decode(deserializer);
+6 => { let mut var_bucket = <String>::sse_decode(deserializer);
+let mut var_key = <String>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostCall::StoreGet{bucket: var_bucket, key: var_key}; }
+7 => { let mut var_bucket = <String>::sse_decode(deserializer);
+let mut var_key = <String>::sse_decode(deserializer);
+let mut var_value = <Vec<u8>>::sse_decode(deserializer);
+let mut var_ttlSecs = <Option<u32>>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostCall::StoreSet{bucket: var_bucket, key: var_key, value: var_value, ttl_secs: var_ttlSecs}; }
+8 => { let mut var_bucket = <String>::sse_decode(deserializer);
+let mut var_key = <String>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostCall::StoreDelete{bucket: var_bucket, key: var_key}; }
+9 => { let mut var_bucket = <String>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostCall::StoreClearBucket{bucket: var_bucket}; }
+10 => { let mut var_bucket = <String>::sse_decode(deserializer);
+let mut var_prefix = <Option<String>>::sse_decode(deserializer);
+let mut var_limit = <u32>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostCall::StoreList{bucket: var_bucket, prefix: var_prefix, limit: var_limit}; }
+11 => { return crate::api::plugin::PluginHostCall::StoreUsage; }
+12 => { let mut var_method = <String>::sse_decode(deserializer);
 let mut var_url = <String>::sse_decode(deserializer);
 let mut var_headers = <Vec<(String,String,)>>::sse_decode(deserializer);
 let mut var_body = <Option<Vec<u8>>>::sse_decode(deserializer);
 let mut var_timeoutSecs = <u32>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostCall::HttpFetch{method: var_method, url: var_url, headers: var_headers, body: var_body, timeout_secs: var_timeoutSecs}; }
-11 => { return crate::api::plugin::PluginHostCall::ScheduleList; }
-12 => { let mut var_taskId = <String>::sse_decode(deserializer);
-let mut var_every = <Option<String>>::sse_decode(deserializer);
-let mut var_atTime = <String>::sse_decode(deserializer);
-let mut var_day = <u8>::sse_decode(deserializer);
-return crate::api::plugin::PluginHostCall::ScheduleSet{task_id: var_taskId, every: var_every, at_time: var_atTime, day: var_day}; }
-13 => { let mut var_taskId = <String>::sse_decode(deserializer);
+13 => { return crate::api::plugin::PluginHostCall::ScheduleList; }
+14 => { let mut var_taskId = <String>::sse_decode(deserializer);
+let mut var_cadence = <Option<crate::api::plugin::PluginScheduleCadence>>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostCall::ScheduleSet{task_id: var_taskId, cadence: var_cadence}; }
+15 => { let mut var_taskId = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostCall::ScheduleRunNow{task_id: var_taskId}; }
  _ => { unimplemented!(""); }}}
                 }
@@ -9614,20 +9668,33 @@ return crate::api::plugin::PluginHostReply::Exec{status: var_status, stdout: var
 return crate::api::plugin::PluginHostReply::ExitCode{status: var_status}; }
 3 => { let mut var_value = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostReply::Text{value: var_value}; }
-4 => { let mut var_value = <Option<String>>::sse_decode(deserializer);
-return crate::api::plugin::PluginHostReply::OptionalText{value: var_value}; }
-5 => { let mut var_status = <u16>::sse_decode(deserializer);
+4 => { let mut var_value = <Option<Vec<u8>>>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostReply::OptionalBytes{value: var_value}; }
+5 => { let mut var_value = <u64>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostReply::Count{value: var_value}; }
+6 => { let mut var_entries = <Vec<crate::api::plugin::PluginStoreEntry>>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostReply::StoreEntries{entries: var_entries}; }
+7 => { let mut var_usedBytes = <u64>::sse_decode(deserializer);
+let mut var_maxBytes = <u64>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostReply::StoreUsage{used_bytes: var_usedBytes, max_bytes: var_maxBytes}; }
+8 => { let mut var_status = <u16>::sse_decode(deserializer);
 let mut var_body = <Vec<u8>>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostReply::HttpResponse{status: var_status, body: var_body}; }
-6 => { let mut var_detail = <String>::sse_decode(deserializer);
+9 => { return crate::api::plugin::PluginHostReply::DeadlineExceeded; }
+10 => { return crate::api::plugin::PluginHostReply::Cancelled; }
+11 => { let mut var_detail = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostReply::PermissionDenied{detail: var_detail}; }
-7 => { let mut var_detail = <String>::sse_decode(deserializer);
+12 => { let mut var_detail = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostReply::FailedPrecondition{detail: var_detail}; }
-8 => { let mut var_detail = <String>::sse_decode(deserializer);
+13 => { let mut var_detail = <String>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostReply::ResourceExhausted{detail: var_detail}; }
+14 => { let mut var_detail = <String>::sse_decode(deserializer);
+return crate::api::plugin::PluginHostReply::Unimplemented{detail: var_detail}; }
+15 => { let mut var_detail = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostReply::Unavailable{detail: var_detail}; }
-9 => { let mut var_detail = <String>::sse_decode(deserializer);
+16 => { let mut var_detail = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostReply::InvalidArgument{detail: var_detail}; }
-10 => { let mut var_detail = <String>::sse_decode(deserializer);
+17 => { let mut var_detail = <String>::sse_decode(deserializer);
 return crate::api::plugin::PluginHostReply::Internal{detail: var_detail}; }
  _ => { unimplemented!(""); }}}
                 }
@@ -9649,13 +9716,14 @@ let mut var_generation = <u64>::sse_decode(deserializer);
 let mut var_enabled = <bool>::sse_decode(deserializer);
 let mut var_isDev = <bool>::sse_decode(deserializer);
 let mut var_hasNativeUi = <bool>::sse_decode(deserializer);
-let mut var_hasReactiveUi = <bool>::sse_decode(deserializer);
 let mut var_hasServerCard = <bool>::sse_decode(deserializer);
 let mut var_hasProbes = <bool>::sse_decode(deserializer);
+let mut var_hasHooks = <bool>::sse_decode(deserializer);
+let mut var_subscribedHooks = <Vec<crate::api::plugin::PluginHookKind>>::sse_decode(deserializer);
 let mut var_hasWebUi = <bool>::sse_decode(deserializer);
 let mut var_methods = <Vec<crate::api::plugin::PluginMethodInfo>>::sse_decode(deserializer);
 let mut var_sourcePath = <String>::sse_decode(deserializer);
-return crate::api::plugin::PluginInfo{id: var_id, version: var_version, title: var_title, description: var_description, glyph: var_glyph, tone: var_tone, permissions: var_permissions, approved_permissions: var_approvedPermissions, pending_permissions: var_pendingPermissions, signer: var_signer, wasm_digest: var_wasmDigest, generation: var_generation, enabled: var_enabled, is_dev: var_isDev, has_native_ui: var_hasNativeUi, has_reactive_ui: var_hasReactiveUi, has_server_card: var_hasServerCard, has_probes: var_hasProbes, has_web_ui: var_hasWebUi, methods: var_methods, source_path: var_sourcePath};}
+return crate::api::plugin::PluginInfo{id: var_id, version: var_version, title: var_title, description: var_description, glyph: var_glyph, tone: var_tone, permissions: var_permissions, approved_permissions: var_approvedPermissions, pending_permissions: var_pendingPermissions, signer: var_signer, wasm_digest: var_wasmDigest, generation: var_generation, enabled: var_enabled, is_dev: var_isDev, has_native_ui: var_hasNativeUi, has_server_card: var_hasServerCard, has_probes: var_hasProbes, has_hooks: var_hasHooks, subscribed_hooks: var_subscribedHooks, has_web_ui: var_hasWebUi, methods: var_methods, source_path: var_sourcePath};}
                 }
                 
                 impl SseDecode for crate::api::plugin::PluginInvokeRequest {
@@ -9737,11 +9805,34 @@ let mut var_metricsRevision = <u64>::sse_decode(deserializer);
 return crate::api::plugin::PluginProbeRunSummary{parsed_plugins: var_parsedPlugins, failed_plugins: var_failedPlugins, metrics_revision: var_metricsRevision};}
                 }
                 
+                impl SseDecode for crate::api::plugin::PluginScheduleCadence {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut tag_ = <i32>::sse_decode(deserializer);
+            match tag_ {0 => { let mut var_weekday = <u8>::sse_decode(deserializer);
+let mut var_hour = <u8>::sse_decode(deserializer);
+let mut var_minute = <u8>::sse_decode(deserializer);
+return crate::api::plugin::PluginScheduleCadence::Weekly{weekday: var_weekday, hour: var_hour, minute: var_minute}; }
+1 => { let mut var_day = <u8>::sse_decode(deserializer);
+let mut var_hour = <u8>::sse_decode(deserializer);
+let mut var_minute = <u8>::sse_decode(deserializer);
+return crate::api::plugin::PluginScheduleCadence::Monthly{day: var_day, hour: var_hour, minute: var_minute}; }
+ _ => { unimplemented!(""); }}}
+                }
+                
                 impl SseDecode for crate::api::plugin::PluginSeriesPoint {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_tsMs = <u64>::sse_decode(deserializer);
 let mut var_value = <f64>::sse_decode(deserializer);
 return crate::api::plugin::PluginSeriesPoint{ts_ms: var_tsMs, value: var_value};}
+                }
+                
+                impl SseDecode for crate::api::plugin::PluginStoreEntry {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_key = <String>::sse_decode(deserializer);
+let mut var_value = <Vec<u8>>::sse_decode(deserializer);
+let mut var_updatedAtMs = <u64>::sse_decode(deserializer);
+let mut var_expiresAtMs = <Option<u64>>::sse_decode(deserializer);
+return crate::api::plugin::PluginStoreEntry{key: var_key, value: var_value, updated_at_ms: var_updatedAtMs, expires_at_ms: var_expiresAtMs};}
                 }
                 
                 impl SseDecode for crate::api::plugin::PluginWatchEvent {
@@ -14628,6 +14719,40 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginExportKind> for
             }
         }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::plugin::PluginHookEvent {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    match self {crate::api::plugin::PluginHookEvent::ServerConnected{server_id,transport} => { [0.into_dart(),
+server_id.into_into_dart().into_dart(),
+transport.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHookEvent::ServerStatus{server_id,transport} => { [1.into_dart(),
+server_id.into_into_dart().into_dart(),
+transport.into_into_dart().into_dart()].into_dart() }
+ _ => { unimplemented!(""); }}
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::plugin::PluginHookEvent {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginHookEvent> for crate::api::plugin::PluginHookEvent {
+            fn into_into_dart(self) -> crate::api::plugin::PluginHookEvent {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::plugin::PluginHookKind {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    match self {
+                    Self::ServerConnected => 0.into_dart(),
+Self::ServerStatus => 1.into_dart(),
+                    _ => unreachable!(),
+                }
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::plugin::PluginHookKind {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginHookKind> for crate::api::plugin::PluginHookKind {
+            fn into_into_dart(self) -> crate::api::plugin::PluginHookKind {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
             impl flutter_rust_bridge::IntoDart for crate::api::plugin::PluginHostCall {
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     match self {crate::api::plugin::PluginHostCall::Log{level,message} => { [0.into_dart(),
@@ -14644,27 +14769,35 @@ crate::api::plugin::PluginHostCall::JobRun{script} => { [4.into_dart(),
 script.into_into_dart().into_dart()].into_dart() }
 crate::api::plugin::PluginHostCall::JobRunRoot{script} => { [5.into_dart(),
 script.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostCall::Status => { [6.into_dart()].into_dart() }
-crate::api::plugin::PluginHostCall::KvGet{key} => { [7.into_dart(),
+crate::api::plugin::PluginHostCall::StoreGet{bucket,key} => { [6.into_dart(),
+bucket.into_into_dart().into_dart(),
 key.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostCall::KvSet{key,value} => { [8.into_dart(),
+crate::api::plugin::PluginHostCall::StoreSet{bucket,key,value,ttl_secs} => { [7.into_dart(),
+bucket.into_into_dart().into_dart(),
 key.into_into_dart().into_dart(),
-value.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostCall::KvRemove{key} => { [9.into_dart(),
+value.into_into_dart().into_dart(),
+ttl_secs.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostCall::StoreDelete{bucket,key} => { [8.into_dart(),
+bucket.into_into_dart().into_dart(),
 key.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostCall::HttpFetch{method,url,headers,body,timeout_secs} => { [10.into_dart(),
+crate::api::plugin::PluginHostCall::StoreClearBucket{bucket} => { [9.into_dart(),
+bucket.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostCall::StoreList{bucket,prefix,limit} => { [10.into_dart(),
+bucket.into_into_dart().into_dart(),
+prefix.into_into_dart().into_dart(),
+limit.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostCall::StoreUsage => { [11.into_dart()].into_dart() }
+crate::api::plugin::PluginHostCall::HttpFetch{method,url,headers,body,timeout_secs} => { [12.into_dart(),
 method.into_into_dart().into_dart(),
 url.into_into_dart().into_dart(),
 headers.into_into_dart().into_dart(),
 body.into_into_dart().into_dart(),
 timeout_secs.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostCall::ScheduleList => { [11.into_dart()].into_dart() }
-crate::api::plugin::PluginHostCall::ScheduleSet{task_id,every,at_time,day} => { [12.into_dart(),
+crate::api::plugin::PluginHostCall::ScheduleList => { [13.into_dart()].into_dart() }
+crate::api::plugin::PluginHostCall::ScheduleSet{task_id,cadence} => { [14.into_dart(),
 task_id.into_into_dart().into_dart(),
-every.into_into_dart().into_dart(),
-at_time.into_into_dart().into_dart(),
-day.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostCall::ScheduleRunNow{task_id} => { [13.into_dart(),
+cadence.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostCall::ScheduleRunNow{task_id} => { [15.into_dart(),
 task_id.into_into_dart().into_dart()].into_dart() }
  _ => { unimplemented!(""); }}
                 }
@@ -14687,20 +14820,33 @@ crate::api::plugin::PluginHostReply::ExitCode{status} => { [2.into_dart(),
 status.into_into_dart().into_dart()].into_dart() }
 crate::api::plugin::PluginHostReply::Text{value} => { [3.into_dart(),
 value.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::OptionalText{value} => { [4.into_dart(),
+crate::api::plugin::PluginHostReply::OptionalBytes{value} => { [4.into_dart(),
 value.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::HttpResponse{status,body} => { [5.into_dart(),
+crate::api::plugin::PluginHostReply::Count{value} => { [5.into_dart(),
+value.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostReply::StoreEntries{entries} => { [6.into_dart(),
+entries.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostReply::StoreUsage{used_bytes,max_bytes} => { [7.into_dart(),
+used_bytes.into_into_dart().into_dart(),
+max_bytes.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostReply::HttpResponse{status,body} => { [8.into_dart(),
 status.into_into_dart().into_dart(),
 body.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::PermissionDenied{detail} => { [6.into_dart(),
+crate::api::plugin::PluginHostReply::DeadlineExceeded => { [9.into_dart()].into_dart() }
+crate::api::plugin::PluginHostReply::Cancelled => { [10.into_dart()].into_dart() }
+crate::api::plugin::PluginHostReply::PermissionDenied{detail} => { [11.into_dart(),
 detail.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::FailedPrecondition{detail} => { [7.into_dart(),
+crate::api::plugin::PluginHostReply::FailedPrecondition{detail} => { [12.into_dart(),
 detail.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::Unavailable{detail} => { [8.into_dart(),
+crate::api::plugin::PluginHostReply::ResourceExhausted{detail} => { [13.into_dart(),
 detail.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::InvalidArgument{detail} => { [9.into_dart(),
+crate::api::plugin::PluginHostReply::Unimplemented{detail} => { [14.into_dart(),
 detail.into_into_dart().into_dart()].into_dart() }
-crate::api::plugin::PluginHostReply::Internal{detail} => { [10.into_dart(),
+crate::api::plugin::PluginHostReply::Unavailable{detail} => { [15.into_dart(),
+detail.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostReply::InvalidArgument{detail} => { [16.into_dart(),
+detail.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginHostReply::Internal{detail} => { [17.into_dart(),
 detail.into_into_dart().into_dart()].into_dart() }
  _ => { unimplemented!(""); }}
                 }
@@ -14730,9 +14876,10 @@ self.generation.into_into_dart().into_dart(),
 self.enabled.into_into_dart().into_dart(),
 self.is_dev.into_into_dart().into_dart(),
 self.has_native_ui.into_into_dart().into_dart(),
-self.has_reactive_ui.into_into_dart().into_dart(),
 self.has_server_card.into_into_dart().into_dart(),
 self.has_probes.into_into_dart().into_dart(),
+self.has_hooks.into_into_dart().into_dart(),
+self.subscribed_hooks.into_into_dart().into_dart(),
 self.has_web_ui.into_into_dart().into_dart(),
 self.methods.into_into_dart().into_dart(),
 self.source_path.into_into_dart().into_dart()
@@ -14877,6 +15024,26 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginProbeRunSummary
             }
         }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::plugin::PluginScheduleCadence {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    match self {crate::api::plugin::PluginScheduleCadence::Weekly{weekday,hour,minute} => { [0.into_dart(),
+weekday.into_into_dart().into_dart(),
+hour.into_into_dart().into_dart(),
+minute.into_into_dart().into_dart()].into_dart() }
+crate::api::plugin::PluginScheduleCadence::Monthly{day,hour,minute} => { [1.into_dart(),
+day.into_into_dart().into_dart(),
+hour.into_into_dart().into_dart(),
+minute.into_into_dart().into_dart()].into_dart() }
+ _ => { unimplemented!(""); }}
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::plugin::PluginScheduleCadence {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginScheduleCadence> for crate::api::plugin::PluginScheduleCadence {
+            fn into_into_dart(self) -> crate::api::plugin::PluginScheduleCadence {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
             impl flutter_rust_bridge::IntoDart for crate::api::plugin::PluginSeriesPoint {
                 fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
                     [
@@ -14888,6 +15055,23 @@ self.value.into_into_dart().into_dart()
             impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::plugin::PluginSeriesPoint {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginSeriesPoint> for crate::api::plugin::PluginSeriesPoint {
             fn into_into_dart(self) -> crate::api::plugin::PluginSeriesPoint {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::plugin::PluginStoreEntry {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    [
+                    self.key.into_into_dart().into_dart(),
+self.value.into_into_dart().into_dart(),
+self.updated_at_ms.into_into_dart().into_dart(),
+self.expires_at_ms.into_into_dart().into_dart()
+                ].into_dart()
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::plugin::PluginStoreEntry {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginStoreEntry> for crate::api::plugin::PluginStoreEntry {
+            fn into_into_dart(self) -> crate::api::plugin::PluginStoreEntry {
                 self
             }
         }
@@ -19042,6 +19226,12 @@ crate::api::virt_model::HwIssue::Unsupported => { 20 }
         for item in self { <crate::api::virt_model::PendingField>::sse_encode(item, serializer); }}
                 }
                 
+                impl SseEncode for Vec<crate::api::plugin::PluginHookKind> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
+        for item in self { <crate::api::plugin::PluginHookKind>::sse_encode(item, serializer); }}
+                }
+                
                 impl SseEncode for Vec<crate::api::plugin::PluginInfo> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
@@ -19064,6 +19254,12 @@ crate::api::virt_model::HwIssue::Unsupported => { 20 }
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
         for item in self { <crate::api::plugin::PluginSeriesPoint>::sse_encode(item, serializer); }}
+                }
+                
+                impl SseEncode for Vec<crate::api::plugin::PluginStoreEntry> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
+        for item in self { <crate::api::plugin::PluginStoreEntry>::sse_encode(item, serializer); }}
                 }
                 
                 impl SseEncode for Vec<crate::api::virt_view::PowerAction> {
@@ -19794,6 +19990,14 @@ crate::api::mosh::MoshPredictionMode::Always => { 2 }
                 }}
                 }
                 
+                impl SseEncode for Option<crate::api::plugin::PluginScheduleCadence> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<bool>::sse_encode(self.is_some(), serializer);
+                if let Some(value) = self {
+                    <crate::api::plugin::PluginScheduleCadence>::sse_encode(value, serializer);
+                }}
+                }
+                
                 impl SseEncode for Option<crate::api::plugin::PluginWatchEvent> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<bool>::sse_encode(self.is_some(), serializer);
@@ -20223,6 +20427,24 @@ crate::api::plugin::PluginExportKind::Background => { 5 }
  _ => { unimplemented!(""); }}, serializer);}
                 }
                 
+                impl SseEncode for crate::api::plugin::PluginHookEvent {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {match self {crate::api::plugin::PluginHookEvent::ServerConnected{server_id,transport} => { <i32>::sse_encode(0, serializer); <String>::sse_encode(server_id, serializer);
+<String>::sse_encode(transport, serializer);
+ }
+crate::api::plugin::PluginHookEvent::ServerStatus{server_id,transport} => { <i32>::sse_encode(1, serializer); <String>::sse_encode(server_id, serializer);
+<String>::sse_encode(transport, serializer);
+ }
+ _ => { unimplemented!(""); }}}
+                }
+                
+                impl SseEncode for crate::api::plugin::PluginHookKind {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(match self {crate::api::plugin::PluginHookKind::ServerConnected => { 0 }
+crate::api::plugin::PluginHookKind::ServerStatus => { 1 }
+ _ => { unimplemented!(""); }}, serializer);}
+                }
+                
                 impl SseEncode for crate::api::plugin::PluginHostCall {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {match self {crate::api::plugin::PluginHostCall::Log{level,message} => { <i32>::sse_encode(0, serializer); <crate::api::plugin::PluginLogLevel>::sse_encode(level, serializer);
@@ -20239,27 +20461,35 @@ crate::api::plugin::PluginHostCall::JobRun{script} => { <i32>::sse_encode(4, ser
  }
 crate::api::plugin::PluginHostCall::JobRunRoot{script} => { <i32>::sse_encode(5, serializer); <String>::sse_encode(script, serializer);
  }
-crate::api::plugin::PluginHostCall::Status => { <i32>::sse_encode(6, serializer);  }
-crate::api::plugin::PluginHostCall::KvGet{key} => { <i32>::sse_encode(7, serializer); <String>::sse_encode(key, serializer);
+crate::api::plugin::PluginHostCall::StoreGet{bucket,key} => { <i32>::sse_encode(6, serializer); <String>::sse_encode(bucket, serializer);
+<String>::sse_encode(key, serializer);
  }
-crate::api::plugin::PluginHostCall::KvSet{key,value} => { <i32>::sse_encode(8, serializer); <String>::sse_encode(key, serializer);
-<String>::sse_encode(value, serializer);
+crate::api::plugin::PluginHostCall::StoreSet{bucket,key,value,ttl_secs} => { <i32>::sse_encode(7, serializer); <String>::sse_encode(bucket, serializer);
+<String>::sse_encode(key, serializer);
+<Vec<u8>>::sse_encode(value, serializer);
+<Option<u32>>::sse_encode(ttl_secs, serializer);
  }
-crate::api::plugin::PluginHostCall::KvRemove{key} => { <i32>::sse_encode(9, serializer); <String>::sse_encode(key, serializer);
+crate::api::plugin::PluginHostCall::StoreDelete{bucket,key} => { <i32>::sse_encode(8, serializer); <String>::sse_encode(bucket, serializer);
+<String>::sse_encode(key, serializer);
  }
-crate::api::plugin::PluginHostCall::HttpFetch{method,url,headers,body,timeout_secs} => { <i32>::sse_encode(10, serializer); <String>::sse_encode(method, serializer);
+crate::api::plugin::PluginHostCall::StoreClearBucket{bucket} => { <i32>::sse_encode(9, serializer); <String>::sse_encode(bucket, serializer);
+ }
+crate::api::plugin::PluginHostCall::StoreList{bucket,prefix,limit} => { <i32>::sse_encode(10, serializer); <String>::sse_encode(bucket, serializer);
+<Option<String>>::sse_encode(prefix, serializer);
+<u32>::sse_encode(limit, serializer);
+ }
+crate::api::plugin::PluginHostCall::StoreUsage => { <i32>::sse_encode(11, serializer);  }
+crate::api::plugin::PluginHostCall::HttpFetch{method,url,headers,body,timeout_secs} => { <i32>::sse_encode(12, serializer); <String>::sse_encode(method, serializer);
 <String>::sse_encode(url, serializer);
 <Vec<(String,String,)>>::sse_encode(headers, serializer);
 <Option<Vec<u8>>>::sse_encode(body, serializer);
 <u32>::sse_encode(timeout_secs, serializer);
  }
-crate::api::plugin::PluginHostCall::ScheduleList => { <i32>::sse_encode(11, serializer);  }
-crate::api::plugin::PluginHostCall::ScheduleSet{task_id,every,at_time,day} => { <i32>::sse_encode(12, serializer); <String>::sse_encode(task_id, serializer);
-<Option<String>>::sse_encode(every, serializer);
-<String>::sse_encode(at_time, serializer);
-<u8>::sse_encode(day, serializer);
+crate::api::plugin::PluginHostCall::ScheduleList => { <i32>::sse_encode(13, serializer);  }
+crate::api::plugin::PluginHostCall::ScheduleSet{task_id,cadence} => { <i32>::sse_encode(14, serializer); <String>::sse_encode(task_id, serializer);
+<Option<crate::api::plugin::PluginScheduleCadence>>::sse_encode(cadence, serializer);
  }
-crate::api::plugin::PluginHostCall::ScheduleRunNow{task_id} => { <i32>::sse_encode(13, serializer); <String>::sse_encode(task_id, serializer);
+crate::api::plugin::PluginHostCall::ScheduleRunNow{task_id} => { <i32>::sse_encode(15, serializer); <String>::sse_encode(task_id, serializer);
  }
  _ => { unimplemented!(""); }}}
                 }
@@ -20275,20 +20505,33 @@ crate::api::plugin::PluginHostReply::ExitCode{status} => { <i32>::sse_encode(2, 
  }
 crate::api::plugin::PluginHostReply::Text{value} => { <i32>::sse_encode(3, serializer); <String>::sse_encode(value, serializer);
  }
-crate::api::plugin::PluginHostReply::OptionalText{value} => { <i32>::sse_encode(4, serializer); <Option<String>>::sse_encode(value, serializer);
+crate::api::plugin::PluginHostReply::OptionalBytes{value} => { <i32>::sse_encode(4, serializer); <Option<Vec<u8>>>::sse_encode(value, serializer);
  }
-crate::api::plugin::PluginHostReply::HttpResponse{status,body} => { <i32>::sse_encode(5, serializer); <u16>::sse_encode(status, serializer);
+crate::api::plugin::PluginHostReply::Count{value} => { <i32>::sse_encode(5, serializer); <u64>::sse_encode(value, serializer);
+ }
+crate::api::plugin::PluginHostReply::StoreEntries{entries} => { <i32>::sse_encode(6, serializer); <Vec<crate::api::plugin::PluginStoreEntry>>::sse_encode(entries, serializer);
+ }
+crate::api::plugin::PluginHostReply::StoreUsage{used_bytes,max_bytes} => { <i32>::sse_encode(7, serializer); <u64>::sse_encode(used_bytes, serializer);
+<u64>::sse_encode(max_bytes, serializer);
+ }
+crate::api::plugin::PluginHostReply::HttpResponse{status,body} => { <i32>::sse_encode(8, serializer); <u16>::sse_encode(status, serializer);
 <Vec<u8>>::sse_encode(body, serializer);
  }
-crate::api::plugin::PluginHostReply::PermissionDenied{detail} => { <i32>::sse_encode(6, serializer); <String>::sse_encode(detail, serializer);
+crate::api::plugin::PluginHostReply::DeadlineExceeded => { <i32>::sse_encode(9, serializer);  }
+crate::api::plugin::PluginHostReply::Cancelled => { <i32>::sse_encode(10, serializer);  }
+crate::api::plugin::PluginHostReply::PermissionDenied{detail} => { <i32>::sse_encode(11, serializer); <String>::sse_encode(detail, serializer);
  }
-crate::api::plugin::PluginHostReply::FailedPrecondition{detail} => { <i32>::sse_encode(7, serializer); <String>::sse_encode(detail, serializer);
+crate::api::plugin::PluginHostReply::FailedPrecondition{detail} => { <i32>::sse_encode(12, serializer); <String>::sse_encode(detail, serializer);
  }
-crate::api::plugin::PluginHostReply::Unavailable{detail} => { <i32>::sse_encode(8, serializer); <String>::sse_encode(detail, serializer);
+crate::api::plugin::PluginHostReply::ResourceExhausted{detail} => { <i32>::sse_encode(13, serializer); <String>::sse_encode(detail, serializer);
  }
-crate::api::plugin::PluginHostReply::InvalidArgument{detail} => { <i32>::sse_encode(9, serializer); <String>::sse_encode(detail, serializer);
+crate::api::plugin::PluginHostReply::Unimplemented{detail} => { <i32>::sse_encode(14, serializer); <String>::sse_encode(detail, serializer);
  }
-crate::api::plugin::PluginHostReply::Internal{detail} => { <i32>::sse_encode(10, serializer); <String>::sse_encode(detail, serializer);
+crate::api::plugin::PluginHostReply::Unavailable{detail} => { <i32>::sse_encode(15, serializer); <String>::sse_encode(detail, serializer);
+ }
+crate::api::plugin::PluginHostReply::InvalidArgument{detail} => { <i32>::sse_encode(16, serializer); <String>::sse_encode(detail, serializer);
+ }
+crate::api::plugin::PluginHostReply::Internal{detail} => { <i32>::sse_encode(17, serializer); <String>::sse_encode(detail, serializer);
  }
  _ => { unimplemented!(""); }}}
                 }
@@ -20310,9 +20553,10 @@ crate::api::plugin::PluginHostReply::Internal{detail} => { <i32>::sse_encode(10,
 <bool>::sse_encode(self.enabled, serializer);
 <bool>::sse_encode(self.is_dev, serializer);
 <bool>::sse_encode(self.has_native_ui, serializer);
-<bool>::sse_encode(self.has_reactive_ui, serializer);
 <bool>::sse_encode(self.has_server_card, serializer);
 <bool>::sse_encode(self.has_probes, serializer);
+<bool>::sse_encode(self.has_hooks, serializer);
+<Vec<crate::api::plugin::PluginHookKind>>::sse_encode(self.subscribed_hooks, serializer);
 <bool>::sse_encode(self.has_web_ui, serializer);
 <Vec<crate::api::plugin::PluginMethodInfo>>::sse_encode(self.methods, serializer);
 <String>::sse_encode(self.source_path, serializer);}
@@ -20388,10 +20632,31 @@ crate::api::plugin::PluginMetricValue::State{value} => { <i32>::sse_encode(4, se
 <u64>::sse_encode(self.metrics_revision, serializer);}
                 }
                 
+                impl SseEncode for crate::api::plugin::PluginScheduleCadence {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {match self {crate::api::plugin::PluginScheduleCadence::Weekly{weekday,hour,minute} => { <i32>::sse_encode(0, serializer); <u8>::sse_encode(weekday, serializer);
+<u8>::sse_encode(hour, serializer);
+<u8>::sse_encode(minute, serializer);
+ }
+crate::api::plugin::PluginScheduleCadence::Monthly{day,hour,minute} => { <i32>::sse_encode(1, serializer); <u8>::sse_encode(day, serializer);
+<u8>::sse_encode(hour, serializer);
+<u8>::sse_encode(minute, serializer);
+ }
+ _ => { unimplemented!(""); }}}
+                }
+                
                 impl SseEncode for crate::api::plugin::PluginSeriesPoint {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<u64>::sse_encode(self.ts_ms, serializer);
 <f64>::sse_encode(self.value, serializer);}
+                }
+                
+                impl SseEncode for crate::api::plugin::PluginStoreEntry {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.key, serializer);
+<Vec<u8>>::sse_encode(self.value, serializer);
+<u64>::sse_encode(self.updated_at_ms, serializer);
+<Option<u64>>::sse_encode(self.expires_at_ms, serializer);}
                 }
                 
                 impl SseEncode for crate::api::plugin::PluginWatchEvent {
@@ -21974,16 +22239,16 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
-use crate::api::ssh_crypto::*;
-use crate::api::bmc::*;
 use crate::api::agent_pipe::*;
+use crate::api::control_master::*;
+use crate::api::cloudflare::*;
+use crate::api::pve::*;
+use crate::api::mosh::*;
+use crate::api::ssh_crypto::*;
+use crate::api::remote_desktop::*;
 use crate::api::virt::*;
 use crate::api::plugin::*;
-use crate::api::remote_desktop::*;
-use crate::api::cloudflare::*;
-use crate::api::mosh::*;
-use crate::api::control_master::*;
-use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -22210,16 +22475,16 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::ssh_crypto::*;
-use crate::api::bmc::*;
 use crate::api::agent_pipe::*;
+use crate::api::control_master::*;
+use crate::api::cloudflare::*;
+use crate::api::pve::*;
+use crate::api::mosh::*;
+use crate::api::ssh_crypto::*;
+use crate::api::remote_desktop::*;
 use crate::api::virt::*;
 use crate::api::plugin::*;
-use crate::api::remote_desktop::*;
-use crate::api::cloudflare::*;
-use crate::api::mosh::*;
-use crate::api::control_master::*;
-use crate::api::pve::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::bmc::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

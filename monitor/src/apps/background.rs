@@ -14,7 +14,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sbm_app_runtime::background::{
-    BackgroundSpec, TaskSchedule, os_matches, validate_background_spec, validate_schedule_input,
+    BackgroundSpec, TaskCadence, TaskSchedule, os_matches, validate_background_spec,
+    validate_schedule_input,
 };
 use sbm_app_runtime::runtime::AppError;
 use sqlx::SqlitePool;
@@ -65,34 +66,34 @@ async fn list_schedules_internal(
 
     Ok(rows
         .into_iter()
-        .map(
-            |(task_id, every, at_time, day, last_run, last_error, updated_at)| PersistedSchedule {
-                schedule: TaskSchedule {
-                    task_id,
-                    every,
-                    at_time,
-                    day: day.clamp(0, 28) as u8,
-                    last_run,
-                    last_error,
-                },
-                updated_at,
+        .filter_map(
+            |(task_id, every, at_time, day, last_run, last_error, updated_at)| {
+                let day_u8 = u8::try_from(day).ok()?;
+                let cadence = TaskCadence::from_db_parts(&every, &at_time, day_u8).ok()?;
+                Some(PersistedSchedule {
+                    schedule: TaskSchedule {
+                        task_id,
+                        cadence,
+                        last_run,
+                        last_error,
+                    },
+                    updated_at,
+                })
             },
         )
         .collect())
 }
 
-/// Validates and saves (or removes when [every] is `None`) a task schedule for
+/// Validates and saves (or removes when [cadence] is `None`) a task schedule for
 /// [app_id], verifying that [task_id] is declared in the plugin's
 /// `background.spec().tasks` and matches the host OS when enabling.
 pub async fn set_schedule(
     state: &Arc<AppState>,
     app_id: &str,
     task_id: &str,
-    every: Option<&str>,
-    at_time: &str,
-    day: u8,
+    cadence: Option<TaskCadence>,
 ) -> Result<Vec<TaskSchedule>, AppError> {
-    set_schedule_for_os(state, app_id, task_id, every, at_time, day, std::env::consts::OS).await
+    set_schedule_for_os(state, app_id, task_id, cadence, std::env::consts::OS).await
 }
 
 /// Deterministic variant of [`set_schedule`] allowing tests to supply [target_os].
@@ -100,12 +101,10 @@ pub async fn set_schedule_for_os(
     state: &Arc<AppState>,
     app_id: &str,
     task_id: &str,
-    every: Option<&str>,
-    at_time: &str,
-    day: u8,
+    cadence: Option<TaskCadence>,
     target_os: &str,
 ) -> Result<Vec<TaskSchedule>, AppError> {
-    validate_schedule_input(task_id, every, at_time, day)?;
+    validate_schedule_input(task_id, cadence)?;
 
     let (_, spec, epoch) = load_approved_background(state, app_id)
         .await
@@ -133,7 +132,7 @@ pub async fn set_schedule_for_os(
         return Err(AppError::Cancelled);
     }
 
-    match every {
+    match cadence {
         None => {
             sqlx::query("DELETE FROM plugin_task_schedule WHERE app_id = ? AND task_id = ?")
                 .bind(app_id)
@@ -142,10 +141,11 @@ pub async fn set_schedule_for_os(
                 .await
                 .map_err(|e| AppError::Internal(e.to_string()))?;
         }
-        Some(every) => {
+        Some(cadence) => {
             if !os_matches(&task_def.os, target_os) {
                 return Err(AppError::FailedPrecondition("unsupportedOs".into()));
             }
+            let (every, at_time, day) = cadence.to_db_parts();
             sqlx::query(
                 "INSERT INTO plugin_task_schedule (app_id, task_id, every, at_time, day, updated_at) \
                  VALUES (?, ?, ?, ?, ?, ?) \
@@ -158,7 +158,7 @@ pub async fn set_schedule_for_os(
             .bind(app_id)
             .bind(task_id)
             .bind(every)
-            .bind(at_time)
+            .bind(&at_time)
             .bind(i64::from(day))
             .bind(chrono::Utc::now().to_rfc3339())
             .execute(&mut *tx)
@@ -193,19 +193,23 @@ fn resolve_local_slot(naive: chrono::NaiveDateTime) -> Option<chrono::DateTime<c
 
 /// Returns the most recent scheduled local slot at or before [now].
 pub fn due_since(
-    every: &str,
-    at_time: &str,
-    day: u8,
+    cadence: TaskCadence,
     now: chrono::DateTime<chrono::Local>,
 ) -> Option<chrono::DateTime<chrono::Local>> {
     use chrono::{Datelike, Duration as D, NaiveTime};
-    let time = NaiveTime::parse_from_str(at_time, "%H:%M").ok()?;
+    let (hour, minute) = match cadence {
+        TaskCadence::Weekly { hour, minute, .. } | TaskCadence::Monthly { hour, minute, .. } => {
+            (hour, minute)
+        }
+    };
+    let time = NaiveTime::from_hms_opt(u32::from(hour), u32::from(minute), 0)?;
     let mut cursor = now.date_naive();
     for _ in 0..32 {
-        let on = match every {
-            "weekly" => cursor.weekday().num_days_from_monday() == u32::from(day),
-            "monthly" => cursor.day() == u32::from(day),
-            _ => return None,
+        let on = match cadence {
+            TaskCadence::Weekly { weekday, .. } => {
+                cursor.weekday().num_days_from_monday() == u32::from(weekday)
+            }
+            TaskCadence::Monthly { day, .. } => cursor.day() == u32::from(day),
         };
         if on
             && let Some(at) = resolve_local_slot(cursor.and_time(time))
@@ -392,8 +396,7 @@ async fn dispatch_tick(
                 if !os_matches(&task_def.os, target_os) {
                     continue;
                 }
-                let Some(slot) = due_since(&sched.every, &sched.at_time, sched.day, now_local)
-                else {
+                let Some(slot) = due_since(sched.cadence, now_local) else {
                     continue;
                 };
                 let already_ran = sched
@@ -676,6 +679,8 @@ fn format_failure_short(f: &Failure) -> String {
         | Failure::App(AppError::NotFound(m))
         | Failure::App(AppError::AlreadyExists(m))
         | Failure::App(AppError::FailedPrecondition(m))
+        | Failure::App(AppError::ResourceExhausted(m))
+        | Failure::App(AppError::Unimplemented(m))
         | Failure::App(AppError::Unavailable(m))
         | Failure::App(AppError::Internal(m)) => m.clone(),
         Failure::App(AppError::DeadlineExceeded) | Failure::Deadline => "timedOut".into(),
@@ -703,10 +708,21 @@ mod tests {
             .with_ymd_and_hms(2026, 10, 14, 10, 0, 0)
             .unwrap();
         let at = |y, m, d| chrono::Local.with_ymd_and_hms(y, m, d, 3, 0, 0).unwrap();
-        assert_eq!(due_since("weekly", "03:00", 6, now), Some(at(2026, 10, 11)));
-        assert_eq!(due_since("weekly", "03:00", 2, now), Some(at(2026, 10, 14)));
-        assert_eq!(due_since("monthly", "03:00", 1, now), Some(at(2026, 10, 1)));
-        assert_eq!(due_since("monthly", "03:00", 20, now), Some(at(2026, 9, 20)));
-        assert_eq!(due_since("daily", "03:00", 1, now), None);
+        assert_eq!(
+            due_since(TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 }, now),
+            Some(at(2026, 10, 11))
+        );
+        assert_eq!(
+            due_since(TaskCadence::Weekly { weekday: 2, hour: 3, minute: 0 }, now),
+            Some(at(2026, 10, 14))
+        );
+        assert_eq!(
+            due_since(TaskCadence::Monthly { day: 1, hour: 3, minute: 0 }, now),
+            Some(at(2026, 10, 1))
+        );
+        assert_eq!(
+            due_since(TaskCadence::Monthly { day: 20, hour: 3, minute: 0 }, now),
+            Some(at(2026, 9, 20))
+        );
     }
 }

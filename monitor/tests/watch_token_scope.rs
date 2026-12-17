@@ -358,7 +358,7 @@ fn forbidden_routes() -> Vec<(Method, &'static str, Option<serde_json::Value>)> 
         (
             Method::PUT,
             "/api/v1/apps/absent/schedules",
-            Some(json!({ "taskId": "scrub", "every": null, "atTime": "", "day": 0 })),
+            Some(json!({ "taskId": "scrub", "cadence": null })),
         ),
         (Method::POST, "/api/v1/apps/absent/schedules/scrub/run", None),
     ]

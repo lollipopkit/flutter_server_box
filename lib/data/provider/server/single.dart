@@ -270,7 +270,7 @@ mixin _ServerCore on _$ServerNotifier {
           ref.read(pluginServiceProvider).runScheduledSshProbes(
             container: ref.container,
             serverId: state.spi.id,
-            targetOs: state.status.system.name,
+            targetOs: resolveCanonicalServerOs(state.status),
             exec: SshExec(client),
           ),
         );
@@ -280,7 +280,7 @@ mixin _ServerCore on _$ServerNotifier {
         ref.read(pluginServiceProvider).runScheduledLocalProbes(
           container: ref.container,
           serverId: state.spi.id,
-          targetOs: state.status.system.name,
+          targetOs: resolveCanonicalServerOs(state.status, isLocal: true),
         ),
       );
     }
@@ -588,7 +588,13 @@ class ServerNotifier extends _$ServerNotifier
     );
     _rememberDist(status);
     if (publishMetrics) {
-      publishCoreServerMetrics(ref, state.spi.id, status);
+      publishCoreServerMetrics(
+        ref,
+        state.spi.id,
+        status,
+        serverName: state.spi.name,
+        isLocal: transport == ServerTransport.local,
+      );
     }
   }
 

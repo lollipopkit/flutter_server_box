@@ -1,15 +1,16 @@
 //! Tailscale's backend (`sbm_parser::tailscale`): the status read as the
 //! agent's account (tailscaled answers any account); each change checked
 //! against a fresh read and run as root as a job. An auth key goes into a
-//! private file the sign-in reads (`job.private-file`), removed when the job
+//! private file the sign-in reads (`agent.private-file`), removed when the job
 //! ends.
 
-wit_bindgen::generate!({ path: ["../../wit", "wit"], world: "serverbox:tailscale/tailscale", generate_all });
+wit_bindgen::generate!({ path: ["../../wit", "../../wit-monitor", "wit"], world: "serverbox:tailscale/tailscale", generate_all });
 
 use exports::serverbox::tailscale::api::{self, Peer, Pong, Prefs, Status};
 use exports::serverbox::tailscale::jobs::{self, Settings};
 use sbm::app::types::Error;
-use sbm::app::{host, job};
+use sbm::app::{job, shell};
+use sbm::monitor::agent;
 use sbm_parser::tailscale::{self as ts, Action};
 
 struct App;
@@ -17,7 +18,7 @@ struct App;
 /// The status and the OS release it was read on (Tailscale's repository is
 /// named by them).
 fn read() -> Result<(ts::TailscaleView, String, String), Error> {
-    let out = host::exec(&ts::read_command(), None)?;
+    let out = shell::exec(&ts::read_command(), None)?;
     let text = String::from_utf8_lossy(&out.stdout);
     let mut os = text.split("### os\n").nth(1).unwrap_or("").lines().map(|l| l.trim().to_string());
     let (id, codename) = (os.next().unwrap_or_default(), os.next().unwrap_or_default());
@@ -95,7 +96,7 @@ impl api::Guest for App {
 
     fn ping(ip: String) -> Result<Pong, Error> {
         let command = ts::ping_command(ip.trim()).ok_or_else(|| Error::InvalidArgument("invalidIp".into()))?;
-        let out = host::exec(&command, None)?;
+        let out = shell::exec(&command, None)?;
         Ok(Pong { ok: out.status == 0, output: String::from_utf8_lossy(&out.stdout).trim().to_string() })
     }
 }
@@ -114,7 +115,7 @@ impl jobs::Guest for App {
         if key.as_deref().is_some_and(|k| !ts::auth_key_ok(k)) {
             return Err(Error::InvalidArgument("invalidAuthKey".into()));
         }
-        let file = key.map(|k| job::private_file(k.as_bytes())).transpose()?;
+        let file = key.map(|k| agent::private_file(k.as_bytes())).transpose()?;
         act(Action::Login { login_server, hostname }, file.as_deref())
     }
 

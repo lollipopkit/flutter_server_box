@@ -6910,6 +6910,34 @@ class AppLocalizationsTr extends AppLocalizations {
   String get pluginGrant => 'İzin ver';
 
   @override
+  String get pluginPermProcess =>
+      'Sunucu kullanıcısı olarak rastgele kabuk komutları çalıştır';
+
+  @override
+  String get pluginPermRoot =>
+      'root olarak rastgele komutlar çalıştır (sudo onayı istenebilir)';
+
+  @override
+  String get pluginPermStatus => 'Sunucu durumunu ve metriklerini oku';
+
+  @override
+  String get pluginPermMetrics => 'Özel sunucu metrikleri yayınla';
+
+  @override
+  String get pluginPermNetwork => 'Giden ağ istekleri yap';
+
+  @override
+  String get pluginPermNotifications => 'Bildirim gönder';
+
+  @override
+  String get pluginPermBackground =>
+      'Arka plan görevlerini ve zamanlamalarını çalıştır';
+
+  @override
+  String get pluginPermProviders =>
+      'Yapay zeka model sağlayıcılarına ve anahtarlarına eriş';
+
+  @override
   String get resolved => 'Çözüldü';
 
   @override

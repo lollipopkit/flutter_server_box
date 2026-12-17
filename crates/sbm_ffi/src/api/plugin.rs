@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use flutter_rust_bridge::{frb, DartFnFuture};
-use sbm_app_runtime::background::TaskSchedule;
+use sbm_app_runtime::background::{TaskCadence, TaskSchedule};
 use sbm_app_runtime::engine::shared_engine;
+use sbm_app_runtime::hooks::{HookEvent, HookKind, ServerEvent};
 use sbm_app_runtime::manager::{
     InvokeFailure, ManagerError, PackagePreview, PluginEvent, PluginManager, PluginSnapshot,
 };
@@ -20,7 +21,8 @@ use sbm_app_runtime::probes::{
     read_files_local,
 };
 use sbm_app_runtime::runtime::{
-    wit, AppError, AppHost, ExecOutput, ExportKind, ExportedMethod, InvokeError,
+    wit, AppError, AppHost, ExecOutput, ExportKind, ExportedMethod, InvokeError, StoreEntry,
+    StoreUsage,
 };
 use sbm_app_runtime::ui::{
     parse_ui_action_result, parse_ui_action_result_str, parse_ui_spec, parse_ui_spec_str,
@@ -225,6 +227,55 @@ impl From<PackagePreview> for PluginPreview {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginHookKind {
+    ServerConnected,
+    ServerStatus,
+}
+
+impl From<HookKind> for PluginHookKind {
+    fn from(k: HookKind) -> Self {
+        match k {
+            HookKind::ServerConnected => Self::ServerConnected,
+            HookKind::ServerStatus => Self::ServerStatus,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginHookEvent {
+    ServerConnected { server_id: String, transport: String },
+    ServerStatus { server_id: String, transport: String },
+}
+
+impl From<PluginHookEvent> for HookEvent {
+    fn from(e: PluginHookEvent) -> Self {
+        match e {
+            PluginHookEvent::ServerConnected { server_id, transport } => {
+                Self::ServerConnected(ServerEvent { server_id, transport })
+            }
+            PluginHookEvent::ServerStatus { server_id, transport } => {
+                Self::ServerStatus(ServerEvent { server_id, transport })
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PluginScheduleCadence {
+    Weekly { weekday: u8, hour: u8, minute: u8 },
+    Monthly { day: u8, hour: u8, minute: u8 },
+}
+
+impl From<TaskCadence> for PluginScheduleCadence {
+    fn from(c: TaskCadence) -> Self {
+        match c {
+            TaskCadence::Weekly { weekday, hour, minute } => Self::Weekly { weekday, hour, minute },
+            TaskCadence::Monthly { day, hour, minute } => Self::Monthly { day, hour, minute },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginInfo {
     pub id: String,
@@ -242,9 +293,10 @@ pub struct PluginInfo {
     pub enabled: bool,
     pub is_dev: bool,
     pub has_native_ui: bool,
-    pub has_reactive_ui: bool,
     pub has_server_card: bool,
     pub has_probes: bool,
+    pub has_hooks: bool,
+    pub subscribed_hooks: Vec<PluginHookKind>,
     pub has_web_ui: bool,
     pub methods: Vec<PluginMethodInfo>,
     pub source_path: String,
@@ -268,9 +320,10 @@ impl From<PluginSnapshot> for PluginInfo {
             enabled: s.enabled,
             is_dev: s.is_dev,
             has_native_ui: s.has_native_ui,
-            has_reactive_ui: s.has_reactive_ui,
             has_server_card: s.has_server_card,
             has_probes: s.has_probes,
+            has_hooks: s.has_hooks,
+            subscribed_hooks: s.subscribed_hooks.into_iter().map(Into::into).collect(),
             has_web_ui: s.has_web_ui,
             methods: s.methods.into_iter().map(Into::into).collect(),
             source_path: s.source_path,
@@ -382,6 +435,15 @@ pub fn plugin_cancel_token() -> PluginCancelToken {
     PluginCancelToken { tx }
 }
 
+/// Single key-value entry returned by `sbm:app/store.list-entries`.
+#[derive(Debug, Clone)]
+pub struct PluginStoreEntry {
+    pub key: String,
+    pub value: Vec<u8>,
+    pub updated_at_ms: u64,
+    pub expires_at_ms: Option<u64>,
+}
+
 /// Host call forwarded from a Wasm plugin to the Flutter host layer.
 #[derive(Debug, Clone)]
 pub enum PluginHostCall {
@@ -391,10 +453,12 @@ pub enum PluginHostCall {
     JobLine { text: String },
     JobRun { script: String },
     JobRunRoot { script: String },
-    Status,
-    KvGet { key: String },
-    KvSet { key: String, value: String },
-    KvRemove { key: String },
+    StoreGet { bucket: String, key: String },
+    StoreSet { bucket: String, key: String, value: Vec<u8>, ttl_secs: Option<u32> },
+    StoreDelete { bucket: String, key: String },
+    StoreClearBucket { bucket: String },
+    StoreList { bucket: String, prefix: Option<String>, limit: u32 },
+    StoreUsage,
     HttpFetch {
         method: String,
         url: String,
@@ -405,9 +469,7 @@ pub enum PluginHostCall {
     ScheduleList,
     ScheduleSet {
         task_id: String,
-        every: Option<String>,
-        at_time: String,
-        day: u8,
+        cadence: Option<PluginScheduleCadence>,
     },
     ScheduleRunNow {
         task_id: String,
@@ -421,10 +483,17 @@ pub enum PluginHostReply {
     Exec { status: i32, stdout: Vec<u8>, stderr: Vec<u8> },
     ExitCode { status: i32 },
     Text { value: String },
-    OptionalText { value: Option<String> },
+    OptionalBytes { value: Option<Vec<u8>> },
+    Count { value: u64 },
+    StoreEntries { entries: Vec<PluginStoreEntry> },
+    StoreUsage { used_bytes: u64, max_bytes: u64 },
     HttpResponse { status: u16, body: Vec<u8> },
+    DeadlineExceeded,
+    Cancelled,
     PermissionDenied { detail: String },
     FailedPrecondition { detail: String },
+    ResourceExhausted { detail: String },
+    Unimplemented { detail: String },
     Unavailable { detail: String },
     InvalidArgument { detail: String },
     Internal { detail: String },
@@ -456,12 +525,90 @@ struct DartHostBridge {
 
 fn reply_err(r: PluginHostReply) -> AppError {
     match r {
+        PluginHostReply::DeadlineExceeded => AppError::DeadlineExceeded,
+        PluginHostReply::Cancelled => AppError::Cancelled,
         PluginHostReply::PermissionDenied { detail } => AppError::PermissionDenied(detail),
         PluginHostReply::FailedPrecondition { detail } => AppError::FailedPrecondition(detail),
+        PluginHostReply::ResourceExhausted { detail } => AppError::ResourceExhausted(detail),
+        PluginHostReply::Unimplemented { detail } => AppError::Unimplemented(detail),
         PluginHostReply::Unavailable { detail } => AppError::Unavailable(detail),
         PluginHostReply::InvalidArgument { detail } => AppError::InvalidArgument(detail),
         PluginHostReply::Internal { detail } => AppError::Internal(detail),
         _ => AppError::Internal("unexpected host reply".into()),
+    }
+}
+
+async fn host_store_get(
+    callback: &HostCallback,
+    bucket: String,
+    key: String,
+) -> Result<Option<Vec<u8>>, AppError> {
+    match (callback)(PluginHostCall::StoreGet { bucket, key }).await {
+        PluginHostReply::OptionalBytes { value } => Ok(value),
+        other => Err(reply_err(other)),
+    }
+}
+
+async fn host_store_set(
+    callback: &HostCallback,
+    bucket: String,
+    key: String,
+    value: Vec<u8>,
+    ttl_secs: Option<u32>,
+) -> Result<(), AppError> {
+    match (callback)(PluginHostCall::StoreSet { bucket, key, value, ttl_secs }).await {
+        PluginHostReply::Unit => Ok(()),
+        other => Err(reply_err(other)),
+    }
+}
+
+async fn host_store_delete(
+    callback: &HostCallback,
+    bucket: String,
+    key: String,
+) -> Result<(), AppError> {
+    match (callback)(PluginHostCall::StoreDelete { bucket, key }).await {
+        PluginHostReply::Unit => Ok(()),
+        other => Err(reply_err(other)),
+    }
+}
+
+async fn host_store_clear_bucket(
+    callback: &HostCallback,
+    bucket: String,
+) -> Result<u64, AppError> {
+    match (callback)(PluginHostCall::StoreClearBucket { bucket }).await {
+        PluginHostReply::Count { value } => Ok(value),
+        other => Err(reply_err(other)),
+    }
+}
+
+async fn host_store_list(
+    callback: &HostCallback,
+    bucket: String,
+    prefix: Option<String>,
+    limit: u32,
+) -> Result<Vec<StoreEntry>, AppError> {
+    match (callback)(PluginHostCall::StoreList { bucket, prefix, limit }).await {
+        PluginHostReply::StoreEntries { entries } => Ok(entries
+            .into_iter()
+            .map(|e| StoreEntry {
+                key: e.key,
+                value: e.value,
+                updated_at_ms: e.updated_at_ms,
+                expires_at_ms: e.expires_at_ms,
+            })
+            .collect()),
+        other => Err(reply_err(other)),
+    }
+}
+
+async fn host_store_usage(callback: &HostCallback) -> Result<StoreUsage, AppError> {
+    match (callback)(PluginHostCall::StoreUsage).await {
+        PluginHostReply::StoreUsage { used_bytes, max_bytes } => {
+            Ok(StoreUsage { used_bytes, max_bytes })
+        }
+        other => Err(reply_err(other)),
     }
 }
 
@@ -501,29 +648,39 @@ impl AppHost for DartHostBridge {
         }
     }
 
-    async fn kv_get(&self, key: String) -> Option<String> {
-        match (self.callback)(PluginHostCall::KvGet { key }).await {
-            PluginHostReply::OptionalText { value } => value,
-            _ => None,
-        }
+    async fn store_get(&self, bucket: String, key: String) -> Result<Option<Vec<u8>>, AppError> {
+        host_store_get(self.callback.as_ref(), bucket, key).await
     }
 
-    async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
-        match (self.callback)(PluginHostCall::KvSet { key, value }).await {
-            PluginHostReply::Unit => Ok(()),
-            other => Err(reply_err(other)),
-        }
+    async fn store_set(
+        &self,
+        bucket: String,
+        key: String,
+        value: Vec<u8>,
+        ttl_secs: Option<u32>,
+    ) -> Result<(), AppError> {
+        host_store_set(self.callback.as_ref(), bucket, key, value, ttl_secs).await
     }
 
-    async fn kv_remove(&self, key: String) {
-        let _ = (self.callback)(PluginHostCall::KvRemove { key }).await;
+    async fn store_delete(&self, bucket: String, key: String) -> Result<(), AppError> {
+        host_store_delete(self.callback.as_ref(), bucket, key).await
     }
 
-    async fn status(&self) -> Result<String, AppError> {
-        match (self.callback)(PluginHostCall::Status).await {
-            PluginHostReply::Text { value } => Ok(value),
-            other => Err(reply_err(other)),
-        }
+    async fn store_clear_bucket(&self, bucket: String) -> Result<u64, AppError> {
+        host_store_clear_bucket(self.callback.as_ref(), bucket).await
+    }
+
+    async fn store_list(
+        &self,
+        bucket: String,
+        prefix: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<StoreEntry>, AppError> {
+        host_store_list(self.callback.as_ref(), bucket, prefix, limit).await
+    }
+
+    async fn store_usage(&self) -> Result<StoreUsage, AppError> {
+        host_store_usage(self.callback.as_ref()).await
     }
 
     async fn http_fetch(
@@ -564,10 +721,6 @@ impl AppHost for DartHostBridge {
         }
     }
 
-    async fn job_private_file(&self, _contents: Vec<u8>) -> Result<String, AppError> {
-        Err(AppError::Unavailable("privateFileNotSupportedOnApp".into()))
-    }
-
     async fn schedule_list(&self) -> Result<Vec<TaskSchedule>, AppError> {
         match (self.callback)(PluginHostCall::ScheduleList).await {
             PluginHostReply::Text { value } => serde_json::from_str(&value)
@@ -579,15 +732,11 @@ impl AppHost for DartHostBridge {
     async fn schedule_set(
         &self,
         task_id: String,
-        every: Option<String>,
-        at_time: String,
-        day: u8,
+        cadence: Option<TaskCadence>,
     ) -> Result<Vec<TaskSchedule>, AppError> {
         match (self.callback)(PluginHostCall::ScheduleSet {
             task_id,
-            every,
-            at_time,
-            day,
+            cadence: cadence.map(Into::into),
         })
         .await
         {
@@ -656,16 +805,24 @@ pub async fn plugin_install_fsba(
     reviewed_permissions: Option<Vec<String>>,
 ) -> Result<PluginInfo, PluginBridgeError> {
     let mgr = get_manager().await?;
+    let mgr_install = mgr.clone();
+    let loc = locale.clone();
     let snap = tokio::task::spawn_blocking(move || {
-        mgr.install_fsba_checked(
+        mgr_install.install_fsba_checked(
             &bytes,
-            &locale,
+            &loc,
             approve_permissions,
             reviewed_permissions.as_deref(),
         )
     })
     .await
     .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    if snap.has_hooks {
+        mgr.hydrate_hooks().await;
+        if let Some(updated) = mgr.list(&locale).into_iter().find(|p| p.id == snap.id) {
+            return Ok(updated.into());
+        }
+    }
     Ok(snap.into())
 }
 
@@ -678,16 +835,24 @@ pub async fn plugin_mount_dev_dir(
     reviewed_permissions: Option<Vec<String>>,
 ) -> Result<PluginInfo, PluginBridgeError> {
     let mgr = get_manager().await?;
+    let mgr_mount = mgr.clone();
+    let loc = locale.clone();
     let snap = tokio::task::spawn_blocking(move || {
-        mgr.mount_dev_dir_checked(
+        mgr_mount.mount_dev_dir_checked(
             PathBuf::from(dir),
-            &locale,
+            &loc,
             approve_permissions,
             reviewed_permissions.as_deref(),
         )
     })
     .await
     .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    if snap.has_hooks {
+        mgr.hydrate_hooks().await;
+        if let Some(updated) = mgr.list(&locale).into_iter().find(|p| p.id == snap.id) {
+            return Ok(updated.into());
+        }
+    }
     Ok(snap.into())
 }
 
@@ -695,9 +860,17 @@ pub async fn plugin_mount_dev_dir(
 /// compilation or validation fails and never silently grants new permissions.
 pub async fn plugin_reload(id: String, locale: String) -> Result<PluginInfo, PluginBridgeError> {
     let mgr = get_manager().await?;
-    let snap = tokio::task::spawn_blocking(move || mgr.reload(&id, &locale))
+    let mgr_reload = mgr.clone();
+    let loc = locale.clone();
+    let snap = tokio::task::spawn_blocking(move || mgr_reload.reload(&id, &loc))
         .await
         .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
+    if snap.has_hooks {
+        mgr.hydrate_hooks().await;
+        if let Some(updated) = mgr.list(&locale).into_iter().find(|p| p.id == snap.id) {
+            return Ok(updated.into());
+        }
+    }
     Ok(snap.into())
 }
 
@@ -735,6 +908,7 @@ pub async fn plugin_remove(id: String) -> Result<(), PluginBridgeError> {
 
 pub async fn plugin_list(locale: String) -> Result<Vec<PluginInfo>, PluginBridgeError> {
     let mgr = get_manager().await?;
+    mgr.hydrate_hooks().await;
     Ok(mgr.list(&locale).into_iter().map(Into::into).collect())
 }
 
@@ -797,7 +971,7 @@ async fn invoke_inner(
                 serde_json::to_string(&res)
                     .map_err(|e| PluginBridgeError::InvalidUiTree { detail: e.to_string() })?
             }
-            _ => {
+            "card" => {
                 let tree = match &val {
                     serde_json::Value::String(s) => parse_ui_tree_str(s),
                     other => parse_ui_tree(other),
@@ -807,6 +981,11 @@ async fn invoke_inner(
                     .map_err(|_| PluginBridgeError::PermissionDenied { permission: "status".into() })?;
                 serde_json::to_string(&tree)
                     .map_err(|e| PluginBridgeError::InvalidUiTree { detail: e.to_string() })?
+            }
+            _ => {
+                return Err(PluginBridgeError::UnknownMethod {
+                    method: req.method,
+                });
             }
         };
         return Ok(canonical);
@@ -832,25 +1011,20 @@ pub async fn plugin_invoke_cancellable(
     invoke_inner(req, Some(cancel.tx.subscribe()), host_call).await
 }
 
-/// Dispatches a lifecycle hook to every enabled plugin exporting `hooks.<hook_name>`.
-/// Returns the list of plugin IDs whose hook completed successfully.
+/// Dispatches a typed lifecycle hook event to every enabled plugin subscribed
+/// to `event`'s kind. Returns the list of plugin IDs that succeeded.
 pub async fn plugin_dispatch_hook(
-    hook_name: String,
-    args_json: String,
+    event: PluginHookEvent,
     target_id: Option<String>,
     host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
 ) -> Result<Vec<String>, PluginBridgeError> {
     let mgr = get_manager().await?;
-    let args: serde_json::Value = if args_json.trim().is_empty() {
-        serde_json::json!({})
-    } else {
-        serde_json::from_str(&args_json)
-            .map_err(|e| PluginBridgeError::InvalidArguments { detail: e.to_string() })?
-    };
+    let hook_event: HookEvent = event.into();
+    let kind = hook_event.kind();
     let shared_cb = Arc::new(host_call);
     let metrics = mgr.metrics();
     let results = mgr
-        .dispatch_hook(&hook_name, &args, |plugin_id| {
+        .dispatch_hook(&hook_event, |plugin_id| {
             let pid = plugin_id.to_string();
             let cb = shared_cb.clone();
             let cb_pid = pid.clone();
@@ -868,7 +1042,7 @@ pub async fn plugin_dispatch_hook(
         .filter_map(|(id, res)| match res {
             Ok(_) => Some(id),
             Err(err) => {
-                log::warn!("plugin hook {hook_name} failed for {id}: {err:?}");
+                log::warn!("plugin hook {kind:?} failed for {id}: {err:?}");
                 None
             }
         })
@@ -1095,29 +1269,39 @@ impl AppHost for ProbeParseHost {
         Err(AppError::PermissionDenied("probeParseNoExec".into()))
     }
 
-    async fn kv_get(&self, key: String) -> Option<String> {
-        match (self.callback)(PluginHostCall::KvGet { key }).await {
-            PluginHostReply::OptionalText { value } => value,
-            _ => None,
-        }
+    async fn store_get(&self, bucket: String, key: String) -> Result<Option<Vec<u8>>, AppError> {
+        host_store_get(self.callback.as_ref(), bucket, key).await
     }
 
-    async fn kv_set(&self, key: String, value: String) -> Result<(), AppError> {
-        match (self.callback)(PluginHostCall::KvSet { key, value }).await {
-            PluginHostReply::Unit => Ok(()),
-            other => Err(reply_err(other)),
-        }
+    async fn store_set(
+        &self,
+        bucket: String,
+        key: String,
+        value: Vec<u8>,
+        ttl_secs: Option<u32>,
+    ) -> Result<(), AppError> {
+        host_store_set(self.callback.as_ref(), bucket, key, value, ttl_secs).await
     }
 
-    async fn kv_remove(&self, key: String) {
-        let _ = (self.callback)(PluginHostCall::KvRemove { key }).await;
+    async fn store_delete(&self, bucket: String, key: String) -> Result<(), AppError> {
+        host_store_delete(self.callback.as_ref(), bucket, key).await
     }
 
-    async fn status(&self) -> Result<String, AppError> {
-        match (self.callback)(PluginHostCall::Status).await {
-            PluginHostReply::Text { value } => Ok(value),
-            other => Err(reply_err(other)),
-        }
+    async fn store_clear_bucket(&self, bucket: String) -> Result<u64, AppError> {
+        host_store_clear_bucket(self.callback.as_ref(), bucket).await
+    }
+
+    async fn store_list(
+        &self,
+        bucket: String,
+        prefix: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<StoreEntry>, AppError> {
+        host_store_list(self.callback.as_ref(), bucket, prefix, limit).await
+    }
+
+    async fn store_usage(&self) -> Result<StoreUsage, AppError> {
+        host_store_usage(self.callback.as_ref()).await
     }
 
     async fn http_fetch(
@@ -1132,7 +1316,7 @@ async fn run_local_probe_cmd(cmd: &str, timeout: Duration) -> ProbePayload {
     #[cfg(not(unix))]
     {
         let _ = (cmd, timeout);
-        return ProbePayload::Failed("unsupportedOs".into());
+        return ProbePayload::Failed(AppError::Unimplemented("unsupportedOs".into()));
     }
     #[cfg(unix)]
     {
@@ -1149,7 +1333,7 @@ async fn run_local_probe_cmd(cmd: &str, timeout: Duration) -> ProbePayload {
             .spawn()
         {
             Ok(c) => c,
-            Err(e) => return ProbePayload::Failed(e.to_string()),
+            Err(e) => return ProbePayload::Failed(AppError::Unavailable(e.to_string())),
         };
 
         let mut out_pipe = child.stdout.take();
@@ -1181,7 +1365,7 @@ async fn run_local_probe_cmd(cmd: &str, timeout: Duration) -> ProbePayload {
                     stdout,
                     stderr,
                 }),
-                Err(e) => ProbePayload::Failed(e.to_string()),
+                Err(e) => ProbePayload::Failed(AppError::Unavailable(e.to_string())),
             }
         };
 
@@ -1190,7 +1374,7 @@ async fn run_local_probe_cmd(cmd: &str, timeout: Duration) -> ProbePayload {
             Err(_) => {
                 // Dropping `child` with `kill_on_drop(true)` terminates the child promptly.
                 let _ = child.start_kill();
-                ProbePayload::Failed("deadlineExceeded".into())
+                ProbePayload::Failed(AppError::DeadlineExceeded)
             }
         }
     }
@@ -1328,7 +1512,7 @@ pub async fn plugin_run_local_probes(
                 let perms = item.required_permissions.clone();
                 match tokio::task::spawn_blocking(move || read_files_local(&p, &perms)).await {
                     Ok(blobs) => ProbePayload::Files(blobs),
-                    Err(e) => ProbePayload::Failed(e.to_string()),
+                    Err(e) => ProbePayload::Failed(AppError::Internal(e.to_string())),
                 }
             }
             ProbeSource::ExecCmd(cmd) => {
