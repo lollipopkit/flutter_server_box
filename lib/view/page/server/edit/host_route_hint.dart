@@ -237,9 +237,9 @@ bool isCloudflareTunnelSyntaxHost(String raw) {
 
 /// Normalizes a bare hostname or `https://` URL for Cloudflare probing.
 ///
-/// Rejects inputs with whitespace, non-HTTPS schemes, userInfo, or bare
-/// `host:port` / `host/path` syntax so ports or invalid suffixes are never
-/// silently dropped.
+/// Rejects inputs with whitespace, non-HTTPS schemes, userInfo, explicit ports,
+/// non-root paths, queries, fragments, or bare `host:port` / `host/path` syntax
+/// so ports or invalid suffixes are never silently dropped.
 String? normalizeCloudflareProbeHost(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty || _whitespaceRe.hasMatch(trimmed)) return null;
@@ -250,7 +250,13 @@ String? normalizeCloudflareProbeHost(String raw) {
     final scheme = trimmed.substring(0, schemeIdx).toLowerCase();
     if (scheme != 'https') return null;
     final uri = Uri.tryParse(trimmed);
-    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+    if (uri == null ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        (uri.path.isNotEmpty && uri.path != '/')) {
       return null;
     }
     host = CloudflareNode.normalizeHostname(uri.host);

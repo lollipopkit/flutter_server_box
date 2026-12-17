@@ -75,30 +75,17 @@ extension SshSettingEntries on AppSettingsHost {
       () => ListTile(
         leading: const Icon(Icons.terminal),
         title: Text(label),
-        trailing: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 180),
-          child: setting.localShell.listenable().listenVal((val) {
-            final trimmed = val.trim();
-            if (trimmed.isEmpty) {
-              return Text(
-                libL10n.system,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: UIs.text15,
-              );
-            }
-            final spec = LocalShellSpec.parse(trimmed);
-            final display = spec == null
-                ? trimmed
-                : LocalShellDetector.friendlyNameFor(spec.executable);
-            return Text(
-              display,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: UIs.text15,
-            );
-          }),
-        ),
+        trailing: setting.localShell.listenable().listenVal((val) {
+          final trimmed = val.trim();
+          if (trimmed.isEmpty) {
+            return settingTrailingText(libL10n.system);
+          }
+          final spec = LocalShellSpec.parse(trimmed);
+          final display = spec == null
+              ? trimmed
+              : LocalShellDetector.friendlyNameFor(spec.executable);
+          return settingTrailingText(display);
+        }),
         onTap: () => showLocalShellSheet(context),
       ),
       keywords: 'local shell pwsh powershell cmd bash zsh fish wsl terminal',
@@ -112,15 +99,11 @@ extension SshSettingEntries on AppSettingsHost {
       () => ListTile(
         leading: const Icon(MingCute.align_left_line),
         title: Text(label),
-        trailing: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 160),
-          child: setting.termTitleFormat.listenable().listenVal(
-            (val) => Text(
-              val.trim().isEmpty ? TerminalTitleFormat.defaultTemplate : val,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: UIs.text13Grey.copyWith(fontFamily: 'monospace'),
-            ),
+        trailing: setting.termTitleFormat.listenable().listenVal(
+          (val) => settingTrailingText(
+            val.trim().isEmpty ? TerminalTitleFormat.defaultTemplate : val,
+            maxWidth: 160,
+            style: UIs.text13Grey.copyWith(fontFamily: 'monospace'),
           ),
         ),
         onTap: () => showTerminalTitleFormatSheet(context),
@@ -161,17 +144,17 @@ extension SshSettingEntries on AppSettingsHost {
               withoutExtension: true,
             );
             if (fontName == null) {
-              return Text(libL10n.system, style: UIs.text15);
+              return settingTrailingText(libL10n.system);
             }
             if (TerminalFont.failed.value) {
-              return Text(
+              return settingTrailingText(
                 '$fontName · ${libL10n.fail}',
                 style: UIs.text15.copyWith(
                   color: Theme.of(context).colorScheme.error,
                 ),
               );
             }
-            return Text(fontName, style: UIs.text15);
+            return settingTrailingText(fontName);
           },
         ),
         onTap: () {
@@ -361,24 +344,10 @@ extension SshSettingEntries on AppSettingsHost {
                 SegmentedTab(value: mode, label: modeLabel(mode)),
             ],
           );
-          return LayoutBuilder(
-            builder: (_, cons) {
-              if (cons.maxWidth < 330) {
-                return ListTile(
-                  leading: const Icon(MingCute.moon_stars_fill),
-                  title: Text(libL10n.theme),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 7),
-                    child: seg,
-                  ),
-                );
-              }
-              return ListTile(
-                leading: const Icon(MingCute.moon_stars_fill),
-                title: Text(libL10n.theme),
-                trailing: seg,
-              );
-            },
+          return responsiveSettingTile(
+            leading: const Icon(MingCute.moon_stars_fill),
+            title: Text(libL10n.theme),
+            control: seg,
           );
         },
       ),
@@ -479,7 +448,7 @@ extension SshSettingEntries on AppSettingsHost {
         title: Text(label),
         trailing: setting.sshBgImage.listenable().listenVal((val) {
           final name = val.getFileName();
-          return Text(name ?? libL10n.empty, style: UIs.text15);
+          return settingTrailingText(name ?? libL10n.empty);
         }),
         onTap: () {
           final currentPath = setting.sshBgImage.fetch();
@@ -609,7 +578,7 @@ extension SshSettingEntries on AppSettingsHost {
             child: ListTile(
               leading: const Icon(Icons.badge_outlined),
               title: Text(label),
-              trailing: Text(displayName, style: UIs.text15),
+              trailing: settingTrailingText(displayName),
               onTap: () => _showTmuxSessionNameDialog(name),
             ),
           );

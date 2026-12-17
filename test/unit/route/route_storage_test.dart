@@ -1225,4 +1225,143 @@ void main() {
     );
     expect(() => Stores.node.promoteToShared('n-hc'), throwsStateError);
   });
+
+  test('LegacySpi.liftData does not create an empty TailcatNode for disabled empty-IP SSH records and preserves credentials', () {
+    const data = LegacySpiData(
+      base: Spi(id: 'srv-mon-only', name: 'MonitorOnly'),
+      ssh: legacy.SshCredential(
+        ip: '',
+        port: 22,
+        user: 'ops',
+        pwd: 'secret',
+        keyId: 'k-saved',
+      ),
+      monitorHttp: MonitorHttpCredential(addr: 'https://10.0.0.5:3770', pwd: 'pw'),
+      sshEnabled: false,
+    );
+
+    final lifted = LegacySpi.liftData(data);
+    expect(lifted.nodes.whereType<TailcatNode>(), isEmpty);
+    expect(lifted.nodes.whereType<SshNode>(), isEmpty);
+    expect(lifted.nodes.whereType<MonitorNode>(), hasLength(1));
+    final sshCreds = lifted.credentials.whereType<SshCredential>().toList();
+    expect(sshCreds, hasLength(1));
+    expect(sshCreds.single.user, 'ops');
+    expect(sshCreds.single.pwd, 'secret');
+    expect(sshCreds.single.keyIds, ['k-saved']);
+  });
+
+  test('EntityStore.put defers invalidate notifications until outer transaction commit', () async {
+    var notifications = 0;
+    final sub = Stores.node.watch().listen((_) => notifications++);
+    addTearDown(sub.cancel);
+
+    // Rolled-back transaction must never notify listeners or leave dirty cache
+    // entries even if read inside the transaction before rollback.
+    expect(
+      () => runStoreTransaction(() {
+        Stores.node.put(
+          const ProxyNode(
+            id: 'p-tx-rollback',
+            name: 'RollbackProxy',
+            type: ProxyType.socks5,
+            host: '127.0.0.1',
+            port: 1080,
+          ),
+        );
+        expect(Stores.node.fetch().any((n) => n.id == 'p-tx-rollback'), isTrue);
+        expect(notifications, 0);
+        throw StateError('abort');
+      }),
+      throwsStateError,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(notifications, 0);
+    expect(Stores.node.fetch().any((n) => n.id == 'p-tx-rollback'), isFalse);
+    expect(Stores.node.fetchOneRaw('p-tx-rollback'), isNull);
+
+    // Committed transaction notifies only after outer commit.
+    runStoreTransaction(() {
+      Stores.node.put(
+        const ProxyNode(
+          id: 'p-tx-commit',
+          name: 'CommitProxy',
+          type: ProxyType.socks5,
+          host: '127.0.0.1',
+          port: 1081,
+        ),
+      );
+      expect(notifications, 0);
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(notifications, 1);
+    expect(Stores.node.fetchOneRaw('p-tx-commit'), isNotNull);
+  });
+
+  test('EntityStore.put hooks follow a raw outer SqliteStore.transact', () async {
+    var notifications = 0;
+    final sub = Stores.node.watch().listen((_) => notifications++);
+    addTearDown(sub.cancel);
+
+    const rolled = ProxyNode(
+      id: 'p-raw-rb',
+      name: 'RawRb',
+      type: ProxyType.socks5,
+      host: '127.0.0.1',
+      port: 1082,
+    );
+    expect(
+      () => SqliteStore.transact(() {
+        Stores.node.put(rolled);
+        expect(Stores.node.fetch().any((n) => n.id == 'p-raw-rb'), isTrue);
+        throw StateError('abort');
+      }),
+      throwsStateError,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(notifications, 0);
+    expect(Stores.node.fetch().any((n) => n.id == 'p-raw-rb'), isFalse);
+
+    const committed = ProxyNode(
+      id: 'p-raw-ok',
+      name: 'RawOk',
+      type: ProxyType.socks5,
+      host: '127.0.0.1',
+      port: 1083,
+    );
+    SqliteStore.transact(() {
+      Stores.node.put(committed);
+      expect(notifications, 0);
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(notifications, 1);
+    expect(Stores.node.fetchOneRaw('p-raw-ok'), isNotNull);
+  });
+
+  test('EntityStore.merge clears cache when an outer transaction rolls back', () {
+    const incoming = ProxyNode(
+      id: 'p-merge-rb',
+      name: 'MergeRollback',
+      type: ProxyType.socks5,
+      host: '127.0.0.1',
+      port: 1084,
+    );
+    expect(
+      () => runStoreTransaction(() {
+        Stores.node.merge(
+          {
+            incoming.id: incoming.toJson(),
+            StoreDefaults.defaultLastUpdateTsKey: {incoming.id: 100},
+          },
+          force: true,
+          notify: false,
+        );
+        expect(Stores.node.fetch().any((n) => n.id == incoming.id), isTrue);
+        throw StateError('abort restore');
+      }),
+      throwsStateError,
+    );
+    expect(Stores.node.fetch().any((n) => n.id == incoming.id), isFalse);
+    expect(Stores.node.fetchOneRaw(incoming.id), isNull);
+  });
 }

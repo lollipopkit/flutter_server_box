@@ -1060,24 +1060,8 @@ extension _Actions on _ServerEditPageState {
     if (pickedVia == null || !mounted) return;
     final updated = switch (current) {
       SshNode n => n.copyWith(via: () => pickedVia, controlPath: () => null),
-      MonitorNode n => MonitorNode(
-        id: n.id,
-        ownerServerId: n.ownerServerId,
-        url: n.url,
-        credentialId: n.credentialId,
-        certSha256: n.certSha256,
-        allowInsecure: n.allowInsecure,
-        via: pickedVia,
-      ),
-      ProxyNode n => ProxyNode(
-        id: n.id,
-        ownerServerId: n.ownerServerId,
-        type: n.type,
-        host: n.host,
-        port: n.port,
-        credentialId: n.credentialId,
-        via: pickedVia,
-      ),
+      MonitorNode n => n.copyWith(via: () => pickedVia),
+      ProxyNode n => n.copyWith(via: () => pickedVia),
       _ => current,
     };
     final storeNodes = {for (final n in Stores.node.fetch()) n.id: n};

@@ -123,4 +123,78 @@ void main() {
     expect(saved, 'trimmed-val');
     expect(find.text('Edit Value'), findsNothing);
   });
+
+  testWidgets('settingTrailingText scales down on narrow tiles without crashing TipText', (
+    tester,
+  ) async {
+    const longValue =
+        'very_long_font_or_background_image_filename_that_would_otherwise_crush_title.ttf';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            // Simulates a 320px phone card inner width (~286px).
+            width: 286,
+            child: ListTile(
+              leading: const Icon(Icons.font_download),
+              title: const TipText('Font', 'Choose a terminal font'),
+              trailing: settingTrailingText(longValue),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    final trailingSize = tester.getSize(find.text(longValue));
+    expect(trailingSize.width, lessThanOrEqualTo(286 * 0.4 + 0.1));
+    expect(trailingSize.height, lessThan(40));
+
+    final titleSize = tester.getSize(find.byType(TipText));
+    expect(titleSize.width, greaterThan(60));
+  });
+
+  testWidgets('responsiveSettingTile moves control to subtitle without stretching it', (
+    tester,
+  ) async {
+    const control = SizedBox(key: ValueKey('ctrl'), width: 120, height: 28);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            child: responsiveSettingTile(
+              leading: const Icon(Icons.alt_route),
+              title: const Text('Dial mode'),
+              control: control,
+            ),
+          ),
+        ),
+      ),
+    );
+    var tile = tester.widget<ListTile>(find.byType(ListTile));
+    expect(tile.trailing, isNull);
+    expect(tile.subtitle, isNotNull);
+    expect(tester.getSize(find.byKey(const ValueKey('ctrl'))).width, 120);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 420,
+            child: responsiveSettingTile(
+              leading: const Icon(Icons.alt_route),
+              title: const Text('Dial mode'),
+              control: control,
+            ),
+          ),
+        ),
+      ),
+    );
+    tile = tester.widget<ListTile>(find.byType(ListTile));
+    expect(tile.trailing, isNotNull);
+    expect(tile.subtitle, isNull);
+    expect(tester.getSize(find.byKey(const ValueKey('ctrl'))).width, 120);
+  });
 }

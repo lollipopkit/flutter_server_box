@@ -1701,7 +1701,7 @@ extension _Widgets on _ServerEditPageState {
           leading: const Icon(MingCute.doc_line),
           title: Text(libL10n.doc),
           trailing: const Icon(Icons.open_in_new, size: 17),
-          onTap: libL10n.customCmdDocUrl.launchUrl,
+          onTap: Urls.customCmdDoc.launchUrl,
         ).cardx,
       ],
     );

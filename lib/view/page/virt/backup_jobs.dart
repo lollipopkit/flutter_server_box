@@ -798,6 +798,7 @@ mixin VirtBackupJobFormRows<W extends ConsumerStatefulWidget>
           children: [
             Btn.row(
               key: ValueKey('$key:schedule:validate'),
+              mainAxisSize: MainAxisSize.min,
               text: l10n.virtBackupScheduleValidate,
               icon: const Icon(Icons.rule, size: 17),
               onTap: busy || issue != null ? null : onValidate,

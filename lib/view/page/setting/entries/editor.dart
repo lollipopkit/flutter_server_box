@@ -74,7 +74,7 @@ extension EditorSettingEntries on AppSettingsHost {
         title: Text(label),
         trailing: ValBuilder(
           listenable: setting.editorTheme.listenable(),
-          builder: (val) => Text(val, style: UIs.text15),
+          builder: (val) => settingTrailingText(val),
         ),
         onTap: () => _pickEditorTheme(setting.editorTheme),
       ),
@@ -90,7 +90,7 @@ extension EditorSettingEntries on AppSettingsHost {
         title: Text(label),
         trailing: ValBuilder(
           listenable: setting.editorDarkTheme.listenable(),
-          builder: (val) => Text(val, style: UIs.text15),
+          builder: (val) => settingTrailingText(val),
         ),
         onTap: () => _pickEditorTheme(setting.editorDarkTheme),
       ),
@@ -136,9 +136,8 @@ extension EditorSettingEntries on AppSettingsHost {
         title: Text(label),
         trailing: ValBuilder(
           listenable: setting.editorFontFamily.listenable(),
-          builder: (val) => Text(
+          builder: (val) => settingTrailingText(
             val.isEmpty ? libL10n.auto.toLowerCase() : val,
-            style: UIs.text15,
           ),
         ),
         onTap: () => _showFontFamilySheet(setting.editorFontFamily),

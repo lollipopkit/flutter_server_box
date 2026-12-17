@@ -29,6 +29,7 @@ import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart' show RouteCandidate;
 import 'package:server_box/data/model/server/capabilities.dart';
+import 'package:server_box/data/model/server/host_cert_authority.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/private_key_info.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -532,6 +533,96 @@ void main() {
 
       expect(res.connection.route.nodeId, 'n-u2');
       expect(promptOrder, ['n-u1', 'n-u2']);
+    });
+
+    test('race first-contact gate treats CA-trusted candidates as recorded', () async {
+      const cred = route.SshCredential(id: 'c1', user: 'root');
+      const nCa = SshNode(
+        id: 'n-ca',
+        host: 'ca.example.com',
+        port: 22,
+        credentialId: 'c1',
+      );
+      const nUnknown = SshNode(
+        id: 'n-u1',
+        host: '10.0.0.2',
+        port: 22,
+        credentialId: 'c1',
+      );
+      const spi = Spi(
+        id: 'srv-ca-fc',
+        name: 'srv-ca-fc',
+        routes: [
+          ServerRoute(nodeId: 'n-u1'),
+          ServerRoute(nodeId: 'n-ca'),
+        ],
+        dialMode: DialMode.race,
+      );
+      final nodes = {'n-ca': nCa, 'n-u1': nUnknown};
+      final creds = {'c1': cred};
+      final candidates = RoutePlanner(
+        nodesById: nodes,
+        credentialsById: creds,
+        tailscaleAccountsById: const {},
+      ).candidates(spi);
+
+      var caFinished = false;
+      var promptedAfterCa = false;
+      final dialer = RouteDialer(
+        raceStagger: const Duration(milliseconds: 5),
+        verifySsh: (candidate, {required context, required siblingNodeIds, required cancel, beforeFirstContactPrompt}) async {
+          final id = candidate.route.nodeId;
+          if (id == 'n-ca') {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+            caFinished = true;
+            throw const SocketException('ca route down');
+          }
+          if (beforeFirstContactPrompt != null) {
+            await beforeFirstContactPrompt();
+          }
+          promptedAfterCa = caFinished;
+          return VerifiedSshHandle(
+            client: _FakeSshClient(id),
+            transport: _DummyTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, handle, {required cancel}) async => SshConnection(
+          route: candidate.route,
+          destination: candidate.destination as SshNode,
+          client: handle.client,
+        ),
+      );
+
+      final caKeyBlob = BytesBuilder()
+        ..add(const [0, 0, 0, 11])
+        ..add(utf8.encode('ssh-ed25519'))
+        ..add(const [0, 0, 0, 32])
+        ..add(List<int>.filled(32, 7));
+      final caPublicKey = 'ssh-ed25519 ${base64.encode(caKeyBlob.toBytes())}';
+
+      final res = await dialer.dial(
+        candidates,
+        context: RouteDialContext(
+          spi: spi,
+          nodesById: nodes,
+          credentialsById: creds,
+          hostCertAuthorities: [
+            HostCertAuthority(
+              publicKey: caPublicKey,
+              hosts: '*.example.com',
+            ),
+          ],
+        ),
+        mode: DialMode.race,
+      );
+
+      expect(res.connection.route.nodeId, 'n-u1');
+      expect(
+        promptedAfterCa,
+        isTrue,
+        reason: 'unrecorded candidate must wait for CA-trusted sibling before prompting',
+      );
     });
 
     test('external cancel during race throws DialCancelledException rather than empty RouteDialException', () async {

@@ -7,7 +7,6 @@ import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/node_dialers.dart';
-import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
@@ -351,15 +350,12 @@ final class RouteDialer {
     final dest = candidate.destination;
     switch (dest) {
       case SshNode():
-        // Check whether THIS node itself has a recorded key (not sibling nodes:
-        // a sibling presenting the same key is accepted silently in
-        // NodeHostKeyVerifier before reaching the first-contact gate, whereas
-        // an unrecorded node presenting a new key must wait for recorded-key
-        // candidates and confirm in route order).
-        for (final k in context.knownHostFingerprints.keys) {
-          if (splitHostKeyStorageKey(k).$1 == dest.id) return true;
-        }
-        return false;
+        // Check whether THIS node itself has a recorded host-key pin or
+        // matching Host CA trust (not sibling nodes: a sibling presenting the
+        // same key is accepted silently in NodeHostKeyVerifier before reaching
+        // the first-contact gate, whereas an unrecorded node presenting a new
+        // key must wait for recorded-key candidates and confirm in route order).
+        return context.hasRecordedHostKeyOrCertTrust(dest);
       case MonitorNode():
         if (dest.url.isScheme('http')) return true;
         return dest.certSha256 != null && dest.certSha256!.isNotEmpty;

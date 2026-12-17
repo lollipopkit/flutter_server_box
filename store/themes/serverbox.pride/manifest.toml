@@ -1,4 +1,4 @@
-#:schema https://raw.githubusercontent.com/lollipopkit/flutter_server_box/main/docs/schemas/fsbt-manifest.schema.json
+#:schema https://raw.githubusercontent.com/lollipopkit/ServerBox/main/docs/schemas/fsbt-manifest.schema.json
 # Pride: one package, one theme per flag. Everything below [variants] is what
 # the variants share; each variant draws its colors and its tile over it, and
 # carries its own stripes and heart in variants/<key>/.

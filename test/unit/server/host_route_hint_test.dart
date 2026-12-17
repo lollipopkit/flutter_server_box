@@ -48,7 +48,7 @@ void main() {
         'abc-123.trycloudflare.com',
         'tunnel.cfargotunnel.com',
         'team.cloudflareaccess.com',
-        'https://SSH.TRYCLOUDFLARE.COM/path',
+        'https://SSH.TRYCLOUDFLARE.COM/',
       ]) {
         final hint = detectSshHostHint(raw);
         expect(hint?.kind, SimpleHostHintKind.cloudflare, reason: raw);
@@ -64,6 +64,10 @@ void main() {
         '*.trycloudflare.com',
         'foo.trycloudflare.com:garbage',
         'foo.trycloudflare.com:2222',
+        'https://foo.trycloudflare.com:8443',
+        'https://foo.trycloudflare.com/path',
+        'https://foo.trycloudflare.com?q=1',
+        'https://foo.trycloudflare.com#frag',
       ]) {
         expect(detectSshHostHint(bad), isNull, reason: bad);
       }
@@ -246,6 +250,10 @@ void main() {
         sampleTailcat,
         'http://ssh.example.com',
         'https://ssh.example.com:notaport',
+        'https://ssh.example.com:8443',
+        'https://ssh.example.com/path',
+        'https://ssh.example.com?q=1',
+        'https://ssh.example.com#frag',
         'ssh.example.com:notaport',
         'ssh.example.com:2222',
         'ssh.example.com/path',

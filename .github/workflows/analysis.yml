@@ -178,7 +178,7 @@ jobs:
           # (`ios_multitasking_test.dart`, `privacy_manifest_test.dart`), the
           # Android backup policy (`android_backup_policy_test.dart`) and the
           # DMG release script (`macos_entitlements_test.dart`).
-          dart="$shared|^lib/|^test/|^integration_test/|^hook/|^native/tailscale/|^crates/|^third_party/|^macos/|^Cargo\.(toml|lock)$|^analysis_options\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info-[A-Za-z]+\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
+          dart="$shared|^lib/|^test/|^integration_test/|^hook/|^native/tailscale/|^crates/|^third_party/|^macos/|^Cargo\.(toml|lock)$|^analysis_options\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info(-[A-Za-z]+)?\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
           emit dart "$dart"
           # What the plan below selects tests from; absent for everything.
           if [[ -n "$strict" ]]; then

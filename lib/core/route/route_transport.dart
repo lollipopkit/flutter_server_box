@@ -104,12 +104,26 @@ final class SocketRouteTransport implements RouteTransport {
     this._socket, {
     String? remoteIp,
     this.onDestroy,
-  }) : _remoteIp = remoteIp ?? _tryRemoteIp(_socket);
+  }) : _remoteIp = remoteIp ?? _tryRemoteIp(_socket) {
+    if (onDestroy != null) {
+      unawaited(
+        _socket.done
+            .whenComplete(() {
+              _writeDone = true;
+              _maybeRelease();
+            })
+            .catchError((_) {}),
+      );
+    }
+  }
 
   final Socket _socket;
   final String? _remoteIp;
   final void Function()? onDestroy;
+  var _readDone = false;
+  var _writeDone = false;
   var _released = false;
+  Stream<Uint8List>? _trackedStream;
 
   static String? _tryRemoteIp(Socket socket) {
     try {
@@ -117,6 +131,10 @@ final class SocketRouteTransport implements RouteTransport {
     } catch (_) {
       return null;
     }
+  }
+
+  void _maybeRelease() {
+    if (_readDone && _writeDone) _releaseOnce();
   }
 
   void _releaseOnce() {
@@ -132,7 +150,24 @@ final class SocketRouteTransport implements RouteTransport {
   bool get halfClose => true;
 
   @override
-  Stream<Uint8List> get stream => _socket;
+  Stream<Uint8List> get stream {
+    if (onDestroy == null) return _socket;
+    return _trackedStream ??= _socket.transform(
+      StreamTransformer<Uint8List, Uint8List>.fromHandlers(
+        handleData: (data, sink) => sink.add(data),
+        handleError: (error, stackTrace, sink) {
+          _readDone = true;
+          _maybeRelease();
+          sink.addError(error, stackTrace);
+        },
+        handleDone: (sink) {
+          _readDone = true;
+          _maybeRelease();
+          sink.close();
+        },
+      ),
+    );
+  }
 
   @override
   StreamSink<List<int>> get sink => _socket;

@@ -672,6 +672,7 @@ abstract final class RouteDialService {
     HopPool<MonitorHttpClient>? monitorHopPool,
     NodeDialerRegistry? dialers,
     RouteDialer dialer = defaultDialer,
+    NonInteractiveSsh? unattended,
   }) async {
     final Set<String>? effectiveAllowed = onlyNodeId != null
         ? (allowedNodeIds == null
@@ -811,6 +812,7 @@ abstract final class RouteDialService {
           hookServersById: hookServers,
           tailscaleStateRoot: tailscaleStateRoot,
           timeout: timeout,
+          unattended: unattended,
           allowBrowserAuth: false,
           cloudflareTokens: dialSnapshot.cloudflareTokens,
           sshHopPool: sshHopPool,

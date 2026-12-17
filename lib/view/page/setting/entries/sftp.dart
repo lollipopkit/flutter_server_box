@@ -63,7 +63,7 @@ extension SftpSettingEntries on AppSettingsHost {
         return ListTile(
           leading: const Icon(MingCute.edit_fill),
           title: TipText(label, l10n.sftpEditorTip),
-          trailing: Text(val.isEmpty ? libL10n.inner : val, style: UIs.text15),
+          trailing: settingTrailingText(val.isEmpty ? libL10n.inner : val),
           onTap: () => showTextSettingSheet(
             title: libL10n.select,
             initialValue: val,
