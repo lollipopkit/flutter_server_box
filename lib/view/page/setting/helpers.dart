@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +20,57 @@ final class _HostRefreshNotifier extends Notifier<int> {
 
 final _hostRefreshProvider = NotifierProvider.autoDispose
     .family<_HostRefreshNotifier, int, Object>(_HostRefreshNotifier.new);
+
+/// Bounded single-line value text for [ListTile.trailing] in settings rows,
+/// preventing long filenames or user-entered values from consuming the tile width.
+Widget settingTrailingText(
+  String text, {
+  TextStyle? style,
+  double maxWidth = 180,
+}) => LayoutBuilder(
+  builder: (_, cons) {
+    final cap = cons.maxWidth.isFinite
+        ? math.min(maxWidth, cons.maxWidth * 0.4)
+        : maxWidth;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: cap),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style ?? UIs.text15,
+      ),
+    );
+  },
+);
+
+/// A settings [ListTile] whose [control] sits in [ListTile.trailing] when the
+/// row has room and drops into [ListTile.subtitle] on narrow widths.
+Widget responsiveSettingTile({
+  required Widget leading,
+  required Widget title,
+  required Widget control,
+  double minTrailingWidth = 360,
+}) => LayoutBuilder(
+  builder: (_, cons) {
+    if (cons.maxWidth < minTrailingWidth) {
+      return ListTile(
+        leading: leading,
+        title: title,
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 7),
+          // Unwrap ListTile.subtitle's tight width so shrink-wrapping controls
+          // like SegmentedTabs keep their natural width instead of stretching.
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: control,
+          ),
+        ),
+      );
+    }
+    return ListTile(leading: leading, title: title, trailing: control);
+  },
+);
 
 /// Shared state and sheet helpers exposed by [AppSettingsPage] to its
 /// standalone section libraries without circular imports.

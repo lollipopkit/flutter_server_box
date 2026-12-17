@@ -130,6 +130,7 @@ class RouteEditorSection extends ConsumerWidget {
         Wrap(
           spacing: 8,
           runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             FilledButton.tonalIcon(
               onPressed: () => _openAddRoute(context, ref),
@@ -138,6 +139,7 @@ class RouteEditorSection extends ConsumerWidget {
             ),
             if (draft.routes.isNotEmpty)
               Btn.row(
+                mainAxisSize: MainAxisSize.min,
                 icon: const Icon(Icons.playlist_add_check_outlined, size: 18),
                 text: l10n.routeBatchApply,
                 onTap: () => showRouteBatchApplySheet(

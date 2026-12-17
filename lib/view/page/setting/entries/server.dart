@@ -103,10 +103,11 @@ extension ServerSettingEntries on AppSettingsHost {
     return SettingsRow(
       label,
       () => setting.dialMode.listenable().listenVal((mode) {
-        return ListTile(
+        return responsiveSettingTile(
           leading: const Icon(Icons.alt_route),
           title: Text(label),
-          trailing: SegmentedTabs<DialMode>(
+          minTrailingWidth: 400,
+          control: SegmentedTabs<DialMode>(
             selected: mode,
             onSelected: (v) => setting.dialMode.put(v),
             segments: [
