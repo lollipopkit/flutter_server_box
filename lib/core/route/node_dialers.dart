@@ -8,6 +8,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/monitor/tunnel.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/dial_trace.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/hop_pool.dart';
 import 'package:server_box/core/route/route_transport.dart';
@@ -1435,6 +1436,7 @@ Future<RouteTransport> openTransportChainForNode(
   required RouteDialContext context,
   required DialCancel cancel,
   Set<String> visited = const {},
+  HopTraceCallback? onHopTrace,
 }) async {
   cancel.throwIfCancelled();
   if (visited.contains(destination.id)) {
@@ -1459,18 +1461,41 @@ Future<RouteTransport> openTransportChainForNode(
 
   final viaId = destination.via;
   if (viaId == null) {
+    final sw = Stopwatch()..start();
     try {
-      return await registry.directTcp.open(
+      final transport = await registry.directTcp.open(
         destination,
         next: target,
         context: context,
         cancel: cancel,
       );
+      sw.stop();
+      onHopTrace?.call(
+        nodeId: destination.id,
+        kind: destination.kind,
+        stage: DialStage.transport,
+        durationMs: sw.elapsedMilliseconds,
+        succeeded: true,
+      );
+      return transport;
     } catch (e, s) {
+      sw.stop();
+      final failureClass = e is NodeDialFailure
+          ? e.failureClass
+          : classifyDialFailure(e);
+      onHopTrace?.call(
+        nodeId: e is NodeDialFailure ? e.nodeId : destination.id,
+        kind: destination.kind,
+        stage: DialStage.transport,
+        durationMs: sw.elapsedMilliseconds,
+        succeeded: false,
+        failureClass: failureClass,
+        error: e is NodeDialFailure ? e.error : e,
+      );
       if (e is NodeDialFailure) rethrow;
       throw NodeDialFailure(
         nodeId: destination.id,
-        failureClass: classifyDialFailure(e),
+        failureClass: failureClass,
         error: e,
         stackTrace: s,
         credentialId: destination.credentialId,
@@ -1497,23 +1522,49 @@ Future<RouteTransport> openTransportChainForNode(
       context: context,
       cancel: cancel,
       visited: nextVisited,
+      onHopTrace: onHopTrace,
     );
   }
 
+  final sw = Stopwatch()..start();
   try {
-    return await registry.dialerForHop(hop).open(
+    final transport = await registry.dialerForHop(hop).open(
       hop,
       next: target,
       context: context,
       via: upstream,
       cancel: cancel,
     );
+    sw.stop();
+    onHopTrace?.call(
+      nodeId: hop.id,
+      kind: hop.kind,
+      stage: DialStage.transport,
+      durationMs: sw.elapsedMilliseconds,
+      succeeded: true,
+    );
+    return transport;
   } catch (e, s) {
+    sw.stop();
     upstream?.destroy();
+    final failureClass = e is NodeDialFailure
+        ? e.failureClass
+        : classifyDialFailure(e, fromProxy: hop is ProxyNode);
+    final failingNodeId = e is NodeDialFailure ? e.nodeId : hop.id;
+    final failingKind = context.nodesById[failingNodeId]?.kind ?? hop.kind;
+    onHopTrace?.call(
+      nodeId: failingNodeId,
+      kind: failingKind,
+      stage: DialStage.transport,
+      durationMs: sw.elapsedMilliseconds,
+      succeeded: false,
+      failureClass: failureClass,
+      error: e is NodeDialFailure ? e.error : e,
+    );
     if (e is NodeDialFailure) rethrow;
     throw NodeDialFailure(
       nodeId: hop.id,
-      failureClass: classifyDialFailure(e, fromProxy: hop is ProxyNode),
+      failureClass: failureClass,
       error: e,
       stackTrace: s,
       credentialId: hop.credentialId,
@@ -1997,6 +2048,7 @@ buildSshClientForNode(
 MonitorHttpClient buildMonitorClientForNode(
   MonitorNode node, {
   required RouteDialContext context,
+  HopTraceCallback? onHopTrace,
 }) => MonitorHttpClient(
   node,
   pwd: context.monitorCredentialOf(node)?.pwd,
@@ -2022,6 +2074,7 @@ MonitorHttpClient buildMonitorClientForNode(
             node,
             context: context.withTimeout(timeout),
             cancel: cancel ?? DialCancel(),
+            onHopTrace: onHopTrace,
           );
         },
 );

@@ -327,6 +327,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get viewError => 'Посмотреть ошибку';
 
   @override
+  String get copyConnectionTrace => 'Копировать трассировку';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'Только в доверенной частной сети, которая сама шифрует транспорт, например Tailscale';
 

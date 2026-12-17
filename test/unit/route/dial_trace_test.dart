@@ -1,0 +1,804 @@
+import 'dart:io';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:dartssh2/dartssh2.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:server_box/core/route/connection.dart';
+import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/dial_trace.dart';
+import 'package:server_box/core/route/dial_trace_exporter.dart';
+import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/core/route/node_dialers.dart';
+import 'package:server_box/core/route/route_dialer.dart';
+import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/data/model/app/error.dart';
+import 'package:server_box/data/model/route/credential.dart' as route;
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/route_graph.dart';
+import 'package:server_box/data/model/server/private_key_info.dart';
+import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/model/server/tailscale_account.dart';
+import 'package:server_box/data/store/cloudflare_token.dart';
+
+DialTrace _sampleTrace(
+  String serverId, {
+  required DateTime at,
+  bool succeeded = false,
+  List<DialAttemptTrace> attempts = const [],
+}) => DialTrace(
+  serverId: serverId,
+  timestamp: at,
+  mode: DialMode.sequential,
+  totalDurationMs: 42,
+  succeeded: succeeded,
+  networks: const [DialNetworkKind.wifi, DialNetworkKind.vpn],
+  appVersion: '1.0.2129',
+  platform: 'android',
+  osVersion: 'Android 16 (2026-12-18 01:45:12)',
+  attempts: attempts,
+);
+
+Spi _testSpi(String id) => Spi(
+  id: id,
+  name: 'prod-web-01',
+);
+
+final class _FakeNetworkInterface implements NetworkInterface {
+  _FakeNetworkInterface(this.name);
+
+  @override
+  final String name;
+
+  @override
+  int get index => 0;
+
+  @override
+  List<InterfaceAddress> get addresses => const [];
+}
+
+final class _NoopTransport implements RouteTransport {
+  @override
+  String? get remoteIp => null;
+
+  @override
+  void destroy() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _FakeSshClient implements SSHClient {
+  @override
+  void close() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  tearDown(() {
+    DialNetworkProbe.checkConnectivityOverride = null;
+    DialNetworkProbe.listInterfacesOverride = null;
+    DialNetworkProbe.operatingSystemOverride = null;
+    DialNetworkProbe.resetCacheForTesting();
+  });
+
+  group('DialTraceBuffer', () {
+    test('bounds entries per server and returns newest first', () {
+      final buf = DialTraceBuffer(maxPerServer: 2, maxTotal: 10);
+      final t1 = _sampleTrace('s1', at: DateTime.utc(2026, 12, 18, 1, 0, 1));
+      final t2 = _sampleTrace('s1', at: DateTime.utc(2026, 12, 18, 1, 0, 2));
+      final t3 = _sampleTrace('s1', at: DateTime.utc(2026, 12, 18, 1, 0, 3));
+
+      buf
+        ..record(t1)
+        ..record(t2)
+        ..record(t3);
+
+      expect(buf.length, 2);
+      expect(buf.latestForServer('s1'), same(t3));
+      expect(buf.forServer('s1'), [t3, t2]);
+      expect(buf.forServer('s1', limit: 1), [t3]);
+      expect(buf.forServer('s1', limit: 0), isEmpty);
+      expect(buf.forServer('s1', limit: -1), isEmpty);
+    });
+
+    test('bounds total entries across servers and supports removeServer', () {
+      final buf = DialTraceBuffer(maxPerServer: 5, maxTotal: 3);
+      final a1 = _sampleTrace('a', at: DateTime.utc(2026, 12, 18, 1, 0, 1));
+      final b1 = _sampleTrace('b', at: DateTime.utc(2026, 12, 18, 1, 0, 2));
+      final a2 = _sampleTrace('a', at: DateTime.utc(2026, 12, 18, 1, 0, 3));
+      final c1 = _sampleTrace('c', at: DateTime.utc(2026, 12, 18, 1, 0, 4));
+
+      buf
+        ..record(a1)
+        ..record(b1)
+        ..record(a2)
+        ..record(c1);
+
+      expect(buf.length, 3);
+      expect(buf.forServer('a'), [a2]);
+      expect(buf.forServer('b'), [b1]);
+      expect(buf.forServer('c'), [c1]);
+
+      buf.removeServer('b');
+      expect(buf.length, 2);
+      expect(buf.forServer('b'), isEmpty);
+      expect(buf.forServer('a'), [a2]);
+      expect(buf.forServer('c'), [c1]);
+    });
+  });
+
+  group('DialNetworkProbe', () {
+    test('maps connectivity_plus multi-result combinations', () async {
+      DialNetworkProbe.checkConnectivityOverride = () async => const [
+        ConnectivityResult.wifi,
+        ConnectivityResult.vpn,
+        ConnectivityResult.wifi,
+      ];
+
+      final kinds = await DialNetworkProbe.detect();
+      expect(kinds, [DialNetworkKind.wifi, DialNetworkKind.vpn]);
+    });
+
+    test('falls back to NetworkInterface.list on plugin failure or other', () async {
+      DialNetworkProbe.checkConnectivityOverride = () async =>
+          throw MissingPluginException('no plugin');
+      DialNetworkProbe.listInterfacesOverride = () async => [
+        _FakeNetworkInterface('wlan0'),
+        _FakeNetworkInterface('tun0'),
+        _FakeNetworkInterface('rmnet_data0'),
+      ];
+      DialNetworkProbe.operatingSystemOverride = 'android';
+
+      expect(
+        await DialNetworkProbe.detect(),
+        [DialNetworkKind.wifi, DialNetworkKind.vpn, DialNetworkKind.cellular],
+      );
+
+      DialNetworkProbe.checkConnectivityOverride = () async => const [
+        ConnectivityResult.other,
+      ];
+      DialNetworkProbe.listInterfacesOverride = () async => [
+        _FakeNetworkInterface('enp3s0'),
+        _FakeNetworkInterface('tailscale0'),
+      ];
+      DialNetworkProbe.operatingSystemOverride = 'linux';
+
+      expect(
+        await DialNetworkProbe.detect(),
+        [DialNetworkKind.ethernet, DialNetworkKind.vpn],
+      );
+    });
+
+    test('distinguishes iOS en0 from macOS en0 and returns unknown on failure', () async {
+      expect(
+        DialNetworkProbe.inferFromInterfaceNames(
+          const ['en0', 'utun3'],
+          operatingSystem: 'ios',
+        ),
+        [DialNetworkKind.wifi, DialNetworkKind.vpn],
+      );
+      expect(
+        DialNetworkProbe.inferFromInterfaceNames(
+          const ['en0', 'utun3'],
+          operatingSystem: 'macos',
+        ),
+        [DialNetworkKind.vpn],
+      );
+
+      DialNetworkProbe.checkConnectivityOverride = () async =>
+          throw StateError('unavailable');
+      DialNetworkProbe.listInterfacesOverride = () async =>
+          throw const SocketException('no interfaces');
+
+      expect(await DialNetworkProbe.detect(), [DialNetworkKind.unknown]);
+    });
+  });
+
+  group('DialTraceExporter redaction', () {
+    test('strips all secrets, credentials, Cloudflare tokens, hosts, and IPs', () {
+      const sshPwd = 'SuperSecretSshPwd#42';
+      const proxyPwd = 'ProxySecretPwd#88';
+      const monitorPwd = 'MonitorSecretPwd#77';
+      const cfClientId = 'cf-client-id-abc123.access';
+      const cfClientSecret = 'cf-client-secret-xyz987654321';
+      const cfAppToken = 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.cf-secret-payload.sig';
+      const cfAud = 'aud-deadbeef1234567890';
+      const cfAuthDomain = 'team-secret.cloudflareaccess.com';
+      const cfHost = 'ssh-prod.corp-internal.example';
+      const tsAuthKey = 'tskey-auth-kSecretTailscale999';
+      const pemBody = 'MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC';
+      const pemKey =
+          '-----BEGIN OPENSSH PRIVATE KEY-----\n'
+          '$pemBody\n'
+          '-----END OPENSSH PRIVATE KEY-----';
+
+      final spi = _testSpi('srv-1');
+      final sshNode = SshNode(
+        id: 'node-ssh-1',
+        ownerServerId: spi.id,
+        name: 'my-prod-ssh',
+        host: 'Bastion.Corp-Internal.Example',
+        port: 2222,
+        credentialId: 'cred-ssh-1',
+      );
+      final proxyNode = ProxyNode(
+        id: 'node-proxy-1',
+        name: 'corp-socks',
+        host: 'socks.corp-internal.example',
+        port: 1080,
+        type: ProxyType.socks5,
+        credentialId: 'cred-proxy-1',
+      );
+      final monitorNode = MonitorNode(
+        id: 'node-mon-1',
+        ownerServerId: spi.id,
+        name: 'prod-monitor',
+        url: Uri.parse('https://mon.corp-internal.example:3770'),
+        credentialId: 'cred-mon-1',
+      );
+      final cfNode = CloudflareNode(
+        id: 'node-cf-1',
+        name: 'corp-cf-access',
+        hostname: cfHost,
+        credentialId: 'cred-cf-1',
+      );
+
+      final credentials = <route.Credential>[
+        const route.SshCredential(
+          id: 'cred-ssh-1',
+          ownerServerId: 'srv-1',
+          user: 'alice-admin',
+          pwd: sshPwd,
+        ),
+        const route.ProxyCredential(
+          id: 'cred-proxy-1',
+          name: 'corp-proxy-cred',
+          user: 'proxy-bob',
+          pwd: proxyPwd,
+        ),
+        const route.MonitorCredential(
+          id: 'cred-mon-1',
+          ownerServerId: 'srv-1',
+          pwd: monitorPwd,
+        ),
+        const route.CloudflareCredential(
+          id: 'cred-cf-1',
+          name: 'corp-cf-svc',
+          clientId: cfClientId,
+          clientSecret: cfClientSecret,
+        ),
+      ];
+      final tsAccount = TailscaleAccount(
+        id: 'ts-1',
+        name: 'work-ts',
+        hostname: 'phone-work',
+        controlUrl: 'https://headscale.corp-internal.example',
+        authKey: tsAuthKey,
+      );
+      final pk = PrivateKeyInfo(id: 'pk-1', name: 'prod-key', key: pemKey);
+      const cfToken = CloudflareAccessTokenRecord(
+        appHostname: cfHost,
+        authDomain: cfAuthDomain,
+        aud: cfAud,
+        appToken: cfAppToken,
+        savedAtMs: 1700000000000,
+      );
+
+      final identifiers = DialTraceExporter.collectIdentifiers(
+        servers: [spi],
+        nodes: [sshNode, proxyNode, monitorNode, cfNode],
+        credentials: credentials,
+        tailscaleAccounts: [tsAccount],
+        privateKeys: [pk],
+      );
+      final secrets = DialTraceExporter.collectSecrets(
+        credentials: credentials,
+        privateKeys: [pk],
+        tailscaleAccounts: [tsAccount],
+        cloudflareTokens: const [cfToken],
+        keyPassphrases: const ['KeyPassphrase!99'],
+        sudoPasswords: const ['SudoSecret!77'],
+      );
+
+      final leakedError =
+          'Dial failed on bastion.corp-internal.example (192.168.1.15 / fe80::1234:abcd%en0 / '
+          '2001:db8::1: connection refused / [fe80::1]:22 / fe80::1:22) in std::io::Error / tokio::time::error '
+          'for alice-admin / proxy-bob via $cfHost ($cfAuthDomain, aud=$cfAud) '
+          'node=node-cf-1 dest=node-ssh-1 cred=cred-ssh-1 srv=srv-1 keyName=prod-key '
+          'path=/Users/localalice/.ssh/id_ed25519 '
+          'pwd="$sshPwd" access_token="rawAccessTok99" "clientSecret": "$proxyPwd" '
+          'mon=$monitorPwd pass=KeyPassphrase!99 sudo=SudoSecret!77 '
+          'CF-Access-Client-Id: $cfClientId CF-Access-Client-Secret: $cfClientSecret '
+          'CF-Access-Jwt-Assertion: $cfAppToken '
+          'Cookie: theme=dark; CF_Authorization=eyJhbGciOiJIUzI1NiJ9.cookiepayload123.sig\n'
+          'Authorization: Bearer $cfAppToken authKey=$tsAuthKey '
+          'bareJwt=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.barepayload987654.baresig '
+          'url=https://rawuser:rawpass123@unlisted.example:8443/x ssh://onlyuser@host.local '
+          'key=-----BEGIN OPENSSH PRIVATE KEY-----\n$pemBody';
+
+      final trace = _sampleTrace(
+        spi.id,
+        at: DateTime.utc(2026, 12, 18, 1, 45, 12),
+        attempts: [
+          DialAttemptTrace(
+            routeIndex: 0,
+            destinationKind: NodeKind.ssh,
+            durationMs: 312,
+            succeeded: false,
+            failureClass: DialFailureClass.unreachable,
+            failingHopPosition: 0,
+            failingStage: DialStage.transport,
+            error: leakedError,
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: cfNode.id,
+                kind: NodeKind.cloudflare,
+                outcome: DialHopOutcome.failed,
+                transportMs: 312,
+                failedStage: DialStage.transport,
+                failureClass: DialFailureClass.unreachable,
+                error: leakedError,
+              ),
+              DialHopTrace(
+                position: 1,
+                nodeId: sshNode.id,
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.notReached,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final redactedSingle = DialTraceExporter.redactText(
+        leakedError,
+        identifiers: identifiers,
+        secrets: secrets,
+      );
+      final exported = DialTraceExporter.format(
+        [trace],
+        identifiers: identifiers,
+        secrets: secrets,
+      );
+
+      const forbidden = [
+        sshPwd,
+        proxyPwd,
+        monitorPwd,
+        'KeyPassphrase!99',
+        'SudoSecret!77',
+        'rawAccessTok99',
+        'cookiepayload123',
+        'barepayload987654',
+        cfClientId,
+        cfClientSecret,
+        cfAppToken,
+        cfAud,
+        cfAuthDomain,
+        cfHost,
+        tsAuthKey,
+        pemBody,
+        'BEGIN OPENSSH PRIVATE KEY',
+        'bastion.corp-internal.example',
+        'Bastion.Corp-Internal.Example',
+        'socks.corp-internal.example',
+        'mon.corp-internal.example',
+        'alice-admin',
+        'proxy-bob',
+        'localalice',
+        'onlyuser',
+        'rawpass123',
+        '192.168.1.15',
+        'fe80::1234:abcd',
+        '2001:db8::1',
+        'fe80::1',
+        'node-cf-1',
+        'node-ssh-1',
+        'cred-ssh-1',
+        'srv-1',
+        'prod-key',
+      ];
+      for (final secret in forbidden) {
+        expect(redactedSingle, isNot(contains(secret)), reason: 'leaked $secret in redactText');
+        expect(exported, isNot(contains(secret)), reason: 'leaked $secret in exported bundle');
+      }
+
+      // Timestamps and Rust/C++ qualified names must not be corrupted as IPv6.
+      expect(redactedSingle, contains('std::io::Error'));
+      expect(redactedSingle, contains('tokio::time::error'));
+      expect(redactedSingle, contains('<ip>: connection refused'));
+      expect(redactedSingle, contains('[<ip>]:22'));
+      expect(exported, contains('2026-12-18T01:45:12.000Z'));
+      expect(exported, contains('01:45:12'));
+      expect(exported, contains('attempt 1 (cloudflare -> ssh): FAILED at hop 0 (transport) [unreachable] 312ms'));
+      expect(exported, contains('hop 0: cloudflare failed [transport] (transport=312ms)'));
+      expect(exported, contains('hop 1: ssh notReached'));
+    });
+
+    test('fails closed when core store redaction fails', () {
+      final trace = _sampleTrace(
+        'srv-1',
+        at: DateTime.utc(2026, 12, 18, 1, 45, 12),
+        attempts: [
+          const DialAttemptTrace(
+            routeIndex: 0,
+            destinationKind: NodeKind.ssh,
+            durationMs: 12,
+            succeeded: false,
+            failureClass: DialFailureClass.unreachable,
+            failingHopPosition: 0,
+            failingStage: DialStage.transport,
+            error: 'connect secret-host.internal failed',
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 'n1',
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.failed,
+                failedStage: DialStage.transport,
+                failureClass: DialFailureClass.unreachable,
+                error: 'connect secret-host.internal failed',
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final out = DialTraceExporter.format([trace], scrubFailed: true);
+      expect(out, isNot(contains('secret-host.internal')));
+      expect(out, contains('<error omitted: redaction unavailable>'));
+    });
+
+    test('renders fallback error safely when no traces exist', () {
+      final out = DialTraceExporter.format(
+        const [],
+        fallbackError: const SSHErr(
+          type: SSHErrType.connect,
+          message: 'SocketException: No route to host, address = 192.168.1.15, port = 22',
+        ),
+        appVersion: '1.0.2129',
+        platform: 'android',
+        osVersion: 'Android 16',
+      );
+
+      expect(out, contains('No dial attempts recorded in this session.'));
+      expect(out, contains('address = <ip>, port = 22'));
+      expect(out, isNot(contains('192.168.1.15')));
+    });
+  });
+
+  group('RouteDialer trace instrumentation', () {
+    test('records failed candidate and winning fallback candidate stages', () async {
+      DialNetworkProbe.checkConnectivityOverride = () async => const [
+        ConnectivityResult.wifi,
+      ];
+      final buffer = DialTraceBuffer();
+      final spi = _testSpi('srv-trace');
+      final n1 = SshNode(
+        id: 'ssh-primary',
+        ownerServerId: spi.id,
+        host: '192.168.1.15',
+        port: 22,
+        credentialId: 'c1',
+      );
+      final n2 = SshNode(
+        id: 'ssh-fallback',
+        ownerServerId: spi.id,
+        host: '100.64.0.10',
+        port: 22,
+        credentialId: 'c1',
+      );
+      final c1 = RouteCandidate(
+        route: ServerRoute(nodeId: n1.id),
+        chain: [n1],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      final c2 = RouteCandidate(
+        route: ServerRoute(nodeId: n2.id),
+        chain: [n2],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      final ctx = RouteDialContext(
+        spi: spi,
+        nodesById: {n1.id: n1, n2.id: n2},
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+
+      final dialer = RouteDialer(
+        verifySsh: (
+          candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          if (candidate.destination.id == n1.id) {
+            throw SocketException(
+              'No route to host',
+              osError: const OSError('No route to host', 113),
+              address: InternetAddress('192.168.1.15'),
+              port: 22,
+            );
+          }
+          return VerifiedSshHandle(
+            client: _FakeSshClient(),
+            transport: _NoopTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, verified, {required cancel}) async =>
+            SshConnection(
+              route: candidate.route,
+              destination: candidate.destination as SshNode,
+              client: verified.client,
+            ),
+      );
+
+      final res = await dialer.dial(
+        [c1, c2],
+        context: ctx,
+        mode: DialMode.sequential,
+        traceBuffer: buffer,
+      );
+      expect(res.connection.destination.id, n2.id);
+
+      final trace = buffer.latestForServer(spi.id);
+      expect(trace, isNotNull);
+      expect(trace!.succeeded, isTrue);
+      expect(trace.networks, [DialNetworkKind.wifi]);
+      expect(trace.attempts, hasLength(2));
+
+      final a1 = trace.attempts[0];
+      expect(a1.routeIndex, 0);
+      expect(a1.succeeded, isFalse);
+      expect(a1.failureClass, DialFailureClass.unreachable);
+      expect(a1.failingHopPosition, 0);
+      expect(a1.failingStage, DialStage.verify);
+      expect(a1.hops.single.verifyMs, isNotNull);
+
+      final a2 = trace.attempts[1];
+      expect(a2.routeIndex, 1);
+      expect(a2.succeeded, isTrue);
+      expect(a2.hops.single.verifyMs, isNotNull);
+      expect(a2.hops.single.authMs, isNotNull);
+    });
+
+    test('records failing upstream hop and marks downstream hop notReached', () async {
+      DialNetworkProbe.checkConnectivityOverride = () async => const [
+        ConnectivityResult.mobile,
+      ];
+      final buffer = DialTraceBuffer();
+      final spi = _testSpi('srv-hop-fail');
+      final proxy = ProxyNode(
+        id: 'hop-proxy',
+        name: 'corp-proxy',
+        host: '10.0.0.2',
+        port: 1080,
+        type: ProxyType.socks5,
+      );
+      final dest = SshNode(
+        id: 'dest-ssh',
+        ownerServerId: spi.id,
+        host: '10.0.0.9',
+        port: 22,
+        credentialId: 'c1',
+        via: proxy.id,
+      );
+      final candidate = RouteCandidate(
+        route: ServerRoute(nodeId: dest.id),
+        chain: [dest, proxy],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      final ctx = RouteDialContext(
+        spi: spi,
+        nodesById: {proxy.id: proxy, dest.id: dest},
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+
+      final dialer = RouteDialer(
+        verifySsh: (
+          candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          throw NodeDialFailure(
+            nodeId: proxy.id,
+            failureClass: DialFailureClass.proxyDenial,
+            error: const ProxyDenialException('SOCKS5 auth refused'),
+            stackTrace: StackTrace.current,
+          );
+        },
+      );
+
+      await expectLater(
+        dialer.dial(
+          [candidate],
+          context: ctx,
+          mode: DialMode.sequential,
+          traceBuffer: buffer,
+        ),
+        throwsA(isA<RouteDialException>()),
+      );
+
+      final trace = buffer.latestForServer(spi.id);
+      expect(trace, isNotNull);
+      expect(trace!.succeeded, isFalse);
+      expect(trace.networks, [DialNetworkKind.cellular]);
+      expect(trace.attempts, hasLength(1));
+
+      final attempt = trace.attempts.single;
+      expect(attempt.failureClass, DialFailureClass.proxyDenial);
+      expect(attempt.failingHopPosition, 0);
+      expect(attempt.hops, hasLength(2));
+      expect(attempt.hops[0].kind, NodeKind.proxy);
+      expect(attempt.hops[0].outcome, DialHopOutcome.failed);
+      expect(attempt.hops[1].kind, NodeKind.ssh);
+      expect(attempt.hops[1].outcome, DialHopOutcome.notReached);
+    });
+
+    test('records race mode winner trace cleanly', () async {
+      DialNetworkProbe.checkConnectivityOverride = () async => const [
+        ConnectivityResult.wifi,
+      ];
+      final buffer = DialTraceBuffer();
+      final spi = _testSpi('srv-race');
+      final n1 = SshNode(
+        id: 'r1',
+        ownerServerId: spi.id,
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c1',
+      );
+      final n2 = SshNode(
+        id: 'r2',
+        ownerServerId: spi.id,
+        host: '10.0.0.2',
+        port: 22,
+        credentialId: 'c1',
+      );
+      final c1 = RouteCandidate(
+        route: ServerRoute(nodeId: n1.id),
+        chain: [n1],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      final c2 = RouteCandidate(
+        route: ServerRoute(nodeId: n2.id),
+        chain: [n2],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      final ctx = RouteDialContext(
+        spi: spi,
+        nodesById: {n1.id: n1, n2.id: n2},
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+
+      final dialer = RouteDialer(
+        raceStagger: const Duration(milliseconds: 5),
+        verifySsh: (
+          candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          if (candidate.destination.id == n1.id) {
+            throw const SocketException('Connection refused');
+          }
+          return VerifiedSshHandle(
+            client: _FakeSshClient(),
+            transport: _NoopTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, verified, {required cancel}) async =>
+            SshConnection(
+              route: candidate.route,
+              destination: candidate.destination as SshNode,
+              client: verified.client,
+            ),
+      );
+
+      final res = await dialer.dial(
+        [c1, c2],
+        context: ctx,
+        mode: DialMode.race,
+        traceBuffer: buffer,
+      );
+      expect(res.connection.destination.id, n2.id);
+
+      final trace = buffer.latestForServer(spi.id);
+      expect(trace, isNotNull);
+      expect(trace!.succeeded, isTrue);
+      expect(trace.mode, DialMode.race);
+      expect(trace.attempts.any((a) => a.succeeded && a.routeIndex == 1), isTrue);
+      expect(trace.attempts.any((a) => !a.succeeded && a.routeIndex == 0), isTrue);
+    });
+
+    test('skips recording when pre-cancelled and marks upstream hops ok on downstream failure', () async {
+      DialNetworkProbe.checkConnectivityOverride = () async => const [
+        ConnectivityResult.wifi,
+      ];
+      final buffer = DialTraceBuffer();
+      final spi = _testSpi('srv-cancel-and-hop');
+      final proxy = ProxyNode(
+        id: 'hop-p',
+        name: 'proxy',
+        host: '10.0.0.2',
+        port: 1080,
+        type: ProxyType.socks5,
+      );
+      final dest = SshNode(
+        id: 'dest-s',
+        ownerServerId: spi.id,
+        host: '10.0.0.9',
+        port: 22,
+        credentialId: 'c1',
+        via: proxy.id,
+      );
+      final candidate = RouteCandidate(
+        route: ServerRoute(nodeId: dest.id),
+        chain: [dest, proxy],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      final ctx = RouteDialContext(
+        spi: spi,
+        nodesById: {proxy.id: proxy, dest.id: dest},
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+
+      // Pre-cancelled dial should not pollute the trace buffer.
+      final preCancelled = DialCancel()..cancel();
+      await expectLater(
+        const RouteDialer().dial(
+          [candidate],
+          context: ctx,
+          cancel: preCancelled,
+          traceBuffer: buffer,
+        ),
+        throwsA(isA<DialCancelledException>()),
+      );
+      expect(buffer.forServer(spi.id), isEmpty);
+
+      // Downstream failure implies upstream hop succeeded.
+      final dialer = RouteDialer(
+        verifySsh: (
+          candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          throw NodeDialFailure(
+            nodeId: dest.id,
+            failureClass: DialFailureClass.unreachable,
+            error: const SocketException('Connection refused'),
+            stackTrace: StackTrace.current,
+          );
+        },
+      );
+      await expectLater(
+        dialer.dial([candidate], context: ctx, traceBuffer: buffer),
+        throwsA(isA<RouteDialException>()),
+      );
+      final trace = buffer.latestForServer(spi.id)!;
+      expect(trace.attempts.single.hops[0].outcome, DialHopOutcome.ok);
+      expect(trace.attempts.single.hops[1].outcome, DialHopOutcome.failed);
+    });
+  });
+}

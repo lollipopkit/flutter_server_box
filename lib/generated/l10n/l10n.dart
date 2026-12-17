@@ -691,6 +691,12 @@ abstract class AppLocalizations {
   /// **'View error'**
   String get viewError;
 
+  /// Action label to copy a redacted connection trace for bug reports.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy trace'**
+  String get copyConnectionTrace;
+
   /// Help text for the monitor allow insecure HTTP setting or action.
   ///
   /// In en, this message translates to:

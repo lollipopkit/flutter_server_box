@@ -635,6 +635,7 @@
   "plainHttpTip": "Kata sandi dan semua data yang diminta aplikasi akan dikirim tanpa enkripsi. Tidak ada data yang dikirim sebelum Anda mengizinkan koneksi.",
   "allowForThisServer": "Izinkan untuk server ini",
   "viewError": "Lihat kesalahan",
+  "copyConnectionTrace": "Salin jejak koneksi",
   "fan": "Kipas",
   "clockSpeed": "Frekuensi",
   "vendor": "Vendor",

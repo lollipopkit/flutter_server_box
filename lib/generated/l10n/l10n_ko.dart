@@ -312,6 +312,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get viewError => '오류 보기';
 
   @override
+  String get copyConnectionTrace => '연결 추적 복사';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'HTTP 외에 전송 자체가 암호화되는 신뢰할 수 있는 사설망에서만. 예를 들어 Tailscale';
 

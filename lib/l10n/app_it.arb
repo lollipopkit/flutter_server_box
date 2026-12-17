@@ -635,6 +635,7 @@
   "plainHttpTip": "La password e tutti i dati richiesti dall’app verranno trasmessi senza crittografia. Non verrà inviato nulla finché non autorizzi la connessione.",
   "allowForThisServer": "Consenti per questo server",
   "viewError": "Vedi l'errore",
+  "copyConnectionTrace": "Copia traccia",
   "fan": "Ventola",
   "clockSpeed": "Frequenza",
   "vendor": "Produttore",

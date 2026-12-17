@@ -635,6 +635,7 @@
   "plainHttpTip": "Das Passwort und alle von der App angeforderten Daten werden unverschlüsselt übertragen. Bevor du die Verbindung erlaubst, werden keine Daten gesendet.",
   "allowForThisServer": "Für diesen Server erlauben",
   "viewError": "Fehler ansehen",
+  "copyConnectionTrace": "Verbindungsprotokoll kopieren",
   "fan": "Lüfter",
   "clockSpeed": "Takt",
   "vendor": "Hersteller",

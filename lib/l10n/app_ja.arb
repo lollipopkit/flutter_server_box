@@ -635,6 +635,7 @@
   "plainHttpTip": "パスワードとアプリが要求するすべてのデータは暗号化されずに送信されます。接続を許可するまではデータは送信されません。",
   "allowForThisServer": "このサーバーにだけ許可",
   "viewError": "エラーを見る",
+  "copyConnectionTrace": "接続トレースをコピー",
   "fan": "ファン",
   "clockSpeed": "クロック",
   "vendor": "ベンダー",
