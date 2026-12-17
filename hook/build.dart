@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_rust_bridge_hooks/flutter_rust_bridge_hooks.dart';
 
+import 'deployment_target.dart';
 import 'rust_build_environment.dart';
 import 'tailscale_build.dart';
 
@@ -24,11 +25,14 @@ void main(List<String> args) async {
   await build(args, (input, output) async {
     await FlutterRustBridgeNativeAssetsBuilder(
       cratePath: 'crates/sbm_ffi',
-      extraCargoEnvironmentVariables: reproducibleCargoEnvironment(
-        environment: Platform.environment,
-        packageRoot: Directory.fromUri(input.packageRoot).path,
-        isWindows: Platform.isWindows,
-      ),
+      extraCargoEnvironmentVariables: {
+        ...reproducibleCargoEnvironment(
+          environment: Platform.environment,
+          packageRoot: Directory.fromUri(input.packageRoot).path,
+          isWindows: Platform.isWindows,
+        ),
+        ...deploymentTargetEnvironment(input),
+      },
     ).run(input: input, output: output);
     await buildTailscaleAsset(input, output);
   });
