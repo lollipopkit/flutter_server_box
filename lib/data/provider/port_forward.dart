@@ -15,6 +15,7 @@ import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
 import 'package:server_box/core/utils/cancel_scope.dart';
 import 'package:server_box/core/utils/server_tcp.dart';
+import 'package:server_box/core/utils/tcp_connect.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
@@ -744,7 +745,7 @@ class PortForwardNotifier extends _$PortForwardNotifier {
         bindHost: config.remoteHost!,
         bindPort: config.remotePort!,
         claim: (id) => MonitorTunnelChannel.accept(client: client, id: id),
-        connectLocal: () => Socket.connect(
+        connectLocal: () => connectTcpSocket(
           localHost,
           config.localPort,
           timeout: ServerTcpDialer.openTimeout,
@@ -956,7 +957,7 @@ class _RemoteForwardEntry extends _ForwardEntry {
         return;
       }
       try {
-        final socket = await Socket.connect(remoteHost, remotePort);
+        final socket = await connectTcpSocket(remoteHost, remotePort);
         if (_closed) {
           socket.destroy();
           unawaited(channel.close().catchError((_) {}));
