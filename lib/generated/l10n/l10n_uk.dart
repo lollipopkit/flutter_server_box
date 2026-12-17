@@ -965,9 +965,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get back => 'Назад';
 
   @override
-  String get history => 'Історія';
-
-  @override
   String get homeDir => 'Домівка';
 
   @override
@@ -1489,9 +1486,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get starting => 'Запускається';
 
   @override
-  String get stopping => 'Зупиняється';
-
-  @override
   String get serverUnreachable =>
       'Не вдалося виконати команду на цьому сервері';
 
@@ -1508,15 +1502,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get power => 'Живлення';
-
-  @override
-  String get fan => 'Вентилятор';
-
-  @override
-  String get clockSpeed => 'Частота';
-
-  @override
-  String get vendor => 'Виробник';
 
   @override
   String get continueInTerminal => 'Продовжити в терміналі';
@@ -1630,9 +1615,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**Розмір завантаження: $download · Місце на пристрої: $disk.** Повний набір даних зберігається на цьому пристрої, а всі подальші геолокаційні запити виконуються локально. Адреси серверів і відомості про запити не передаються сервісу завантаження.\n\nОновлюється щомісяця. Нова версія замінює встановлені дані, не зберігаючи додаткову копію. Дані можна видалити будь-коли.';
   }
-
-  @override
-  String get benchmark => 'Тест продуктивності';
 
   @override
   String get tagsEmptyTip =>
@@ -1881,83 +1863,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get notMounted => 'Не змонтовано';
 
   @override
-  String get unitDevices => 'пристрої';
-
-  @override
-  String get unitBatteries => 'батареї';
-
-  @override
   String get unitCommands => 'команди';
-
-  @override
-  String get hottest => 'найгарячіший';
-
-  @override
-  String get oldest => 'найстаріший';
-
-  @override
-  String get notApplicable => 'не застосовно';
-
-  @override
-  String get attributes => 'атрибути';
-
-  @override
-  String get powerOnHours => 'Годин роботи';
-
-  @override
-  String get powerCycles => 'Циклів увімкнення';
-
-  @override
-  String get lifeLeft => 'Залишок ресурсу';
-
-  @override
-  String get lifetimeWrite => 'Усього записано';
-
-  @override
-  String get lifetimeRead => 'Усього прочитано';
-
-  @override
-  String get averageErase => 'Середня кількість стирань';
-
-  @override
-  String get unsafeShutdowns => 'Аварійних вимкнень';
-
-  @override
-  String get diskAllPassed => 'усі PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return 'попереджень: $count';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong із $total пристроїв';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Найгірші вгорі';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'прочитано $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return 'процесів: $count';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count з помилками';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Натисніть, щоб побачити атрибути';
-
-  @override
-  String get cycle => 'Цикли';
 
   @override
   String get window => 'вікно';
@@ -2056,7 +1962,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'У розширеному циклі запускаються smartctl, sensors і amd-smi. Якщо призупиняти його, коли жоден клієнт не запитує дані, диск не прокидатиметься без потреби.';
+      'Розширений цикл оновлює повільніші проби та власні команди. Призупинення за відсутності опитування клієнтами зменшує зайву фонову роботу та не будить диски.';
 
   @override
   String get idlePauseThreshold => 'Простій через';
@@ -5117,9 +5023,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get kbServerClose => 'Сервери: закрити подробиці';
 
   @override
-  String get storagePools => 'Пули ZFS';
-
-  @override
   String get agentThisDevice => 'Цей пристрій';
 
   @override
@@ -6251,9 +6154,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get sshProxy => 'Проксі';
 
   @override
-  String get sshProxies => 'Проксі';
-
-  @override
   String get sshRouteDirect => 'Напряму';
 
   @override
@@ -6604,57 +6504,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get settingsGroupConnections => 'Підключення';
 
   @override
-  String get smartNoPerm => 'Потрібен дозвіл';
-
-  @override
-  String get smartStopSudo => 'Вимкнути sudo без пароля';
-
-  @override
-  String get smartConfigure => 'Налаштувати';
-
-  @override
-  String get smartPermSheetTitle => 'Налаштування доступу до S.M.A.R.T.';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl потребує доступу на читання до блокових пристроїв. Оберіть, як надати доступ, не спричиняючи листів-попереджень sudo:';
-
-  @override
-  String get smartPermTabDisk => 'група disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Додає обліковий запис до групи disk і перепідключає SSH, щоб нова група одразу набула чинності.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Додайте обліковий запис служби Monitor до групи disk (лише SATA/SCSI) і перезапустіть службу Monitor, щоб нова група набула чинності.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Записує окремий файл sudoers (/etc/sudoers.d/zz-serverbox-smartctl, 0440) і вмикає sudo без пароля для smartctl.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'Після запису sudoers задайте SBM_SMARTCTL_SUDO=1 для служби Monitor і перезапустіть її.';
-
-  @override
   String get smartPermApply => 'Налаштувати зараз';
 
   @override
   String get smartPermApplying => 'Налаштування…';
 
   @override
-  String get smartPermApplied => 'Доступ до S.M.A.R.T. налаштовано';
-
-  @override
   String get smartPermFailed => 'Не вдалося налаштувати';
-
-  @override
-  String get smartPermEnableRecheck => 'Увімкнути й перевірити знову';
 
   @override
   String get smartPermRecheck => 'Перевірити знову';
@@ -7153,4 +7009,142 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Перевірити';
+
+  @override
+  String get pluginCatalog => 'Каталог';
+
+  @override
+  String get pluginInstallFromUrl => 'Установити за URL';
+
+  @override
+  String get pluginJobs => 'Завдання';
+
+  @override
+  String get pluginServerUnavailable => 'Цільовий сервер більше недоступний';
+
+  @override
+  String get pluginUnsigned => 'Без підпису';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Код $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized =>
+      'Середовище виконання плагінів не ініціалізовано';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Розмір пакунка перевищує ліміт';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Некоректний архів: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Небезпечний шлях: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Дубльований запис в архіві: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Відсутній файл: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Некоректний маніфест: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Непідтримуваний тип: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Непідтримувана версія API: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Недійсний підпис пакунка';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Зарезервований видавець потребує офіційного підпису';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'Підписаний плагін не можна замінити пакунком іншого видавця';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'ID маніфесту `$actual` не збігається з `$expected`';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Помилка компіляції: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Плагін не знайдено: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Плагін вимкнено: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Невідомий метод: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Некоректні аргументи: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'Доступ заборонено: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Збій плагіна: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Перевищено час виконання';
+
+  @override
+  String get pluginErrCancelled => 'Виконання скасовано';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Некоректна структура інтерфейсу: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'Дозволи плагіна змінилися під час перевірки; перевірте знову';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Оновлення плагіна замінено новішою зміною: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'Помилка вводу-виводу: $detail';
+  }
 }

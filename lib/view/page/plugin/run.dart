@@ -68,6 +68,8 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
   List<PluginUiHeaderAction> _sinkHeaderActions = const [];
   bool _sinkHasRefresh = false;
   PluginUiFabSpec? _sinkWideFab;
+  /// Actions last written into the sink, cleared on dispose if still shown.
+  List<BarAction>? _appliedActions;
 
   // API console state notified directly to an open developer sheet.
   final ValueNotifier<int> _apiRevision = ValueNotifier<int>(0);
@@ -121,7 +123,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     final sink = widget.actionsSink;
     if (sink == null) return;
     final busy = _reactiveController.busyListenable.value;
-    sink.publish(this, [
+    final actions = <BarAction>[
       for (final ha in _sinkHeaderActions)
         BarAction(
           icon: resolvePluginUiIcon(ha.icon),
@@ -141,7 +143,14 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
           loading: busy,
           onTap: busy ? null : _reactiveController.refresh,
         ),
-    ]);
+    ];
+    // Deferred like `ActionsSinkX.publish`, but records what actually landed
+    // so [dispose] can retract it even if a later publish never applied.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(widget.actionsSink, sink)) return;
+      sink.value = actions;
+      _appliedActions = actions;
+    });
   }
 
   Future<String?> _sudoPrompt(String serverId, String? label) {
@@ -151,6 +160,19 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
 
   @override
   void dispose() {
+    final sink = widget.actionsSink;
+    final last = _appliedActions;
+    if (sink != null && last != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        try {
+          if (identical(sink.value, last)) {
+            sink.value = const [];
+          }
+        } catch (_) {
+          // Ignore if the host already disposed the sink.
+        }
+      });
+    }
     _reactiveController.busyListenable.removeListener(_onReactiveBusyChanged);
     _reactiveController.dispose();
     _apiRevision.dispose();
@@ -391,7 +413,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       );
       if (!launched) {
         unawaited(preview.stop());
-        if (mounted) Toast.error('Failed to open browser');
+        if (mounted) Toast.error(l10n.cloudflareBrowserNotOpened);
       }
     } catch (e) {
       unawaited(preview.stop());
@@ -552,7 +574,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
         if (jobMethods.isNotEmpty)
           ListTile(
             leading: const Icon(Icons.play_circle_outline_rounded),
-            title: const Text('Jobs'),
+            title: Text(l10n.pluginJobs),
             trailing: Text('${jobMethods.length}', style: UIs.text12Grey),
             onTap: () => sheetCtx.popSheet('jobs'),
           ),
@@ -634,7 +656,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
         ? jobs.first
         : await showRowsSheet<ffi.PluginMethodInfo>(
             context,
-            title: 'Jobs',
+            title: l10n.pluginJobs,
             rows: (sheetCtx) => [
               for (final m in jobs)
                 ListTile(
@@ -658,7 +680,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     if (targetServerId != null) {
       final choices = _targetChoices(ref.read(serversProvider));
       if (!choices.any((c) => c.$1 == targetServerId)) {
-        Toast.error('Target server is no longer available');
+        Toast.error(l10n.pluginServerUnavailable);
         return;
       }
     }

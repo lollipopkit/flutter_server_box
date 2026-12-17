@@ -27,6 +27,8 @@ class PluginsPage extends ConsumerStatefulWidget {
 }
 
 class _PluginsPageState extends ConsumerState<PluginsPage> {
+  static const _kCustomCatalogUrlKey = 'plugin_custom_catalog_url';
+
   _PluginsTab _tab = _PluginsTab.installed;
   bool _installing = false;
   bool _loadingCatalog = false;
@@ -37,9 +39,38 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
 
   bool get _isOfficialCatalog => _customCatalogUrl == null;
 
+  static String? _readSavedCatalogUrl() {
+    try {
+      final saved = PrefStore.shared.get<String>(_kCustomCatalogUrlKey)?.trim();
+      if (saved == null || saved.isEmpty || saved == Urls.pluginCatalog) {
+        return null;
+      }
+      return saved;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _saveCatalogUrl(String? url) async {
+    try {
+      if (url == null) {
+        await PrefStore.shared.remove(_kCustomCatalogUrlKey);
+      } else {
+        await PrefStore.shared.set(_kCustomCatalogUrlKey, url);
+      }
+    } catch (_) {
+      // Ignore when PrefStore is not initialized (e.g. isolated widget tests).
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    final saved = _readSavedCatalogUrl();
+    if (saved != null) {
+      _customCatalogUrl = saved;
+      _activeCatalogUrl = saved;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _refreshCatalog(context, silent: true);
@@ -229,6 +260,8 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     final trimmed = url.trim();
     final nextCustom =
         trimmed.isEmpty || trimmed == Urls.pluginCatalog ? null : trimmed;
+    await _saveCatalogUrl(nextCustom);
+    if (!mounted || !context.mounted) return;
     setState(() {
       _customCatalogUrl = nextCustom;
       _activeCatalogUrl = nextCustom ?? Urls.pluginCatalog;
@@ -300,7 +333,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
       rows: (sheetCtx) => [
         ListTile(
           leading: const Icon(Icons.storefront_outlined),
-          title: Text('${l10n.plugins} (Catalog)'),
+          title: Text(l10n.pluginCatalog),
           onTap: () => sheetCtx.popSheet('catalog'),
         ),
         ListTile(
@@ -310,7 +343,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
         ),
         ListTile(
           leading: const Icon(Icons.link),
-          title: Text('${l10n.pluginInstallPackage} (URL)'),
+          title: Text(l10n.pluginInstallFromUrl),
           onTap: () => sheetCtx.popSheet('url'),
         ),
         if (isDesktop)
@@ -344,7 +377,20 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     final container = ProviderScope.containerOf(context, listen: false);
     final server = container.read(pluginDevServerProvider);
     var toggling = false;
+    var allowLan = server.endpoints.any((e) => e.label == 'LAN');
     String? selectedHost;
+
+    Future<void> startServer(bool lan) {
+      final svc = container.read(pluginServiceProvider);
+      return server.start(
+        allowNetwork: true,
+        allowLan: lan,
+        logStream: svc.devLogs.map((e) => e.toJson()),
+        onReload: (bytes) => container
+            .read(pluginsProvider.notifier)
+            .installFsba(bytes, approvePermissions: false),
+      );
+    }
 
     await context.showSheet<void>(
       title: l10n.pluginReload,
@@ -373,7 +419,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                     title: Text(
                       running && activeHost != null
                           ? 'http://$activeHost:${server.port}'
-                          : 'Off',
+                          : l10n.syncOff,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 12,
@@ -388,24 +434,36 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                               if (ctx.mounted) setSheetState(() {});
                               try {
                                 if (enable) {
-                                  final svc = container.read(
-                                    pluginServiceProvider,
-                                  );
-                                  await server.start(
-                                    allowNetwork: true,
-                                    logStream: svc.devLogs.map(
-                                      (e) => e.toJson(),
-                                    ),
-                                    onReload: (bytes) => container
-                                        .read(pluginsProvider.notifier)
-                                        .installFsba(
-                                          bytes,
-                                          approvePermissions: false,
-                                        ),
-                                  );
+                                  await startServer(allowLan);
                                 } else {
                                   await server.stop();
                                 }
+                              } catch (e) {
+                                Toast.error(e.toString());
+                              } finally {
+                                toggling = false;
+                                if (ctx.mounted) setSheetState(() {});
+                              }
+                            },
+                    ),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.lan),
+                    trailing: SwitchX(
+                      value: allowLan,
+                      onChanged: toggling
+                          ? null
+                          : (next) async {
+                              allowLan = next;
+                              if (!running) {
+                                if (ctx.mounted) setSheetState(() {});
+                                return;
+                              }
+                              toggling = true;
+                              if (ctx.mounted) setSheetState(() {});
+                              try {
+                                await startServer(allowLan);
                               } catch (e) {
                                 Toast.error(e.toString());
                               } finally {
@@ -613,8 +671,8 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
             SegmentedTab(
               value: _PluginsTab.catalog,
               label: _catalogEntries.isEmpty
-                  ? 'Catalog'
-                  : 'Catalog (${_catalogEntries.length})',
+                  ? l10n.pluginCatalog
+                  : '${l10n.pluginCatalog} (${_catalogEntries.length})',
             ),
           ],
           selected: _tab,
@@ -676,7 +734,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                       }
                     },
                     icon: const Icon(Icons.storefront_outlined, size: 18),
-                    label: const Text('Catalog'),
+                    label: Text(l10n.pluginCatalog),
                   ),
                   OutlinedButton.icon(
                     onPressed: _installing ? null : () => _installFsba(context),
@@ -771,6 +829,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
             final cur = installedById[entry.id];
             final hasUpdate =
                 cur != null &&
+                !cur.isDev &&
                 PluginCatalog.isUpdateAvailable(entry.version, cur.version);
             final upToDate = cur != null && !hasUpdate;
             return CardX(
@@ -813,7 +872,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                               ? null
                               : () => _installCatalogEntry(context, entry),
                           child: Text(
-                            hasUpdate ? 'v${entry.version}' : libL10n.ok,
+                            hasUpdate ? libL10n.update : libL10n.install,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -837,6 +896,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final hasPending = plugin.pendingPermissions.isNotEmpty;
     final hasUpdate =
+        !plugin.isDev &&
         !hasPending &&
         catalogEntry != null &&
         PluginCatalog.isUpdateAvailable(catalogEntry.version, plugin.version);
@@ -986,7 +1046,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                     style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.compact,
                     ),
-                    child: Text(libL10n.ok),
+                    child: Text(libL10n.update),
                   ),
                 ],
               ),

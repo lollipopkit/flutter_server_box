@@ -3,8 +3,8 @@
 #
 # The script is shipped as an asset rather than fetched by the server at run
 # time, so updating it is a commit here. This fetches one pinned revision,
-# writes it to assets/, and prints the three constants that have to move with
-# it — `monitor/tests/benchmark_asset.rs` fails until they agree with the file.
+# writes it to plugins/benchmark/assets/, and prints the constants that have to
+# move with it — `plugins/benchmark` unit tests fail until they agree with the file.
 #
 # Usage:
 #   scripts/update-yabs.sh              # latest revision touching yabs.sh
@@ -50,8 +50,8 @@ fi
 
 # Encoded rather than copied. App Store validation reads a bundled `.sh` as a
 # nested code object and refuses the upload for it being unsigned — see
-# `assets/yabs.b64`. `openssl` rather than `base64`, whose wrapping flag
-# is `-w` on GNU and `-b` on BSD.
+# `plugins/benchmark/assets/yabs.b64`. `openssl` rather than `base64`, whose
+# wrapping flag is `-w` on GNU and `-b` on BSD.
 openssl base64 -in "$tmp" -out "$tmp.enc"
 mv "$tmp.enc" "$dest"
 rm -f "$tmp"

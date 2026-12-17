@@ -88,27 +88,8 @@ pub fn decode_asset(encoded: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-pub fn shell_quote(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('\'');
-    for ch in value.chars() {
-        if ch == '\'' {
-            out.push_str("'\\''");
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
-}
+pub use sbm_plugin_sdk::shell::{quote_path_unix as quote_path, quote_unix as shell_quote};
 
-pub fn quote_path(path: &str) -> String {
-    const PREFIX: &str = "$HOME/";
-    match path.strip_prefix(PREFIX) {
-        Some(tail) => format!("\"$HOME\"/{}", shell_quote(tail)),
-        None => shell_quote(path),
-    }
-}
 
 pub fn script_file_name() -> String {
     format!("yabs_{UPSTREAM_VERSION}.sh")
@@ -315,22 +296,7 @@ pub fn estimate(options: &BenchOptions) -> BenchEstimate {
 }
 
 pub fn format_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    const MIB: f64 = KIB * 1024.0;
-    const GIB: f64 = MIB * 1024.0;
-    const TIB: f64 = GIB * 1024.0;
-    let b = bytes as f64;
-    if b >= TIB {
-        format!("{:.2} TiB", b / TIB)
-    } else if b >= GIB {
-        format!("{:.2} GiB", b / GIB)
-    } else if b >= MIB {
-        format!("{:.1} MiB", b / MIB)
-    } else if b >= KIB {
-        format!("{:.0} KiB", b / KIB)
-    } else {
-        format!("{bytes} B")
-    }
+    sbm_plugin_sdk::text::format_bytes_iec(bytes, &[0, 0, 1, 2, 2])
 }
 
 pub fn format_decimal_bytes(bytes: f64) -> String {
@@ -894,21 +860,21 @@ pub fn parse_yabs_json(raw: &str) -> Option<YabsParsed> {
 impl YabsParsed {
     pub fn headline(&self) -> String {
         let mut parts = Vec::new();
-        if let Some(f4k) = self.fio.iter().find(|f| f.bs.eq_ignore_ascii_case("4k")) {
-            if let Some(bps) = f4k.total_bytes_per_sec() {
-                parts.push(format!("4k {}", format_decimal_bytes(bps)));
-            }
+        if let Some(f4k) = self.fio.iter().find(|f| f.bs.eq_ignore_ascii_case("4k"))
+            && let Some(bps) = f4k.total_bytes_per_sec()
+        {
+            parts.push(format!("4k {}", format_decimal_bytes(bps)));
         }
-        if let Some(f1m) = self.fio.iter().find(|f| f.bs.eq_ignore_ascii_case("1m")) {
-            if let Some(bps) = f1m.total_bytes_per_sec() {
-                parts.push(format!("1M {}", format_decimal_bytes(bps)));
-            }
+        if let Some(f1m) = self.fio.iter().find(|f| f.bs.eq_ignore_ascii_case("1m"))
+            && let Some(bps) = f1m.total_bytes_per_sec()
+        {
+            parts.push(format!("1M {}", format_decimal_bytes(bps)));
         }
-        if let Some(gb) = self.geekbench.first() {
-            if let (Some(s), Some(m)) = (gb.single, gb.multi) {
-                let ver = gb.version.unwrap_or(6);
-                parts.push(format!("GB{ver} {s}/{m}"));
-            }
+        if let Some(gb) = self.geekbench.first()
+            && let (Some(s), Some(m)) = (gb.single, gb.multi)
+        {
+            let ver = gb.version.unwrap_or(6);
+            parts.push(format!("GB{ver} {s}/{m}"));
         }
         if !self.iperf.is_empty() && parts.len() < 3 {
             parts.push(format!("{} iperf", self.iperf.len()));

@@ -769,6 +769,18 @@ class ServersNotifier extends _$ServersNotifier {
       }
       TermSessionManager.remove(TermSessionManager.statusSessionId(old.id));
       _clearSudoPasswordOverrideBestEffort(old.id);
+      unawaited(
+        ref
+            .read(pluginServiceProvider)
+            .renameServerStore(old.id, newSpi.id)
+            .catchError(
+              (Object e, StackTrace s) => Loggers.app.warning(
+                'Move plugin store ${old.id} -> ${newSpi.id}',
+                e,
+                s,
+              ),
+            ),
+      );
     } else if (sshLoginChanged) {
       // The login may be another account now, whose sudo password the one
       // typed this session is not.
@@ -981,10 +993,22 @@ class ServersNotifier extends _$ServersNotifier {
       }
       try {
         ref.read(pluginMetricsRevisionsProvider.notifier).removeTarget(id);
+        final pluginSvc = ref.read(pluginServiceProvider);
         unawaited(
-          ref
-              .read(pluginServiceProvider)
-              .removeProbeTarget(id, clearFocus: true),
+          pluginSvc
+              .removeProbeTarget(id, clearFocus: true)
+              .catchError(
+                (Object e, StackTrace s) =>
+                    Loggers.app.warning('Remove probe target for server $id', e, s),
+              ),
+        );
+        unawaited(
+          pluginSvc
+              .deleteServerStore(id)
+              .catchError(
+                (Object e, StackTrace s) =>
+                    Loggers.app.warning('Delete plugin store for server $id', e, s),
+              ),
         );
       } catch (e, s) {
         Loggers.app.warning('Clear plugin metrics for server $id', e, s);

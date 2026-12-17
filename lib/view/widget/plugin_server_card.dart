@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
+import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
@@ -204,6 +205,9 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
           'serverId': widget.serverId,
         }),
         serverId: widget.serverId,
+        sudoPrompt: (sid, label) => mounted
+            ? SudoPassword.ask(context, sid, label: label)
+            : Future.value(null),
       );
       if (!mounted || reqSeq != _seq) return;
       await _loadCard();

@@ -8,30 +8,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-/// Quotes an argument safely for POSIX `/bin/sh`.
-pub fn shell_quote_unix(value: &str) -> String {
-    if value.is_empty() {
-        return "''".to_string();
-    }
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('\'');
-    for ch in value.chars() {
-        if ch == '\'' {
-            out.push_str("'\\''");
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
-}
-
-pub fn normalize_newlines(input: &str) -> String {
-    if !input.contains('\r') {
-        return input.to_string();
-    }
-    input.replace("\r\n", "\n").replace('\r', "\n")
-}
+pub use sbm_plugin_sdk::shell::quote_unix as shell_quote_unix;
+pub use sbm_plugin_sdk::text::normalize_newlines;
 
 /// Captured result of running one command on the target machine.
 #[derive(Debug, Clone, Default)]
@@ -1090,17 +1068,16 @@ fn parse_journal_line(line: &str) -> ServiceLogLine {
         && b[11..13].iter().all(u8::is_ascii_digit)
         && b[14..16].iter().all(u8::is_ascii_digit)
         && b[17..19].iter().all(u8::is_ascii_digit)
+        && let Some(sp1_rel) = line[19..].find(' ')
     {
-        if let Some(sp1_rel) = line[19..].find(' ') {
-            let after_ts = &line[19 + sp1_rel + 1..];
-            if let Some(sp2) = after_ts.find(' ') {
-                if sp2 > 0 {
-                    return ServiceLogLine {
-                        time: Some(line[11..19].to_string()),
-                        text: after_ts[sp2 + 1..].to_string(),
-                    };
-                }
-            }
+        let after_ts = &line[19 + sp1_rel + 1..];
+        if let Some(sp2) = after_ts.find(' ')
+            && sp2 > 0
+        {
+            return ServiceLogLine {
+                time: Some(line[11..19].to_string()),
+                text: after_ts[sp2 + 1..].to_string(),
+            };
         }
     }
     ServiceLogLine { time: None, text: line.to_string() }
@@ -1259,13 +1236,13 @@ fn parse_logread_line(line: &str) -> ServiceLogLine {
                 && b[yr_start + 4] == b' '
             {
                 let after_year = &line[yr_start + 5..];
-                if let Some(sp) = after_year.find(' ') {
-                    if sp > 0 {
-                        return ServiceLogLine {
-                            time: Some(line[time_start..time_start + 8].to_string()),
-                            text: after_year[sp + 1..].to_string(),
-                        };
-                    }
+                if let Some(sp) = after_year.find(' ')
+                    && sp > 0
+                {
+                    return ServiceLogLine {
+                        time: Some(line[time_start..time_start + 8].to_string()),
+                        text: after_year[sp + 1..].to_string(),
+                    };
                 }
             }
         }
@@ -1434,18 +1411,9 @@ pub fn parse_recent_log(manager: ServiceManagerType, output: &CommandOutput) -> 
 // ---------------------------------------------------------------------------
 
 pub fn format_bytes(bytes: i64) -> String {
-    if bytes < 0 {
-        return "—".into();
-    }
-    let b = bytes as f64;
-    if b < 1024.0 {
-        format!("{bytes} B")
-    } else if b < 1024.0 * 1024.0 {
-        format!("{:.1} KiB", b / 1024.0)
-    } else if b < 1024.0 * 1024.0 * 1024.0 {
-        format!("{:.1} MiB", b / (1024.0 * 1024.0))
-    } else {
-        format!("{:.2} GiB", b / (1024.0 * 1024.0 * 1024.0))
+    match u64::try_from(bytes) {
+        Ok(bytes) => sbm_plugin_sdk::text::format_bytes_iec(bytes, &[0, 1, 1, 2]),
+        Err(_) => "—".into(),
     }
 }
 

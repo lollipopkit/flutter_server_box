@@ -22,30 +22,10 @@ use sbm_plugin_sdk::{
 use serde_json::{Value, json};
 
 fn patch_from(obj: Value) -> UiActionResult {
-    let mut res = UiActionResult::new();
-    if let Value::Object(map) = obj {
-        for (k, v) in map {
-            res.patch.insert(k, v);
-        }
-    }
-    res
+    UiActionResult::from_object(obj)
 }
 
-pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_string();
-    }
-    let ellipsis = "…";
-    let budget = max_bytes.saturating_sub(ellipsis.len());
-    let mut end = budget.min(s.len());
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    let mut out = String::with_capacity(end + ellipsis.len());
-    out.push_str(&s[..end]);
-    out.push_str(ellipsis);
-    out
-}
+pub use sbm_plugin_sdk::text::truncate_utf8_unicode_ellipsis as truncate_utf8;
 
 pub fn build_spec() -> UiSpec {
     let smb_tab = UiNode::column(
@@ -933,7 +913,7 @@ mod wasm_entry {
     }
 
     fn is_monitor_sudo_error(err: &Error) -> bool {
-        matches!(err, Error::PermissionDenied(m) if m == "sudo" || m == "root")
+        matches!(err, Error::PermissionDenied(m) if sbm_plugin_sdk::is_monitor_sudo_denied(m))
     }
 
     fn probe_live() -> Result<ProbeOutcome, Error> {

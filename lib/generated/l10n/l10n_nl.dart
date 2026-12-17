@@ -965,9 +965,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String get back => 'Terug';
 
   @override
-  String get history => 'Geschiedenis';
-
-  @override
   String get homeDir => 'Thuis';
 
   @override
@@ -1487,9 +1484,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String get starting => 'Bezig met starten';
 
   @override
-  String get stopping => 'Bezig met stoppen';
-
-  @override
   String get serverUnreachable => 'Kon geen opdracht uitvoeren op deze server';
 
   @override
@@ -1505,15 +1499,6 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get power => 'Energie';
-
-  @override
-  String get fan => 'Ventilator';
-
-  @override
-  String get clockSpeed => 'Klok';
-
-  @override
-  String get vendor => 'Fabrikant';
 
   @override
   String get continueInTerminal => 'Doorgaan in terminal';
@@ -1630,9 +1615,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**Download: $download · Opslag op het apparaat: $disk.** De volledige gegevensset wordt op dit apparaat opgeslagen en alle latere locatiebepalingen worden lokaal uitgevoerd. Er worden geen serveradressen of opzoekactiviteiten naar de downloadservice verzonden.\n\nMaandelijks bijgewerkt. Een nieuwere versie vervangt de geïnstalleerde gegevens zonder een extra kopie te bewaren. Je kunt de gegevens op elk moment verwijderen.';
   }
-
-  @override
-  String get benchmark => 'Benchmark';
 
   @override
   String get tagsEmptyTip =>
@@ -1881,89 +1863,7 @@ class AppLocalizationsNl extends AppLocalizations {
   String get notMounted => 'Niet aangekoppeld';
 
   @override
-  String get unitDevices => 'apparaten';
-
-  @override
-  String get unitBatteries => 'accu\'s';
-
-  @override
   String get unitCommands => 'opdrachten';
-
-  @override
-  String get hottest => 'het heetst';
-
-  @override
-  String get oldest => 'het oudst';
-
-  @override
-  String get notApplicable => 'niet van toepassing';
-
-  @override
-  String get attributes => 'attributen';
-
-  @override
-  String get powerOnHours => 'Bedrijfsuren';
-
-  @override
-  String get powerCycles => 'Inschakelingen';
-
-  @override
-  String get lifeLeft => 'Resterende levensduur';
-
-  @override
-  String get lifetimeWrite => 'Totaal geschreven';
-
-  @override
-  String get lifetimeRead => 'Totaal gelezen';
-
-  @override
-  String get averageErase => 'Gemiddeld gewist';
-
-  @override
-  String get unsafeShutdowns => 'Onveilige afsluitingen';
-
-  @override
-  String get diskAllPassed => 'alle PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count waarschuwingen',
-      one: '1 waarschuwing',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong van $total apparaten';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Slechtste eerst';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'gelezen $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count processen';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count defect';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Tik voor de attributen';
-
-  @override
-  String get cycle => 'Cycli';
 
   @override
   String get window => 'venster';
@@ -2063,7 +1963,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'De uitgebreide cyclus voert smartctl, sensors en amd-smi uit. Door deze te pauzeren wanneer geen client gegevens opvraagt, wordt een schijf niet gewekt voor gegevens die niemand leest.';
+      'De uitgebreide cyclus ververst tragere probes en aangepaste opdrachten. Pauzeren wanneer geen client gegevens opvraagt voorkomt onnodig achtergrondwerk en het wekken van schijven.';
 
   @override
   String get idlePauseThreshold => 'Inactief na';
@@ -5123,9 +5023,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String get kbServerClose => 'Servers: details sluiten';
 
   @override
-  String get storagePools => 'ZFS-pools';
-
-  @override
   String get agentThisDevice => 'Dit apparaat';
 
   @override
@@ -6259,9 +6156,6 @@ class AppLocalizationsNl extends AppLocalizations {
   String get sshProxy => 'Proxy';
 
   @override
-  String get sshProxies => 'Proxy\'s';
-
-  @override
   String get sshRouteDirect => 'Rechtstreeks';
 
   @override
@@ -6611,57 +6505,13 @@ class AppLocalizationsNl extends AppLocalizations {
   String get settingsGroupConnections => 'Verbindingen';
 
   @override
-  String get smartNoPerm => 'Toestemming vereist';
-
-  @override
-  String get smartStopSudo => 'Wachtwoordloze sudo uitschakelen';
-
-  @override
-  String get smartConfigure => 'Instellen';
-
-  @override
-  String get smartPermSheetTitle => 'S.M.A.R.T.-toegang instellen';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl moet blokapparaten kunnen lezen. Kies hoe je toegang geeft zonder sudo-waarschuwingsmails te veroorzaken:';
-
-  @override
-  String get smartPermTabDisk => 'groep disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Voegt het account toe aan de groep disk en verbindt SSH opnieuw, zodat de nieuwe groep meteen geldt.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Voeg het account van de Monitor-service toe aan de groep disk (alleen SATA/SCSI) en herstart de Monitor-service, zodat de nieuwe groep geldt.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Schrijft een eigen sudoers-bestand (/etc/sudoers.d/zz-serverbox-smartctl, 0440) en schakelt wachtwoordloze sudo in voor smartctl.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'Stel na het schrijven van sudoers SBM_SMARTCTL_SUDO=1 in voor de Monitor-service en herstart die.';
-
-  @override
   String get smartPermApply => 'Nu instellen';
 
   @override
   String get smartPermApplying => 'Bezig met instellen…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T.-toegang ingesteld';
-
-  @override
   String get smartPermFailed => 'Instellen mislukt';
-
-  @override
-  String get smartPermEnableRecheck => 'Inschakelen en opnieuw controleren';
 
   @override
   String get smartPermRecheck => 'Opnieuw controleren';
@@ -7160,4 +7010,142 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Detecteren';
+
+  @override
+  String get pluginCatalog => 'Catalogus';
+
+  @override
+  String get pluginInstallFromUrl => 'Installeren via URL';
+
+  @override
+  String get pluginJobs => 'Taken';
+
+  @override
+  String get pluginServerUnavailable => 'Doelserver is niet meer beschikbaar';
+
+  @override
+  String get pluginUnsigned => 'Niet ondertekend';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Code $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized =>
+      'Plugin-runtime is niet geïnitialiseerd';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Pakket overschrijdt de groottelimiet';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Ongeldig archief: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Onveilig pad: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Dubbele archiefinvoer: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Ontbrekend bestand: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Ongeldig manifest: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Niet-ondersteund type: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Niet-ondersteunde API-versie: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Ongeldige pakkethandtekening';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Gereserveerde uitgever vereist een officiële handtekening';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'Ondertekende plugin kan niet door een andere uitgever worden vervangen';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'Manifest-ID `$actual` komt niet overeen met `$expected`';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Compilatie mislukt: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Plugin niet gevonden: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Plugin is uitgeschakeld: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Onbekende methode: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Ongeldige argumenten: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'Toestemming geweigerd: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Plugin-fout: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Uitvoering verlopen';
+
+  @override
+  String get pluginErrCancelled => 'Uitvoering geannuleerd';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Ongeldige gebruikersinterface: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'Pluginrechten zijn tijdens het controleren gewijzigd; controleer opnieuw';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Plugin-update is ingehaald door een nieuwere wijziging: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'I/O-fout: $detail';
+  }
 }

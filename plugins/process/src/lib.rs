@@ -20,25 +20,10 @@ use serde_json::{Value, json};
 const MAX_ITEMS_IN_UI: usize = 500;
 const MAX_CMD_BYTES: usize = 512;
 
-fn truncate_str(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_string();
-    }
-    let mut end = max_bytes.saturating_sub(3);
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    format!("{}...", &s[..end])
-}
+use sbm_plugin_sdk::text::truncate_utf8_ellipsis as truncate_str;
 
 fn patch_from(obj: Value) -> UiActionResult {
-    let mut res = UiActionResult::new();
-    if let Value::Object(map) = obj {
-        for (k, v) in map {
-            res.patch.insert(k, v);
-        }
-    }
-    res
+    UiActionResult::from_object(obj)
 }
 
 pub fn build_spec() -> UiSpec {
@@ -559,7 +544,7 @@ mod wasm_entry {
     const KV_PREV_IO: &str = "prev_io";
 
     fn is_monitor_sudo_error(err: &Error) -> bool {
-        matches!(err, Error::PermissionDenied(m) if m == "sudo" || m == "root")
+        matches!(err, Error::PermissionDenied(m) if sbm_plugin_sdk::is_monitor_sudo_denied(m))
     }
 
     fn probe_live() -> Result<ProcessTable, Error> {

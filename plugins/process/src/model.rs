@@ -7,19 +7,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-pub fn shell_quote_unix(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('\'');
-    for ch in s.chars() {
-        if ch == '\'' {
-            out.push_str("'\\''");
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
-}
+pub use sbm_plugin_sdk::shell::quote_unix as shell_quote_unix;
 
 pub const PROBE_SCRIPT: &str = r#"LC_ALL=C; export LC_ALL
 srvbox_tail() {
@@ -229,22 +217,7 @@ pub fn format_kib(kb: i64) -> String {
     format_bytes(bytes)
 }
 
-pub fn format_bytes(bytes: u64) -> String {
-    const UNITS: &[&str] = &["B", "KiB", "MiB", "GiB", "TiB"];
-    let mut val = bytes as f64;
-    let mut u = 0usize;
-    while val >= 1024.0 && u + 1 < UNITS.len() {
-        val /= 1024.0;
-        u += 1;
-    }
-    if u == 0 {
-        format!("{bytes} B")
-    } else if val >= 100.0 {
-        format!("{val:.0} {}", UNITS[u])
-    } else {
-        format!("{val:.1} {}", UNITS[u])
-    }
-}
+pub use sbm_plugin_sdk::text::format_bytes;
 
 pub fn parse_probe(stdout: &str, prev_io: Option<&IoSnapshot>) -> ProcessTable {
     let mut os = "Linux".to_string();

@@ -28,21 +28,7 @@ const MAX_ITEMS_IN_UI: usize = 2000;
 
 /// Truncates a string to at most `max_bytes` UTF-8 bytes with an ellipsis so
 /// host validation caps (Toast <= 1024 B) are never exceeded.
-pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_string();
-    }
-    let ellipsis = "…";
-    let budget = max_bytes.saturating_sub(ellipsis.len());
-    let mut end = budget.min(s.len());
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    let mut out = String::with_capacity(end + ellipsis.len());
-    out.push_str(&s[..end]);
-    out.push_str(ellipsis);
-    out
-}
+pub use sbm_plugin_sdk::text::truncate_utf8_unicode_ellipsis as truncate_utf8;
 
 pub fn build_spec() -> UiSpec {
     let ufw_section = UiNode::column(
@@ -2073,7 +2059,7 @@ mod guest {
             // Even when a multi-step script fails partway (e.g. firewalld runtime succeeded
             // before --permanent failed), refresh state so the UI reflects live kernel state.
             let mut res = reload_inline(probe, kind, reload_zone.as_deref())
-                .unwrap_or_else(UiActionResult::new);
+                .unwrap_or_default();
             res = res.toast(
                 UiTone::Danger,
                 truncate_utf8(

@@ -146,11 +146,12 @@ Monitor's own state.
 |---|---|---|
 | `notifications` | `notify` | — |
 | `background` | Background running and `keepAlive` | — |
-| `status` | The backend's read of the status sample | — |
-| `process` | The backend's `exec` and a job's `run`: a script as the Monitor's account | yes |
-| `root` | The backend's `exec-root` and a job's `run-root`: a script as root, with the sudo password the desk asked for that call or job | yes |
-| `providers` | The backend's `providers` and `endpoint`: Agent mode's providers with an address on this machine, each one's key included | yes |
-| `network` | The backend's `http`: requests from the Monitor (loopback directly, the rest through its proxy settings; no redirect followed) and downloads checked by their SHA-256 into the app's folder | yes |
+| `status` | The backend's read of `core.*` status metrics via `metrics.query-latest` / `metrics.query-series` | — |
+| `metrics` | Publishing custom time-series metrics via `metrics.publish` | — |
+| `process` | The backend's `shell.exec` and a job's `job.run`: a script as the Monitor's account | yes |
+| `root` | The backend's `root.exec` and a job's `job.run-root`: a script as root, with the sudo password the desk asked for that call or job | yes |
+| `providers` | The backend's `agent.providers` and `agent.endpoint`: Agent mode's providers with an address on this machine, each one's key included | yes |
+| `network` | The backend's `http`: requests from the Monitor (loopback directly, the rest through its proxy settings; no redirect followed) and downloads checked by their SHA-256 into the app's folder (with `process` or `root`) | yes |
 
 The owner installs an app and approves it under **Settings → Apps**. An
 approval names the package (its SHA-256) and asks for the Monitor's password
@@ -213,11 +214,11 @@ paths (no `..`, no links), and refuses a backend it cannot compile
   `job.run-root` (`root`).
 - **Monitor-only host functions (`sbm:monitor`)**: `agent.home`,
   `agent.data-dir` (the app's own folder, `0700`, never served by the file API,
-  removed with the app), `agent.private-file` (a secret in a `0600` file
+  removed with the app; both need `process` or `root`), `agent.private-file` (a secret in a `0600` file
   removed when the job ends), `agent.holds-state`, `agent.stack-leftovers`,
   `agent.web-apps`, `agent.shared-dir`, `agent.stacks`, `agent.models-changed`,
   `agent.providers` and `agent.endpoint` (`providers`); `http.fetch-lines` and
-  `http.download` (`network`); `series.append`, `series.query`, `series.delete`
+  `http.download` (`network`; `download` also needs `process` or `root`); `series.append`, `series.query`, `series.delete`
   (persistent SQLite time-series); `notify.send` (`notifications`);
   `schedule.list-tasks`, `schedule.set`, `schedule.run-now` (`background`).
   Permissions are checked at install (by import) and when each function runs.
@@ -231,5 +232,7 @@ paths (no `..`, no links), and refuses a backend it cannot compile
   `GET /apps/{id}/jobs?since=` reads it. Root work and every job are audited
   with the app.
 
-The examples in the repository are `monitor/examples/desk-app-hello` (`web`)
-and `monitor/examples/desk-app-uptime` (`wasm`, a Rust component).
+The examples in the repository are `monitor/examples/desk-app-hello` (`web`),
+`monitor/examples/desk-app-uptime` (`wasm`, a Rust component with a web UI),
+`monitor/examples/plugin-native-demo` (`wasm`, declarative native UI via
+`sbm:app/ui`), and the first-party plugins under `plugins/*`.

@@ -27,6 +27,42 @@ use crate::runtime::{
 
 static ARCHIVE_SEQ: AtomicU64 = AtomicU64::new(1);
 
+/// Aborts a spawned helper task when dropped.
+pub struct AbortOnDrop(pub Option<tokio::task::JoinHandle<()>>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        if let Some(h) = self.0.take() {
+            h.abort();
+        }
+    }
+}
+
+fn merge_cancel_receivers(
+    mut scope_rx: watch::Receiver<bool>,
+    caller_cancel: Option<watch::Receiver<bool>>,
+) -> (watch::Receiver<bool>, AbortOnDrop) {
+    match caller_cancel {
+        None => (scope_rx, AbortOnDrop(None)),
+        Some(mut ext_rx) => {
+            let initially_cancelled = *scope_rx.borrow() || *ext_rx.borrow();
+            let (tx, rx) = watch::channel(initially_cancelled);
+            let guard = if !initially_cancelled {
+                let handle = tokio::spawn(async move {
+                    tokio::select! {
+                        () = crate::runtime::wait_cancelled(&mut scope_rx) => { let _ = tx.send(true); }
+                        () = crate::runtime::wait_cancelled(&mut ext_rx) => { let _ = tx.send(true); }
+                    }
+                });
+                AbortOnDrop(Some(handle))
+            } else {
+                AbortOnDrop(None)
+            };
+            (rx, guard)
+        }
+    }
+}
+
 /// Source a plugin was loaded from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -64,6 +100,8 @@ pub struct PackagePreview {
     pub glyph: String,
     pub tone: String,
     pub permissions: Vec<String>,
+    /// Target OS families declared by the manifest (empty = all OSes).
+    pub os: Vec<String>,
     pub signer: Option<String>,
     pub has_web_ui: bool,
 }
@@ -79,6 +117,8 @@ pub struct PluginSnapshot {
     pub tone: String,
     /// Permissions declared by the current manifest.
     pub permissions: Vec<String>,
+    /// Target OS families declared by the manifest (empty = all OSes).
+    pub os: Vec<String>,
     /// Subset of [permissions] explicitly approved by the user and granted at runtime.
     pub approved_permissions: Vec<String>,
     /// Newly requested permissions waiting for user approval after an upgrade or reload.
@@ -194,6 +234,7 @@ impl LivePlugin {
             glyph: self.manifest.glyph.clone(),
             tone: self.manifest.tone.clone(),
             permissions: self.manifest.permissions.clone(),
+            os: self.manifest.os.clone(),
             approved_permissions: self.effective_permissions(),
             pending_permissions: self.pending_permissions(),
             signer: self.signer.clone(),
@@ -265,6 +306,7 @@ pub struct PluginManager {
     events: broadcast::Sender<PluginEvent>,
     metrics: Arc<MetricStore>,
     probe_scheduler: Mutex<ProbeScheduler>,
+    dev_watch_notify: Arc<tokio::sync::Notify>,
 }
 
 impl PluginManager {
@@ -292,6 +334,7 @@ impl PluginManager {
             events,
             metrics,
             probe_scheduler: Mutex::new(ProbeScheduler::new()),
+            dev_watch_notify: Arc::new(tokio::sync::Notify::new()),
         };
         mgr.restore_from_disk();
         Ok(mgr)
@@ -558,6 +601,7 @@ impl PluginManager {
             approve_permissions,
         )?;
         self.emit_post_commit(&snapshot, was_existing);
+        self.dev_watch_notify.notify_one();
         Ok(snapshot)
     }
 
@@ -1047,6 +1091,12 @@ impl PluginManager {
         Ok(())
     }
 
+    /// Returns a snapshot of a single loaded plugin by [id], if present.
+    pub fn get(&self, id: &str, locale: &str) -> Option<PluginSnapshot> {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.plugins.get(id).map(|entry| entry.snapshot(locale))
+    }
+
     pub fn list(&self, locale: &str) -> Vec<PluginSnapshot> {
         self.state
             .lock()
@@ -1121,34 +1171,7 @@ impl PluginManager {
             )
         };
 
-        struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
-        impl Drop for AbortOnDrop {
-            fn drop(&mut self) {
-                if let Some(h) = self.0.take() {
-                    h.abort();
-                }
-            }
-        }
-
-        let mut _merge_guard = AbortOnDrop(None);
-        let cancel_rx = match caller_cancel {
-            None => scope_rx,
-            Some(mut ext_rx) => {
-                let mut scope_rx = scope_rx;
-                let initially_cancelled = *scope_rx.borrow() || *ext_rx.borrow();
-                let (tx, rx) = watch::channel(initially_cancelled);
-                if !initially_cancelled {
-                    let handle = tokio::spawn(async move {
-                        tokio::select! {
-                            () = crate::runtime::wait_cancelled(&mut scope_rx) => { let _ = tx.send(true); }
-                            () = crate::runtime::wait_cancelled(&mut ext_rx) => { let _ = tx.send(true); }
-                        }
-                    });
-                    _merge_guard = AbortOnDrop(Some(handle));
-                }
-                rx
-            }
-        };
+        let (cancel_rx, _merge_guard) = merge_cancel_receivers(scope_rx, caller_cancel);
 
         backend
             .invoke(kind, method, args, permissions, host, Some(cancel_rx))
@@ -1341,23 +1364,30 @@ impl PluginManager {
                 .collect()
         };
 
-        for (id, reg_id, generation, backend, cancel_rx) in uncached {
-            let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
-            // Leave `probe_defs` unset on runtime/transient failures (e.g.
-            // cancelled while disabling, or deadline exceeded) so re-enabling
-            // or a later tick retries discovery. Cache `Vec::new()` only for
-            // deterministic spec validation failures.
-            let discovered = match backend.probe_spec(Vec::new(), host, Some(cancel_rx)).await {
-                Ok(raw) => Some(validate_probe_defs(&raw).unwrap_or_default()),
-                Err(_) => None,
-            };
-            if let Some(validated) = discovered {
-                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(entry) = st.plugins.get_mut(&id)
-                    && entry.reg_id == reg_id
-                    && entry.generation == generation
-                {
-                    entry.probe_defs = Some(validated);
+        if !uncached.is_empty() {
+            let mut join_set = tokio::task::JoinSet::new();
+            for (id, reg_id, generation, backend, cancel_rx) in uncached {
+                join_set.spawn(async move {
+                    let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
+                    // Leave `probe_defs` unset on runtime/transient failures so
+                    // re-enabling or a later tick retries discovery. Cache
+                    // `Vec::new()` only for deterministic spec validation errors.
+                    let discovered = match backend.probe_spec(Vec::new(), host, Some(cancel_rx)).await {
+                        Ok(raw) => Some(validate_probe_defs(&raw).unwrap_or_default()),
+                        Err(_) => None,
+                    };
+                    (id, reg_id, generation, discovered)
+                });
+            }
+            while let Some(joined) = join_set.join_next().await {
+                if let Ok((id, reg_id, generation, Some(validated))) = joined {
+                    let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(entry) = st.plugins.get_mut(&id)
+                        && entry.reg_id == reg_id
+                        && entry.generation == generation
+                    {
+                        entry.probe_defs = Some(validated);
+                    }
                 }
             }
         }
@@ -1438,34 +1468,7 @@ impl PluginManager {
             )
         };
 
-        struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
-        impl Drop for AbortOnDrop {
-            fn drop(&mut self) {
-                if let Some(h) = self.0.take() {
-                    h.abort();
-                }
-            }
-        }
-
-        let mut _merge_guard = AbortOnDrop(None);
-        let cancel_rx = match caller_cancel {
-            None => scope_rx,
-            Some(mut ext_rx) => {
-                let mut scope_rx = scope_rx;
-                let initially_cancelled = *scope_rx.borrow() || *ext_rx.borrow();
-                let (tx, rx) = watch::channel(initially_cancelled);
-                if !initially_cancelled {
-                    let handle = tokio::spawn(async move {
-                        tokio::select! {
-                            () = crate::runtime::wait_cancelled(&mut scope_rx) => { let _ = tx.send(true); }
-                            () = crate::runtime::wait_cancelled(&mut ext_rx) => { let _ = tx.send(true); }
-                        }
-                    });
-                    _merge_guard = AbortOnDrop(Some(handle));
-                }
-                rx
-            }
-        };
+        let (cancel_rx, _merge_guard) = merge_cancel_receivers(scope_rx, caller_cancel);
 
         backend
             .probe_parse(results, permissions, host, Some(cancel_rx))
@@ -1530,6 +1533,15 @@ impl PluginManager {
                 };
                 if dirs.is_empty() {
                     last_mtimes.clear();
+                    // Park with zero polling wakeups until a dev directory is mounted.
+                    tokio::select! {
+                        changed = stop_rx.changed() => {
+                            if changed.is_err() || *stop_rx.borrow() {
+                                break;
+                            }
+                        }
+                        _ = mgr.dev_watch_notify.notified() => {}
+                    }
                     continue;
                 }
                 let live_ids: BTreeSet<String> = dirs.iter().map(|(id, _)| id.clone()).collect();
@@ -1574,6 +1586,7 @@ fn preview_of(pkg: &LoadedPackage, locale: &str) -> PackagePreview {
         glyph: pkg.manifest.glyph.clone(),
         tone: pkg.manifest.tone.clone(),
         permissions: pkg.manifest.permissions.clone(),
+        os: pkg.manifest.os.clone(),
         signer: pkg.signer.clone(),
         has_web_ui: pkg.has_web_ui,
     }

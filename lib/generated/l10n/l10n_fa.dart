@@ -959,9 +959,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get back => 'بازگشت';
 
   @override
-  String get history => 'تاریخچه';
-
-  @override
   String get homeDir => 'خانه';
 
   @override
@@ -1477,9 +1474,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get starting => 'در حال شروع';
 
   @override
-  String get stopping => 'در حال توقف';
-
-  @override
   String get serverUnreachable => 'اجرای دستور روی این سرور امکان‌پذیر نبود';
 
   @override
@@ -1495,15 +1489,6 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get power => 'توان مصرفی';
-
-  @override
-  String get fan => 'فن';
-
-  @override
-  String get clockSpeed => 'سرعت کلاک';
-
-  @override
-  String get vendor => 'سازنده';
 
   @override
   String get continueInTerminal => 'ادامه در ترمینال';
@@ -1620,9 +1605,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**دانلود: $download · فضای ذخیره‌سازی روی دستگاه: $disk.** مجموعه داده کامل روی این دستگاه ذخیره می‌شود و تمام جستجوهای موقعیت مکانی بعدی به‌صورت محلی انجام خواهد شد. آدرس‌های سرور و فعالیت‌های جستجو به سرویس دانلود ارسال نمی‌شوند.\n\nبه‌روزرسانی ماهانه. نسخه جدیدتر بدون نگه‌داشتن نسخه اضافی، جایگزین داده‌های نصب‌شده می‌شود. شما می‌توانید هر زمان آن را حذف کنید.';
   }
-
-  @override
-  String get benchmark => 'بنچ‌مارک';
 
   @override
   String get tagsEmptyTip =>
@@ -1877,89 +1859,7 @@ class AppLocalizationsFa extends AppLocalizations {
   String get notMounted => 'سوار نشده';
 
   @override
-  String get unitDevices => 'دستگاه';
-
-  @override
-  String get unitBatteries => 'باتری';
-
-  @override
   String get unitCommands => 'دستور';
-
-  @override
-  String get hottest => 'داغ‌ترین';
-
-  @override
-  String get oldest => 'قدیمی‌ترین';
-
-  @override
-  String get notApplicable => 'غیرقابل اعمال';
-
-  @override
-  String get attributes => 'ویژگی‌ها';
-
-  @override
-  String get powerOnHours => 'ساعات روشن بودن';
-
-  @override
-  String get powerCycles => 'چرخه‌های روشن شدن';
-
-  @override
-  String get lifeLeft => 'عمر باقی‌مانده';
-
-  @override
-  String get lifetimeWrite => 'میزان کل نوشتن';
-
-  @override
-  String get lifetimeRead => 'میزان کل خواندن';
-
-  @override
-  String get averageErase => 'میانگین پاک‌سازی';
-
-  @override
-  String get unsafeShutdowns => 'خاموش‌شدن‌های ناگهانی';
-
-  @override
-  String get diskAllPassed => 'همه سالم (PASSED)';
-
-  @override
-  String diskWarningFmt(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count هشدار',
-      one: '1 هشدار',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong از $total دستگاه';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'مرتب‌شده از بدترین به بهترین';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'خوانده‌شده در $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count فرایند';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count مورد در حال خرابی';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'برای مشاهده ویژگی‌ها یکی را باز کنید';
-
-  @override
-  String get cycle => 'چرخه';
 
   @override
   String get window => 'پنجره';
@@ -2058,7 +1958,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'چرخه تکمیلی دستورهای smartctl، sensors و amd-smi را اجرا می‌کند. توقف موقت آن در زمانی که هیچ کلاینتی داده‌ها را بررسی نمی‌کند، از روشن شدن دیسک برای اطلاعاتی که خوانده نمی‌شوند جلوگیری می‌کند.';
+      'چرخه تکمیلی حسگرهای کندتر و دستورهای سفارشی را بازخوانی می‌کند. توقف موقت آن هنگام نبود درخواست کلاینت از کارهای غیرضروری پس‌زمینه و بیدار شدن دیسک جلوگیری می‌کند.';
 
   @override
   String get idlePauseThreshold => 'بیکار پس از';
@@ -5119,9 +5019,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get kbServerClose => 'سرورها: بستن جزئیات';
 
   @override
-  String get storagePools => 'استخرهای ZFS';
-
-  @override
   String get agentThisDevice => 'این دستگاه';
 
   @override
@@ -6257,9 +6154,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get sshProxy => 'پراکسی';
 
   @override
-  String get sshProxies => 'پراکسی‌ها';
-
-  @override
   String get sshRouteDirect => 'مستقیم';
 
   @override
@@ -6609,57 +6503,13 @@ class AppLocalizationsFa extends AppLocalizations {
   String get settingsGroupConnections => 'اتصال‌ها';
 
   @override
-  String get smartNoPerm => 'نیاز به مجوز';
-
-  @override
-  String get smartStopSudo => 'غیرفعال‌کردن sudo بدون گذرواژه';
-
-  @override
-  String get smartConfigure => 'پیکربندی';
-
-  @override
-  String get smartPermSheetTitle => 'پیکربندی دسترسی S.M.A.R.T.';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl باید بتواند دستگاه‌های بلوکی را بخواند. روش اعطای دسترسی را بدون ایجاد ایمیل‌های هشدار sudo انتخاب کنید:';
-
-  @override
-  String get smartPermTabDisk => 'گروه disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'حساب را به گروه disk اضافه می‌کند و SSH را دوباره وصل می‌کند تا گروه جدید فوراً اعمال شود.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'حساب سرویس Monitor را به گروه disk اضافه کنید (فقط SATA/SCSI) و سرویس Monitor را دوباره راه‌اندازی کنید تا گروه جدید اعمال شود.';
-
-  @override
-  String get smartPermSudoNote =>
-      'یک فایل sudoers جداگانه (/etc/sudoers.d/zz-serverbox-smartctl، 0440) می‌نویسد و sudo بدون گذرواژه را برای smartctl فعال می‌کند.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'پس از نوشتن sudoers، مقدار SBM_SMARTCTL_SUDO=1 را برای سرویس Monitor تنظیم و آن را دوباره راه‌اندازی کنید.';
-
-  @override
   String get smartPermApply => 'اکنون پیکربندی کن';
 
   @override
   String get smartPermApplying => 'در حال پیکربندی…';
 
   @override
-  String get smartPermApplied => 'دسترسی S.M.A.R.T. پیکربندی شد';
-
-  @override
   String get smartPermFailed => 'پیکربندی ناموفق بود';
-
-  @override
-  String get smartPermEnableRecheck => 'فعال‌سازی و بررسی دوباره';
 
   @override
   String get smartPermRecheck => 'بررسی دوباره';
@@ -7145,4 +6995,141 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'بررسی';
+
+  @override
+  String get pluginCatalog => 'کاتالوگ';
+
+  @override
+  String get pluginInstallFromUrl => 'نصب از نشانی URL';
+
+  @override
+  String get pluginJobs => 'کارها';
+
+  @override
+  String get pluginServerUnavailable => 'سرور مقصد دیگر در دسترس نیست';
+
+  @override
+  String get pluginUnsigned => 'بدون امضا';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'کد خروج $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'محیط اجرای افزونه راه‌اندازی نشده است';
+
+  @override
+  String get pluginErrPackageTooLarge => 'حجم بسته از حد مجاز بیشتر است';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'بایگانی نامعتبر: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'مسیر ناامن: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'ورودی تکراری در بایگانی: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'فایل مفقود: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'مانیفست نامعتبر: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'نوع پشتیبانی‌نشده: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'نسخه API پشتیبانی‌نشده: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'امضای بسته نامعتبر است';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'ناشر رزروشده به امضای رسمی نیاز دارد';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'افزونه امضاشده نمی‌تواند با ناشر دیگری جایگزین شود';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'شناسه مانیفست `$actual` با `$expected` مطابقت ندارد';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'کامپایل ناموفق بود: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'افزونه پیدا نشد: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'افزونه غیرفعال است: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'متد ناشناخته: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'آرگومان‌های نامعتبر: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'دسترسی رد شد: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'توقف غیرمنتظره افزونه: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'زمان اجرا به پایان رسید';
+
+  @override
+  String get pluginErrCancelled => 'اجرا لغو شد';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'ساختار رابط نامعتبر: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'مجوزهای افزونه هنگام بررسی تغییر کرد؛ لطفاً دوباره بررسی کنید';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'به‌روزرسانی افزونه با تغییر جدیدتری جایگزین شد: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'خطای ورودی/خروجی: $detail';
+  }
 }

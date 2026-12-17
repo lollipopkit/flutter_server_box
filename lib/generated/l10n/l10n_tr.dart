@@ -960,9 +960,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get back => 'Geri';
 
   @override
-  String get history => 'Geçmiş';
-
-  @override
   String get homeDir => 'Ana klasör';
 
   @override
@@ -1473,9 +1470,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get starting => 'Başlatılıyor';
 
   @override
-  String get stopping => 'Durduruluyor';
-
-  @override
   String get serverUnreachable => 'Bu sunucuda komut çalıştırılamadı';
 
   @override
@@ -1491,15 +1485,6 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get power => 'Güç';
-
-  @override
-  String get fan => 'Fan';
-
-  @override
-  String get clockSpeed => 'Saat hızı';
-
-  @override
-  String get vendor => 'Üretici';
 
   @override
   String get continueInTerminal => 'Terminalde devam et';
@@ -1614,9 +1599,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**İndirme: $download · Cihazdaki depolama alanı: $disk.** Veri kümesinin tamamı bu cihazda saklanır ve sonraki tüm konum sorguları yerel olarak gerçekleştirilir. Sunucu adresleri ve sorgu etkinliği indirme hizmetine gönderilmez.\n\nHer ay güncellenir. Yeni sürüm yüklü verilerin yerini alır ve ek bir kopya tutmaz. İstediğiniz zaman silebilirsiniz.';
   }
-
-  @override
-  String get benchmark => 'Performans testi';
 
   @override
   String get tagsEmptyTip =>
@@ -1865,83 +1847,7 @@ class AppLocalizationsTr extends AppLocalizations {
   String get notMounted => 'Bağlı değil';
 
   @override
-  String get unitDevices => 'aygıt';
-
-  @override
-  String get unitBatteries => 'pil';
-
-  @override
   String get unitCommands => 'komut';
-
-  @override
-  String get hottest => 'en sıcak';
-
-  @override
-  String get oldest => 'en eski';
-
-  @override
-  String get notApplicable => 'uygulanamaz';
-
-  @override
-  String get attributes => 'öznitelikler';
-
-  @override
-  String get powerOnHours => 'Çalışma saati';
-
-  @override
-  String get powerCycles => 'Açılma sayısı';
-
-  @override
-  String get lifeLeft => 'Kalan ömür';
-
-  @override
-  String get lifetimeWrite => 'Toplam yazma';
-
-  @override
-  String get lifetimeRead => 'Toplam okuma';
-
-  @override
-  String get averageErase => 'Ortalama silme';
-
-  @override
-  String get unsafeShutdowns => 'Güvensiz kapanma';
-
-  @override
-  String get diskAllPassed => 'tümü PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '$count uyarı';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$total aygıttan $wrong';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'En kötüden sıralı';
-
-  @override
-  String readAgoFmt(String ago) {
-    return '$ago okundu';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count süreç';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count arızalı';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Özniteliklerini görmek için dokunun';
-
-  @override
-  String get cycle => 'Çevrim';
 
   @override
   String get window => 'pencere';
@@ -2039,7 +1945,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'Genişletilmiş döngü smartctl, sensors ve amd-smi komutlarını çalıştırır. Hiçbir istemci veri istemezken döngüyü duraklatmak, diskin okunmayacak veriler için uyandırılmasını önler.';
+      'Genişletilmiş döngü daha yavaş probları ve özel komutları yeniler. Hiçbir istemci sorgu yapmazken duraklatmak gereksiz arka plan çalışmasını ve disk uyanmalarını önler.';
 
   @override
   String get idlePauseThreshold => 'Boşta kalma süresi';
@@ -5066,9 +4972,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get kbServerClose => 'Sunucular: ayrıntıları kapat';
 
   @override
-  String get storagePools => 'ZFS havuzları';
-
-  @override
   String get agentThisDevice => 'Bu cihaz';
 
   @override
@@ -6193,9 +6096,6 @@ class AppLocalizationsTr extends AppLocalizations {
   String get sshProxy => 'Vekil sunucu';
 
   @override
-  String get sshProxies => 'Vekil sunucular';
-
-  @override
   String get sshRouteDirect => 'Doğrudan';
 
   @override
@@ -6547,57 +6447,13 @@ class AppLocalizationsTr extends AppLocalizations {
   String get settingsGroupConnections => 'Bağlantılar';
 
   @override
-  String get smartNoPerm => 'İzin gerekli';
-
-  @override
-  String get smartStopSudo => 'Parolasız sudo\'yu kapat';
-
-  @override
-  String get smartConfigure => 'Yapılandır';
-
-  @override
-  String get smartPermSheetTitle => 'S.M.A.R.T. erişimini yapılandır';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl\'nin blok aygıtlarını okuyabilmesi gerekir. sudo uyarı e-postalarına yol açmadan izni nasıl vereceğini seç:';
-
-  @override
-  String get smartPermTabDisk => 'disk grubu';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Hesabı disk grubuna ekler ve yeni grubun hemen geçerli olması için SSH\'yi yeniden bağlar.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Monitor hizmetinin hesabını disk grubuna ekle (yalnızca SATA/SCSI) ve yeni grubun geçerli olması için Monitor hizmetini yeniden başlat.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Ayrı bir sudoers dosyası (/etc/sudoers.d/zz-serverbox-smartctl, 0440) yazar ve smartctl için parolasız sudo\'yu açar.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'sudoers yazıldıktan sonra Monitor hizmetinde SBM_SMARTCTL_SUDO=1 ayarla ve hizmeti yeniden başlat.';
-
-  @override
   String get smartPermApply => 'Şimdi yapılandır';
 
   @override
   String get smartPermApplying => 'Yapılandırılıyor…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. erişimi yapılandırıldı';
-
-  @override
   String get smartPermFailed => 'Yapılandırma başarısız';
-
-  @override
-  String get smartPermEnableRecheck => 'Aç ve yeniden denetle';
 
   @override
   String get smartPermRecheck => 'Yeniden denetle';
@@ -7096,4 +6952,141 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Algıla';
+
+  @override
+  String get pluginCatalog => 'Katalog';
+
+  @override
+  String get pluginInstallFromUrl => 'URL ile yükle';
+
+  @override
+  String get pluginJobs => 'Görevler';
+
+  @override
+  String get pluginServerUnavailable => 'Hedef sunucu artık kullanılamıyor';
+
+  @override
+  String get pluginUnsigned => 'İmzasız';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Çıkış $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'Eklenti çalışma zamanı başlatılmadı';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Paket boyut sınırını aşıyor';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Geçersiz arşiv: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Güvenli olmayan yol: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Arşivde yinelenen girdi: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Eksik dosya: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Geçersiz bildirim: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Desteklenmeyen tür: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Desteklenmeyen API sürümü: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Geçersiz paket imzası';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Ayrılmış yayıncı resmi imza gerektirir';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'İmzalı eklenti farklı bir yayıncıyla değiştirilemez';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'Bildirim kimliği `$actual`, `$expected` ile eşleşmiyor';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Derleme başarısız: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Eklenti bulunamadı: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Eklenti devre dışı: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Bilinmeyen yöntem: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Geçersiz argümanlar: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'İzin reddedildi: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Eklenti kesintisi: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Çalıştırma zaman aşımına uğradı';
+
+  @override
+  String get pluginErrCancelled => 'Çalıştırma iptal edildi';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Geçersiz arayüz ağacı: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'İnceleme sırasında eklenti izinleri değişti; lütfen tekrar inceleyin';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Eklenti güncellemesi daha yeni bir değişiklikle geçersiz kılındı: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'G/Ç hatası: $detail';
+  }
 }

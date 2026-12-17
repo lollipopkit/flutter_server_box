@@ -76,23 +76,8 @@ if [ -r /etc/group ]; then
 fi
 "#;
 
-pub fn single_quote(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('\'');
-    for ch in s.chars() {
-        if ch == '\'' {
-            out.push_str("'\\''");
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
-}
-
-pub fn normalize_newlines(s: &str) -> String {
-    s.replace("\r\n", "\n").replace('\r', "\n")
-}
+pub use sbm_plugin_sdk::shell::quote_unix as single_quote;
+pub use sbm_plugin_sdk::text::normalize_newlines;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SystemUser {

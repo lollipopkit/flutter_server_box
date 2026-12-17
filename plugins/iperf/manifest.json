@@ -15,5 +15,6 @@
   "glyph": "network",
   "tone": "teal",
   "permissions": ["process"],
+  "os": ["linux", "macos"],
   "keywords": ["iperf", "iperf3", "bandwidth", "network", "speed", "throughput", "udp", "tcp"]
 }

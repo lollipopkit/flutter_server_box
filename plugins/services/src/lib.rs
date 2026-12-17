@@ -23,21 +23,7 @@ const MAX_UNITS_IN_UI: usize = 2000;
 
 /// Truncates a string to at most `max_bytes` UTF-8 bytes with an ellipsis so
 /// host validation caps (Toast <= 1024 B, RunJob.title <= 256 B) are never exceeded.
-pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_string();
-    }
-    let ellipsis = "…";
-    let budget = max_bytes.saturating_sub(ellipsis.len());
-    let mut end = budget.min(s.len());
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    let mut out = String::with_capacity(end + ellipsis.len());
-    out.push_str(&s[..end]);
-    out.push_str(ellipsis);
-    out
-}
+pub use sbm_plugin_sdk::text::truncate_utf8_unicode_ellipsis as truncate_utf8;
 
 fn unit_menu_actions() -> Vec<UiItemMenuAction> {
     vec![
@@ -809,10 +795,11 @@ pub fn apply_detail_patch(
 ) -> UiActionResult {
     let since_label = format_since_label(unit, sampled_at_millis).unwrap_or_default();
     let mut state_parts = vec![unit.state.badge_label().to_string()];
-    if let Some(sub) = unit.sub_state.as_deref() {
-        if !sub.is_empty() && !sub.eq_ignore_ascii_case(unit.state.badge_label()) {
-            state_parts.push(sub.to_string());
-        }
+    if let Some(sub) = unit.sub_state.as_deref()
+        && !sub.is_empty()
+        && !sub.eq_ignore_ascii_case(unit.state.badge_label())
+    {
+        state_parts.push(sub.to_string());
     }
     if !since_label.is_empty() {
         state_parts.push(since_label.clone());
@@ -1042,7 +1029,7 @@ mod guest {
         }
     }
 
-    fn arg_key<'a>(args: &'a Value) -> &'a str {
+    fn arg_key(args: &Value) -> &str {
         args["key"]
             .as_str()
             .filter(|s| !s.is_empty())

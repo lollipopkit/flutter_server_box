@@ -224,7 +224,8 @@ class PluginTimeSeriesChartWidget extends ConsumerStatefulWidget {
 }
 
 class _PluginTimeSeriesChartWidgetState
-    extends ConsumerState<PluginTimeSeriesChartWidget> {
+    extends ConsumerState<PluginTimeSeriesChartWidget>
+    with WidgetsBindingObserver {
   int? _selectedWindowSecs;
   List<List<({int tsMs, double value})>>? _monitorSeries;
   bool _loadingMonitor = false;
@@ -235,6 +236,37 @@ class _PluginTimeSeriesChartWidgetState
   String _lastMonitorSig = '';
   bool _syncScheduled = false;
   Spi? _pendingMonitorSpi;
+  bool _appBackgrounded = false;
+
+  static bool _isBackgroundState(AppLifecycleState? state) =>
+      state == AppLifecycleState.hidden ||
+      state == AppLifecycleState.paused ||
+      state == AppLifecycleState.detached;
+
+  @override
+  void initState() {
+    super.initState();
+    _appBackgrounded = _isBackgroundState(
+      WidgetsBinding.instance.lifecycleState,
+    );
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final backgrounded = _isBackgroundState(state);
+    if (backgrounded == _appBackgrounded) return;
+    _appBackgrounded = backgrounded;
+    if (backgrounded) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      _activeCancel?.cancel();
+      _activeCancel = null;
+    } else if (mounted && _pendingMonitorSpi != null) {
+      final nextReq = ++_reqSeq;
+      unawaited(_pollLoop(_pendingMonitorSpi!, _bindingSeq, nextReq));
+    }
+  }
 
   bool get _hasPluginMetricBinding => widget.node.series.any(
     (s) => s.metricKey != null && s.metricKey!.startsWith('plugin.'),
@@ -312,46 +344,62 @@ class _PluginTimeSeriesChartWidgetState
   }
 
   Future<void> _pollLoop(Spi spi, int bindingSeq, int reqSeq) async {
+    if (_appBackgrounded) return;
     final seriesSnapshot = [
       for (final s in widget.node.series)
         (metricKey: s.metricKey, labels: List<(String, String)>.of(s.labels)),
     ];
     final windowSecs = _effectiveWindowSecs;
+    final preferNodeId = ref.read(
+      serverProvider(spi.id).select((s) => s.activeRouteNodeId),
+    );
     final cancel = DialCancel();
     _activeCancel = cancel;
     RouteMonitorLease? lease;
     try {
-      lease = await RouteDialService.acquireMonitor(spi, cancel: cancel);
+      lease = await RouteDialService.acquireMonitor(
+        spi,
+        preferNodeId: preferNodeId,
+        cancel: cancel,
+      );
       if (!mounted || bindingSeq != _bindingSeq || reqSeq != _reqSeq) return;
       final client = lease.client;
-      final results = <List<({int tsMs, double value})>>[];
-      var anyOk = false;
-      for (final s in seriesSnapshot) {
-        if (s.metricKey == null || s.metricKey!.isEmpty) {
-          results.add(const []);
-          continue;
-        }
-        try {
-          final pts = await client.pluginMetricSeries(
-            key: s.metricKey!,
-            labels: s.labels,
-            windowSecs: windowSecs,
-          );
-          results.add(pts);
-          anyOk = true;
-        } catch (e) {
-          if (RouteDialService.isMonitorTransportError(e)) {
-            lease.invalidate();
-            rethrow;
-          }
-          // Keep previous points for this series on partial error.
-          final idx = results.length;
-          final prev = (_monitorSeries != null && idx < _monitorSeries!.length)
-              ? _monitorSeries![idx]
-              : const <({int tsMs, double value})>[];
-          results.add(prev);
-        }
+      var transportErr = false;
+      Object? firstTransportErr;
+      final fetched = await Future.wait([
+        for (var idx = 0; idx < seriesSnapshot.length; idx++)
+          () async {
+            final s = seriesSnapshot[idx];
+            if (s.metricKey == null || s.metricKey!.isEmpty) {
+              return (ok: false, pts: const <({int tsMs, double value})>[]);
+            }
+            try {
+              final pts = await client.pluginMetricSeries(
+                key: s.metricKey!,
+                labels: s.labels,
+                windowSecs: windowSecs,
+              );
+              return (ok: true, pts: pts);
+            } catch (e) {
+              if (RouteDialService.isMonitorTransportError(e)) {
+                transportErr = true;
+                firstTransportErr ??= e;
+                return (ok: false, pts: const <({int tsMs, double value})>[]);
+              }
+              final prev =
+                  (_monitorSeries != null && idx < _monitorSeries!.length)
+                  ? _monitorSeries![idx]
+                  : const <({int tsMs, double value})>[];
+              return (ok: false, pts: prev);
+            }
+          }(),
+      ]);
+      if (transportErr) {
+        lease.invalidate();
+        throw firstTransportErr!;
       }
+      final results = [for (final item in fetched) item.pts];
+      final anyOk = fetched.any((item) => item.ok);
       if (!mounted || bindingSeq != _bindingSeq || reqSeq != _reqSeq) return;
       setState(() {
         if (anyOk) {
@@ -371,13 +419,16 @@ class _PluginTimeSeriesChartWidgetState
       if (identical(_activeCancel, cancel)) {
         _activeCancel = null;
       }
-      if (mounted && bindingSeq == _bindingSeq) {
+      if (mounted &&
+          bindingSeq == _bindingSeq &&
+          reqSeq == _reqSeq &&
+          !_appBackgrounded) {
         final interval = windowSecs <= 900
             ? const Duration(seconds: 5)
             : const Duration(seconds: 30);
         _pollTimer?.cancel();
         _pollTimer = Timer(interval, () {
-          if (!mounted || bindingSeq != _bindingSeq) return;
+          if (!mounted || bindingSeq != _bindingSeq || _appBackgrounded) return;
           final nextReq = ++_reqSeq;
           unawaited(_pollLoop(spi, bindingSeq, nextReq));
         });
@@ -395,6 +446,7 @@ class _PluginTimeSeriesChartWidgetState
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _activeCancel?.cancel();
     _bindingSeq++;
@@ -403,29 +455,25 @@ class _PluginTimeSeriesChartWidgetState
   }
 
   Widget _buildWindowSelector(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final active = _effectiveWindowSecs;
-    return Wrap(
-      spacing: 4,
-      children: [
+    var selected = _kMonitorWindowPresets.first.secs;
+    var bestDiff = (active - selected).abs();
+    for (final preset in _kMonitorWindowPresets) {
+      final diff = (active - preset.secs).abs();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        selected = preset.secs;
+      }
+    }
+    return SegmentedTabs<int>(
+      selected: selected,
+      onSelected: (secs) {
+        if (_selectedWindowSecs == secs) return;
+        setState(() => _selectedWindowSecs = secs);
+      },
+      segments: [
         for (final preset in _kMonitorWindowPresets)
-          ChoiceChip(
-            label: Text(preset.label),
-            selected: active == preset.secs,
-            visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            labelStyle: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: active == preset.secs
-                  ? cs.onSecondaryContainer
-                  : cs.onSurfaceVariant,
-            ),
-            onSelected: (_) {
-              if (_selectedWindowSecs == preset.secs) return;
-              setState(() => _selectedWindowSecs = preset.secs);
-            },
-          ),
+          SegmentedTab(value: preset.secs, label: preset.label),
       ],
     );
   }

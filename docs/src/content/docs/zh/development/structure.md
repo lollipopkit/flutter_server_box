@@ -10,7 +10,10 @@ description: 了解 ServerBox 的代码库组织结构
 ```text
 ServerBox/
 ├── lib/               # Flutter 客户端源码
+├── plugins/           # 第一方 Wasm 插件（process、services、storage、firewall 等）
 ├── crates/
+│   ├── sbm_app_runtime/ # 客户端与 Monitor 共用的 Wasmtime Component Model 运行时与 WIT 合约
+│   ├── sbm_plugin_sdk/  # Wasm 插件独立 Rust SDK（UiSpec、store、辅助工具）
 │   ├── sbm_parser/    # 客户端与 Monitor 共用的状态解析库
 │   ├── sbm_ffi/       # flutter_rust_bridge 绑定 crate
 │   └── sbm_native/    # Monitor 使用的原生系统指标采样器
@@ -90,6 +93,9 @@ lib/
 
 ## Rust 工作区
 
+- `crates/sbm_app_runtime/`：客户端与 Monitor 共用的 Wasmtime Component Model 插件运行时（`sbm:app/*` 与 `sbm:monitor/*` WIT 合约、`.fsba` 校验与签名、驻留池、探针调度器与 `MetricStore`）。
+- `crates/sbm_plugin_sdk/`：供 Wasm 插件使用的独立 Rust SDK（`UiSpec`/`UiNode` 声明式 UI 结构、`define_store!` 与 shell/文本/payload 辅助函数）。
+- `plugins/`：内置的第一方 Wasm 插件源码（`battery`、`benchmark`、`cron`、`firewall`、`gpu`、`iperf`、`process`、`sensors`、`services`、`shares`、`storage`、`users`）。
 - `crates/sbm_parser/`：将命令行输出解析为结构化的服务器状态数据。Flutter 客户端通过 FFI 调用该库，Monitor 也在脚本采集模式中复用该库。
 - `crates/sbm_native/`：通过系统调用、`procfs` 或 `sysfs` 在 Monitor 所在宿主机上直接采样硬件与系统指标。Flutter 客户端通过 SSH 采集远程数据，不在远程主机上调用此 crate。
 - `crates/sbm_ffi/`：向 Flutter 暴露 Rust 接口（包括解析器与原生 SSH 加密原语），生成的 Dart 绑定代码位于 `lib/src/rust/`。

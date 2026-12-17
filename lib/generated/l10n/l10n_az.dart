@@ -963,9 +963,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get back => 'Geri qayıt';
 
   @override
-  String get history => 'Tarixçə';
-
-  @override
   String get homeDir => 'Ev qovluğu';
 
   @override
@@ -1480,9 +1477,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get starting => 'Başladılır';
 
   @override
-  String get stopping => 'Dayandırılır';
-
-  @override
   String get serverUnreachable => 'Bu serverdə əmr icra etmək mümkün olmadı';
 
   @override
@@ -1498,15 +1492,6 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get power => 'Güc';
-
-  @override
-  String get fan => 'Ventilyator';
-
-  @override
-  String get clockSpeed => 'Tezlik';
-
-  @override
-  String get vendor => 'İstehsalçı';
 
   @override
   String get continueInTerminal => 'Terminalda davam et';
@@ -1624,9 +1609,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**Endirmə: $download · Cihazda tutulan yer: $disk.** Tam məlumat toplusu bu cihazda saxlanılır və sonrakı bütün coğrafi mövqe sorğuları yerli olaraq icra olunur. Server ünvanları və sorğu fəaliyyəti endirmə servisinə göndərilmir.\n\nHər ay yenilənir. Yeni versiya əlavə nüsxə saxlamadan quraşdırılmış məlumatları əvəz edir. Məlumatları istənilən vaxt silə bilərsən.';
   }
-
-  @override
-  String get benchmark => 'Benchmark';
 
   @override
   String get tagsEmptyTip =>
@@ -1876,83 +1858,7 @@ class AppLocalizationsAz extends AppLocalizations {
   String get notMounted => 'Qoşulmayıb';
 
   @override
-  String get unitDevices => 'cihaz';
-
-  @override
-  String get unitBatteries => 'batareya';
-
-  @override
   String get unitCommands => 'əmr';
-
-  @override
-  String get hottest => 'ən isti';
-
-  @override
-  String get oldest => 'ən köhnə';
-
-  @override
-  String get notApplicable => 'tətbiq olunmur';
-
-  @override
-  String get attributes => 'atributlar';
-
-  @override
-  String get powerOnHours => 'İşləmə saatları';
-
-  @override
-  String get powerCycles => 'Açılma sayı';
-
-  @override
-  String get lifeLeft => 'Qalan resurs';
-
-  @override
-  String get lifetimeWrite => 'Ümumi yazma';
-
-  @override
-  String get lifetimeRead => 'Ümumi oxuma';
-
-  @override
-  String get averageErase => 'Orta silinmə';
-
-  @override
-  String get unsafeShutdowns => 'Təhlükəli sönmələr';
-
-  @override
-  String get diskAllPassed => 'hamısı PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '$count xəbərdarlıq';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$total cihazdan $wrong';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Ən pisdən sıralanıb';
-
-  @override
-  String readAgoFmt(String ago) {
-    return '$ago oxundu';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count proses';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count nasaz';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Atributları üçün toxunun';
-
-  @override
-  String get cycle => 'Dövr';
 
   @override
   String get window => 'pəncərə';
@@ -2051,7 +1957,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'Genişləndirilmiş dövr smartctl, sensors və amd-smi işlədir. Heç bir client sorğu göndərməyəndə onu dayandırmaq, heç kimin oxumadığı məlumat üçün diskin oyadılmasının qarşısını alır.';
+      'Genişləndirilmiş dövr daha yavaş probları və fərdi əmrləri yeniləyir. Heç bir client sorğu göndərmədikdə onu dayandırmaq lazımsız arxa plan işini və diskin oyadılmasını azaldır.';
 
   @override
   String get idlePauseThreshold => 'Boş qaldıqdan sonra';
@@ -5075,9 +4981,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get kbServerClose => 'Serverlər: təfərrüatları bağla';
 
   @override
-  String get storagePools => 'ZFS pulları';
-
-  @override
   String get agentThisDevice => 'Bu cihaz';
 
   @override
@@ -6200,9 +6103,6 @@ class AppLocalizationsAz extends AppLocalizations {
   String get sshProxy => 'Proksi';
 
   @override
-  String get sshProxies => 'Proksilər';
-
-  @override
   String get sshRouteDirect => 'Birbaşa';
 
   @override
@@ -6552,57 +6452,13 @@ class AppLocalizationsAz extends AppLocalizations {
   String get settingsGroupConnections => 'Bağlantılar';
 
   @override
-  String get smartNoPerm => 'İcazə tələb olunur';
-
-  @override
-  String get smartStopSudo => 'Parolsuz sudo-nu söndür';
-
-  @override
-  String get smartConfigure => 'Tənzimlə';
-
-  @override
-  String get smartPermSheetTitle => 'S.M.A.R.T. girişini tənzimlə';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl blok cihazlarını oxuya bilməlidir. sudo xəbərdarlıq məktublarına səbəb olmadan icazəni necə verəcəyini seç:';
-
-  @override
-  String get smartPermTabDisk => 'disk qrupu';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Hesabı disk qrupuna əlavə edir və yeni qrupun dərhal qüvvəyə minməsi üçün SSH-ı yenidən qoşur.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Monitor xidmətinin hesabını disk qrupuna əlavə et (yalnız SATA/SCSI) və yeni qrupun qüvvəyə minməsi üçün Monitor xidmətini yenidən başlat.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Ayrıca sudoers faylı (/etc/sudoers.d/zz-serverbox-smartctl, 0440) yazır və smartctl üçün parolsuz sudo-nu yandırır.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'sudoers yazıldıqdan sonra Monitor xidmətində SBM_SMARTCTL_SUDO=1 təyin et və onu yenidən başlat.';
-
-  @override
   String get smartPermApply => 'İndi tənzimlə';
 
   @override
   String get smartPermApplying => 'Tənzimlənir…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. girişi tənzimləndi';
-
-  @override
   String get smartPermFailed => 'Tənzimləmə alınmadı';
-
-  @override
-  String get smartPermEnableRecheck => 'Yandır və yenidən yoxla';
 
   @override
   String get smartPermRecheck => 'Yenidən yoxla';
@@ -7097,4 +6953,141 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Yoxla';
+
+  @override
+  String get pluginCatalog => 'Kataloq';
+
+  @override
+  String get pluginInstallFromUrl => 'URL-dən quraşdır';
+
+  @override
+  String get pluginJobs => 'Tapşırıqlar';
+
+  @override
+  String get pluginServerUnavailable => 'Hədəf server artıq əlçatan deyil';
+
+  @override
+  String get pluginUnsigned => 'İmzasız';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Çıxış $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'Plagin işləmə mühiti başladılmayıb';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Paket ölçü limitini aşır';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Yanlış arxiv: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Təhlükəsiz olmayan yol: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Arxivdə təkrarlanan qeyd: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Çatışmayan fayl: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Yanlış manifest: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Dəstəklənməyən növ: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Dəstəklənməyən API versiyası: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Yanlış paket imzası';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Qorunan naşir üçün rəsmi imza tələb olunur';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'İmzalanmış plagin başqa naşirlə əvəz edilə bilməz';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'Manifest ID `$actual` dəyəri `$expected` ilə uyğun gəlmir';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Kompilyasiya uğursuz oldu: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Plagin tapılmadı: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Plagin söndürülüb: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Naməlum metod: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Yanlış arqumentlər: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'İcazə rədd edildi: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Plagin xətası: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'İcra vaxtı bitdi';
+
+  @override
+  String get pluginErrCancelled => 'İcra ləğv edildi';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Yanlış interfeys ağacı: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'Yoxlama zamanı plagin icazələri dəyişdi; yenidən yoxlayın';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Plagin yeniləməsi daha yeni dəyişikliklə əvəz olundu: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'Giriş/çıxış xətası: $detail';
+  }
 }

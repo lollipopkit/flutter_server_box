@@ -1782,12 +1782,6 @@ abstract class AppLocalizations {
   /// **'Back'**
   String get back;
 
-  /// User-facing label or message for history.
-  ///
-  /// In en, this message translates to:
-  /// **'History'**
-  String get history;
-
   /// User-facing label or message for home dir.
   ///
   /// In en, this message translates to:
@@ -2646,12 +2640,6 @@ abstract class AppLocalizations {
   /// **'Starting'**
   String get starting;
 
-  /// Action label for stopping.
-  ///
-  /// In en, this message translates to:
-  /// **'Stopping'**
-  String get stopping;
-
   /// User-facing label or message for server unreachable.
   ///
   /// In en, this message translates to:
@@ -2681,24 +2669,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Power'**
   String get power;
-
-  /// User-facing label or message for fan.
-  ///
-  /// In en, this message translates to:
-  /// **'Fan'**
-  String get fan;
-
-  /// User-facing label or message for clock speed.
-  ///
-  /// In en, this message translates to:
-  /// **'Clock'**
-  String get clockSpeed;
-
-  /// User-facing label or message for vendor.
-  ///
-  /// In en, this message translates to:
-  /// **'Vendor'**
-  String get vendor;
 
   /// User-facing label or message for continue in terminal.
   ///
@@ -2891,12 +2861,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'**Download: {download} · On-device storage: {disk}.** The complete dataset is stored on this device, and every later geolocation lookup is performed locally. Server addresses and lookup activity are not sent to the download service.\n\nUpdated monthly. A newer version replaces the installed data without keeping an extra copy. You can delete it at any time.'**
   String geoDataConsent(String download, String disk);
-
-  /// User-facing label or message for benchmark.
-  ///
-  /// In en, this message translates to:
-  /// **'Benchmark'**
-  String get benchmark;
 
   /// Help text for the tags empty setting or action.
   ///
@@ -3288,143 +3252,11 @@ abstract class AppLocalizations {
   /// **'Not mounted'**
   String get notMounted;
 
-  /// User-facing label or message for unit devices.
-  ///
-  /// In en, this message translates to:
-  /// **'devices'**
-  String get unitDevices;
-
-  /// User-facing label or message for unit batteries.
-  ///
-  /// In en, this message translates to:
-  /// **'batteries'**
-  String get unitBatteries;
-
   /// User-facing label or message for unit commands.
   ///
   /// In en, this message translates to:
   /// **'commands'**
   String get unitCommands;
-
-  /// User-facing label or message for hottest.
-  ///
-  /// In en, this message translates to:
-  /// **'hottest'**
-  String get hottest;
-
-  /// User-facing label or message for oldest.
-  ///
-  /// In en, this message translates to:
-  /// **'oldest'**
-  String get oldest;
-
-  /// User-facing label or message for not applicable.
-  ///
-  /// In en, this message translates to:
-  /// **'not applicable'**
-  String get notApplicable;
-
-  /// User-facing label or message for attributes.
-  ///
-  /// In en, this message translates to:
-  /// **'attributes'**
-  String get attributes;
-
-  /// User-facing label or message for power on hours.
-  ///
-  /// In en, this message translates to:
-  /// **'Power-on hours'**
-  String get powerOnHours;
-
-  /// User-facing label or message for power cycles.
-  ///
-  /// In en, this message translates to:
-  /// **'Power cycles'**
-  String get powerCycles;
-
-  /// User-facing label or message for life left.
-  ///
-  /// In en, this message translates to:
-  /// **'Life left'**
-  String get lifeLeft;
-
-  /// User-facing label or message for lifetime write.
-  ///
-  /// In en, this message translates to:
-  /// **'Lifetime write'**
-  String get lifetimeWrite;
-
-  /// User-facing label or message for lifetime read.
-  ///
-  /// In en, this message translates to:
-  /// **'Lifetime read'**
-  String get lifetimeRead;
-
-  /// User-facing label or message for average erase.
-  ///
-  /// In en, this message translates to:
-  /// **'Average erase'**
-  String get averageErase;
-
-  /// User-facing label or message for unsafe shutdowns.
-  ///
-  /// In en, this message translates to:
-  /// **'Unsafe shutdowns'**
-  String get unsafeShutdowns;
-
-  /// User-facing label or message for disk all passed.
-  ///
-  /// In en, this message translates to:
-  /// **'all PASSED'**
-  String get diskAllPassed;
-
-  /// Formatted user-facing message for disk warning; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 warning} other{{count} warnings}}'**
-  String diskWarningFmt(int count);
-
-  /// Formatted user-facing message for disk wrong of; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{wrong} of {total} devices'**
-  String diskWrongOfFmt(int total, int wrong);
-
-  /// Help text for the disk smart sorted setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Sorted worst first'**
-  String get diskSmartSortedTip;
-
-  /// Formatted user-facing message for read ago; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'read {ago}'**
-  String readAgoFmt(String ago);
-
-  /// Formatted user-facing message for processes; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} processes'**
-  String processesFmt(int count);
-
-  /// Formatted user-facing message for disk failing; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} failing'**
-  String diskFailingFmt(int count);
-
-  /// Help text for the disk smart open setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Open one for its attributes'**
-  String get diskSmartOpenTip;
-
-  /// User-facing label or message for cycle.
-  ///
-  /// In en, this message translates to:
-  /// **'Cycle'**
-  String get cycle;
 
   /// User-facing label or message for window.
   ///
@@ -3597,7 +3429,7 @@ abstract class AppLocalizations {
   /// Help text for the idle pause setting or action.
   ///
   /// In en, this message translates to:
-  /// **'The extended cycle runs smartctl, sensors and amd-smi. Pausing it while no client is polling keeps a disk from being woken for data nobody is reading.'**
+  /// **'The extended cycle refreshes slower probes and custom commands. Pausing it while no client is polling avoids unnecessary background work and disk wakeups.'**
   String get idlePauseTip;
 
   /// User-facing label or message for idle pause threshold.
@@ -8753,12 +8585,6 @@ abstract class AppLocalizations {
   /// **'Servers: close details'**
   String get kbServerClose;
 
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'ZFS pools'**
-  String get storagePools;
-
   /// Source filter in the Agent history: the chats kept on this device, not the servers' tasks.
   ///
   /// In en, this message translates to:
@@ -10679,12 +10505,6 @@ abstract class AppLocalizations {
   /// **'Proxy'**
   String get sshProxy;
 
-  /// No description provided for @sshProxies.
-  ///
-  /// In en, this message translates to:
-  /// **'Proxies'**
-  String get sshProxies;
-
   /// No description provided for @sshRouteDirect.
   ///
   /// In en, this message translates to:
@@ -11303,72 +11123,6 @@ abstract class AppLocalizations {
   /// **'Connections'**
   String get settingsGroupConnections;
 
-  /// No description provided for @smartNoPerm.
-  ///
-  /// In en, this message translates to:
-  /// **'Permission required'**
-  String get smartNoPerm;
-
-  /// No description provided for @smartStopSudo.
-  ///
-  /// In en, this message translates to:
-  /// **'Disable passwordless sudo'**
-  String get smartStopSudo;
-
-  /// No description provided for @smartConfigure.
-  ///
-  /// In en, this message translates to:
-  /// **'Configure'**
-  String get smartConfigure;
-
-  /// No description provided for @smartPermSheetTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Configure S.M.A.R.T. access'**
-  String get smartPermSheetTitle;
-
-  /// No description provided for @smartPermSheetSub.
-  ///
-  /// In en, this message translates to:
-  /// **'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:'**
-  String get smartPermSheetSub;
-
-  /// No description provided for @smartPermTabDisk.
-  ///
-  /// In en, this message translates to:
-  /// **'disk group'**
-  String get smartPermTabDisk;
-
-  /// No description provided for @smartPermTabSudo.
-  ///
-  /// In en, this message translates to:
-  /// **'NOPASSWD'**
-  String get smartPermTabSudo;
-
-  /// No description provided for @smartPermDiskNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.'**
-  String get smartPermDiskNote;
-
-  /// No description provided for @smartPermMonitorDiskNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.'**
-  String get smartPermMonitorDiskNote;
-
-  /// No description provided for @smartPermSudoNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.'**
-  String get smartPermSudoNote;
-
-  /// No description provided for @smartPermMonitorSudoNote.
-  ///
-  /// In en, this message translates to:
-  /// **'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.'**
-  String get smartPermMonitorSudoNote;
-
   /// No description provided for @smartPermApply.
   ///
   /// In en, this message translates to:
@@ -11381,23 +11135,11 @@ abstract class AppLocalizations {
   /// **'Configuring…'**
   String get smartPermApplying;
 
-  /// No description provided for @smartPermApplied.
-  ///
-  /// In en, this message translates to:
-  /// **'S.M.A.R.T. access configured'**
-  String get smartPermApplied;
-
   /// No description provided for @smartPermFailed.
   ///
   /// In en, this message translates to:
   /// **'Configuration failed'**
   String get smartPermFailed;
-
-  /// No description provided for @smartPermEnableRecheck.
-  ///
-  /// In en, this message translates to:
-  /// **'Enable & Recheck'**
-  String get smartPermEnableRecheck;
 
   /// No description provided for @smartPermRecheck.
   ///
@@ -12160,6 +11902,198 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Probe'**
   String get hostHintProbeCloudflare;
+
+  /// No description provided for @pluginCatalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Catalog'**
+  String get pluginCatalog;
+
+  /// No description provided for @pluginInstallFromUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Install from URL'**
+  String get pluginInstallFromUrl;
+
+  /// No description provided for @pluginJobs.
+  ///
+  /// In en, this message translates to:
+  /// **'Jobs'**
+  String get pluginJobs;
+
+  /// No description provided for @pluginServerUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Target server is no longer available'**
+  String get pluginServerUnavailable;
+
+  /// No description provided for @pluginUnsigned.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsigned'**
+  String get pluginUnsigned;
+
+  /// No description provided for @pluginExitCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit {code}'**
+  String pluginExitCode(int code);
+
+  /// No description provided for @pluginErrNotInitialized.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin runtime not initialized'**
+  String get pluginErrNotInitialized;
+
+  /// No description provided for @pluginErrPackageTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Package exceeds size limit'**
+  String get pluginErrPackageTooLarge;
+
+  /// No description provided for @pluginErrInvalidArchive.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid archive: {detail}'**
+  String pluginErrInvalidArchive(String detail);
+
+  /// No description provided for @pluginErrUnsafePath.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsafe path: {path}'**
+  String pluginErrUnsafePath(String path);
+
+  /// No description provided for @pluginErrDuplicateEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate archive entry: {path}'**
+  String pluginErrDuplicateEntry(String path);
+
+  /// No description provided for @pluginErrMissingFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing file: {name}'**
+  String pluginErrMissingFile(String name);
+
+  /// No description provided for @pluginErrInvalidManifest.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid manifest: {detail}'**
+  String pluginErrInvalidManifest(String detail);
+
+  /// No description provided for @pluginErrUnsupportedKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported kind: {kind}'**
+  String pluginErrUnsupportedKind(String kind);
+
+  /// No description provided for @pluginErrUnsupportedApi.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported API version: {version}'**
+  String pluginErrUnsupportedApi(String version);
+
+  /// No description provided for @pluginErrBadSignature.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid package signature'**
+  String get pluginErrBadSignature;
+
+  /// No description provided for @pluginErrReservedPublisher.
+  ///
+  /// In en, this message translates to:
+  /// **'Reserved publisher requires first-party signature'**
+  String get pluginErrReservedPublisher;
+
+  /// No description provided for @pluginErrPublisherChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed plugin cannot be replaced by a different publisher'**
+  String get pluginErrPublisherChanged;
+
+  /// No description provided for @pluginErrIdMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Manifest ID `{actual}` does not match `{expected}`'**
+  String pluginErrIdMismatch(String actual, String expected);
+
+  /// No description provided for @pluginErrCompileFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Compile failed: {detail}'**
+  String pluginErrCompileFailed(String detail);
+
+  /// No description provided for @pluginErrNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin not found: {id}'**
+  String pluginErrNotFound(String id);
+
+  /// No description provided for @pluginErrDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin is disabled: {id}'**
+  String pluginErrDisabled(String id);
+
+  /// No description provided for @pluginErrUnknownMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown method: {method}'**
+  String pluginErrUnknownMethod(String method);
+
+  /// No description provided for @pluginErrInvalidArguments.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid arguments: {detail}'**
+  String pluginErrInvalidArguments(String detail);
+
+  /// No description provided for @pluginErrPermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission denied: {permission}'**
+  String pluginErrPermissionDenied(String permission);
+
+  /// No description provided for @pluginErrTrap.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin trap: {detail}'**
+  String pluginErrTrap(String detail);
+
+  /// No description provided for @pluginErrDeadlineExceeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Execution timed out'**
+  String get pluginErrDeadlineExceeded;
+
+  /// No description provided for @pluginErrCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Execution cancelled'**
+  String get pluginErrCancelled;
+
+  /// No description provided for @pluginErrInvalidUiTree.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid UI tree: {detail}'**
+  String pluginErrInvalidUiTree(String detail);
+
+  /// No description provided for @pluginErrPermissionsChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin permissions changed during review; please review again'**
+  String get pluginErrPermissionsChanged;
+
+  /// No description provided for @pluginErrSuperseded.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin update was superseded by a newer change: {id}'**
+  String pluginErrSuperseded(String id);
+
+  /// No description provided for @pluginErrIo.
+  ///
+  /// In en, this message translates to:
+  /// **'I/O error: {detail}'**
+  String pluginErrIo(String detail);
 }
 
 class _AppLocalizationsDelegate

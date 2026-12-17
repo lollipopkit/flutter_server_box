@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
+import 'package:server_box/core/utils/secure_token.dart';
 
 /// Ephemeral loopback-only read-only HTTP server serving a plugin's `ui/`
 /// web bundle (`ui/index.html` escape hatch) in the system browser.
@@ -62,22 +62,7 @@ final class PluginWebPreviewServer {
 
   bool get isRunning => _server != null;
 
-  static String _mintToken() {
-    final rng = Random.secure();
-    final bytes = List<int>.generate(24, (_) => rng.nextInt(256));
-    return [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join();
-  }
 
-  static bool _constantTimeEq(String a, String b) {
-    final ab = utf8.encode(a);
-    final bb = utf8.encode(b);
-    var diff = ab.length ^ bb.length;
-    final len = ab.length < bb.length ? ab.length : bb.length;
-    for (var i = 0; i < len; i++) {
-      diff |= ab[i] ^ bb[i];
-    }
-    return diff == 0;
-  }
 
   static String _mimeForPath(String path) =>
       _mimeByExt[p.extension(path).toLowerCase()] ?? 'application/octet-stream';
@@ -184,7 +169,12 @@ final class PluginWebPreviewServer {
       await iter.cancel();
     }
 
-    final archive = TarDecoder().decodeBytes(tarBuilder.takeBytes());
+    final tarBytes = tarBuilder.takeBytes();
+    return Isolate.run(() => _unpackTarUiBundle(tarBytes));
+  }
+
+  static Map<String, Uint8List> _unpackTarUiBundle(Uint8List tarBytes) {
+    final archive = TarDecoder().decodeBytes(tarBytes);
     final out = <String, Uint8List>{};
     var total = 0;
     for (final entry in archive) {
@@ -243,7 +233,7 @@ final class PluginWebPreviewServer {
       throw StateError('Preview server superseded');
     }
 
-    final token = _mintToken();
+    final token = secureHexToken(24);
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     if (seq != _lifecycleSeq) {
       await server.close(force: true);
@@ -297,7 +287,7 @@ final class PluginWebPreviewServer {
         return;
       }
       final segs = req.uri.pathSegments;
-      if (segs.length < 2 || !_constantTimeEq(segs.first, expectedToken)) {
+      if (segs.length < 2 || !constantTimeEquals(segs.first, expectedToken)) {
         req.response.statusCode = HttpStatus.notFound;
         await req.response.close();
         return;

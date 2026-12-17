@@ -11,30 +11,8 @@ use serde::{Deserialize, Serialize};
 /// Where firewall binaries live: `/usr/sbin` is omitted from non-root `PATH` on Debian.
 pub const ENV: &str = r#"export LC_ALL=C PATH="$PATH:/usr/sbin:/sbin""#;
 
-/// POSIX single-quoted shell escaping for Unix shells.
-pub fn shell_quote_unix(value: &str) -> String {
-    if value.is_empty() {
-        return "''".to_owned();
-    }
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('\'');
-    for ch in value.chars() {
-        if ch == '\'' {
-            out.push_str("'\\''");
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
-}
-
-pub fn normalize_newlines(s: &str) -> String {
-    if !s.contains('\r') {
-        return s.to_owned();
-    }
-    s.replace("\r\n", "\n").replace('\r', "\n")
-}
+pub use sbm_plugin_sdk::shell::quote_unix as shell_quote_unix;
+pub use sbm_plugin_sdk::text::normalize_newlines;
 
 /// Runs `commands` sequentially, stopping at the first failure.
 /// Normalizes exit code 2 to 1 so usage errors are not confused with sudo rejection.
@@ -3412,7 +3390,7 @@ Ports:
             &UfwChange::DeleteRule {
                 tuples: snap.rules[0].tuples.clone(),
             },
-            &[ssh.clone()],
+            std::slice::from_ref(&ssh),
         )
         .expect("plan delete");
         assert!(plan.confirm);

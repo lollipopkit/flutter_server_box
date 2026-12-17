@@ -267,7 +267,7 @@ async fn trap_timeout_cancel_and_memory_ceiling_evict_dirty_stores() {
 
     // Memory ceiling guard evicts even a successful call whose linear memory exceeds cap.
     let tight = ComponentBackend::load_with_engine_and_pool(
-        engine,
+        engine.clone(),
         wasm,
         "probe-evict-test",
         cache.path(),
@@ -279,11 +279,31 @@ async fn trap_timeout_cancel_and_memory_ceiling_evict_dirty_stores() {
     )
     .unwrap();
     let ok = tight
-        .invoke(ExportKind::Api, "echo", &echo_args("tight", 3), vec![], host, None)
+        .invoke(ExportKind::Api, "echo", &echo_args("tight", 3), vec![], host.clone(), None)
         .await
         .unwrap();
     assert_eq!(ok["text"], "tight");
     let st = tight.pool_stats();
+    assert_eq!((st.hits, st.misses, st.evictions, st.idle), (0, 1, 1, 0));
+
+    // The process-wide budget evicts a Store that fits its own pool's limits.
+    let global = ComponentBackend::load_with_engine_and_pool(
+        engine,
+        wasm,
+        "probe-global-budget-test",
+        cache.path(),
+        ResidentPoolConfig {
+            max_slots: 2,
+            max_global_resident_memory: 1,
+            ..ResidentPoolConfig::default()
+        },
+    )
+    .unwrap();
+    global
+        .invoke(ExportKind::Api, "echo", &echo_args("global", 4), vec![], host, None)
+        .await
+        .unwrap();
+    let st = global.pool_stats();
     assert_eq!((st.hits, st.misses, st.evictions, st.idle), (0, 1, 1, 0));
 }
 

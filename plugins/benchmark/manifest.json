@@ -15,5 +15,6 @@
   "glyph": "speed",
   "tone": "amber",
   "permissions": ["process"],
+  "os": ["linux", "macos"],
   "keywords": ["benchmark", "yabs", "fio", "geekbench", "iperf", "disk", "cpu", "performance"]
 }

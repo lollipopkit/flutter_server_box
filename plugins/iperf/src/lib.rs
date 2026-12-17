@@ -14,13 +14,7 @@ use sbm_plugin_sdk::{
 use serde_json::{Value, json};
 
 fn patch_from(obj: Value) -> UiActionResult {
-    let mut res = UiActionResult::new();
-    if let Value::Object(map) = obj {
-        for (k, v) in map {
-            res.patch.insert(k, v);
-        }
-    }
-    res
+    UiActionResult::from_object(obj)
 }
 
 pub fn build_spec() -> UiSpec {

@@ -30,32 +30,12 @@ use serde_json::{Value, json};
 const MAX_ITEMS_IN_UI: usize = 2000;
 
 fn patch_from(obj: Value) -> UiActionResult {
-    let mut res = UiActionResult::new();
-    if let Value::Object(map) = obj {
-        for (k, v) in map {
-            res.patch.insert(k, v);
-        }
-    }
-    res
+    UiActionResult::from_object(obj)
 }
 
 /// Truncates a string to at most `max_bytes` UTF-8 bytes with an ellipsis so
 /// host validation caps (Toast <= 1024 B) are never exceeded.
-pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_string();
-    }
-    let ellipsis = "…";
-    let budget = max_bytes.saturating_sub(ellipsis.len());
-    let mut end = budget.min(s.len());
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    let mut out = String::with_capacity(end + ellipsis.len());
-    out.push_str(&s[..end]);
-    out.push_str(ellipsis);
-    out
-}
+pub use sbm_plugin_sdk::text::truncate_utf8_unicode_ellipsis as truncate_utf8;
 
 pub fn build_spec() -> UiSpec {
     let disks_tab = UiNode::column(
@@ -2175,11 +2155,13 @@ pub fn handle_open_schedule(payload: &Value) -> UiActionResult {
     })
 }
 
+/// Tuple describing one host-stored maintenance schedule row:
+/// `(id, every, at_time, day, last_run, last_error)`.
+pub type ConfiguredSchedule = (String, String, String, u8, Option<String>, Option<String>);
+
 /// Projects host-stored schedule rows onto the fixed set of storage
 /// maintenance tasks for UI rendering.
-pub fn build_maintenance_rows(
-    configured: &[(String, String, String, u8, Option<String>, Option<String>)],
-) -> Vec<Value> {
+pub fn build_maintenance_rows(configured: &[ConfiguredSchedule]) -> Vec<Value> {
     Maintenance::ALL
         .iter()
         .map(|task| {
@@ -2734,16 +2716,16 @@ pub fn handle_toggle_device(payload: &Value) -> UiActionResult {
         .unwrap_or_else(|| !selected.contains(&path));
 
     if checked {
-        if let Some(ov) = view.overlaps.get(&path) {
-            if selected.iter().any(|s| ov.contains(s)) {
-                return patch_from(json!({
-                    "pickerRows": free_picker_rows(&view, &selected),
-                }))
-                .toast(
-                    UiTone::Warning,
-                    format!("{path} overlaps an already selected device"),
-                );
-            }
+        if let Some(ov) = view.overlaps.get(&path)
+            && selected.iter().any(|s| ov.contains(s))
+        {
+            return patch_from(json!({
+                "pickerRows": free_picker_rows(&view, &selected),
+            }))
+            .toast(
+                UiTone::Warning,
+                format!("{path} overlaps an already selected device"),
+            );
         }
         if !selected.contains(&path) {
             selected.push(path);
@@ -3168,9 +3150,11 @@ mod wasm_entry {
     use exports::lk::storage::api;
     use exports::sbm::app::{probes, ui};
     use exports::sbm::monitor::background;
-    use sbm::app::{metrics, root, shell, store};
+    use sbm::app::{metrics, root, shell};
     use sbm::app::types::{Error, Os};
     use sbm::monitor::{notify, schedule};
+
+    sbm_plugin_sdk::define_store!(mod kv, super::sbm::app::store, super::sbm::app::types::Error);
 
     const WATCH_BUCKET: &str = "watch";
     const ARRAYS_POOLS_STATE_KEY: &str = "arrays_pools_state";
@@ -3185,38 +3169,35 @@ mod wasm_entry {
     }
 
     fn load_arrays_pools_state() -> ArraysPoolsWatchState {
-        store::get(WATCH_BUCKET, ARRAYS_POOLS_STATE_KEY)
+        kv::bucket(WATCH_BUCKET)
+            .get_json(ARRAYS_POOLS_STATE_KEY)
             .ok()
             .flatten()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
     }
 
     fn save_arrays_pools_state(state: &ArraysPoolsWatchState) {
-        if let Ok(bytes) = serde_json::to_vec(state) {
-            let _ = store::set(WATCH_BUCKET, ARRAYS_POOLS_STATE_KEY, &bytes, None);
-        }
+        let _ = kv::bucket(WATCH_BUCKET).set_json(ARRAYS_POOLS_STATE_KEY, state);
     }
 
     fn load_smart_state() -> SmartWatchState {
-        store::get(WATCH_BUCKET, SMART_STATE_KEY)
+        kv::bucket(WATCH_BUCKET)
+            .get_json(SMART_STATE_KEY)
             .ok()
             .flatten()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
     }
 
     fn save_smart_state(state: &SmartWatchState) {
-        if let Ok(bytes) = serde_json::to_vec(state) {
-            let _ = store::set(WATCH_BUCKET, SMART_STATE_KEY, &bytes, None);
-        }
+        let _ = kv::bucket(WATCH_BUCKET).set_json(SMART_STATE_KEY, state);
     }
 
     fn read_smart_seq_counter() -> u64 {
-        store::get(WATCH_BUCKET, SMART_SEQ_KEY)
+        kv::bucket(WATCH_BUCKET)
+            .get_string(SMART_SEQ_KEY)
             .ok()
             .flatten()
-            .and_then(|b| std::str::from_utf8(&b).ok().and_then(|s| s.parse::<u64>().ok()))
+            .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0)
     }
 
@@ -3224,27 +3205,21 @@ mod wasm_entry {
         if disks.is_empty() {
             return;
         }
+        let bucket = kv::bucket(WATCH_BUCKET);
         // Keep the monotonic sequence counter independent of the cached
         // reading's TTL so expiry never resets seq back to 1.
-        let cached_seq = store::get(WATCH_BUCKET, SMART_READING_KEY)
+        let cached_seq = bucket
+            .get_json::<CachedSmartReading>(SMART_READING_KEY)
             .ok()
             .flatten()
-            .and_then(|b| serde_json::from_slice::<CachedSmartReading>(&b).ok())
             .map_or(0, |prev| prev.seq);
         let next_seq = read_smart_seq_counter().max(cached_seq).saturating_add(1);
-        let _ = store::set(
-            WATCH_BUCKET,
-            SMART_SEQ_KEY,
-            next_seq.to_string().as_bytes(),
-            None,
-        );
+        let _ = bucket.set_string(SMART_SEQ_KEY, &next_seq.to_string());
         let entry = CachedSmartReading {
             seq: next_seq,
             disks: disks.to_vec(),
         };
-        if let Ok(bytes) = serde_json::to_vec(&entry) {
-            let _ = store::set(WATCH_BUCKET, SMART_READING_KEY, &bytes, Some(7200));
-        }
+        let _ = bucket.set_json_ttl(SMART_READING_KEY, &entry, 7200);
     }
 
     /// Dispatches [pending] notices and retains any that the host rejected
@@ -3306,7 +3281,7 @@ mod wasm_entry {
     }
 
     fn map_maintenance_rows(rows: Vec<schedule::TaskSchedule>) -> Vec<Value> {
-        let mapped: Vec<(String, String, String, u8, Option<String>, Option<String>)> = rows
+        let mapped: Vec<ConfiguredSchedule> = rows
             .into_iter()
             .map(|r| {
                 let (every, at_time, day) = cadence_parts(&r.cadence);
@@ -3382,7 +3357,7 @@ mod wasm_entry {
     }
 
     fn is_monitor_sudo_error(err: &Error) -> bool {
-        matches!(err, Error::PermissionDenied(m) if m == "sudo" || m == "root")
+        matches!(err, Error::PermissionDenied(m) if sbm_plugin_sdk::is_monitor_sudo_denied(m))
     }
 
     fn probe_live() -> Result<ProbeOutcome, Error> {
@@ -3409,16 +3384,7 @@ mod wasm_entry {
     const MAX_SMART_METRIC_DISKS: usize = 32;
     const MAX_METRIC_LABEL_BYTES: usize = 64;
 
-    fn truncate_label_utf8(s: &str, max_bytes: usize) -> String {
-        if s.len() <= max_bytes {
-            return s.to_string();
-        }
-        let mut end = max_bytes.min(s.len());
-        while end > 0 && !s.is_char_boundary(end) {
-            end -= 1;
-        }
-        s[..end].to_string()
-    }
+    use sbm_plugin_sdk::text::truncate_utf8 as truncate_label_utf8;
 
     fn build_smart_metric_samples(probe: &HealthProbe) -> Vec<metrics::MetricSample> {
         if probe.disks.is_empty() {
@@ -4399,10 +4365,10 @@ mod wasm_entry {
                         state.last_reading_seq = state.last_reading_seq.max(seq_before_live);
                         Some(live)
                     } else {
-                        store::get(WATCH_BUCKET, SMART_READING_KEY)
+                        kv::bucket(WATCH_BUCKET)
+                            .get_json::<CachedSmartReading>(SMART_READING_KEY)
                             .ok()
                             .flatten()
-                            .and_then(|b| serde_json::from_slice::<CachedSmartReading>(&b).ok())
                             .and_then(|reading| {
                                 if reading.seq > state.last_reading_seq {
                                     state.last_reading_seq = reading.seq;
@@ -4602,7 +4568,7 @@ cryptsetup
             "selectedDevices": ["/dev/sdb"],
             "viewJson": view_json,
         }));
-        assert!(r2.patch.get("selectedDevices").is_none());
+        assert!(!r2.patch.contains_key("selectedDevices"));
         assert!(!r2.effects.is_empty());
     }
 }

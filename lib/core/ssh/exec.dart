@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:server_box/core/ssh/decoder.dart';
+import 'package:server_box/core/utils/secure_token.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/src/rust/api/exec_session.dart' as es;
 
@@ -204,13 +205,7 @@ Future<SshExecCollectedOutput> collectSshExecOutput({
 /// this run is drawn here.
 abstract final class SshSessionId {
   /// A fresh value for `exec_session::ENV_NAME`.
-  static String nonce() {
-    final random = Random.secure();
-    return List.generate(
-      16,
-      (_) => random.nextInt(16).toRadixString(16),
-    ).join();
-  }
+  static String nonce() => secureHexToken(8);
 }
 
 /// [CommandExec] over an SSH connection.

@@ -182,6 +182,19 @@ String _truncateUtf8Bytes(String value, int maxBytes) {
 
 /// Resolves a canonical OS identifier (`linux`, `macos`, `freebsd`, `windows`,
 /// or `bsd`) matching Monitor's `std::env::consts::OS` and `TargetOs::from_str_lossy`.
+/// [resolveCanonicalServerOs] once a status has actually reported the OS
+/// (or for the local device); null while unknown so plugin OS filters stay
+/// permissive instead of matching the default [SystemType].
+String? knownServerOs(ServerStatus status, {bool isLocal = false}) {
+  if (!isLocal &&
+      status.system != SystemType.windows &&
+      status.more.isEmpty &&
+      status.kernel == null) {
+    return null;
+  }
+  return resolveCanonicalServerOs(status, isLocal: isLocal);
+}
+
 String resolveCanonicalServerOs(ServerStatus status, {bool isLocal = false}) {
   if (isLocal) {
     return switch (Platform.operatingSystem) {

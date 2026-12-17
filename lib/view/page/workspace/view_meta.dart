@@ -8,6 +8,7 @@ import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/workspace/workspace.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 
 /// What a view looks like and whether a server can show it.
 ///
@@ -45,17 +46,39 @@ extension WorkspaceViewX on WorkspaceView {
     _ => func!.toStr,
   };
 
+  String? get pluginId => switch (this) {
+    WorkspaceView.proc => 'lk.process',
+    WorkspaceView.systemd => 'lk.services',
+    _ => null,
+  };
+
   /// Null when [spi] can show this; otherwise why not.
-  String? unavailableOn(Spi spi, MonitorAccess? granted) {
-    if (this == WorkspaceView.systemd || this == WorkspaceView.proc) {
-      if (ServerCapabilities.ofSpi(spi, granted: granted).shell) return null;
-      final agentOnly = !SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh);
-      if (agentOnly &&
-          SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) &&
-          granted?.why == MonitorAccessWhy.insecureTransport) {
-        return l10n.funcNeedsAgentHttps(label);
+  String? unavailableOn(
+    Spi spi,
+    MonitorAccess? granted, {
+    PluginsState? plugins,
+    String? targetOs,
+  }) {
+    if (pluginId case final pid?) {
+      final hasShell = ServerCapabilities.ofSpi(spi, granted: granted).shell;
+      if (!hasShell) {
+        final agentOnly = !SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh);
+        if (agentOnly &&
+            SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) &&
+            granted?.why == MonitorAccessWhy.insecureTransport) {
+          return l10n.funcNeedsAgentHttps(label);
+        }
+        return l10n.funcUnavailableFmt(label);
       }
-      return l10n.funcUnavailableFmt(label);
+      if (plugins != null) {
+        final installed = plugins.byId(pid);
+        if (installed == null ||
+            !installed.enabled ||
+            !installed.supportsServer(targetOs: targetOs, hasShellAccess: true)) {
+          return l10n.funcUnavailableFmt(label);
+        }
+      }
+      return null;
     }
     final f = func;
     if (f == null) return null;

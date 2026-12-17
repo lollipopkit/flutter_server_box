@@ -29,17 +29,13 @@ use zeroize::Zeroizing;
 use super::authz;
 use super::server::AppState;
 use super::ws::audit::{Action, Event, Kind as AuditKind, Outcome as AuditOutcome, peer_ip};
-use crate::apps::runtime::{Ctx, Failure, Grant, Kind, error_code};
+use crate::apps::runtime::{Ctx, Failure, Grant, Kind, LoadError, error_code};
 use crate::apps::{Outcome, Refusal};
 use crate::stacks::job::JobState;
 
-async fn as_root(state: &AppState, script: &str, password: Option<&str>, private: bool) -> Result<(), HttpResponse> {
+async fn as_root(state: &AppState, script: &str, password: Option<&str>) -> Result<(), HttpResponse> {
     let exec = &state.remote_access.exec;
-    let out = if private {
-        super::machine::as_root_private(script, password, exec).await
-    } else {
-        super::machine::as_root(script, password, exec).await
-    };
+    let out = super::machine::as_root(script, password, exec).await;
     match out {
         Ok(out) if out.exit_code == Some(0) => Ok(()),
         Ok(out) if sbm_parser::script::sudo_password_rejected(&out.stderr) => Err(super::respond::error_u16(403, "sudo_rejected")),
@@ -141,7 +137,7 @@ async fn password(state: &AppState, user: i64, sudo: Option<Sudo>) -> Result<Opt
     let Some(sudo) = sudo else { return Ok(None) };
     let given = sudo.password.filter(|p| !p.is_empty()).map(Zeroizing::new);
     let password = given.clone().or_else(|| state.agent.sudo_password(user));
-    as_root(state, "true", password.as_deref().map(String::as_str), false).await?;
+    as_root(state, "true", password.as_deref().map(String::as_str)).await?;
     if sudo.remember && given.is_some() {
         state.agent.remember_sudo(user, given);
     }
@@ -164,11 +160,22 @@ async fn prepare(req: &HttpRequest, state: &Arc<AppState>, id: &str, body: &mut 
     let blob = sha.clone();
     let backend = state.apps.backend(&sha, move || blobs.read_blocking(&blob).ok().flatten()).await.map_err(|e| {
         tracing::warn!(app = %id, "app backend: {e}");
-        // A `wasm` package of API 1 (a core module) is not run any more.
-        // TODO: remove once no agent has one installed.
-        refusal(422, "unsupportedApi", "")
+        match e {
+            // A `wasm` package of API 1 (a core module) is not run any more.
+            // TODO: remove once no agent has one installed.
+            LoadError::CoreModule => refusal(422, "unsupportedApi", ""),
+            LoadError::Invalid(_) => refusal(500, "internal", ""),
+        }
     })?;
     let reach = caller.check(state, authz::is_secure(req, state)).map_err(|why| why.as_str().to_string());
+    if body.sudo.is_some() {
+        if let Err(ref why) = reach {
+            return Err(refusal(403, "permissionDenied", why.clone()));
+        }
+        if !permissions.iter().any(|p| p == "root") {
+            return Err(refusal(403, "permissionDenied", "root"));
+        }
+    }
     let password = password(state, caller.id, body.sudo.take()).await?;
     let grant = Grant { state: state.clone(), app: id.to_string(), user: caller.id, permissions, reach };
     Ok((backend, Ctx::new(grant, password, None)))

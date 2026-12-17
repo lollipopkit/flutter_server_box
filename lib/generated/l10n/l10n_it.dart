@@ -966,9 +966,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get back => 'Indietro';
 
   @override
-  String get history => 'Cronologia';
-
-  @override
   String get homeDir => 'Casa';
 
   @override
@@ -1493,9 +1490,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get starting => 'Avvio in corso';
 
   @override
-  String get stopping => 'Arresto in corso';
-
-  @override
   String get serverUnreachable =>
       'Impossibile eseguire un comando su questo server';
 
@@ -1512,15 +1506,6 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get power => 'Alimentazione';
-
-  @override
-  String get fan => 'Ventola';
-
-  @override
-  String get clockSpeed => 'Frequenza';
-
-  @override
-  String get vendor => 'Produttore';
 
   @override
   String get continueInTerminal => 'Continua nel terminale';
@@ -1636,9 +1621,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**Download: $download · Spazio sul dispositivo: $disk.** Il set di dati completo viene archiviato su questo dispositivo e tutte le successive ricerche geografiche avvengono in locale. Al servizio di download non vengono inviati né gli indirizzi dei server né l’attività di ricerca.\n\nAggiornato ogni mese. Una versione più recente sostituisce i dati installati senza conservare una copia aggiuntiva. Puoi eliminarli in qualsiasi momento.';
   }
-
-  @override
-  String get benchmark => 'Benchmark';
 
   @override
   String get tagsEmptyTip =>
@@ -1887,89 +1869,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get notMounted => 'Non montato';
 
   @override
-  String get unitDevices => 'dispositivi';
-
-  @override
-  String get unitBatteries => 'batterie';
-
-  @override
   String get unitCommands => 'comandi';
-
-  @override
-  String get hottest => 'il più caldo';
-
-  @override
-  String get oldest => 'il più vecchio';
-
-  @override
-  String get notApplicable => 'non applicabile';
-
-  @override
-  String get attributes => 'attributi';
-
-  @override
-  String get powerOnHours => 'Ore di accensione';
-
-  @override
-  String get powerCycles => 'Cicli di accensione';
-
-  @override
-  String get lifeLeft => 'Vita residua';
-
-  @override
-  String get lifetimeWrite => 'Scrittura totale';
-
-  @override
-  String get lifetimeRead => 'Lettura totale';
-
-  @override
-  String get averageErase => 'Cancellazioni medie';
-
-  @override
-  String get unsafeShutdowns => 'Spegnimenti anomali';
-
-  @override
-  String get diskAllPassed => 'tutti PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count avvisi',
-      one: '1 avviso',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong di $total dispositivi';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Peggiori per primi';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'letto $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count processi';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count in errore';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Tocca per vedere i suoi attributi';
-
-  @override
-  String get cycle => 'Cicli';
 
   @override
   String get window => 'finestra';
@@ -2068,7 +1968,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'Il ciclo esteso esegue smartctl, sensors e amd-smi. Sospenderlo quando nessun client richiede dati evita di riattivare un disco per dati che nessuno sta leggendo.';
+      'Il ciclo esteso aggiorna le sonde più lente e i comandi personalizzati. Sospenderlo quando nessun client richiede dati evita lavoro superfluo in background e il risveglio dei dischi.';
 
   @override
   String get idlePauseThreshold => 'Inattivo dopo';
@@ -5131,9 +5031,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get kbServerClose => 'Server: chiudi dettagli';
 
   @override
-  String get storagePools => 'Pool ZFS';
-
-  @override
   String get agentThisDevice => 'Questo dispositivo';
 
   @override
@@ -6269,9 +6166,6 @@ class AppLocalizationsIt extends AppLocalizations {
   String get sshProxy => 'Proxy';
 
   @override
-  String get sshProxies => 'Proxy';
-
-  @override
   String get sshRouteDirect => 'Diretto';
 
   @override
@@ -6628,57 +6522,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get settingsGroupConnections => 'Connessioni';
 
   @override
-  String get smartNoPerm => 'Autorizzazione necessaria';
-
-  @override
-  String get smartStopSudo => 'Disattiva sudo senza password';
-
-  @override
-  String get smartConfigure => 'Configura';
-
-  @override
-  String get smartPermSheetTitle => 'Configura l\'accesso S.M.A.R.T.';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl deve poter leggere i dispositivi a blocchi. Scegli come concedere l\'accesso senza generare email di avviso di sudo:';
-
-  @override
-  String get smartPermTabDisk => 'gruppo disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Aggiunge l\'account al gruppo disk e riconnette SSH perché il nuovo gruppo abbia effetto subito.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Aggiungi l\'account del servizio Monitor al gruppo disk (solo SATA/SCSI) e riavvia il servizio Monitor perché il nuovo gruppo abbia effetto.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Scrive un file sudoers dedicato (/etc/sudoers.d/zz-serverbox-smartctl, 0440) e attiva sudo senza password per smartctl.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'Dopo aver scritto sudoers, imposta SBM_SMARTCTL_SUDO=1 sul servizio Monitor e riavvialo.';
-
-  @override
   String get smartPermApply => 'Configura ora';
 
   @override
   String get smartPermApplying => 'Configurazione…';
 
   @override
-  String get smartPermApplied => 'Accesso S.M.A.R.T. configurato';
-
-  @override
   String get smartPermFailed => 'Configurazione non riuscita';
-
-  @override
-  String get smartPermEnableRecheck => 'Attiva e ricontrolla';
 
   @override
   String get smartPermRecheck => 'Ricontrolla';
@@ -7178,4 +7028,143 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Verifica';
+
+  @override
+  String get pluginCatalog => 'Catalogo';
+
+  @override
+  String get pluginInstallFromUrl => 'Installa da URL';
+
+  @override
+  String get pluginJobs => 'Attività';
+
+  @override
+  String get pluginServerUnavailable =>
+      'Il server di destinazione non è più disponibile';
+
+  @override
+  String get pluginUnsigned => 'Non firmato';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Codice $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'Runtime dei plugin non inizializzato';
+
+  @override
+  String get pluginErrPackageTooLarge =>
+      'Il pacchetto supera il limite di dimensione';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Archivio non valido: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Percorso non sicuro: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Voce duplicata nell’archivio: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'File mancante: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Manifest non valido: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Tipo non supportato: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Versione API non supportata: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Firma del pacchetto non valida';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Editore riservato: è richiesta una firma ufficiale';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'Un plugin firmato non può essere sostituito da un editore diverso';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'L’ID del manifest `$actual` non corrisponde a `$expected`';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Compilazione non riuscita: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Plugin non trovato: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Il plugin è disattivato: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Metodo sconosciuto: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Argomenti non validi: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'Permesso negato: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Arresto anomalo del plugin: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Tempo di esecuzione scaduto';
+
+  @override
+  String get pluginErrCancelled => 'Esecuzione annullata';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Struttura interfaccia non valida: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'I permessi del plugin sono cambiati durante la verifica; ricontrolla';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Aggiornamento superato da una modifica più recente: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'Errore I/O: $detail';
+  }
 }

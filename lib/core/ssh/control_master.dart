@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
@@ -10,6 +9,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:server_box/core/ssh/config.dart';
 import 'package:server_box/core/ssh/dial_hooks.dart';
 import 'package:server_box/core/ssh/owning_socket.dart';
+import 'package:server_box/core/utils/secure_token.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
@@ -108,9 +108,7 @@ Future<SSHSocket?> _openThroughControlPath({
   // and the Rust side know, so a connection anyone else makes is turned away.
   final dir = await Directory.systemTemp.createTemp('sbmux');
   final stdioPath = '${dir.path}/s';
-  final token = Uint8List.fromList(
-    List.generate(16, (_) => Random.secure().nextInt(256)),
-  );
+  final token = secureRandomBytes(16);
   ServerSocket? listener;
   StdioAccept? accepted;
   try {

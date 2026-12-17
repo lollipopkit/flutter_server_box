@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -26,7 +26,7 @@ use crate::clock::{Clock, Timed};
 use crate::engine::{load_component_cached, shared_engine};
 use crate::hooks::{HookEvent, HookKind, decode_subscribed_hooks_val, encode_hook_event_val};
 use crate::metrics::{MetricSample, MetricStore, MetricValue, SeriesPoint};
-use crate::probes::{ProbeDef, ProbeResult, decode_probe_defs_val, encode_probe_results_val};
+use crate::probes::{ProbeDef, ProbeResult, TypedProbeResult, decode_probe_defs_val, lower_probe_results};
 use crate::value;
 
 pub mod wit {
@@ -57,7 +57,16 @@ pub const MAX_RESIDENT_MEMORY: usize = 16 << 20;
 /// Maximum combined table elements a resident Store may retain between calls.
 pub const MAX_RESIDENT_TABLE_ELEMENTS: usize = 4_096;
 /// Default maximum number of idle resident Stores retained per component.
-pub const DEFAULT_MAX_RESIDENT_SLOTS: usize = 2;
+pub const DEFAULT_MAX_RESIDENT_SLOTS: usize = 4;
+/// Process-wide cap on linear memory retained by idle resident Stores across
+/// every component and scope, so per-target scopes cannot multiply idle memory.
+pub const MAX_GLOBAL_RESIDENT_MEMORY: usize = if cfg!(any(target_os = "ios", target_os = "android")) {
+    48 << 20
+} else {
+    256 << 20
+};
+/// Linear memory currently retained by idle resident Stores, process-wide.
+static GLOBAL_RESIDENT_MEMORY: AtomicUsize = AtomicUsize::new(0);
 const MAX_CORE_INSTANCES: usize = 16;
 const MAX_HTTP_LINES: usize = 16;
 const MAX_RESOURCE_TABLE_ENTRIES: usize = 128;
@@ -69,6 +78,9 @@ pub struct ResidentPoolConfig {
     pub max_slots: usize,
     pub max_resident_memory: usize,
     pub max_resident_table_elements: usize,
+    /// Cap on the process-wide memory of idle resident Stores this pool may
+    /// retain into (see [`MAX_GLOBAL_RESIDENT_MEMORY`]).
+    pub max_global_resident_memory: usize,
 }
 
 impl Default for ResidentPoolConfig {
@@ -77,6 +89,7 @@ impl Default for ResidentPoolConfig {
             max_slots: DEFAULT_MAX_RESIDENT_SLOTS,
             max_resident_memory: MAX_RESIDENT_MEMORY,
             max_resident_table_elements: MAX_RESIDENT_TABLE_ELEMENTS,
+            max_global_resident_memory: MAX_GLOBAL_RESIDENT_MEMORY,
         }
     }
 }
@@ -271,41 +284,6 @@ impl InvokeError {
             AppError::DeadlineExceeded => ("deadlineExceeded", String::new()),
             AppError::Cancelled => ("cancelled", String::new()),
             AppError::Internal(m) => ("internal", m.clone()),
-        }
-    }
-}
-
-/// Encodes an [`AppError`] into the WIT `sbm:app/types.error` [`Val`].
-pub fn encode_app_error_val(err: &AppError) -> Val {
-    match err {
-        AppError::InvalidArgument(m) => {
-            Val::Variant("invalid-argument".into(), Some(Box::new(Val::String(m.clone()))))
-        }
-        AppError::NotFound(m) => {
-            Val::Variant("not-found".into(), Some(Box::new(Val::String(m.clone()))))
-        }
-        AppError::AlreadyExists(m) => {
-            Val::Variant("already-exists".into(), Some(Box::new(Val::String(m.clone()))))
-        }
-        AppError::PermissionDenied(m) => {
-            Val::Variant("permission-denied".into(), Some(Box::new(Val::String(m.clone()))))
-        }
-        AppError::FailedPrecondition(m) => {
-            Val::Variant("failed-precondition".into(), Some(Box::new(Val::String(m.clone()))))
-        }
-        AppError::ResourceExhausted(m) => {
-            Val::Variant("resource-exhausted".into(), Some(Box::new(Val::String(m.clone()))))
-        }
-        AppError::Unimplemented(m) => {
-            Val::Variant("unimplemented".into(), Some(Box::new(Val::String(m.clone()))))
-        }
-        AppError::Unavailable(m) => {
-            Val::Variant("unavailable".into(), Some(Box::new(Val::String(m.clone()))))
-        }
-        AppError::DeadlineExceeded => Val::Variant("deadline-exceeded".into(), None),
-        AppError::Cancelled => Val::Variant("cancelled".into(), None),
-        AppError::Internal(m) => {
-            Val::Variant("internal".into(), Some(Box::new(Val::String(m.clone()))))
         }
     }
 }
@@ -564,9 +542,20 @@ struct StoreState {
     open_http_lines: usize,
     cpu_timed_out: Arc<AtomicBool>,
     metric_epochs: Option<(u64, u64)>,
+    /// Held only while guest code runs, so stores parked in host awaits or in
+    /// the resident pool never keep the epoch ticker awake.
+    epoch_activity: Option<crate::engine::EpochActivityGuard>,
 }
 
 impl StoreState {
+    fn set_guest_running(&mut self, running: bool) {
+        if !running {
+            self.epoch_activity = None;
+        } else if self.epoch_activity.is_none() {
+            self.epoch_activity = Some(crate::engine::enter_epoch_activity());
+        }
+    }
+
     fn rebind(
         &mut self,
         host: Arc<dyn AppHost>,
@@ -590,6 +579,7 @@ impl StoreState {
         self.clock = Arc::new(Mutex::new(Clock::default()));
         self.cpu_timed_out = Arc::new(AtomicBool::new(false));
         self.metric_epochs = None;
+        self.epoch_activity = None;
     }
 
     fn require(&self, perm: &str) -> Result<(), AppError> {
@@ -1128,6 +1118,31 @@ struct ResidentSlot {
     store: Store<StoreState>,
     instance: Instance,
     last_used: Instant,
+    /// Share of [`MAX_GLOBAL_RESIDENT_MEMORY`] held while the slot is idle.
+    charge: Option<ResidentCharge>,
+}
+
+/// A reservation of `.0` bytes against [`GLOBAL_RESIDENT_MEMORY`], released
+/// on drop.
+struct ResidentCharge(usize);
+
+impl ResidentCharge {
+    fn try_reserve(bytes: usize, cap: usize) -> Option<Self> {
+        let mut used = GLOBAL_RESIDENT_MEMORY.load(Ordering::Acquire);
+        loop {
+            let total = used.checked_add(bytes).filter(|&total| total <= cap)?;
+            match GLOBAL_RESIDENT_MEMORY.compare_exchange_weak(used, total, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Some(Self(bytes)),
+                Err(current) => used = current,
+            }
+        }
+    }
+}
+
+impl Drop for ResidentCharge {
+    fn drop(&mut self) {
+        GLOBAL_RESIDENT_MEMORY.fetch_sub(self.0, Ordering::AcqRel);
+    }
 }
 
 struct ResidentPoolInner {
@@ -1168,7 +1183,8 @@ impl ResidentPool {
             .iter()
             .rposition(|s| s.key == key && s.permissions == permissions)
         {
-            let slot = inner.idle.remove(pos);
+            let mut slot = inner.idle.remove(pos);
+            slot.charge = None;
             self.hits.fetch_add(1, Ordering::Relaxed);
             return (Some(slot), epoch);
         }
@@ -1186,6 +1202,7 @@ impl ResidentPool {
             && resource_count <= MAX_RESIDENT_RESOURCES
             && data.limits.total_memory() <= self.config.max_resident_memory
             && data.limits.total_table_elements() <= self.config.max_resident_table_elements;
+        let bytes = data.limits.total_memory();
         if !retain {
             drop(slot);
             self.evictions.fetch_add(1, Ordering::Relaxed);
@@ -1198,9 +1215,28 @@ impl ResidentPool {
             if inner.drain_epoch != start_epoch {
                 evicted.push(slot);
             } else {
-                inner.idle.push(slot);
-                while inner.idle.len() > self.config.max_slots {
-                    evicted.push(inner.idle.remove(0));
+                while inner.idle.len() >= self.config.max_slots {
+                    let mut lru = inner.idle.remove(0);
+                    // Release its global budget share before reserving for the
+                    // incoming slot so we don't over-evict near the cap.
+                    lru.charge = None;
+                    evicted.push(lru);
+                }
+                // Over the process-wide budget: give up this pool's own LRU
+                // slots first, then the incoming one.
+                loop {
+                    if let Some(charge) = ResidentCharge::try_reserve(bytes, self.config.max_global_resident_memory) {
+                        slot.charge = Some(charge);
+                        inner.idle.push(slot);
+                        break;
+                    }
+                    if inner.idle.is_empty() {
+                        evicted.push(slot);
+                        break;
+                    }
+                    let mut lru = inner.idle.remove(0);
+                    lru.charge = None;
+                    evicted.push(lru);
                 }
             }
         }
@@ -1592,8 +1628,8 @@ impl ComponentBackend {
     }
 
     /// Delivers host-collected probe payloads to `probes.parse(results)` using
-    /// direct WIT `Val` encoding (zero JSON byte-array overhead) and the
-    /// resident instance pool.
+    /// a zero-copy `TypedFunc` (avoiding 32-40x `Val::U8` heap amplification
+    /// on probe stdout/file blobs) and the resident instance pool.
     pub async fn probe_parse(
         &self,
         results: &[ProbeResult],
@@ -1601,18 +1637,16 @@ impl ComponentBackend {
         host: Arc<dyn AppHost>,
         cancel: Option<watch::Receiver<bool>>,
     ) -> Result<(), InvokeError> {
-        let param = encode_probe_results_val(results);
-        self.invoke_raw_vals(
-            ExportKind::Probe,
-            "parse",
-            &[param],
-            permissions,
-            host,
-            cancel,
-            Some(PROBE_WALL),
-        )
-        .await?;
-        Ok(())
+        let method = self
+            .methods
+            .get(&(ExportKind::Probe, "parse".to_string()))
+            .ok_or(InvokeError::UnknownMethod)?;
+        let call = ProbeParseCall {
+            index: method.index,
+            results: lower_probe_results(results),
+        };
+        self.run_guest(call, false, permissions, host, cancel, Some(PROBE_WALL))
+            .await
     }
 
     /// Whether the component exports `sbm:monitor/background` (`spec`, `run-watch`,
@@ -1792,7 +1826,7 @@ impl ComponentBackend {
         params: &[Val],
         permissions: Vec<String>,
         host: Arc<dyn AppHost>,
-        mut cancel: Option<watch::Receiver<bool>>,
+        cancel: Option<watch::Receiver<bool>>,
         wall: Option<Duration>,
     ) -> Result<Option<Val>, InvokeError> {
         let method = self
@@ -1806,41 +1840,49 @@ impl ComponentBackend {
                 params.len()
             )));
         }
+        let call = ValCall {
+            index: method.index,
+            params,
+        };
+        self.run_guest(call, kind == ExportKind::Job, permissions, host, cancel, wall)
+            .await
+    }
 
+    /// Runs [call] on a resident instance for the host's scope (jobs never
+    /// reuse one) or a fresh instance, under the CPU budget, the optional
+    /// [wall] deadline, and [cancel]. A resident instance is returned to the
+    /// pool only after a successful, uncancelled call.
+    async fn run_guest<C: GuestCall>(
+        &self,
+        call: C,
+        is_job: bool,
+        permissions: Vec<String>,
+        host: Arc<dyn AppHost>,
+        mut cancel: Option<watch::Receiver<bool>>,
+        wall: Option<Duration>,
+    ) -> Result<C::Output, InvokeError> {
         if cancel.as_ref().is_some_and(|rx| *rx.borrow()) {
             return Err(InvokeError::Cancelled);
         }
 
         let clock = Arc::new(Mutex::new(Clock::default()));
         let cpu_timed_out = Arc::new(AtomicBool::new(false));
-        let resident_key = if kind == ExportKind::Job || self.pool.config.max_slots == 0 {
+        let resident_key = if is_job || self.pool.config.max_slots == 0 {
             None
         } else {
             host.resident_key().filter(|k| !k.is_empty())
         };
-
-        let engine = self.engine.clone();
-        let pre = self.pre.clone();
-        let method_index = method.index;
-        let cpu_flag = cpu_timed_out.clone();
+        let trap = TrapMap(cpu_timed_out.clone());
         let run_clock = clock.clone();
         let pool = &self.pool;
-
         let canonical_perms = canonical_permissions(&permissions);
         let metric_epochs = host.metric_store().map(|s| {
             let t_epoch = host.metric_target().as_deref().map_or(0, |t| s.target_epoch(t));
             let p_epoch = host.plugin_id().map_or(0, |p| s.plugin_epoch(p));
             (t_epoch, p_epoch)
         });
-        let run = async move {
-            let map_trap = |e: wasmtime::Error| {
-                if cpu_flag.load(Ordering::Acquire) {
-                    InvokeError::CpuLimitExceeded
-                } else {
-                    InvokeError::Trap(format!("{e:#}"))
-                }
-            };
 
+        let run = async move {
             let (checked_out, start_epoch) = match resident_key.as_deref() {
                 Some(k) => pool.checkout(k, &canonical_perms),
                 None => (None, 0),
@@ -1851,16 +1893,14 @@ impl ComponentBackend {
                     .data_mut()
                     .rebind(host, permissions, run_clock, cpu_timed_out, metric_epochs);
                 slot.store.set_epoch_deadline(1);
-                let store = slot.store;
-                let instance = slot.instance;
-                (store, instance)
+                (slot.store, slot.instance)
             } else {
                 let mut table = ResourceTable::new();
                 table.set_max_capacity(MAX_RESOURCE_TABLE_ENTRIES);
                 let state = StoreState {
                     host,
                     permissions,
-                    is_job: kind == ExportKind::Job,
+                    is_job,
                     used_root: false,
                     wasi: WasiCtx::builder().build(),
                     table,
@@ -1869,94 +1909,43 @@ impl ComponentBackend {
                     open_http_lines: 0,
                     cpu_timed_out,
                     metric_epochs,
+                    epoch_activity: None,
                 };
-                let mut store = Store::new(&engine, state);
-                store.limiter(|s| &mut s.limits);
-                store.call_hook(|s, hook| {
-                    let mut clock = s.data().clock.lock().unwrap_or_else(|e| e.into_inner());
-                    match hook {
-                        CallHook::CallingHost => clock.enter_host(),
-                        CallHook::ReturningFromHost => clock.leave_host(),
-                        _ => {}
-                    }
-                    Ok(())
-                });
-                store.set_epoch_deadline(1);
-                store.epoch_deadline_callback(|s| {
-                    if s.data().clock.lock().unwrap_or_else(|e| e.into_inner()).guest() > MAX_GUEST_TIME {
-                        s.data().cpu_timed_out.store(true, Ordering::Release);
-                        return Ok(UpdateDeadline::Interrupt);
-                    }
-                    Ok(UpdateDeadline::Yield(1))
-                });
-                let instance = pre.instantiate_async(&mut store).await.map_err(&map_trap)?;
+                let mut store = new_store(&self.engine, state);
+                let instance = self.pre.instantiate_async(&mut store).await.map_err(|e| trap.map(e))?;
                 (store, instance)
             };
 
-            let resident_key_for_guard = resident_key;
-            if let Some(key) = resident_key_for_guard {
-                guard.slot = Some(ResidentSlot {
-                    key,
-                    permissions: canonical_perms,
-                    store,
-                    instance,
-                    last_used: Instant::now(),
-                });
-                let slot = guard.slot.as_mut().unwrap();
-                let func = slot
-                    .instance
-                    .get_func(&mut slot.store, method_index)
-                    .ok_or(InvokeError::UnknownMethod)?;
-                let mut results = [Val::Bool(false)];
-                func.call_async(&mut slot.store, params, &mut results)
-                    .await
-                    .map_err(&map_trap)?;
-                let [answer] = results;
-                let clean_slot = guard.slot.take().unwrap();
-                Ok::<_, InvokeError>((answer, Some((clean_slot, start_epoch))))
-            } else {
-                let func = instance
-                    .get_func(&mut store, method_index)
-                    .ok_or(InvokeError::UnknownMethod)?;
-                let mut results = [Val::Bool(false)];
-                func.call_async(&mut store, params, &mut results)
-                    .await
-                    .map_err(&map_trap)?;
-                let [answer] = results;
-                Ok::<_, InvokeError>((answer, None))
-            }
+            let Some(key) = resident_key else {
+                return Ok::<_, InvokeError>((call.call(&mut store, instance, &trap).await, None));
+            };
+            let slot = guard.slot.insert(ResidentSlot {
+                key,
+                permissions: canonical_perms,
+                store,
+                instance,
+                last_used: Instant::now(),
+                charge: None,
+            });
+            let outcome = call.call(&mut slot.store, slot.instance, &trap).await;
+            let slot = guard.slot.take().expect("resident slot is set above");
+            Ok((outcome, Some((slot, start_epoch))))
         };
 
         let timed = Timed { inner: Box::pin(run), clock };
-        let (answer, clean_slot) = match (wall, cancel.as_mut()) {
-            (Some(limit), Some(rx)) => {
-                if *rx.borrow() {
-                    return Err(InvokeError::Cancelled);
-                }
-                tokio::select! {
-                    res = tokio::time::timeout(limit, timed) => res.map_err(|_| InvokeError::DeadlineExceeded)??,
-                    () = wait_cancelled(rx) => return Err(InvokeError::Cancelled),
-                }
-            }
+        let (outcome, clean_slot) = match (wall, cancel.as_mut()) {
+            (Some(limit), Some(rx)) => tokio::select! {
+                res = tokio::time::timeout(limit, timed) => res.map_err(|_| InvokeError::DeadlineExceeded)??,
+                () = wait_cancelled(rx) => return Err(InvokeError::Cancelled),
+            },
             (Some(limit), None) => tokio::time::timeout(limit, timed)
                 .await
                 .map_err(|_| InvokeError::DeadlineExceeded)??,
-            (None, Some(rx)) => {
-                if *rx.borrow() {
-                    return Err(InvokeError::Cancelled);
-                }
-                tokio::select! {
-                    res = timed => res?,
-                    () = wait_cancelled(rx) => return Err(InvokeError::Cancelled),
-                }
-            }
+            (None, Some(rx)) => tokio::select! {
+                res = timed => res?,
+                () = wait_cancelled(rx) => return Err(InvokeError::Cancelled),
+            },
             (None, None) => timed.await?,
-        };
-
-        let outcome = match answer {
-            Val::Result(Ok(v)) => Ok(v.map(|b| *b)),
-            Val::Result(Err(Some(e))) => Err(InvokeError::App(decode_app_error(&e))),
-            _ => Err(InvokeError::Trap("not a result".into())),
         };
 
         if let Some((slot, start_epoch)) = clean_slot {
@@ -1967,8 +1956,108 @@ impl ComponentBackend {
                 self.pool.record_eviction();
             }
         }
-
         outcome
+    }
+}
+
+/// Builds a [`Store`] with the shared budget limiter, call hook, and epoch
+/// deadline policy.
+fn new_store(engine: &Engine, state: StoreState) -> Store<StoreState> {
+    let mut store = Store::new(engine, state);
+    store.limiter(|s| &mut s.limits);
+    store.call_hook(|mut s, hook| {
+        // Host calls may await for a long time (watchers, jobs, downloads):
+        // only guest execution needs epoch ticks.
+        s.data_mut()
+            .set_guest_running(matches!(hook, CallHook::CallingWasm | CallHook::ReturningFromHost));
+        let mut clock = s.data().clock.lock().unwrap_or_else(|e| e.into_inner());
+        match hook {
+            CallHook::CallingHost => clock.enter_host(),
+            CallHook::ReturningFromHost => clock.leave_host(),
+            _ => {}
+        }
+        Ok(())
+    });
+    store.set_epoch_deadline(1);
+    store.epoch_deadline_callback(|s| {
+        if s.data().clock.lock().unwrap_or_else(|e| e.into_inner()).guest() > MAX_GUEST_TIME {
+            s.data().cpu_timed_out.store(true, Ordering::Release);
+            return Ok(UpdateDeadline::Interrupt);
+        }
+        Ok(UpdateDeadline::Yield(1))
+    });
+    store
+}
+
+/// Maps Wasmtime errors, reporting traps raised by the CPU budget as such.
+struct TrapMap(Arc<AtomicBool>);
+
+impl TrapMap {
+    fn map(&self, e: wasmtime::Error) -> InvokeError {
+        if self.0.load(Ordering::Acquire) {
+            InvokeError::CpuLimitExceeded
+        } else {
+            InvokeError::Trap(format!("{e:#}"))
+        }
+    }
+}
+
+/// One guest export call made by [`ComponentBackend::run_guest`].
+trait GuestCall: Send {
+    type Output: Send;
+
+    fn call(
+        self,
+        store: &mut Store<StoreState>,
+        instance: Instance,
+        trap: &TrapMap,
+    ) -> impl Future<Output = Result<Self::Output, InvokeError>> + Send;
+}
+
+/// A dynamically typed call with lifted `Val` parameters.
+struct ValCall<'p> {
+    index: ComponentExportIndex,
+    params: &'p [Val],
+}
+
+impl GuestCall for ValCall<'_> {
+    type Output = Option<Val>;
+
+    async fn call(self, store: &mut Store<StoreState>, instance: Instance, trap: &TrapMap) -> Result<Option<Val>, InvokeError> {
+        let func = instance
+            .get_func(&mut *store, self.index)
+            .ok_or(InvokeError::UnknownMethod)?;
+        let mut results = [Val::Bool(false)];
+        func.call_async(&mut *store, self.params, &mut results)
+            .await
+            .map_err(|e| trap.map(e))?;
+        let [answer] = results;
+        match answer {
+            Val::Result(Ok(v)) => Ok(v.map(|b| *b)),
+            Val::Result(Err(Some(e))) => Err(InvokeError::App(decode_app_error(&e))),
+            _ => Err(InvokeError::Trap("not a result".into())),
+        }
+    }
+}
+
+/// `probes.parse(results)` through a `TypedFunc`.
+struct ProbeParseCall<'r> {
+    index: ComponentExportIndex,
+    results: Vec<TypedProbeResult<'r>>,
+}
+
+impl GuestCall for ProbeParseCall<'_> {
+    type Output = ();
+
+    async fn call(self, store: &mut Store<StoreState>, instance: Instance, trap: &TrapMap) -> Result<(), InvokeError> {
+        let func = instance
+            .get_typed_func::<(&[TypedProbeResult<'_>],), (Result<(), AppError>,)>(&mut *store, self.index)
+            .map_err(|e| trap.map(e))?;
+        let (res,) = func
+            .call_async(&mut *store, (self.results.as_slice(),))
+            .await
+            .map_err(|e| trap.map(e))?;
+        res.map_err(InvokeError::App)
     }
 }
 

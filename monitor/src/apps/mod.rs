@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::stacks::job::{Job, JobSlot, JobView};
 use crate::utils::lock::LockExt;
-use runtime::Backend;
+use runtime::{Backend, LoadError};
 
 /// Calls running at once, across apps: each holds an instance (up to
 /// `runtime::MAX_MEMORY`) until it ends.
@@ -172,17 +172,17 @@ impl Apps {
 
     /// The backend whose component's digest is [sha256], compiled from
     /// [bytes] (read only when it is not loaded yet) off the executor.
-    pub async fn backend(&self, sha256: &str, bytes: impl FnOnce() -> Option<Vec<u8>> + Send + 'static) -> Result<Arc<Backend>, String> {
+    pub async fn backend(&self, sha256: &str, bytes: impl FnOnce() -> Option<Vec<u8>> + Send + 'static) -> Result<Arc<Backend>, LoadError> {
         let cell = self.backends.locked().entry(sha256.to_string()).or_default().clone();
         let (sha, cache) = (sha256.to_string(), self.cache.clone());
         let result = cell
             .get_or_try_init(|| async move {
                 let backend = tokio::task::spawn_blocking(move || {
-                    let bytes = bytes().ok_or("missing")?;
+                    let bytes = bytes().ok_or_else(|| LoadError::Invalid("missing".into()))?;
                     Backend::load(&bytes, &sha, &cache)
                 })
                 .await
-                .map_err(|e| e.to_string())??;
+                .map_err(|e| LoadError::Invalid(e.to_string()))??;
                 Ok(Arc::new(backend))
             })
             .await

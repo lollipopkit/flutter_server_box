@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
@@ -240,7 +241,7 @@ class _PluginJobSheetBodyState extends ConsumerState<_PluginJobSheetBody> {
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    'exit $exitCode',
+                    l10n.pluginExitCode(exitCode),
                     style: TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 11,

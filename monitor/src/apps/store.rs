@@ -72,6 +72,11 @@ struct PluginSlot {
     open_lock: Mutex<()>,
     /// Serializes writes so quota accounting + insert are free of TOCTOU races.
     write_lock: Mutex<()>,
+    /// Upper bound of logical bytes across `kv_entries` + `series_points`,
+    /// maintained under `write_lock`; `None` forces a recompute on next write.
+    /// Writers take it before touching the database and restore it only after
+    /// commit, so a write cancelled mid-flight leaves it `None`, never stale-low.
+    logical_bytes: std::sync::Mutex<Option<u64>>,
     store: RwLock<Option<Arc<PluginStore>>>,
 }
 
@@ -80,8 +85,18 @@ impl PluginSlot {
         Self {
             open_lock: Mutex::new(()),
             write_lock: Mutex::new(()),
+            logical_bytes: std::sync::Mutex::new(None),
             store: RwLock::new(None),
         }
+    }
+
+    /// Takes the cached bound, leaving `None` until the write commits.
+    fn take_cached_logical(&self) -> Option<u64> {
+        self.logical_bytes.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+
+    fn set_cached_logical(&self, value: Option<u64>) {
+        *self.logical_bytes.lock().unwrap_or_else(|e| e.into_inner()) = value;
     }
 }
 
@@ -295,17 +310,21 @@ impl PluginStoreManager {
         self.run_write(async {
             let (slot, store) = self.open_or_create(plugin_id).await?;
             let _wguard = slot.write_lock.lock().await;
+            let cached = slot.take_cached_logical();
             let mut tx = store.pool.begin().await.map_err(|e| map_sqlx_error("store tx", e))?;
 
             // Purge expired KV entries first so expired data does not consume quota.
-            let _ = sqlx::query(
+            let purged = sqlx::query(
                 "DELETE FROM kv_entries WHERE expires_at_ms IS NOT NULL AND expires_at_ms <= ?",
             )
             .bind(updated_at_ms)
             .execute(&mut *tx)
-            .await;
+            .await
+            .map(|r| r.rows_affected())
+            .unwrap_or(0);
 
             // Exact UTF-8 byte accounting for overwrite delta and total quota.
+            // Never write uncommitted figures back to `slot`'s cache before commit.
             let existing_entry_bytes: i64 = sqlx::query_scalar(
                 "SELECT COALESCE(LENGTH(CAST(bucket AS BLOB)) + LENGTH(CAST(key AS BLOB)) + LENGTH(value), 0)
                  FROM kv_entries WHERE bucket = ? AND key = ?",
@@ -317,10 +336,15 @@ impl PluginStoreManager {
             .map_err(|e| map_sqlx_error("store quota", e))?
             .unwrap_or(0);
             let incoming_entry_bytes = (bucket.len() + key.len() + value.len()) as u64;
-            let logical_total = logical_used_bytes_conn(&mut tx).await?;
-            let projected_logical = logical_total
-                .saturating_sub(existing_entry_bytes.max(0) as u64)
-                .saturating_add(incoming_entry_bytes);
+            let cached = if purged == 0 { cached } else { None };
+            let projected_logical = project_logical(
+                cached,
+                &mut tx,
+                existing_entry_bytes.max(0) as u64,
+                incoming_entry_bytes,
+                max_bytes,
+            )
+            .await?;
             if projected_logical > max_bytes {
                 return Err(AppError::ResourceExhausted("storageFull".into()));
             }
@@ -347,7 +371,9 @@ impl PluginStoreManager {
             .await
             .map_err(|e| map_sqlx_error("store set", e))?;
 
-            tx.commit().await.map_err(|e| map_sqlx_error("store commit", e))
+            tx.commit().await.map_err(|e| map_sqlx_error("store commit", e))?;
+            slot.set_cached_logical(Some(projected_logical));
+            Ok(())
         })
         .await
     }
@@ -362,6 +388,7 @@ impl PluginStoreManager {
                 return Ok(());
             };
             let _wguard = slot.write_lock.lock().await;
+            slot.set_cached_logical(None);
             sqlx::query("DELETE FROM kv_entries WHERE bucket = ? AND key = ?")
                 .bind(bucket)
                 .bind(key)
@@ -382,6 +409,7 @@ impl PluginStoreManager {
                 return Ok(0);
             };
             let _wguard = slot.write_lock.lock().await;
+            slot.set_cached_logical(None);
             let res = sqlx::query("DELETE FROM kv_entries WHERE bucket = ?")
                 .bind(bucket)
                 .execute(&store.pool)
@@ -604,20 +632,39 @@ impl PluginStoreManager {
     ) -> Result<(), AppError> {
         let (slot, store) = self.open_or_create(plugin_id).await?;
         let _wguard = slot.write_lock.lock().await;
+        let cached = slot.take_cached_logical();
         let max_bytes = self.config.max_bytes;
 
+        // Upserts may overwrite existing points, so this is an upper bound.
         let est_incoming: u64 = rows
             .iter()
             .map(|(s, l, _, _)| (namespace.len() + s.len() + l.len() + 24) as u64)
             .sum();
-        let live = live_page_bytes(&store.pool).await?;
-        let logical = logical_used_bytes(&store.pool).await?;
-        if live.max(logical).saturating_add(est_incoming) > max_bytes {
+        let (live, mut projected) = {
+            let mut conn = store
+                .pool
+                .acquire()
+                .await
+                .map_err(|e| map_sqlx_error("store acquire", e))?;
+            let live = live_page_bytes_conn(&mut conn).await?;
+            let projected = project_logical(cached, &mut conn, 0, est_incoming, max_bytes).await?;
+            (live, projected)
+        };
+        if projected > max_bytes || live.saturating_add(est_incoming) > max_bytes {
             trim_oldest_series(&store.pool, namespace).await?;
+            projected = logical_used_bytes(&store.pool)
+                .await?
+                .saturating_add(est_incoming);
+            if projected > max_bytes {
+                return Err(AppError::ResourceExhausted("storageFull".into()));
+            }
         }
 
         match write_series_tx(&store.pool, namespace, rows).await {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                slot.set_cached_logical(Some(projected));
+                Ok(())
+            }
             Err(AppError::ResourceExhausted(ref msg)) if msg == "storageFull" => {
                 // Retry once after evicting the oldest series points + reclaiming pages.
                 let removed = trim_oldest_series(&store.pool, namespace).await?;
@@ -745,6 +792,7 @@ impl PluginStoreManager {
                 return Ok(0);
             };
             let _wguard = slot.write_lock.lock().await;
+            slot.set_cached_logical(None);
             let res = sqlx::query("DELETE FROM series_points WHERE namespace = ? AND series = ?")
                 .bind(NS_STORE)
                 .bind(series)
@@ -765,6 +813,7 @@ impl PluginStoreManager {
                 return Ok(0);
             };
             let _wguard = slot.write_lock.lock().await;
+            slot.set_cached_logical(None);
             let res = sqlx::query("DELETE FROM series_points WHERE namespace = ?")
                 .bind(NS_METRICS)
                 .execute(&store.pool)
@@ -806,6 +855,7 @@ impl PluginStoreManager {
         if let Some(slot) = slot {
             let _oguard = slot.open_lock.lock().await;
             let _wguard = slot.write_lock.lock().await;
+            slot.set_cached_logical(None);
             let existing = slot.store.write().await.take();
             if let Some(store) = existing {
                 store.pool.close().await;
@@ -862,6 +912,7 @@ impl PluginStoreManager {
                     return Ok::<(), AppError>(());
                 };
                 let _wguard = slot.write_lock.lock().await;
+                slot.set_cached_logical(None);
                 sqlx::query(
                     "DELETE FROM kv_entries WHERE expires_at_ms IS NOT NULL AND expires_at_ms <= ?",
                 )
@@ -1103,6 +1154,25 @@ async fn logical_used_bytes(pool: &SqlitePool) -> Result<u64, AppError> {
     logical_used_bytes_conn(&mut conn).await
 }
 
+/// Projects logical bytes after a write that replaces `removed` bytes with
+/// `incoming` bytes. Trusts the `cached` upper bound while the projection fits
+/// `max_bytes`, and recomputes the exact figure before reporting an overflow.
+async fn project_logical(
+    cached: Option<u64>,
+    conn: &mut sqlx::SqliteConnection,
+    removed: u64,
+    incoming: u64,
+    max_bytes: u64,
+) -> Result<u64, AppError> {
+    let project = |base: u64| base.saturating_sub(removed).saturating_add(incoming);
+    if let Some(bound) = cached
+        && project(bound) <= max_bytes
+    {
+        return Ok(project(bound));
+    }
+    Ok(project(logical_used_bytes_conn(conn).await?))
+}
+
 async fn logical_used_bytes_conn(conn: &mut sqlx::SqliteConnection) -> Result<u64, AppError> {
     let kv_bytes: i64 = sqlx::query_scalar(
         "SELECT COALESCE(SUM(LENGTH(CAST(bucket AS BLOB)) + LENGTH(CAST(key AS BLOB)) + LENGTH(value)), 0)
@@ -1168,8 +1238,12 @@ fn validate_labels(labels: &[(String, String)]) -> Result<(), AppError> {
     if labels.len() > MAX_LABELS {
         return Err(AppError::InvalidArgument("tooManyLabels".into()));
     }
+    let mut seen = std::collections::BTreeSet::new();
     for (k, v) in labels {
         validate_ident("label_key", k, MAX_LABEL_KEY_BYTES)?;
+        if !seen.insert(k.as_str()) {
+            return Err(AppError::InvalidArgument("duplicateLabelKey".into()));
+        }
         if v.len() > MAX_LABEL_VAL_BYTES || v.chars().any(char::is_control) {
             return Err(AppError::InvalidArgument("invalid_label_value".into()));
         }
@@ -1419,6 +1493,37 @@ mod tests {
         let usage = mgr.usage("lk.alpha").await.unwrap();
         assert_eq!(usage.max_bytes, 64 * 1024);
         assert!(usage.used_bytes > 0 && usage.used_bytes <= usage.max_bytes);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn upsert_inflated_cache_does_not_reject_fitting_writes() {
+        let root = temp_root("quota-drift");
+        let cfg = PluginStoreConfig {
+            max_bytes: 64 * 1024,
+            ..Default::default()
+        };
+        let mgr = PluginStoreManager::with_config(root.clone(), cfg);
+        mgr.set("lk.alpha", "b", "base", &vec![1u8; 8 * 1024], None)
+            .await
+            .unwrap();
+        // Re-upserting the same 100 points keeps the real size flat while the
+        // cached upper bound grows by ~3.2 KB per batch (~56 KB after 15).
+        let pts: Vec<SeriesPoint> = (1..=100)
+            .map(|ts| SeriesPoint {
+                ts_ms: ts,
+                value: 1.0,
+            })
+            .collect();
+        for _ in 0..15 {
+            mgr.append_series("lk.alpha", "s", &[], &pts).await.unwrap();
+        }
+        mgr.set("lk.alpha", "b", "more", &vec![2u8; 16 * 1024], None)
+            .await
+            .unwrap();
+        let usage = mgr.usage("lk.alpha").await.unwrap();
+        assert!(usage.used_bytes <= usage.max_bytes);
 
         let _ = std::fs::remove_dir_all(&root);
     }

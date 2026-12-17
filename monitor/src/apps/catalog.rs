@@ -274,6 +274,26 @@ impl DeskCatalog {
         newer(self.store.read_locked().get(id), self.bundled.get(id))
     }
 
+    /// The package offered to replace an installed copy of [id] signed by
+    /// [installed_signer] (`None` when not installed or unsigned): the newer
+    /// of the packages that copy accepts, else [`Self::get`]'s, which a
+    /// replacement then refuses as a publisher change.
+    pub fn resolve(&self, id: &str, installed_signer: Option<&str>) -> Option<Arc<Offered>> {
+        let store = self.store.read_locked();
+        let (s, b) = (store.get(id), self.bundled.get(id));
+        let accepted = |o: &&Arc<Offered>| replaces(installed_signer, o.package.signed_by);
+        newer(s.filter(accepted), b.filter(accepted)).or_else(|| newer(s, b))
+    }
+
+    /// Every id on offer, sorted.
+    pub fn ids(&self) -> Vec<String> {
+        let store = self.store.read_locked();
+        let mut ids: Vec<String> = store.keys().chain(self.bundled.keys()).cloned().collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
     pub fn bundled(&self, id: &str) -> Option<Arc<Offered>> {
         self.bundled.get(id).cloned()
     }
@@ -296,15 +316,6 @@ impl DeskCatalog {
             .get(id)
             .filter(|o| o.repo.as_deref() == Some(repo))
             .map(|o| o.bytes.clone())
-    }
-
-    /// Every package on offer, by id.
-    pub fn all(&self) -> Vec<Arc<Offered>> {
-        let store = self.store.read_locked();
-        let mut ids: Vec<&String> = store.keys().chain(self.bundled.keys()).collect();
-        ids.sort();
-        ids.dedup();
-        ids.into_iter().filter_map(|id| newer(store.get(id), self.bundled.get(id))).collect()
     }
 
     /// The repositories' packages as just read: [read] each repository's
@@ -357,6 +368,12 @@ impl DeskCatalog {
 fn is_first_party_bundled(o: &Offered) -> bool {
     o.source == Source::Bundled
         && (o.package.signed_by.is_some() || o.package.manifest.publisher == "lk")
+}
+
+/// Whether a package signed by [signer] may replace an installed copy signed
+/// by [installed_signer]: a signed copy only by the same key.
+pub fn replaces(installed_signer: Option<&str>, signer: Option<&str>) -> bool {
+    installed_signer.is_none_or(|key| signer == Some(key))
 }
 
 /// The store's package, unless the shipped one is a newer version or an
@@ -478,6 +495,41 @@ mod tests {
 
         assert_eq!(newer(Some(&unsigned_store), Some(&bundled)).unwrap().source, Source::Bundled);
         assert_eq!(newer(Some(&signed_store), Some(&bundled)).unwrap().source, Source::Store);
+    }
+
+    #[test]
+    fn the_installed_signer_decides_between_signed_store_and_unsigned_bundled() {
+        let make = |version: &str, source: Source, signed_by: Option<&'static str>| {
+            let mut package = offered(version, source).package.clone();
+            package.signed_by = signed_by;
+            Arc::new(Offered { bytes: Vec::new(), package, source, repo: None })
+        };
+        let catalog = |store: Arc<Offered>, bundled: Arc<Offered>| DeskCatalog {
+            cache: PathBuf::new(),
+            bundled: BTreeMap::from([("serverbox.cleanup".to_string(), bundled)]),
+            store: RwLock::new(BTreeMap::from([("serverbox.cleanup".to_string(), store)])),
+        };
+        let pick = |c: &DeskCatalog, signer: Option<&str>| {
+            let o = c.resolve("serverbox.cleanup", signer).unwrap();
+            (o.source, o.package.manifest.version.clone())
+        };
+        let id = "serverbox.cleanup";
+
+        // A newer unsigned bundled package wins unless a signed copy is installed.
+        let c = catalog(make("1.0.0", Source::Store, Some("serverbox-2026")), make("2.0.0", Source::Bundled, None));
+        assert_eq!(c.get(id).unwrap().source, Source::Bundled);
+        assert_eq!(pick(&c, None), (Source::Bundled, "2.0.0".into()));
+        assert_eq!(pick(&c, Some("serverbox-2026")), (Source::Store, "1.0.0".into()));
+        // Nothing the installed key accepts: the newest, refused on install.
+        assert_eq!(pick(&c, Some("other-key")), (Source::Bundled, "2.0.0".into()));
+
+        // A newer signed store package wins either way.
+        let c = catalog(make("3.0.0", Source::Store, Some("serverbox-2026")), make("2.0.0", Source::Bundled, None));
+        assert_eq!(pick(&c, None), (Source::Store, "3.0.0".into()));
+        assert_eq!(pick(&c, Some("serverbox-2026")), (Source::Store, "3.0.0".into()));
+
+        assert!(replaces(None, None) && replaces(None, Some("k")) && replaces(Some("k"), Some("k")));
+        assert!(!replaces(Some("k"), None) && !replaces(Some("k"), Some("j")));
     }
 
     #[test]

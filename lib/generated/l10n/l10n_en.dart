@@ -958,9 +958,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get back => 'Back';
 
   @override
-  String get history => 'History';
-
-  @override
   String get homeDir => 'Home';
 
   @override
@@ -1475,9 +1472,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get starting => 'Starting';
 
   @override
-  String get stopping => 'Stopping';
-
-  @override
   String get serverUnreachable => 'Could not run a command on this server';
 
   @override
@@ -1493,15 +1487,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get power => 'Power';
-
-  @override
-  String get fan => 'Fan';
-
-  @override
-  String get clockSpeed => 'Clock';
-
-  @override
-  String get vendor => 'Vendor';
 
   @override
   String get continueInTerminal => 'Continue in terminal';
@@ -1616,9 +1601,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**Download: $download · On-device storage: $disk.** The complete dataset is stored on this device, and every later geolocation lookup is performed locally. Server addresses and lookup activity are not sent to the download service.\n\nUpdated monthly. A newer version replaces the installed data without keeping an extra copy. You can delete it at any time.';
   }
-
-  @override
-  String get benchmark => 'Benchmark';
 
   @override
   String get tagsEmptyTip =>
@@ -1873,89 +1855,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get notMounted => 'Not mounted';
 
   @override
-  String get unitDevices => 'devices';
-
-  @override
-  String get unitBatteries => 'batteries';
-
-  @override
   String get unitCommands => 'commands';
-
-  @override
-  String get hottest => 'hottest';
-
-  @override
-  String get oldest => 'oldest';
-
-  @override
-  String get notApplicable => 'not applicable';
-
-  @override
-  String get attributes => 'attributes';
-
-  @override
-  String get powerOnHours => 'Power-on hours';
-
-  @override
-  String get powerCycles => 'Power cycles';
-
-  @override
-  String get lifeLeft => 'Life left';
-
-  @override
-  String get lifetimeWrite => 'Lifetime write';
-
-  @override
-  String get lifetimeRead => 'Lifetime read';
-
-  @override
-  String get averageErase => 'Average erase';
-
-  @override
-  String get unsafeShutdowns => 'Unsafe shutdowns';
-
-  @override
-  String get diskAllPassed => 'all PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count warnings',
-      one: '1 warning',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong of $total devices';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Sorted worst first';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'read $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count processes';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count failing';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Open one for its attributes';
-
-  @override
-  String get cycle => 'Cycle';
 
   @override
   String get window => 'window';
@@ -2052,7 +1952,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'The extended cycle runs smartctl, sensors and amd-smi. Pausing it while no client is polling keeps a disk from being woken for data nobody is reading.';
+      'The extended cycle refreshes slower probes and custom commands. Pausing it while no client is polling avoids unnecessary background work and disk wakeups.';
 
   @override
   String get idlePauseThreshold => 'Idle after';
@@ -5084,9 +4984,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get kbServerClose => 'Servers: close details';
 
   @override
-  String get storagePools => 'ZFS pools';
-
-  @override
   String get agentThisDevice => 'This device';
 
   @override
@@ -6215,9 +6112,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sshProxy => 'Proxy';
 
   @override
-  String get sshProxies => 'Proxies';
-
-  @override
   String get sshRouteDirect => 'Direct';
 
   @override
@@ -6567,57 +6461,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsGroupConnections => 'Connections';
 
   @override
-  String get smartNoPerm => 'Permission required';
-
-  @override
-  String get smartStopSudo => 'Disable passwordless sudo';
-
-  @override
-  String get smartConfigure => 'Configure';
-
-  @override
-  String get smartPermSheetTitle => 'Configure S.M.A.R.T. access';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:';
-
-  @override
-  String get smartPermTabDisk => 'disk group';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.';
-
-  @override
   String get smartPermApply => 'Configure now';
 
   @override
   String get smartPermApplying => 'Configuring…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. access configured';
-
-  @override
   String get smartPermFailed => 'Configuration failed';
-
-  @override
-  String get smartPermEnableRecheck => 'Enable & Recheck';
 
   @override
   String get smartPermRecheck => 'Recheck';
@@ -7106,4 +6956,141 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Probe';
+
+  @override
+  String get pluginCatalog => 'Catalog';
+
+  @override
+  String get pluginInstallFromUrl => 'Install from URL';
+
+  @override
+  String get pluginJobs => 'Jobs';
+
+  @override
+  String get pluginServerUnavailable => 'Target server is no longer available';
+
+  @override
+  String get pluginUnsigned => 'Unsigned';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Exit $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'Plugin runtime not initialized';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Package exceeds size limit';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Invalid archive: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Unsafe path: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Duplicate archive entry: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Missing file: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Invalid manifest: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Unsupported kind: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Unsupported API version: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Invalid package signature';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Reserved publisher requires first-party signature';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'Signed plugin cannot be replaced by a different publisher';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'Manifest ID `$actual` does not match `$expected`';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Compile failed: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Plugin not found: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Plugin is disabled: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Unknown method: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Invalid arguments: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'Permission denied: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Plugin trap: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Execution timed out';
+
+  @override
+  String get pluginErrCancelled => 'Execution cancelled';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Invalid UI tree: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'Plugin permissions changed during review; please review again';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Plugin update was superseded by a newer change: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'I/O error: $detail';
+  }
 }

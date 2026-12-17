@@ -7,19 +7,7 @@ use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 
-pub fn shell_quote_unix(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('\'');
-    for ch in s.chars() {
-        if ch == '\'' {
-            out.push_str("'\\''");
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
-}
+pub use sbm_plugin_sdk::shell::quote_unix as shell_quote_unix;
 
 pub const PROBE_COMMAND: &str = r#"if command -v iperf3 >/dev/null 2>&1; then
   echo '### bin'

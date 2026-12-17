@@ -1232,10 +1232,6 @@
   "@back": {
     "description": "User-facing label or message for back."
   },
-  "history": "History",
-  "@history": {
-    "description": "User-facing label or message for history."
-  },
   "homeDir": "Home",
   "@homeDir": {
     "description": "User-facing label or message for home dir."
@@ -1859,10 +1855,6 @@
   "@starting": {
     "description": "Action label for starting."
   },
-  "stopping": "Stopping",
-  "@stopping": {
-    "description": "Action label for stopping."
-  },
   "serverUnreachable": "Could not run a command on this server",
   "@serverUnreachable": {
     "description": "User-facing label or message for server unreachable."
@@ -1882,18 +1874,6 @@
   "power": "Power",
   "@power": {
     "description": "User-facing label or message for power."
-  },
-  "fan": "Fan",
-  "@fan": {
-    "description": "User-facing label or message for fan."
-  },
-  "clockSpeed": "Clock",
-  "@clockSpeed": {
-    "description": "User-facing label or message for clock speed."
-  },
-  "vendor": "Vendor",
-  "@vendor": {
-    "description": "User-facing label or message for vendor."
   },
   "continueInTerminal": "Continue in terminal",
   "@continueInTerminal": {
@@ -2050,10 +2030,6 @@
         "type": "String"
       }
     }
-  },
-  "benchmark": "Benchmark",
-  "@benchmark": {
-    "description": "User-facing label or message for benchmark."
   },
   "tagsEmptyTip": "No tags yet. Create one here or while editing a server.",
   "@tagsEmptyTip": {
@@ -2424,125 +2400,9 @@
   "@notMounted": {
     "description": "Shown for a block device or partition that nothing is mounted from."
   },
-  "unitDevices": "devices",
-  "@unitDevices": {
-    "description": "User-facing label or message for unit devices."
-  },
-  "unitBatteries": "batteries",
-  "@unitBatteries": {
-    "description": "User-facing label or message for unit batteries."
-  },
   "unitCommands": "commands",
   "@unitCommands": {
     "description": "User-facing label or message for unit commands."
-  },
-  "hottest": "hottest",
-  "@hottest": {
-    "description": "User-facing label or message for hottest."
-  },
-  "oldest": "oldest",
-  "@oldest": {
-    "description": "User-facing label or message for oldest."
-  },
-  "notApplicable": "not applicable",
-  "@notApplicable": {
-    "description": "User-facing label or message for not applicable."
-  },
-  "attributes": "attributes",
-  "@attributes": {
-    "description": "User-facing label or message for attributes."
-  },
-  "powerOnHours": "Power-on hours",
-  "@powerOnHours": {
-    "description": "User-facing label or message for power on hours."
-  },
-  "powerCycles": "Power cycles",
-  "@powerCycles": {
-    "description": "User-facing label or message for power cycles."
-  },
-  "lifeLeft": "Life left",
-  "@lifeLeft": {
-    "description": "User-facing label or message for life left."
-  },
-  "lifetimeWrite": "Lifetime write",
-  "@lifetimeWrite": {
-    "description": "User-facing label or message for lifetime write."
-  },
-  "lifetimeRead": "Lifetime read",
-  "@lifetimeRead": {
-    "description": "User-facing label or message for lifetime read."
-  },
-  "averageErase": "Average erase",
-  "@averageErase": {
-    "description": "User-facing label or message for average erase."
-  },
-  "unsafeShutdowns": "Unsafe shutdowns",
-  "@unsafeShutdowns": {
-    "description": "User-facing label or message for unsafe shutdowns."
-  },
-  "diskAllPassed": "all PASSED",
-  "@diskAllPassed": {
-    "description": "User-facing label or message for disk all passed."
-  },
-  "diskWarningFmt": "{count, plural, =1{1 warning} other{{count} warnings}}",
-  "@diskWarningFmt": {
-    "description": "Formatted user-facing message for disk warning; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "diskWrongOfFmt": "{wrong} of {total} devices",
-  "@diskWrongOfFmt": {
-    "description": "Formatted user-facing message for disk wrong of; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "total": {
-        "type": "int"
-      },
-      "wrong": {
-        "type": "int"
-      }
-    }
-  },
-  "diskSmartSortedTip": "Sorted worst first",
-  "@diskSmartSortedTip": {
-    "description": "Help text for the disk smart sorted setting or action."
-  },
-  "readAgoFmt": "read {ago}",
-  "@readAgoFmt": {
-    "description": "Formatted user-facing message for read ago; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "ago": {
-        "type": "String"
-      }
-    }
-  },
-  "processesFmt": "{count} processes",
-  "@processesFmt": {
-    "description": "Formatted user-facing message for processes; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "diskFailingFmt": "{count} failing",
-  "@diskFailingFmt": {
-    "description": "Formatted user-facing message for disk failing; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "diskSmartOpenTip": "Open one for its attributes",
-  "@diskSmartOpenTip": {
-    "description": "Help text for the disk smart open setting or action."
-  },
-  "cycle": "Cycle",
-  "@cycle": {
-    "description": "User-facing label or message for cycle."
   },
   "window": "window",
   "@window": {
@@ -2666,7 +2526,7 @@
   "@idlePause": {
     "description": "User-facing label or message for idle pause."
   },
-  "idlePauseTip": "The extended cycle runs smartctl, sensors and amd-smi. Pausing it while no client is polling keeps a disk from being woken for data nobody is reading.",
+  "idlePauseTip": "The extended cycle refreshes slower probes and custom commands. Pausing it while no client is polling avoids unnecessary background work and disk wakeups.",
   "@idlePauseTip": {
     "description": "Help text for the idle pause setting or action."
   },
@@ -6622,10 +6482,6 @@
   "@kbServerClose": {
     "description": "Command."
   },
-  "storagePools": "ZFS pools",
-  "@storagePools": {
-    "description": "Storage and sharing page text."
-  },
   "agentThisDevice": "This device",
   "@agentThisDevice": {
     "description": "Source filter in the Agent history: the chats kept on this device, not the servers' tasks."
@@ -7860,7 +7716,6 @@
   "webdavRemoveConfirm": "Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.",
   "webdavRemoveActiveConfirm": "Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.",
   "sshProxy": "Proxy",
-  "sshProxies": "Proxies",
   "sshRouteDirect": "Direct",
   "sshRouteCommand": "Command",
   "sshRouteTailcat": "Tailcat",
@@ -8121,22 +7976,9 @@
   "remoteDesktopHideKeyboard": "Hide keyboard",
   "settingsNetwork": "Network",
   "settingsGroupConnections": "Connections",
-  "smartNoPerm": "Permission required",
-  "smartStopSudo": "Disable passwordless sudo",
-  "smartConfigure": "Configure",
-  "smartPermSheetTitle": "Configure S.M.A.R.T. access",
-  "smartPermSheetSub": "smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:",
-  "smartPermTabDisk": "disk group",
-  "smartPermTabSudo": "NOPASSWD",
-  "smartPermDiskNote": "Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.",
-  "smartPermMonitorDiskNote": "Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.",
-  "smartPermSudoNote": "Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.",
-  "smartPermMonitorSudoNote": "After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.",
   "smartPermApply": "Configure now",
   "smartPermApplying": "Configuring…",
-  "smartPermApplied": "S.M.A.R.T. access configured",
   "smartPermFailed": "Configuration failed",
-  "smartPermEnableRecheck": "Enable & Recheck",
   "smartPermRecheck": "Recheck",
   "smartOpenTerminal": "Open SSH Terminal",
   "permGrantGroupTitle": "Grant {group} group access",
@@ -8439,5 +8281,173 @@
     }
   },
   "hostHintSwitchAdvanced": "Switch to Advanced",
-  "hostHintProbeCloudflare": "Probe"
+  "hostHintProbeCloudflare": "Probe",
+  "pluginCatalog": "Catalog",
+  "pluginInstallFromUrl": "Install from URL",
+  "pluginJobs": "Jobs",
+  "pluginServerUnavailable": "Target server is no longer available",
+  "pluginUnsigned": "Unsigned",
+  "pluginExitCode": "Exit {code}",
+  "@pluginExitCode": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginErrNotInitialized": "Plugin runtime not initialized",
+  "pluginErrPackageTooLarge": "Package exceeds size limit",
+  "pluginErrInvalidArchive": "Invalid archive: {detail}",
+  "@pluginErrInvalidArchive": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrUnsafePath": "Unsafe path: {path}",
+  "@pluginErrUnsafePath": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrDuplicateEntry": "Duplicate archive entry: {path}",
+  "@pluginErrDuplicateEntry": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrMissingFile": "Missing file: {name}",
+  "@pluginErrMissingFile": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrInvalidManifest": "Invalid manifest: {detail}",
+  "@pluginErrInvalidManifest": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrUnsupportedKind": "Unsupported kind: {kind}",
+  "@pluginErrUnsupportedKind": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrUnsupportedApi": "Unsupported API version: {version}",
+  "@pluginErrUnsupportedApi": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrBadSignature": "Invalid package signature",
+  "pluginErrReservedPublisher": "Reserved publisher requires first-party signature",
+  "pluginErrPublisherChanged": "Signed plugin cannot be replaced by a different publisher",
+  "pluginErrIdMismatch": "Manifest ID `{actual}` does not match `{expected}`",
+  "@pluginErrIdMismatch": {
+    "placeholders": {
+      "actual": {
+        "type": "String"
+      },
+      "expected": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrCompileFailed": "Compile failed: {detail}",
+  "@pluginErrCompileFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrNotFound": "Plugin not found: {id}",
+  "@pluginErrNotFound": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrDisabled": "Plugin is disabled: {id}",
+  "@pluginErrDisabled": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrUnknownMethod": "Unknown method: {method}",
+  "@pluginErrUnknownMethod": {
+    "placeholders": {
+      "method": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrInvalidArguments": "Invalid arguments: {detail}",
+  "@pluginErrInvalidArguments": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrPermissionDenied": "Permission denied: {permission}",
+  "@pluginErrPermissionDenied": {
+    "placeholders": {
+      "permission": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrTrap": "Plugin trap: {detail}",
+  "@pluginErrTrap": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrDeadlineExceeded": "Execution timed out",
+  "pluginErrCancelled": "Execution cancelled",
+  "pluginErrInvalidUiTree": "Invalid UI tree: {detail}",
+  "@pluginErrInvalidUiTree": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrPermissionsChanged": "Plugin permissions changed during review; please review again",
+  "pluginErrSuperseded": "Plugin update was superseded by a newer change: {id}",
+  "@pluginErrSuperseded": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrIo": "I/O error: {detail}",
+  "@pluginErrIo": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  }
 }

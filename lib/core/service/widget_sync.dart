@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
@@ -9,6 +8,7 @@ import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
 import 'package:server_box/core/utils/coalesced.dart';
+import 'package:server_box/core/utils/secure_token.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/server/monitor/agent_endpoint.dart';
@@ -1038,14 +1038,7 @@ final class WidgetSync {
     return _ephemeralInstallationId ??= _generateInstallationId();
   }
 
-  static String _generateInstallationId() {
-    final rng = Random.secure();
-    final buf = StringBuffer();
-    for (var i = 0; i < 16; i++) {
-      buf.write(rng.nextInt(256).toRadixString(16).padLeft(2, '0'));
-    }
-    return buf.toString();
-  }
+  static String _generateInstallationId() => secureHexToken(16);
 
   String _clientIdFor(String serverId, String nodeId) =>
       widgetClientId(serverId, nodeId, installationId);

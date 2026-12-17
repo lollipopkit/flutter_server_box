@@ -10,7 +10,10 @@ use std::collections::BTreeMap;
 #[doc(hidden)]
 pub use serde as __serde;
 
+pub mod helpers;
 pub mod store;
+
+pub use helpers::{Payload, is_monitor_sudo_denied, shell, text};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -980,6 +983,18 @@ impl UiSpec {
 impl UiActionResult {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Builds a `UiActionResult` whose `patch` contains all top-level fields of
+    /// a JSON object (no-op for non-object values).
+    pub fn from_object(obj: Value) -> Self {
+        let mut res = Self::new();
+        if let Value::Object(map) = obj {
+            for (k, v) in map {
+                res.patch.insert(k, v);
+            }
+        }
+        res
     }
 
     pub fn set(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {

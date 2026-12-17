@@ -226,6 +226,19 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
 }
 
 void main() {
+  test('pluginOsMatches mirrors Rust TargetOs::matches_str', () {
+    expect(pluginOsMatches(const [], 'linux'), isTrue);
+    expect(pluginOsMatches(const ['linux', 'macos'], 'macos'), isTrue);
+    expect(pluginOsMatches(const ['darwin'], 'macos'), isTrue);
+    expect(pluginOsMatches(const ['linux', 'macos'], 'freebsd'), isFalse);
+    expect(pluginOsMatches(const ['freebsd'], 'bsd'), isTrue);
+    expect(pluginOsMatches(const ['bsd'], 'bsd'), isTrue);
+    expect(pluginOsMatches(const ['bsd'], 'openbsd'), isTrue);
+    expect(pluginOsMatches(const ['bsd'], 'freebsd'), isFalse);
+    expect(pluginOsMatches(const ['macos'], 'bsd'), isFalse);
+    expect(pluginOsMatches(const ['other'], 'plan9'), isTrue);
+  });
+
   group('PluginStore', () {
     late Directory tmp;
     late DateTime clock;
@@ -242,6 +255,60 @@ void main() {
 
     tearDown(() async {
       if (await tmp.exists()) await tmp.delete(recursive: true);
+    });
+
+    test('renameScope moves data and retainScopes prunes orphans', () async {
+      await store.set('lk.a', 'default', 'k', bytes('old-id'), scope: 'srv-old');
+      await store.set('lk.b', 'default', 'k', bytes('gone'), scope: 'srv-gone');
+      await store.set('lk.b', 'default', 'k', bytes('kept'), scope: 'srv-kept');
+      await store.set('lk.b', 'default', 'k', bytes('global'));
+
+      await store.renameScope('srv-old', 'srv-new');
+      expect(await store.get('lk.a', 'default', 'k', scope: 'srv-old'), isNull);
+      expect(
+        decode(await store.get('lk.a', 'default', 'k', scope: 'srv-new')),
+        'old-id',
+      );
+
+      await store.retainScopes(() => const ['srv-new', 'srv-kept']);
+      final reopened = PluginStore(tmp, maxStoreBytes: 64 * 1024, now: () => clock);
+      expect(await reopened.get('lk.b', 'default', 'k', scope: 'srv-gone'), isNull);
+      expect(
+        decode(await reopened.get('lk.b', 'default', 'k', scope: 'srv-kept')),
+        'kept',
+      );
+      expect(
+        decode(await reopened.get('lk.a', 'default', 'k', scope: 'srv-new')),
+        'old-id',
+      );
+      expect(decode(await reopened.get('lk.b', 'default', 'k')), 'global');
+
+      // A scope becoming live between scan and barrier acquisition must survive.
+      var call = 0;
+      await store.retainScopes(() {
+        call++;
+        return call == 1 ? const ['srv-kept'] : const ['srv-kept', 'srv-new'];
+      });
+      expect(
+        decode(await store.get('lk.a', 'default', 'k', scope: 'srv-new')),
+        'old-id',
+      );
+    });
+
+    test('LRU eviction keeps data readable from disk', () async {
+      for (var i = 0; i < store.maxCachedSlots + 8; i++) {
+        await store.set('lk.lru', 'default', 'k', bytes('v$i'), scope: 's$i');
+      }
+      for (var i = 0; i < store.maxCachedSlots + 8; i++) {
+        expect(decode(await store.get('lk.lru', 'default', 'k', scope: 's$i')), 'v$i');
+      }
+    });
+
+    test('large payloads round-trip through isolate encode/decode', () async {
+      final big = Uint8List.fromList(List.generate(48 * 1024, (i) => i % 251));
+      await store.set('lk.big', 'default', 'k', big);
+      final reopened = PluginStore(tmp, maxStoreBytes: 64 * 1024, now: () => clock);
+      expect(await reopened.get('lk.big', 'default', 'k'), big);
     });
 
     test('persists, serializes concurrent writes, and cleans up', () async {
@@ -878,6 +945,7 @@ void main() {
         glyph: 'code',
         tone: 'teal',
         permissions: approved,
+        os: const [],
         approvedPermissions: approved,
         pendingPermissions: const [],
         signer: null,
@@ -960,6 +1028,7 @@ void main() {
             glyph: 'code',
             tone: 'teal',
             permissions: const ['status'],
+            os: const [],
             approvedPermissions: const [],
             pendingPermissions: const ['status'],
             signer: null,
@@ -1334,6 +1403,7 @@ void main() {
                     glyph: 'code',
                     tone: 'teal',
                     permissions: const ['status'],
+                    os: const [],
                     approvedPermissions: const ['status'],
                     pendingPermissions: const [],
                     signer: null,
@@ -1503,6 +1573,41 @@ void main() {
           installedIsDev: true,
         ),
         isFalse,
+      );
+
+      // Installed copy signed by another key (or bundled unsigned) -> skip.
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.1.0',
+          installedIsDev: false,
+          installedSigner: 'key-a',
+          bundledSigner: null,
+        ),
+        isFalse,
+      );
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.1.0',
+          installedIsDev: false,
+          installedSigner: 'key-a',
+          bundledSigner: 'key-b',
+        ),
+        isFalse,
+      );
+      expect(
+        BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: const {},
+          installedVersion: '0.1.0',
+          installedIsDev: false,
+          installedSigner: 'key-a',
+          bundledSigner: 'key-a',
+        ),
+        isTrue,
       );
 
       await tracker.markDismissed('lk.cron');
@@ -1913,6 +2018,7 @@ ffi.PluginInfo _stubPluginInfo({
   glyph: 'extension',
   tone: 'neutral',
   permissions: permissions,
+  os: const [],
   approvedPermissions: approvedPermissions,
   pendingPermissions: pendingPermissions,
   wasmDigest: 'digest-$id-$version',

@@ -3,8 +3,8 @@
 # built for wasm32-wasip2, its UI built against the panel's design system,
 # both put with its manifest and the licence into a `.fsba`, file order,
 # times and owners fixed so the same sources make the same package, and
-# signed with the first-party key (`monitor/src/apps/sign.rs`): from the
-# 1Password item `sbm-app-signing` (vault $OP_VAULT, default Dev), or
+# signed with the first-party key (`crates/sbm_app_runtime/src/sign.rs`): from
+# the 1Password item `sbm-app-signing` (vault $OP_VAULT, default Dev), or
 # SBM_APP_SIGNING_KEY (base64 PKCS#8 DER) where there is no 1Password; it
 # reaches openssl through a pipe, never a file or an argument.
 # SBM_APP_UNSIGNED=1 leaves the package unsigned.
@@ -18,20 +18,85 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 app="$root/monitor/apps/$name"
 [ -f "$app/manifest.json" ] || { echo "no app at $app" >&2; exit 1; }
 
-cargo build --quiet --release --target wasm32-wasip2 --manifest-path "$app/Cargo.toml"
-(cd "$root/monitor/frontend" && SBM_APP="$name" npx vite build -c vite.app.config.ts)
+# Build wasm reproducibly with host path remapping and without exposing the
+# signing key to build scripts or proc-macros.
+python3 -I - "$root" "$app" <<'PY'
+import os, subprocess, sys
+from pathlib import Path
+
+repo_root = Path(sys.argv[1]).resolve()
+app_dir = Path(sys.argv[2]).resolve()
+env = os.environ.copy()
+env.pop('SBM_APP_SIGNING_KEY', None)
+cargo_home = Path(env.get('CARGO_HOME', str(Path.home() / '.cargo'))).resolve()
+rustup_home = Path(env.get('RUSTUP_HOME', str(Path.home() / '.rustup'))).resolve()
+sysroot_out = subprocess.run(['rustc', '--print', 'sysroot'], capture_output=True, text=True, env=env, check=True).stdout.strip()
+sysroot = Path(sysroot_out).resolve() if sysroot_out else None
+
+encoded = env.get('CARGO_ENCODED_RUSTFLAGS')
+if encoded:
+    flags = [f for f in encoded.split('\x1f') if f]
+else:
+    flags = env.get('RUSTFLAGS', '').split()
+env.pop('RUSTFLAGS', None)
+
+# rustc evaluates --remap-path-prefix last-match-wins: sort prefixes by length
+# ascending so containing paths come first and nested paths override them last.
+remap = [
+    (Path.home().resolve(), '/user'),
+    (rustup_home, '/rustup'),
+    (cargo_home, '/cargo'),
+    (repo_root, '/src'),
+]
+if sysroot is not None:
+    remap.append((sysroot, '/rustc'))
+remap.sort(key=lambda pair: len(str(pair[0]).rstrip('/\\')))
+seen = set()
+for src, dst in remap:
+    prefix = str(src).rstrip('/\\')
+    if prefix and prefix not in seen:
+        seen.add(prefix)
+        flags.append(f'--remap-path-prefix={prefix}={dst}')
+
+env['CARGO_ENCODED_RUSTFLAGS'] = '\x1f'.join(flags)
+env['CARGO_INCREMENTAL'] = '0'
+subprocess.run(
+    ['cargo', 'build', '--quiet', '--locked', '--release', '--target', 'wasm32-wasip2', '--manifest-path', str(app_dir / 'Cargo.toml')],
+    env=env,
+    check=True,
+)
+PY
+(cd "$root/monitor/frontend" && env -u SBM_APP_SIGNING_KEY SBM_APP="$name" npx vite build -c vite.app.config.ts)
 
 wasm=$(ls "$app"/target/wasm32-wasip2/release/*.wasm | head -n 1)
-python3 -I - "$app" "$wasm" "$root/LICENSE" <<'PY'
-import base64, gzip, hashlib, io, json, os, subprocess, sys, tarfile, tempfile
+python3 -I - "$root" "$app" "$wasm" "$root/LICENSE" <<'PY'
+import base64, gzip, hashlib, io, json, os, re, subprocess, sys, tarfile, tempfile
+from pathlib import Path
 
-app, wasm, licence = sys.argv[1:4]
+repo_root, app, wasm, licence = sys.argv[1:5]
+wasm_bytes = open(wasm, 'rb').read()
+needles = [
+    str(Path.home().resolve()).rstrip('/\\') + '/',
+    str(Path(repo_root).resolve()),
+    str(Path(os.environ.get('CARGO_HOME', str(Path.home() / '.cargo'))).resolve()),
+    str(Path(os.environ.get('RUSTUP_HOME', str(Path.home() / '.rustup'))).resolve()),
+]
+for n in dict.fromkeys(x for x in needles if x and x != '/'):
+    if n.encode('utf-8') in wasm_bytes:
+        raise SystemExit(f'refusing to pack {wasm}: leaked host path {n!r}')
+for pat in (rb'/Users/[^/\x00]+/', rb'/home/[^/\x00]+/', rb'[A-Za-z]:\\Users\\[^\\\x00]+\\'):
+    m = re.search(pat, wasm_bytes)
+    if m:
+        raise SystemExit(f'refusing to pack {wasm}: leaked host path {m.group(0)!r}')
 manifest = json.load(open(os.path.join(app, 'manifest.json')))
 out = os.path.join(app, 'target', f"{manifest['publisher']}.{manifest['name']}.fsba")
-files = {'manifest.json': open(os.path.join(app, 'manifest.json'), 'rb').read(), 'backend.wasm': open(wasm, 'rb').read(), 'LICENSE': open(licence, 'rb').read()}
+files = {'manifest.json': open(os.path.join(app, 'manifest.json'), 'rb').read(), 'backend.wasm': wasm_bytes, 'LICENSE': open(licence, 'rb').read()}
 ui = os.path.join(app, 'target', 'ui')
-for base, _, names in os.walk(ui):
+for base, dirs, names in os.walk(ui):
+    dirs[:] = [d for d in dirs if not d.startswith('.')]
     for n in names:
+        if n.startswith('.'):
+            continue
         path = os.path.join(base, n)
         files['ui/' + os.path.relpath(path, ui).replace(os.sep, '/')] = open(path, 'rb').read()
 if os.environ.get('SBM_APP_UNSIGNED') != '1':

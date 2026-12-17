@@ -71,12 +71,16 @@ class ServerFuncBar extends StatelessWidget {
     required this.btns,
     this.topStrip = false,
     this.trailing,
+    this.targetOs,
+    this.hasShellAccess = true,
   });
 
   final Spi spi;
   final List<ServerFuncEntry> btns;
   final bool topStrip;
   final Widget? trailing;
+  final String? targetOs;
+  final bool hasShellAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -103,6 +107,8 @@ class ServerFuncBar extends StatelessWidget {
                     spi: spi,
                     btns: btns,
                     topStrip: true,
+                    targetOs: targetOs,
+                    hasShellAccess: hasShellAccess,
                   ),
                 ),
                 if (trailing case final tail?) ...[
@@ -150,7 +156,12 @@ class ServerFuncBar extends StatelessWidget {
                       0.0,
                       (MediaQuery.textScalerOf(context).scale(11) - 11) * 1.6,
                     ),
-                child: ServerFuncBtns(spi: spi, btns: btns),
+                child: ServerFuncBtns(
+                  spi: spi,
+                  btns: btns,
+                  targetOs: targetOs,
+                  hasShellAccess: hasShellAccess,
+                ),
               ),
             ),
           ),
@@ -176,6 +187,8 @@ class ServerFuncBtns extends StatefulWidget {
     required this.spi,
     required this.btns,
     this.topStrip = false,
+    this.targetOs,
+    this.hasShellAccess = true,
   });
 
   final Spi spi;
@@ -192,6 +205,14 @@ class ServerFuncBtns extends StatefulWidget {
   /// Renders horizontal bordered pills (`[icon label]`) instead of stacked
   /// icon-over-label tiles.
   final bool topStrip;
+
+  /// Canonical target OS (`linux`, `macos`, `freebsd`, `windows`, `bsd`) used
+  /// to filter OS-scoped plugin shortcuts. Null skips OS filtering.
+  final String? targetOs;
+
+  /// Whether this server connection can execute commands (`process`/`root`
+  /// plugins are hidden when false).
+  final bool hasShellAccess;
 
   @override
   State<ServerFuncBtns> createState() => _ServerFuncBtnsState();
@@ -359,7 +380,11 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
             (s) => s.asData?.value.runnableUi ?? const RunnableUiPlugins(),
           ),
         );
-        if (_slots.isEmpty && uiPlugins.items.isEmpty) {
+        final filteredPlugins = uiPlugins.forServer(
+          targetOs: widget.targetOs,
+          hasShellAccess: widget.hasShellAccess,
+        );
+        if (_slots.isEmpty && filteredPlugins.isEmpty) {
           return UIs.placeholder;
         }
         return EdgeFadeScroll(
@@ -400,7 +425,7 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
                     ),
                   ),
                 ),
-              for (final plugin in uiPlugins.items)
+              for (final plugin in filteredPlugins)
                 Padding(
                   key: ValueKey('plugin_func_${plugin.id}'),
                   padding: EdgeInsets.only(right: gap),
@@ -433,24 +458,15 @@ const _kVPadTop = 5.0;
 const _kVPadBottom = 1.0;
 
 extension ServerFuncBtnsBuild on ServerFuncBtns {
-  Widget _buildItem(
-    BuildContext context,
-    ServerFuncEntry entry,
-    WidgetRef ref, {
+  Widget _buildButtonTile(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool available = true,
     bool emphasized = false,
+    String? reason,
   }) {
-    final e = entry.btn;
-    // An entry this connection cannot serve stays on the row, dimmed and at
-    // the end of it, and says so when tapped. Dropped, it left a row whose
-    // length changed with the server and no answer to "where did the terminal
-    // go" — which is the agent's doing, not this app's, and is worth one
-    // sentence.
-    final available = entry.available;
-    // What would make it available, where the agent's operator can: the same
-    // words on hover and on a tap.
-    final reason = available
-        ? null
-        : entry.reason ?? l10n.funcUnavailableFmt(e.toStr);
     if (topStrip) {
       final scheme = Theme.of(context).colorScheme;
       final radius = BorderRadius.circular(8);
@@ -478,9 +494,7 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               borderRadius: radius,
-              onTap: reason == null
-                  ? () => runServerFunc(e, spi, context, ref)
-                  : () => Toast.show(reason),
+              onTap: onTap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 9.5,
@@ -489,10 +503,10 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(e.icon, size: 14, color: fg),
+                    Icon(icon, size: 14, color: fg),
                     const SizedBox(width: 5.5),
                     Text(
-                      e.toStr,
+                      label,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: emphasized
@@ -518,9 +532,7 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
     // `IconButton` with a `Text` beneath it left the word inert, so half of
     // what looks like a target did nothing when tapped.
     final item = InkWell(
-      onTap: reason == null
-          ? () => runServerFunc(e, spi, context, ref)
-          : () => Toast.show(reason),
+      onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       // Animated, because an entry that keeps its place and only changes what
       // it can do is the one case where nothing about the row moves: without
@@ -534,14 +546,14 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(e.icon, size: 17),
+              Icon(icon, size: 17),
               const SizedBox(height: 4),
               // One line whatever it is given. A place in this row closes by
               // being clipped to nothing, and a label that answered a narrow
               // box by wrapping instead would make the bar taller on the way
               // — which is the one measurement of it that has to hold.
               Text(
-                e.toStr,
+                label,
                 style: UIs.text11Grey,
                 maxLines: 1,
                 softWrap: false,
@@ -555,79 +567,45 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
     return reason == null ? item : Tooltip(message: reason, child: item);
   }
 
-  Widget _buildPluginItem(BuildContext context, ffi.PluginInfo plugin) {
-    final icon = PluginGlyphBadge.resolveGlyph(plugin.glyph);
-    void openPlugin() => PluginRunPage.route.go(
+  Widget _buildItem(
+    BuildContext context,
+    ServerFuncEntry entry,
+    WidgetRef ref, {
+    bool emphasized = false,
+  }) {
+    final e = entry.btn;
+    // An entry this connection cannot serve stays on the row, dimmed and at
+    // the end of it, and says so when tapped. Dropped, it left a row whose
+    // length changed with the server and no answer to "where did the terminal
+    // go" — which is the agent's doing, not this app's, and is worth one
+    // sentence.
+    final available = entry.available;
+    // What would make it available, where the agent's operator can: the same
+    // words on hover and on a tap.
+    final reason = available
+        ? null
+        : entry.reason ?? l10n.funcUnavailableFmt(e.toStr);
+    return _buildButtonTile(
       context,
-      args: PluginRunArgs(plugin.id, initialServerId: spi.id),
+      icon: e.icon,
+      label: e.toStr,
+      available: available,
+      emphasized: emphasized,
+      reason: reason,
+      onTap: reason == null
+          ? () => runServerFunc(e, spi, context, ref)
+          : () => Toast.show(reason),
     );
-    if (topStrip) {
-      final scheme = Theme.of(context).colorScheme;
-      final radius = BorderRadius.circular(8);
-      final bg = context.isDark
-          ? scheme.onSurface.withValues(alpha: 0.04)
-          : scheme.surface;
-      final border = scheme.outlineVariant.withValues(alpha: 0.45);
-      final fg = scheme.onSurface;
-      return Center(
-        child: Material(
-          color: bg,
-          shape: RoundedRectangleBorder(
-            borderRadius: radius,
-            side: BorderSide(color: border, width: 0.9),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: openPlugin,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 9.5,
-                vertical: 4.5,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 14, color: fg),
-                  const SizedBox(width: 5.5),
-                  Text(
-                    plugin.title,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: fg,
-                    ),
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.fade,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
+  }
 
-    return InkWell(
-      onTap: openPlugin,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 17),
-            const SizedBox(height: 4),
-            Text(
-              plugin.title,
-              style: UIs.text11Grey,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.fade,
-            ),
-          ],
-        ),
+  Widget _buildPluginItem(BuildContext context, ffi.PluginInfo plugin) {
+    return _buildButtonTile(
+      context,
+      icon: PluginGlyphBadge.resolveGlyph(plugin.glyph),
+      label: plugin.title,
+      onTap: () => PluginRunPage.route.go(
+        context,
+        args: PluginRunArgs(plugin.id, initialServerId: spi.id),
       ),
     );
   }

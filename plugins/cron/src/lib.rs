@@ -459,7 +459,7 @@ mod guest {
             .set("rawLines", json!(raw_lines))
     }
 
-    fn arg_task_id<'a>(args: &'a Value) -> &'a str {
+    fn arg_task_id(args: &Value) -> &str {
         args["id"]
             .as_str()
             .filter(|s| !s.is_empty())

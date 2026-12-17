@@ -178,15 +178,22 @@ final class BundledPluginTracker {
   }
 
   /// Returns whether a bundled [def] should be installed/upgraded over
-  /// [installedVersion] (null if not installed). Never overwrites dev mounts.
+  /// [installedVersion] (null if not installed). Never overwrites dev mounts,
+  /// and never tries to replace a signed install with an unsigned or
+  /// differently-signed bundled asset.
   static bool shouldSeed({
     required BundledPluginDef def,
     required Set<String> dismissed,
     required String? installedVersion,
     required bool installedIsDev,
+    String? installedSigner,
+    String? bundledSigner,
   }) {
     if (dismissed.contains(def.id)) return false;
     if (installedIsDev) return false;
+    if (installedSigner != null && installedSigner != bundledSigner) {
+      return false;
+    }
     if (installedVersion == null) return true;
     return PluginCatalog.isUpdateAvailable(def.version, installedVersion);
   }

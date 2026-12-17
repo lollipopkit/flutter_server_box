@@ -21,7 +21,7 @@ import 'package:server_box/data/store/sync_themes.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// ServerBox's records for fl_lib's [SyncRecords]: the entity tables, and the
-/// kinds kept outside the stores (themes, picked files, skills, benchmarks).
+/// kinds kept outside the stores (themes, picked files, skills).
 abstract final class ServerSyncRecords {
   /// Registers them, and what tells the app of other devices' ops. Before any
   /// sync runs.

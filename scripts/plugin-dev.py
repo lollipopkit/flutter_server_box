@@ -105,15 +105,19 @@ def build_wasm(
         rustup_home = Path(env.get("RUSTUP_HOME", str(Path.home() / ".rustup"))).resolve()
         sysroot = _rustc_sysroot(toolchain, env)
         flags = _inherited_encoded_rustflags(env)
-        # More specific prefixes first so sysroot remaps to /rustc before
-        # rustup_home catches any remaining toolchain paths.
+        # rustc --remap-path-prefix uses last-match-wins: sort prefixes by length
+        # ascending so any containing path comes first and more specific nested
+        # paths (e.g. an in-repo CARGO_HOME) always override it last.
+        home = Path.home().resolve()
         remap_pairs: list[tuple[Path, str]] = [
-            (repo_root, "/src"),
+            (home, "/user"),
+            (rustup_home, "/rustup"),
             (cargo_home, "/cargo"),
+            (repo_root, "/src"),
         ]
         if sysroot is not None:
             remap_pairs.append((sysroot, "/rustc"))
-        remap_pairs.append((rustup_home, "/rustup"))
+        remap_pairs.sort(key=lambda pair: len(str(pair[0]).rstrip("/\\")))
         seen: set[str] = set()
         for src, dst in remap_pairs:
             prefix = str(src).rstrip("/\\")
@@ -386,6 +390,15 @@ def pack_fsba(
             _safe_regular_file(p, root)
             if p.is_file():
                 files[rel] = p.read_bytes()
+    if "LICENSE" not in files and ("SIGNATURE" not in files or signing_key_der is not None):
+        repo_root = Path(__file__).resolve().parent.parent
+        repo_license = repo_root / "LICENSE"
+        if (
+            root.is_relative_to(repo_root)
+            and repo_license.is_file()
+            and not repo_license.is_symlink()
+        ):
+            files["LICENSE"] = repo_license.read_bytes()
     ui_dir = root / "ui"
     if ui_dir.is_symlink():
         raise RuntimeError(f"refused symlinked ui/ directory: {ui_dir}")
@@ -395,6 +408,9 @@ def pack_fsba(
                 raise RuntimeError(f"refused symlink in ui/: {file}")
             if file.is_file():
                 _safe_regular_file(file, root)
+                rel_parts = file.relative_to(root).parts
+                if any(part.startswith(".") for part in rel_parts):
+                    continue
                 arc = file.relative_to(root).as_posix()
                 files[arc] = file.read_bytes()
 
@@ -729,7 +745,12 @@ def main() -> int:
                     rf"id:\s*'{re.escape(plugin_id)}'\s*,\s*version:\s*'([^']+)'",
                     bundled_src,
                 )
-                if m and m.group(1) != version:
+                if not m:
+                    raise RuntimeError(
+                        f"{plugin_id} is not registered in {bundled_dart.name}; "
+                        "add it to kBundledPlugins before bundling"
+                    )
+                if m.group(1) != version:
                     raise RuntimeError(
                         f"version mismatch for {plugin_id}: manifest.json has {version} "
                         f"but {bundled_dart.name} has {m.group(1)}"

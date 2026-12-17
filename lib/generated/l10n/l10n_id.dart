@@ -962,9 +962,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get back => 'Kembali';
 
   @override
-  String get history => 'Riwayat';
-
-  @override
   String get homeDir => 'Beranda';
 
   @override
@@ -1477,9 +1474,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get starting => 'Memulai';
 
   @override
-  String get stopping => 'Menghentikan';
-
-  @override
   String get serverUnreachable =>
       'Tidak dapat menjalankan perintah di server ini';
 
@@ -1496,15 +1490,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get power => 'Daya';
-
-  @override
-  String get fan => 'Kipas';
-
-  @override
-  String get clockSpeed => 'Frekuensi';
-
-  @override
-  String get vendor => 'Vendor';
 
   @override
   String get continueInTerminal => 'Lanjutkan di terminal';
@@ -1620,9 +1605,6 @@ class AppLocalizationsId extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**Unduhan: $download · Penyimpanan di perangkat: $disk.** Seluruh kumpulan data disimpan di perangkat ini dan semua pencarian lokasi berikutnya dilakukan secara lokal. Alamat server dan aktivitas pencarian tidak dikirim ke layanan unduhan.\n\nDiperbarui setiap bulan. Versi yang lebih baru menggantikan data yang terpasang tanpa menyimpan salinan tambahan. Anda dapat menghapusnya kapan saja.';
   }
-
-  @override
-  String get benchmark => 'Uji performa';
 
   @override
   String get tagsEmptyTip =>
@@ -1872,83 +1854,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get notMounted => 'Tidak di-mount';
 
   @override
-  String get unitDevices => 'perangkat';
-
-  @override
-  String get unitBatteries => 'baterai';
-
-  @override
   String get unitCommands => 'perintah';
-
-  @override
-  String get hottest => 'paling panas';
-
-  @override
-  String get oldest => 'paling lama';
-
-  @override
-  String get notApplicable => 'tidak berlaku';
-
-  @override
-  String get attributes => 'atribut';
-
-  @override
-  String get powerOnHours => 'Jam menyala';
-
-  @override
-  String get powerCycles => 'Siklus daya';
-
-  @override
-  String get lifeLeft => 'Sisa umur';
-
-  @override
-  String get lifetimeWrite => 'Total tulis';
-
-  @override
-  String get lifetimeRead => 'Total baca';
-
-  @override
-  String get averageErase => 'Rata-rata hapus';
-
-  @override
-  String get unsafeShutdowns => 'Mati tidak aman';
-
-  @override
-  String get diskAllPassed => 'semua PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '$count peringatan';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong dari $total perangkat';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Terburuk lebih dulu';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'dibaca $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count proses';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count bermasalah';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Ketuk untuk melihat atributnya';
-
-  @override
-  String get cycle => 'Siklus';
 
   @override
   String get window => 'jendela';
@@ -2047,7 +1953,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'Siklus lanjutan menjalankan smartctl, sensors, dan amd-smi. Menjedanya saat tidak ada client yang meminta data mencegah disk dibangunkan untuk data yang tidak dibaca siapa pun.';
+      'Siklus lanjutan menyegarkan probe yang lebih lambat dan perintah khusus. Menjedanya saat tidak ada client yang meminta data mencegah kerja latar belakang yang tidak perlu dan membangunkan disk.';
 
   @override
   String get idlePauseThreshold => 'Menganggur setelah';
@@ -5074,9 +4980,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get kbServerClose => 'Server: tutup detail';
 
   @override
-  String get storagePools => 'Pool ZFS';
-
-  @override
   String get agentThisDevice => 'Perangkat ini';
 
   @override
@@ -6203,9 +6106,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get sshProxy => 'Proksi';
 
   @override
-  String get sshProxies => 'Proksi';
-
-  @override
   String get sshRouteDirect => 'Langsung';
 
   @override
@@ -6556,57 +6456,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsGroupConnections => 'Koneksi';
 
   @override
-  String get smartNoPerm => 'Izin diperlukan';
-
-  @override
-  String get smartStopSudo => 'Matikan sudo tanpa kata sandi';
-
-  @override
-  String get smartConfigure => 'Atur';
-
-  @override
-  String get smartPermSheetTitle => 'Atur akses S.M.A.R.T.';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl perlu membaca perangkat blok. Pilih cara memberi izin tanpa memicu email peringatan sudo:';
-
-  @override
-  String get smartPermTabDisk => 'grup disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Menambahkan akun ke grup disk dan menyambungkan ulang SSH agar grup baru langsung berlaku.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Tambahkan akun layanan Monitor ke grup disk (hanya SATA/SCSI) dan mulai ulang layanan Monitor agar grup baru berlaku.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Menulis berkas sudoers tersendiri (/etc/sudoers.d/zz-serverbox-smartctl, 0440) dan menyalakan sudo tanpa kata sandi untuk smartctl.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'Setelah sudoers ditulis, atur SBM_SMARTCTL_SUDO=1 pada layanan Monitor lalu mulai ulang.';
-
-  @override
   String get smartPermApply => 'Atur sekarang';
 
   @override
   String get smartPermApplying => 'Mengatur…';
 
   @override
-  String get smartPermApplied => 'Akses S.M.A.R.T. sudah diatur';
-
-  @override
   String get smartPermFailed => 'Gagal mengatur';
-
-  @override
-  String get smartPermEnableRecheck => 'Nyalakan dan periksa ulang';
 
   @override
   String get smartPermRecheck => 'Periksa ulang';
@@ -7096,4 +6952,141 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Deteksi';
+
+  @override
+  String get pluginCatalog => 'Katalog';
+
+  @override
+  String get pluginInstallFromUrl => 'Pasang dari URL';
+
+  @override
+  String get pluginJobs => 'Tugas';
+
+  @override
+  String get pluginServerUnavailable => 'Server target tidak lagi tersedia';
+
+  @override
+  String get pluginUnsigned => 'Tanpa tanda tangan';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Keluar $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'Runtime plugin belum diinisialisasi';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Paket melebihi batas ukuran';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Arsip tidak valid: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Jalur tidak aman: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Entri arsip duplikat: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Berkas tidak ditemukan: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Manifes tidak valid: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Jenis tidak didukung: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Versi API tidak didukung: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Tanda tangan paket tidak valid';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Penerbit khusus memerlukan tanda tangan resmi';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'Plugin bertanda tangan tidak dapat diganti oleh penerbit lain';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'ID manifes `$actual` tidak cocok dengan `$expected`';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Kompilasi gagal: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Plugin tidak ditemukan: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Plugin dinonaktifkan: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Metode tidak dikenal: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Argumen tidak valid: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'Izin ditolak: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Plugin berhenti tak terduga: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Eksekusi melewati batas waktu';
+
+  @override
+  String get pluginErrCancelled => 'Eksekusi dibatalkan';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Struktur antarmuka tidak valid: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'Izin plugin berubah saat peninjauan; tinjau kembali';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Pembaruan plugin tergantikan oleh perubahan yang lebih baru: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'Kesalahan I/O: $detail';
+  }
 }

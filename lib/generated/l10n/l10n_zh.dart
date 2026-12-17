@@ -901,9 +901,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get back => '返回';
 
   @override
-  String get history => '历史';
-
-  @override
   String get homeDir => '主目录';
 
   @override
@@ -1368,9 +1365,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get starting => '启动中';
 
   @override
-  String get stopping => '停止中';
-
-  @override
   String get serverUnreachable => '无法在此服务器上执行命令';
 
   @override
@@ -1385,15 +1379,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get power => '电源';
-
-  @override
-  String get fan => '风扇';
-
-  @override
-  String get clockSpeed => '频率';
-
-  @override
-  String get vendor => '厂商';
 
   @override
   String get continueInTerminal => '在终端中继续';
@@ -1503,9 +1488,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**下载大小：$download · 本地占用：$disk。** 数据包保存在本机，后续所有地理位置查询均在本地离线完成，不会向外部发送任何服务器地址。\n\n数据库每月更新一次并自动覆盖旧版本，你可随时在设置中删除。';
   }
-
-  @override
-  String get benchmark => '性能测试';
 
   @override
   String get tagsEmptyTip => '还没有标签，可在此新建或在编辑服务器时添加。';
@@ -1739,83 +1721,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get notMounted => '未挂载';
 
   @override
-  String get unitDevices => '设备';
-
-  @override
-  String get unitBatteries => '电池';
-
-  @override
   String get unitCommands => '命令';
-
-  @override
-  String get hottest => '最热';
-
-  @override
-  String get oldest => '最久';
-
-  @override
-  String get notApplicable => '不适用';
-
-  @override
-  String get attributes => '属性';
-
-  @override
-  String get powerOnHours => '通电时间';
-
-  @override
-  String get powerCycles => '通电次数';
-
-  @override
-  String get lifeLeft => '剩余寿命';
-
-  @override
-  String get lifetimeWrite => '累计写入';
-
-  @override
-  String get lifetimeRead => '累计读取';
-
-  @override
-  String get averageErase => '平均擦除次数';
-
-  @override
-  String get unsafeShutdowns => '异常断电次数';
-
-  @override
-  String get diskAllPassed => '全部 PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '$count 个警告';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$total 个设备中的 $wrong 个';
-  }
-
-  @override
-  String get diskSmartSortedTip => '最差的排在最前';
-
-  @override
-  String readAgoFmt(String ago) {
-    return '$ago读取';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count 个进程';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count 个异常';
-  }
-
-  @override
-  String get diskSmartOpenTip => '点按查看该盘的属性';
-
-  @override
-  String get cycle => '循环次数';
 
   @override
   String get window => '窗口';
@@ -1910,7 +1816,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      '扩展采集会调用 smartctl、sensors 和 amd-smi。无客户端查看时自动暂停，可避免频繁唤醒机械硬盘。';
+      '扩展采集会刷新较慢的探针与自定义命令。无客户端轮询时自动暂停，可减少不必要的后台开销并避免唤醒磁盘。';
 
   @override
   String get idlePauseThreshold => '闲置判定时长';
@@ -4779,9 +4685,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get kbServerClose => '服务器：关闭详情';
 
   @override
-  String get storagePools => 'ZFS 存储池';
-
-  @override
   String get agentThisDevice => '本机';
 
   @override
@@ -5880,9 +5783,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshProxy => '代理';
 
   @override
-  String get sshProxies => '代理';
-
-  @override
   String get sshRouteDirect => '直连';
 
   @override
@@ -6227,56 +6127,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsGroupConnections => '连接';
 
   @override
-  String get smartNoPerm => '需要权限';
-
-  @override
-  String get smartStopSudo => '停用免密 sudo';
-
-  @override
-  String get smartConfigure => '去配置';
-
-  @override
-  String get smartPermSheetTitle => '配置 S.M.A.R.T. 读取权限';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl 需要读取底层块设备。选择授权方式，App 将通过 sudo 自动完成配置并刷新，避免触发 sudo 告警邮件：';
-
-  @override
-  String get smartPermTabDisk => '加入 disk 组';
-
-  @override
-  String get smartPermTabSudo => '配置 NOPASSWD';
-
-  @override
-  String get smartPermDiskNote => '将账号加入 disk 组并自动重连 SSH 使新权限立即生效，无需开启免密 sudo。';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      '将 Monitor 服务账号加入 disk 组（仅限 SATA/SCSI），然后重启 Monitor 服务使新权限生效。';
-
-  @override
-  String get smartPermSudoNote =>
-      '写入独立 sudoers 文件（/etc/sudoers.d/zz-serverbox-smartctl，权限 0440）并自动开启 smartctl 免密 sudo。';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      '写入 sudoers 后，在 Monitor 启动环境设置 SBM_SMARTCTL_SUDO=1 并重启服务。';
-
-  @override
   String get smartPermApply => '立即配置';
 
   @override
   String get smartPermApplying => '正在配置…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. 权限配置完成';
-
-  @override
   String get smartPermFailed => '配置失败';
-
-  @override
-  String get smartPermEnableRecheck => '启用免密 sudo 并检测';
 
   @override
   String get smartPermRecheck => '重新检测';
@@ -6739,6 +6596,140 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => '探测';
+
+  @override
+  String get pluginCatalog => '商店';
+
+  @override
+  String get pluginInstallFromUrl => '从 URL 安装';
+
+  @override
+  String get pluginJobs => '任务';
+
+  @override
+  String get pluginServerUnavailable => '目标服务器已不可用';
+
+  @override
+  String get pluginUnsigned => '未签名';
+
+  @override
+  String pluginExitCode(int code) {
+    return '退出码 $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => '插件运行时未初始化';
+
+  @override
+  String get pluginErrPackageTooLarge => '插件包超出大小限制';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return '无效压缩包：$detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return '不安全路径：$path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return '压缩包存在重复条目：$path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return '缺少文件：$name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return '清单无效：$detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return '不支持的类型：$kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return '不支持的 API 版本：$version';
+  }
+
+  @override
+  String get pluginErrBadSignature => '插件包签名无效';
+
+  @override
+  String get pluginErrReservedPublisher => '保留的发布者命名空间需要官方签名';
+
+  @override
+  String get pluginErrPublisherChanged => '已签名插件不能被不同发布者替换';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return '清单 ID `$actual` 与 `$expected` 不匹配';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return '编译失败：$detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return '未找到插件：$id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return '插件已禁用：$id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return '未知方法：$method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return '参数无效：$detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return '权限被拒绝：$permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return '插件异常中断：$detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => '执行超时';
+
+  @override
+  String get pluginErrCancelled => '执行已取消';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return '界面描述无效：$detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged => '审核期间插件权限已变更，请重新确认';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return '插件更新已被更新的变更覆盖：$id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return '读写错误：$detail';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -7638,9 +7629,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get back => '返回';
 
   @override
-  String get history => '歷史';
-
-  @override
   String get homeDir => '主目錄';
 
   @override
@@ -8105,9 +8093,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get starting => '啟動中';
 
   @override
-  String get stopping => '停止中';
-
-  @override
   String get serverUnreachable => '無法在此伺服器上執行命令';
 
   @override
@@ -8122,15 +8107,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get power => '電源';
-
-  @override
-  String get fan => '風扇';
-
-  @override
-  String get clockSpeed => '頻率';
-
-  @override
-  String get vendor => '廠商';
 
   @override
   String get continueInTerminal => '在終端機中繼續';
@@ -8240,9 +8216,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String geoDataConsent(String download, String disk) {
     return '**下載大小：$download · 本機空間：$disk。** 完整資料集儲存在本機，後續所有地理位置查詢都在本機完成，不會向下載服務傳送伺服器位址或查詢活動。\n\n資料每月更新。新版本會取代已安裝的資料，不保留額外副本；你可以隨時刪除。';
   }
-
-  @override
-  String get benchmark => '效能測試';
 
   @override
   String get tagsEmptyTip => '尚無標籤，可在此新增或在編輯伺服器時新增。';
@@ -8477,83 +8450,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get notMounted => '未掛載';
 
   @override
-  String get unitDevices => '裝置';
-
-  @override
-  String get unitBatteries => '電池';
-
-  @override
   String get unitCommands => '命令';
-
-  @override
-  String get hottest => '最熱';
-
-  @override
-  String get oldest => '最久';
-
-  @override
-  String get notApplicable => '不適用';
-
-  @override
-  String get attributes => '屬性';
-
-  @override
-  String get powerOnHours => '通電時間';
-
-  @override
-  String get powerCycles => '通電次數';
-
-  @override
-  String get lifeLeft => '剩餘壽命';
-
-  @override
-  String get lifetimeWrite => '累計寫入';
-
-  @override
-  String get lifetimeRead => '累計讀取';
-
-  @override
-  String get averageErase => '平均抹除次數';
-
-  @override
-  String get unsafeShutdowns => '異常斷電次數';
-
-  @override
-  String get diskAllPassed => '全部 PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '$count 個警告';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$total 個裝置中的 $wrong 個';
-  }
-
-  @override
-  String get diskSmartSortedTip => '最差的排在最前';
-
-  @override
-  String readAgoFmt(String ago) {
-    return '$ago讀取';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count 個處理程序';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count 個異常';
-  }
-
-  @override
-  String get diskSmartOpenTip => '點按查看該磁碟的屬性';
-
-  @override
-  String get cycle => '循環次數';
 
   @override
   String get window => '視窗';
@@ -8647,7 +8544,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get idlePauseTip =>
-      '延伸採集會呼叫 smartctl、sensors 與 amd-smi。沒有用戶端輪詢時暫停，可以避免為無人檢視的資料喚醒硬碟。';
+      '延伸採集會更新較慢的探針與自訂命令。沒有用戶端輪詢時自動暫停，可減少不必要的背景負載並避免喚醒磁碟。';
 
   @override
   String get idlePauseThreshold => '閒置判定時長';
@@ -11521,9 +11418,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get kbServerClose => '伺服器：關閉詳情';
 
   @override
-  String get storagePools => 'ZFS 儲存池';
-
-  @override
   String get agentThisDevice => '本機';
 
   @override
@@ -12622,9 +12516,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get sshProxy => '代理';
 
   @override
-  String get sshProxies => '代理';
-
-  @override
   String get sshRouteDirect => '直連';
 
   @override
@@ -12969,55 +12860,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get settingsGroupConnections => '連線';
 
   @override
-  String get smartNoPerm => '需要權限';
-
-  @override
-  String get smartStopSudo => '停用免密碼 sudo';
-
-  @override
-  String get smartConfigure => '設定';
-
-  @override
-  String get smartPermSheetTitle => '設定 S.M.A.R.T. 讀取權限';
-
-  @override
-  String get smartPermSheetSub => 'smartctl 需要讀取區塊裝置。請選擇授權方式，以免觸發 sudo 警告郵件：';
-
-  @override
-  String get smartPermTabDisk => 'disk 群組';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote => '將帳號加入 disk 群組並重新連線 SSH，使新群組立即生效。';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      '將 Monitor 服務帳號加入 disk 群組（僅限 SATA/SCSI），然後重新啟動 Monitor 服務使新群組生效。';
-
-  @override
-  String get smartPermSudoNote =>
-      '寫入獨立的 sudoers 檔案（/etc/sudoers.d/zz-serverbox-smartctl，權限 0440）並啟用 smartctl 免密碼 sudo。';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      '寫入 sudoers 後，在 Monitor 服務設定 SBM_SMARTCTL_SUDO=1 並重新啟動。';
-
-  @override
   String get smartPermApply => '立即設定';
 
   @override
   String get smartPermApplying => '正在設定…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. 權限設定完成';
-
-  @override
   String get smartPermFailed => '設定失敗';
-
-  @override
-  String get smartPermEnableRecheck => '啟用並重新檢測';
 
   @override
   String get smartPermRecheck => '重新檢測';
@@ -13480,4 +13329,138 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get hostHintProbeCloudflare => '探測';
+
+  @override
+  String get pluginCatalog => '市集';
+
+  @override
+  String get pluginInstallFromUrl => '從 URL 安裝';
+
+  @override
+  String get pluginJobs => '工作';
+
+  @override
+  String get pluginServerUnavailable => '目標伺服器已無法使用';
+
+  @override
+  String get pluginUnsigned => '未簽章';
+
+  @override
+  String pluginExitCode(int code) {
+    return '結束碼 $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => '外掛執行環境尚未初始化';
+
+  @override
+  String get pluginErrPackageTooLarge => '外掛套件超過大小上限';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return '無效的封存檔：$detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return '不安全的路徑：$path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return '封存檔內有重複項目：$path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return '缺少檔案：$name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return '無效的資訊清單：$detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return '不支援的類型：$kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return '不支援的 API 版本：$version';
+  }
+
+  @override
+  String get pluginErrBadSignature => '套件簽章無效';
+
+  @override
+  String get pluginErrReservedPublisher => '保留的發佈者需要官方簽章';
+
+  @override
+  String get pluginErrPublisherChanged => '已簽章外掛不可由不同發佈者取代';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return '資訊清單 ID `$actual` 與 `$expected` 不符';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return '編譯失敗：$detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return '找不到外掛：$id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return '外掛已停用：$id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return '未知的方法：$method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return '無效的參數：$detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return '權限遭拒：$permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return '外掛異常中止：$detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => '執行逾時';
+
+  @override
+  String get pluginErrCancelled => '執行已取消';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return '無效的介面樹：$detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged => '審核期間外掛權限已變更，請重新確認';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return '外掛更新已被較新的變更取代：$id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'I/O 錯誤：$detail';
+  }
 }

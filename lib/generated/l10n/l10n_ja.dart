@@ -918,9 +918,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get back => '戻る';
 
   @override
-  String get history => '履歴';
-
-  @override
   String get homeDir => 'ホーム';
 
   @override
@@ -1402,9 +1399,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get starting => '起動中';
 
   @override
-  String get stopping => '停止中';
-
-  @override
   String get serverUnreachable => 'このサーバーでコマンドを実行できませんでした';
 
   @override
@@ -1419,15 +1413,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get power => '電源';
-
-  @override
-  String get fan => 'ファン';
-
-  @override
-  String get clockSpeed => 'クロック';
-
-  @override
-  String get vendor => 'ベンダー';
 
   @override
   String get continueInTerminal => 'ターミナルで続ける';
@@ -1539,9 +1524,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**ダウンロード：$download · 端末上の使用容量：$disk。** 完全なデータセットはこの端末に保存され、以後の位置情報検索はすべてローカルで行われます。サーバーのアドレスや検索状況がダウンロードサービスに送信されることはありません。\n\n毎月更新されます。新しいバージョンはインストール済みのデータを置き換え、追加のコピーは保持しません。データはいつでも削除できます。';
   }
-
-  @override
-  String get benchmark => 'ベンチマーク';
 
   @override
   String get tagsEmptyTip => 'まだタグはありません。サーバーの編集中に追加すると、ここに表示されます。';
@@ -1781,83 +1763,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get notMounted => '未マウント';
 
   @override
-  String get unitDevices => 'デバイス';
-
-  @override
-  String get unitBatteries => 'バッテリー';
-
-  @override
   String get unitCommands => 'コマンド';
-
-  @override
-  String get hottest => '最高';
-
-  @override
-  String get oldest => '最長';
-
-  @override
-  String get notApplicable => '対象外';
-
-  @override
-  String get attributes => '属性';
-
-  @override
-  String get powerOnHours => '通電時間';
-
-  @override
-  String get powerCycles => '電源投入回数';
-
-  @override
-  String get lifeLeft => '残り寿命';
-
-  @override
-  String get lifetimeWrite => '総書き込み';
-
-  @override
-  String get lifetimeRead => '総読み込み';
-
-  @override
-  String get averageErase => '平均消去回数';
-
-  @override
-  String get unsafeShutdowns => '異常終了回数';
-
-  @override
-  String get diskAllPassed => 'すべて PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '警告 $count 件';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$total 台中 $wrong 台';
-  }
-
-  @override
-  String get diskSmartSortedTip => '悪い順';
-
-  @override
-  String readAgoFmt(String ago) {
-    return '$agoに取得';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count 個のプロセス';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count 台が異常';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'タップすると属性を表示';
-
-  @override
-  String get cycle => 'サイクル';
 
   @override
   String get window => '期間';
@@ -1952,7 +1858,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      '拡張収集では smartctl、sensors、amd-smi を実行します。クライアントが取得していない間は停止し、読まれていないデータのためにディスクが起こされるのを防ぎます。';
+      '拡張収集では低速なプローブやカスタムコマンドを更新します。クライアントからの取得がない間は一時停止することで、不要な処理やディスクの起動を防ぎます。';
 
   @override
   String get idlePauseThreshold => 'アイドルと判定するまで';
@@ -4864,9 +4770,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get kbServerClose => 'サーバー: 詳細を閉じる';
 
   @override
-  String get storagePools => 'ZFS プール';
-
-  @override
   String get agentThisDevice => 'このデバイス';
 
   @override
@@ -5978,9 +5881,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sshProxy => 'プロキシ';
 
   @override
-  String get sshProxies => 'プロキシ';
-
-  @override
   String get sshRouteDirect => '直接接続';
 
   @override
@@ -6327,57 +6227,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get settingsGroupConnections => '接続';
 
   @override
-  String get smartNoPerm => '権限が必要です';
-
-  @override
-  String get smartStopSudo => 'パスワードなし sudo を無効にする';
-
-  @override
-  String get smartConfigure => '設定';
-
-  @override
-  String get smartPermSheetTitle => 'S.M.A.R.T. へのアクセスを設定';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl にはブロックデバイスの読み取り権限が必要です。sudo の警告メールを発生させずに権限を与える方法を選んでください:';
-
-  @override
-  String get smartPermTabDisk => 'disk グループ';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'アカウントを disk グループに追加し、SSH を再接続して新しいグループをすぐに反映します。';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Monitor サービスのアカウントを disk グループに追加し(SATA/SCSI のみ)、Monitor サービスを再起動して新しいグループを反映してください。';
-
-  @override
-  String get smartPermSudoNote =>
-      '専用の sudoers ファイル(/etc/sudoers.d/zz-serverbox-smartctl、0440)を書き込み、smartctl のパスワードなし sudo を有効にします。';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'sudoers を書き込んだ後、Monitor サービスに SBM_SMARTCTL_SUDO=1 を設定して再起動してください。';
-
-  @override
   String get smartPermApply => '今すぐ設定';
 
   @override
   String get smartPermApplying => '設定中…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. へのアクセスを設定しました';
-
-  @override
   String get smartPermFailed => '設定に失敗しました';
-
-  @override
-  String get smartPermEnableRecheck => '有効にして再確認';
 
   @override
   String get smartPermRecheck => '再確認';
@@ -6844,4 +6700,138 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => '検出';
+
+  @override
+  String get pluginCatalog => 'カタログ';
+
+  @override
+  String get pluginInstallFromUrl => 'URL からインストール';
+
+  @override
+  String get pluginJobs => 'ジョブ';
+
+  @override
+  String get pluginServerUnavailable => '対象サーバーは利用できなくなりました';
+
+  @override
+  String get pluginUnsigned => '未署名';
+
+  @override
+  String pluginExitCode(int code) {
+    return '終了コード $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'プラグインランタイムが初期化されていません';
+
+  @override
+  String get pluginErrPackageTooLarge => 'パッケージがサイズ上限を超えています';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return '無効なアーカイブ: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return '安全でないパス: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'アーカイブ内に重複エントリがあります: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'ファイルが見つかりません: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return '無効なマニフェスト: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return '未対応の種類: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return '未対応の API バージョン: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'パッケージ署名が不正です';
+
+  @override
+  String get pluginErrReservedPublisher => '予約済みパブリッシャーには公式署名が必要です';
+
+  @override
+  String get pluginErrPublisherChanged => '署名済みプラグインは別のパブリッシャーで置き換えられません';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'マニフェスト ID `$actual` が `$expected` と一致しません';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'コンパイル失敗: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'プラグインが見つかりません: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'プラグインは無効です: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return '不明なメソッド: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return '無効な引数: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return '権限がありません: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'プラグイン異常終了: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => '実行がタイムアウトしました';
+
+  @override
+  String get pluginErrCancelled => '実行がキャンセルされました';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return '無効な画面構成: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged => '確認中に権限が変更されました。もう一度確認してください';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'より新しい変更により更新が上書きされました: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return '入出力エラー: $detail';
+  }
 }

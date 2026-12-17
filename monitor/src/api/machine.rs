@@ -280,41 +280,6 @@ pub(crate) async fn as_root(
     run(&entry, stdin.as_deref(), Some(&env), limits).await
 }
 
-/// [`as_root`] for text that holds a secret of its own — e.g. a `chpasswd`
-/// or `smbpasswd` heredoc.
-///
-/// [`as_root`] puts the script on the root shell's command line, which every
-/// account on the machine can read with `ps`. Here the text goes into a file
-/// only the agent's user can read (root can read anything), created fresh
-/// under a random name so no one else's file or link is written through, and
-/// the command line names only that file. The file is removed when the
-/// command ends, however it ends.
-#[cfg(unix)]
-pub(crate) async fn as_root_private(
-    text: &str,
-    password: Option<&str>,
-    limits: &Limits,
-) -> std::io::Result<ExecResponse> {
-    let file = PrivateScript::write(text)?;
-    let path = file.path.to_string_lossy();
-    as_root(&format!("sh {}", sbm_parser::script::shell_quote_unix(&path)), password, limits).await
-}
-
-/// No `sudo` to run it through and no owner-only mode to give the file, so
-/// nothing that holds a secret is run as root here. Unreached by the callers,
-/// which refuse anything but Linux first; it exists so they build everywhere.
-#[cfg(not(unix))]
-pub(crate) async fn as_root_private(
-    _text: &str,
-    _password: Option<&str>,
-    _limits: &Limits,
-) -> std::io::Result<ExecResponse> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "running a script that holds a secret as root needs a Unix host",
-    ))
-}
-
 /// A file readable by this process's user alone (and root), removed on
 /// drop: a script holding a secret, or a secret a root command reads (a LUKS
 /// key file).

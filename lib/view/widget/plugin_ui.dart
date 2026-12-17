@@ -619,10 +619,11 @@ class _PluginUiViewState extends State<PluginUiView> {
       :final id,
       :final label,
       :final placeholder,
+      :final value,
       :final obscure,
     ) =>
       () {
-        final binding = _inputs[id]!;
+        final binding = _inputs.putIfAbsent(id, () => _InputBinding(value));
         return Input(
           controller: binding.controller,
           node: binding.focusNode,

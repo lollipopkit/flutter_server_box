@@ -25,13 +25,7 @@ use serde_json::{Value, json};
 const KV_RUNS: &str = "runs_v1";
 
 fn patch_from(obj: Value) -> UiActionResult {
-    let mut res = UiActionResult::new();
-    if let Value::Object(map) = obj {
-        for (k, v) in map {
-            res.patch.insert(k, v);
-        }
-    }
-    res
+    UiActionResult::from_object(obj)
 }
 
 pub fn build_spec() -> UiSpec {
@@ -571,7 +565,7 @@ pub fn build_state_patch(runs: &[BenchRunRecord], live: Option<&BenchPollState>)
 mod wasm {
     use super::*;
     use model::{
-        CANCELLED_EXIT_CODE, CLEANED, LOG_STORE_BYTES, MAX_COPY_BYTES, MAX_KV_BUDGET_BYTES,
+        CANCELLED_EXIT_CODE, LOG_STORE_BYTES, MAX_COPY_BYTES, MAX_KV_BUDGET_BYTES,
         MAX_LOG_LINES_UI, SCRIPT_ASSET_B64, SCRIPT_INSTALLED, SCRIPT_PRESENT, STARTED,
         cancel_script, cap_log, cleanup_script, decode_asset, fit_runs_to_budget, install_script,
         last_lines_capped, launcher, now_iso_script, poll_script, probe_script, run_dir,
@@ -660,10 +654,11 @@ mod wasm {
         }
 
         let saved = save_runs(runs).is_ok();
-        if terminal && saved {
-            if let Some(clean_cmd) = cleanup_script(&dir, &run_id) {
-                let _ = shell::exec(&clean_cmd, None);
-            }
+        if terminal
+            && saved
+            && let Some(clean_cmd) = cleanup_script(&dir, &run_id)
+        {
+            let _ = shell::exec(&clean_cmd, None);
         }
         Some(state)
     }
@@ -777,13 +772,13 @@ mod wasm {
                 "start" => {
                     let mut runs = load_runs();
                     if runs.iter().any(|r| r.status == "running") {
-                        return Ok(UiActionResult::new()
+                        return UiActionResult::new()
                             .toast(
                                 UiTone::Warning,
                                 "A benchmark is already running on this server.",
                             )
                             .to_json()
-                            .map_err(|e| Error::Internal(e.to_string()))?);
+                            .map_err(|e| Error::Internal(e.to_string()));
                     }
                     let opts = BenchOptions {
                         disk: bool_field(&payload, "optDisk", true),
@@ -803,22 +798,22 @@ mod wasm {
                         work_dir: str_field(&payload, "optWorkDir").trim().to_string(),
                     };
                     if let Err(msg) = validate_work_dir(&opts.work_dir) {
-                        return Ok(UiActionResult::new()
+                        return UiActionResult::new()
                             .toast(UiTone::Danger, msg)
                             .to_json()
-                            .map_err(|e| Error::Internal(e.to_string()))?);
+                            .map_err(|e| Error::Internal(e.to_string()));
                     }
 
                     let probe = exec_stdout(&probe_script(), None)?;
                     let os_line = probe.lines().next().unwrap_or("").trim();
                     if !os_line.eq_ignore_ascii_case("Linux") {
-                        return Ok(UiActionResult::new()
+                        return UiActionResult::new()
                             .toast(
                                 UiTone::Danger,
                                 format!("YABS requires Linux (host reported '{os_line}')."),
                             )
                             .to_json()
-                            .map_err(|e| Error::Internal(e.to_string()))?);
+                            .map_err(|e| Error::Internal(e.to_string()));
                     }
 
                     if !probe.contains(SCRIPT_PRESENT) {
@@ -952,9 +947,7 @@ mod wasm {
                         }
                         let run = runs.remove(pos);
                         if let Some(clean_cmd) = cleanup_script(&run.run_dir, &run.id) {
-                            if let Ok(out) = shell::exec(&clean_cmd, None) {
-                                let _ = String::from_utf8_lossy(&out.stdout).contains(CLEANED);
-                            }
+                            let _ = shell::exec(&clean_cmd, None);
                         }
                         save_runs(&mut runs)?;
                     }

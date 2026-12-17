@@ -147,7 +147,7 @@ Future<bool> showPluginPermissionSheet(
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    signer ?? 'unsigned',
+                    signer ?? l10n.pluginUnsigned,
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,

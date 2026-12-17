@@ -46,9 +46,12 @@ it with what the publisher lists.
 |---|---|
 | `notifications` | Showing notifications on the desk |
 | `background` | Running while its window is hidden |
-| `status` | `wasm` only: reading the server's status |
+| `status` | `wasm` only: reading the server's `core.*` status metrics |
+| `metrics` | `wasm` only: publishing custom server metrics |
 | `process` | `wasm` only: running programs as the Monitor's system account |
 | `root` | `wasm` only: running scripts as root, each time after you confirm in the desk's dialog with sudo's password (it can be remembered for 15 minutes) |
+| `providers` | `wasm` only: accessing Agent mode's configured AI providers and their API keys |
+| `network` | `wasm` only: making outbound HTTP requests and verified downloads from the host |
 
 What a backend may do is bounded by the permissions the app was approved with
 and by the Monitor's transport rule: `process` and `root` need HTTPS or a

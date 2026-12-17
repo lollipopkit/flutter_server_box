@@ -6,19 +6,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub fn shell_quote_unix(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('\'');
-    for ch in s.chars() {
-        if ch == '\'' {
-            out.push_str("'\\''");
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
-}
+pub use sbm_plugin_sdk::shell::quote_unix as shell_quote_unix;
 
 use shell_quote_unix as q;
 

@@ -4,9 +4,11 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/single.dart';
@@ -52,24 +54,37 @@ class ServerOpenFuncBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // What the row draws, not the whole state: the status poll replaces that
     // every few seconds.
-    final (:spi, :access, :hasContent, :displayIp) = ref.watch(
-      serverProvider(id).select(
-        (s) => (
+    final (:spi, :access, :hasContent, :targetOs, :displayIp) = ref.watch(
+      serverProvider(id).select((s) {
+        final content = serverDetailHasContent(s);
+        return (
           spi: s.spi,
           access: s.agentAccess,
-          hasContent: serverDetailHasContent(s),
+          hasContent: content,
+          targetOs: knownServerOs(
+            s.status,
+            isLocal: SpiRouteQuery.isLocalServer(s.spi),
+          ),
           displayIp: topStrip ? _pickDisplayIp(s) : null,
-        ),
-      ),
+        );
+      }),
     );
     final (entries: btns, any: any) = serverDetailFuncBtnsOf(
       spi,
       access,
       hasContent: hasContent,
     );
+    final hasShellAccess = ServerCapabilities.ofSpi(
+      spi,
+      granted: access,
+    ).shell;
     final hasUiPlugins = ref.watch(
       pluginsProvider.select(
-        (s) => s.asData?.value.runnableUi.items.isNotEmpty ?? false,
+        (s) =>
+            s.asData?.value.runnableUi
+                .forServer(targetOs: targetOs, hasShellAccess: hasShellAccess)
+                .isNotEmpty ??
+            false,
       ),
     );
     // A machine with nothing to show yet keeps the row, greyed: the
@@ -95,6 +110,8 @@ class ServerOpenFuncBar extends ConsumerWidget {
             spi: spi,
             btns: btns,
             topStrip: topStrip,
+            targetOs: targetOs,
+            hasShellAccess: hasShellAccess,
             trailing: displayIp == null
                 ? null
                 : _TopPublicIpPill(key: ValueKey(id), id: id, ip: displayIp),

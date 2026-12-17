@@ -112,7 +112,7 @@ await desk.storage.set('count', count + 1)
 | `title` | 字符串，或按语言给出的翻译（必须有 `en`）；最多 64 个字符 |
 | `glyph` | Material Symbols Rounded 名称，例如 `sticky_note_2` |
 | `tone` | `berry`、`soft`、`ink`、`sky`、`teal`、`violet`、`amber`、`leaf`、`pale`、`bright` 或 `mist` |
-| `permissions` | 见[权限](/docs/zh/advanced/monitor-desk-apps/#权限)。`web` 应用可申请 `notifications` 和 `background`；`wasm` 应用还可申请 `status`、`process` 和 `root` |
+| `permissions` | 见[权限](/docs/zh/advanced/monitor-desk-apps/#权限)。`web` 应用可申请 `notifications` 和 `background`；`wasm` 应用还可申请 `status`、`metrics`、`process`、`root`、`providers` 和 `network` |
 | `instances` | 最多可打开的窗口数，1 到 8（默认 1） |
 | `size`、`min_size` | `{ "width", "height" }`：首个窗口的大小和允许的最小尺寸 |
 | `opens` | `{ "ext": ["md", "txt"], "dirs": false }`：在 Files 的“打开方式”中可打开的文件（`"*"` 表示任意）及是否可打开目录 |
@@ -168,7 +168,10 @@ Monitor 使用 wasmtime 运行它，每次调用或 job 使用新的实例；应
 |---|---|
 | `host.log` | — |
 | `store.*`（`get`、`set`、`delete`、`clear-bucket`、`list-entries`、`usage`） | —（插件独立存储；常规 KV 可用 `sbm_plugin_sdk::define_store!`） |
+| `metrics.publish` | `metrics`：向宿主 `MetricStore` 发布自定义服务器指标 |
 | `metrics.query-latest` / `metrics.query-series` | 读取 `core.*`（含 `core.host.*`）需要 `status` |
+| `http.fetch` | `network`：发起出站 HTTP 请求 |
+| `sbm:monitor/http`（`fetch-lines`、`download`） | `network`：仅 Monitor；逐行读取响应，或下载文件并按 SHA-256 校验后存入应用目录 |
 | `shell.exec` | `process`：以 Monitor 的系统账户运行脚本 |
 | `root.exec` | `root`，以及桌面为这次调用或 job 询问的 sudo 密码 |
 | `job.line`、`job.run`、`job.run-root` | 仅 job：写一行日志；以账户（`process`）或 root（`root`）运行脚本并流式写入日志 |

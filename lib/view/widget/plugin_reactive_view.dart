@@ -288,7 +288,7 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
                               color: Theme.of(context).colorScheme.error,
                             )
                           : null,
-                      onTap: () => Navigator.of(context, rootNavigator: true).pop(true),
+                      onTap: () => context.popSheet(true),
                     ),
                   ]
                 : (confirm.destructive ? Btnx.cancelRedOk : Btnx.cancelOk),
@@ -1480,27 +1480,30 @@ final class _BoundTabs extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (node.options.isEmpty) return const SizedBox.shrink();
+    final unique = dedupePluginUiOptions(node.options);
+    if (unique.isEmpty) return const SizedBox.shrink();
     final key = node.bind ?? node.id;
     final raw = ref.watch(pluginKeyProvider((sessionId, key))).value?.toString();
-    final selected = node.options.any((o) => o.value == raw)
+    final selected = unique.any((o) => o.value == raw)
         ? raw!
-        : (node.options.any((o) => o.value == node.selected)
+        : (unique.any((o) => o.value == node.selected)
               ? node.selected
-              : node.options.first.value);
-    return SegmentedTabs<String>(
-      expand: true,
-      segments: [
-        for (final o in node.options)
-          SegmentedTab(value: o.value, label: o.label),
-      ],
-      selected: selected,
-      onSelected: (next) {
-        ref.read(pluginStoreProvider(sessionId).notifier).setLocal(key, next);
-        if (node.action case final act?) {
-          unawaited(dispatch(act));
-        }
-      },
+              : unique.first.value);
+    return LayoutBuilder(
+      builder: (_, cons) => SegmentedTabs<String>(
+        expand: cons.hasBoundedWidth,
+        segments: [
+          for (final o in unique)
+            SegmentedTab(value: o.value, label: o.label),
+        ],
+        selected: selected,
+        onSelected: (next) {
+          ref.read(pluginStoreProvider(sessionId).notifier).setLocal(key, next);
+          if (node.action case final act?) {
+            unawaited(dispatch(act));
+          }
+        },
+      ),
     );
   }
 }

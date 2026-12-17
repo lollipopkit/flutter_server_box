@@ -3,7 +3,7 @@
 //! elsewhere) and race-free disk-backed `.cwasm` caching.
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -14,6 +14,41 @@ use wasmtime::{Config, Engine};
 pub const EPOCH_TICK: Duration = Duration::from_millis(10);
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Tracks active Wasmtime invocations so `sbm-wasm-epoch` parks with zero
+/// background wakeups when no guest code is executing.
+fn epoch_activity() -> &'static (Mutex<usize>, Condvar) {
+    static ACTIVITY: OnceLock<(Mutex<usize>, Condvar)> = OnceLock::new();
+    ACTIVITY.get_or_init(|| (Mutex::new(0), Condvar::new()))
+}
+
+/// RAII guard keeping the Wasmtime epoch ticker awake while guest code runs.
+/// Each `Store` owns at most one, set and cleared from its call hook.
+pub(crate) struct EpochActivityGuard;
+
+pub(crate) fn enter_epoch_activity() -> EpochActivityGuard {
+    let (lock, cvar) = epoch_activity();
+    let mut active = lock.lock().unwrap_or_else(|e| e.into_inner());
+    *active += 1;
+    if *active == 1 {
+        cvar.notify_all();
+    }
+    EpochActivityGuard
+}
+
+/// Number of stores currently executing guest code (diagnostics/tests).
+#[doc(hidden)]
+pub fn epoch_active_stores() -> usize {
+    *epoch_activity().0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Drop for EpochActivityGuard {
+    fn drop(&mut self) {
+        let (lock, _) = epoch_activity();
+        let mut active = lock.lock().unwrap_or_else(|e| e.into_inner());
+        *active = active.saturating_sub(1);
+    }
+}
 
 /// Whether this target platform must run under the Pulley bytecode interpreter.
 pub const fn platform_requires_pulley() -> bool {
@@ -59,10 +94,29 @@ pub fn build_engine(force_pulley: bool) -> wasmtime::Result<Engine> {
     std::thread::Builder::new()
         .name("sbm-wasm-epoch".into())
         .spawn(move || {
-            while let Some(engine) = ticker.upgrade() {
+            let (lock, cvar) = epoch_activity();
+            loop {
+                {
+                    let mut active = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    while *active == 0 {
+                        if ticker.upgrade().is_none() {
+                            return;
+                        }
+                        let (guard, _) = cvar
+                            .wait_timeout(active, Duration::from_secs(30))
+                            .unwrap_or_else(|e| e.into_inner());
+                        active = guard;
+                    }
+                }
+                let Some(engine) = ticker.upgrade() else {
+                    return;
+                };
                 engine.increment_epoch();
                 drop(engine);
-                std::thread::sleep(EPOCH_TICK);
+                let active = lock.lock().unwrap_or_else(|e| e.into_inner());
+                if *active > 0 {
+                    let _ = cvar.wait_timeout(active, EPOCH_TICK);
+                }
             }
         })
         .expect("spawn wasm epoch thread");

@@ -23,4 +23,5 @@ wit-bindgen = { version = "0.63", default-features = false, features = ["macros"
 opt-level = "s"
 lto = true
 strip = true
+codegen-units = 1
 panic = "abort"

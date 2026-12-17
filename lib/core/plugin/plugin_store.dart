@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -102,27 +103,34 @@ final class PluginStore {
   static const maxListTotalBytes = 4 * 1024 * 1024;
   static const defaultReadTimeout = Duration(seconds: 2);
   static const defaultWriteTimeout = Duration(seconds: 2);
+  static const defaultMaxCachedSlots = 32;
+  static const _isolateEncodeThresholdBytes = 32 * 1024;
 
+  final Directory root;
   final Directory _dir;
   final Directory _legacyKvDir;
   final int maxStoreBytes;
   final int maxEncodedBytes;
+  final int maxCachedSlots;
   final Duration readTimeout;
   final Duration writeTimeout;
   final DateTime Function() _now;
   final Map<String, Map<String, Map<String, _StoredValue>>> _cache = {};
   final Map<String, Future<void>> _queues = {};
   final Map<String, Future<void>> _deleting = {};
+  final Map<String, Future<void>> _scopeBarriers = {};
   int _tmpSeq = 0;
 
   PluginStore(
     Directory root, {
     this.maxStoreBytes = defaultMaxStoreBytes,
     int? maxEncodedBytes,
+    this.maxCachedSlots = defaultMaxCachedSlots,
     this.readTimeout = defaultReadTimeout,
     this.writeTimeout = defaultWriteTimeout,
     DateTime Function()? now,
-  }) : _dir = Directory('${root.path}/store'),
+  }) : root = root,
+       _dir = Directory('${root.path}/store'),
        _legacyKvDir = Directory('${root.path}/kv'),
        maxEncodedBytes = maxEncodedBytes ?? maxStoreBytes * 2,
        _now = now ?? DateTime.now;
@@ -186,8 +194,13 @@ final class PluginStore {
     Duration? timeout,
   }) async {
     final deadline = timeout == null ? null : DateTime.now().add(timeout);
+    final scopeHash = slotKey.contains('/')
+        ? slotKey.substring(slotKey.indexOf('/') + 1)
+        : null;
     while (true) {
-      final deleting = _deleting[pluginId];
+      final deleting =
+          _deleting[pluginId] ??
+          (scopeHash != null ? _scopeBarriers[scopeHash] : null);
       if (deleting == null) break;
       if (deadline != null) {
         final remaining = deadline.difference(DateTime.now());
@@ -241,39 +254,65 @@ final class PluginStore {
     return completer.future.timeout(remaining);
   }
 
+  Map<String, Map<String, _StoredValue>> _putCache(
+    String slot,
+    Map<String, Map<String, _StoredValue>> value,
+  ) {
+    _cache.remove(slot);
+    _cache[slot] = value;
+    while (_cache.length > maxCachedSlots) {
+      final oldest = _cache.keys.first;
+      if (oldest == slot) break;
+      _cache.remove(oldest);
+    }
+    return value;
+  }
+
   Future<Map<String, Map<String, _StoredValue>>> _load(
     String pluginId,
     String? scopeHash,
   ) async {
     final slot = _slotKey(pluginId, scopeHash);
-    final cached = _cache[slot];
-    if (cached != null) return cached;
+    final cached = _cache.remove(slot);
+    if (cached != null) {
+      _cache[slot] = cached;
+      return cached;
+    }
     final file = _fileFor(pluginId, scopeHash);
     try {
-      final raw = await file.readAsString();
-      final decoded = jsonDecode(raw);
-      if (decoded is Map<String, Object?> &&
-          decoded['buckets'] is Map<String, Object?>) {
-        final rawBuckets = decoded['buckets']! as Map<String, Object?>;
-        final buckets = <String, Map<String, _StoredValue>>{};
-        for (final bucketEntry in rawBuckets.entries) {
-          if (bucketEntry.value is! Map<String, Object?>) continue;
-          final rawKeys = bucketEntry.value! as Map<String, Object?>;
-          final entries = <String, _StoredValue>{};
-          for (final kv in rawKeys.entries) {
-            final parsed = _StoredValue.fromJson(kv.value);
-            if (parsed != null) entries[kv.key] = parsed;
-          }
-          if (entries.isNotEmpty) buckets[bucketEntry.key] = entries;
-        }
-        return _cache[slot] = buckets;
-      }
-      return _cache[slot] = <String, Map<String, _StoredValue>>{};
+      final raw = await file.readAsBytes();
+      final buckets = raw.length >= _isolateEncodeThresholdBytes
+          ? await _decodeInIsolate(raw)
+          : _decodeBuckets(raw);
+      return _putCache(slot, buckets);
     } on FormatException {
-      return _cache[slot] = <String, Map<String, _StoredValue>>{};
+      return _putCache(slot, <String, Map<String, _StoredValue>>{});
     } on PathNotFoundException {
-      return _cache[slot] = <String, Map<String, _StoredValue>>{};
+      return _putCache(slot, <String, Map<String, _StoredValue>>{});
     }
+  }
+
+  static Future<Map<String, Map<String, _StoredValue>>> _decodeInIsolate(
+    Uint8List raw,
+  ) => Isolate.run(() => _decodeBuckets(raw));
+
+  static Map<String, Map<String, _StoredValue>> _decodeBuckets(Uint8List raw) {
+    final decoded = jsonDecode(utf8.decode(raw));
+    final buckets = <String, Map<String, _StoredValue>>{};
+    if (decoded is! Map<String, Object?>) return buckets;
+    final rawBuckets = decoded['buckets'];
+    if (rawBuckets is! Map<String, Object?>) return buckets;
+    for (final bucketEntry in rawBuckets.entries) {
+      if (bucketEntry.value is! Map<String, Object?>) continue;
+      final rawKeys = bucketEntry.value! as Map<String, Object?>;
+      final entries = <String, _StoredValue>{};
+      for (final kv in rawKeys.entries) {
+        final parsed = _StoredValue.fromJson(kv.value);
+        if (parsed != null) entries[kv.key] = parsed;
+      }
+      if (entries.isNotEmpty) buckets[bucketEntry.key] = entries;
+    }
+    return buckets;
   }
 
   static void _purgeExpired(
@@ -289,6 +328,27 @@ final class PluginStore {
       buckets.remove(b);
     }
   }
+
+  static Uint8List _encodeBuckets(
+    Map<String, Map<String, _StoredValue>> buckets,
+  ) => utf8.encode(
+    jsonEncode({
+      'v': 1,
+      'buckets': {
+        for (final bEntry in buckets.entries)
+          if (bEntry.value.isNotEmpty)
+            bEntry.key: {
+              for (final kEntry in bEntry.value.entries)
+                kEntry.key: kEntry.value.toJson(),
+            },
+      },
+    }),
+  );
+
+  // Static so the closure captures only [buckets], never `this`.
+  static Future<Uint8List> _encodeInIsolate(
+    Map<String, Map<String, _StoredValue>> buckets,
+  ) => Isolate.run(() => _encodeBuckets(buckets));
 
   static int _entryBytes(String bucket, String key, Uint8List value) =>
       utf8.encode(bucket).length + utf8.encode(key).length + value.length;
@@ -311,20 +371,13 @@ final class PluginStore {
   Future<void> _save(
     String pluginId,
     String? scopeHash,
-    Map<String, Map<String, _StoredValue>> buckets,
-  ) async {
-    final payload = <String, Object?>{
-      'v': 1,
-      'buckets': {
-        for (final bEntry in buckets.entries)
-          if (bEntry.value.isNotEmpty)
-            bEntry.key: {
-              for (final kEntry in bEntry.value.entries)
-                kEntry.key: kEntry.value.toJson(),
-            },
-      },
-    };
-    final encoded = utf8.encode(jsonEncode(payload));
+    Map<String, Map<String, _StoredValue>> buckets, {
+    int? logicalBytes,
+  }) async {
+    final used = logicalBytes ?? _logicalUsedBytes(buckets, _nowMs());
+    final encoded = used >= _isolateEncodeThresholdBytes
+        ? await _encodeInIsolate(buckets)
+        : _encodeBuckets(buckets);
     if (encoded.length > maxEncodedBytes) {
       throw PluginStorageFullException(maxStoreBytes);
     }
@@ -434,7 +487,7 @@ final class PluginStore {
           expiresAtMs: expiresAtMs,
         );
         try {
-          await _save(pluginId, scopeHash, buckets);
+          await _save(pluginId, scopeHash, buckets, logicalBytes: projected);
         } catch (_) {
           if (existing != null) {
             bucketMap[key] = existing;
@@ -631,14 +684,171 @@ final class PluginStore {
       _cache.removeWhere((k, _) => k == pluginId || k.startsWith(prefix));
       for (final root in [_dir, _legacyKvDir]) {
         // TODO: remove `_legacyKvDir` cleanup after legacy kv/ directories are retired.
-        final unscoped = File('${root.path}/$pluginId.json');
-        if (await unscoped.exists()) await unscoped.delete();
-        final scopedDir = Directory('${root.path}/$pluginId');
-        if (await scopedDir.exists()) await scopedDir.delete(recursive: true);
+        try {
+          final unscoped = File('${root.path}/$pluginId.json');
+          if (await unscoped.exists()) await unscoped.delete();
+        } on PathNotFoundException {
+          // Concurrent removal already deleted this file.
+        }
+        try {
+          final scopedDir = Directory('${root.path}/$pluginId');
+          if (await scopedDir.exists()) await scopedDir.delete(recursive: true);
+        } on PathNotFoundException {
+          // Concurrent removal already deleted this directory.
+        }
       }
     } finally {
       if (identical(_deleting[pluginId], barrier.future)) {
         unawaited(_deleting.remove(pluginId));
+      }
+      barrier.complete();
+    }
+  }
+
+  /// Removes all cached and on-disk store files scoped to [scope] (e.g. a
+  /// deleted server ID) across every plugin.
+  Future<void> deleteScope(String scope) async {
+    final scopeHash = _normalizeScope(scope);
+    if (scopeHash == null) return;
+    await _withScopeBarriers([scopeHash], () async {
+      for (final dir in await _pluginDirs()) {
+        await _deleteIfExists(File('${dir.path}/$scopeHash.json'));
+      }
+    });
+  }
+
+  /// Moves every plugin's data scoped to [from] under [to] (server ID change).
+  /// Existing data under [to] wins; the [from] copy is then dropped.
+  Future<void> renameScope(String from, String to) async {
+    final fromHash = _normalizeScope(from);
+    final toHash = _normalizeScope(to);
+    if (fromHash == null || toHash == null || fromHash == toHash) return;
+    await _withScopeBarriers([fromHash, toHash], () async {
+      for (final dir in await _pluginDirs()) {
+        final src = File('${dir.path}/$fromHash.json');
+        final dst = File('${dir.path}/$toHash.json');
+        try {
+          if (!await src.exists()) continue;
+          if (await dst.exists()) {
+            await src.delete();
+          } else {
+            await src.rename(dst.path);
+          }
+        } on FileSystemException catch (e) {
+          if (e is! PathNotFoundException) rethrow;
+        }
+      }
+    });
+  }
+
+  /// Deletes scoped files whose scope is not in [liveScopes], catching data
+  /// left by deletions that bypassed [deleteScope] (sync, late writes).
+  ///
+  /// [liveScopes] is queried before scanning and re-queried after acquiring
+  /// scope barriers so a concurrent add or [renameScope] is never pruned.
+  /// Returning `null` aborts pruning cleanly (e.g. after caller disposal).
+  Future<void> retainScopes(Iterable<String>? Function() liveScopes) async {
+    final initial = liveScopes();
+    if (initial == null) return;
+    final initialKeep = {
+      for (final s in initial) ?_normalizeScope(s),
+    };
+    final orphans = <String>{};
+    for (final dir in await _pluginDirs()) {
+      try {
+        await for (final f in dir.list()) {
+          if (f is! File) continue;
+          final name = f.uri.pathSegments.last;
+          if (!name.endsWith('.json')) continue;
+          final hash = name.substring(0, name.length - 5);
+          if (_scopeHashRe.hasMatch(hash) && !initialKeep.contains(hash)) {
+            orphans.add(hash);
+          }
+        }
+      } on FileSystemException {
+        // Plugin directory removed concurrently.
+      }
+    }
+    if (orphans.isEmpty) return;
+    await _withScopeBarriers(orphans, () async {
+      final fresh = liveScopes();
+      if (fresh == null) return;
+      final freshKeep = {
+        for (final s in fresh) ?_normalizeScope(s),
+      };
+      final toDelete = orphans.difference(freshKeep);
+      if (toDelete.isEmpty) return;
+      for (final dir in await _pluginDirs()) {
+        for (final hash in toDelete) {
+          await _deleteIfExists(File('${dir.path}/$hash.json'));
+        }
+      }
+    });
+  }
+
+  static final _scopeHashRe = RegExp(r'^[0-9a-f]{64}$');
+
+  /// Per-plugin directories holding scoped files.
+  Future<List<Directory>> _pluginDirs() async {
+    final dirs = <Directory>[];
+    // TODO: remove `_legacyKvDir` after legacy kv/ directories are retired.
+    for (final root in [_dir, _legacyKvDir]) {
+      try {
+        await for (final entity in root.list()) {
+          if (entity is Directory) dirs.add(entity);
+        }
+      } on FileSystemException {
+        // Missing or concurrently removed root.
+      }
+    }
+    return dirs;
+  }
+
+  static Future<void> _deleteIfExists(File file) async {
+    try {
+      await file.delete();
+    } on PathNotFoundException {
+      // Already gone.
+    }
+  }
+
+  /// Blocks new ops on [scopeHashes], drains queued ones, drops their cache
+  /// entries, then runs [action].
+  Future<void> _withScopeBarriers(
+    Iterable<String> scopeHashes,
+    Future<void> Function() action,
+  ) async {
+    final hashes = scopeHashes.toSet();
+    while (true) {
+      final active = hashes.map((h) => _scopeBarriers[h]).nonNulls.firstOrNull;
+      if (active == null) break;
+      await active.catchError((_) {});
+    }
+    final barrier = Completer<void>();
+    for (final h in hashes) {
+      _scopeBarriers[h] = barrier.future;
+    }
+    bool inScope(String slot) {
+      final i = slot.indexOf('/');
+      return i >= 0 && hashes.contains(slot.substring(i + 1));
+    }
+
+    try {
+      while (true) {
+        final pending = [
+          for (final entry in _queues.entries)
+            if (inScope(entry.key)) entry.value.catchError((_) {}),
+        ];
+        if (pending.isEmpty) break;
+        await Future.wait(pending);
+      }
+      _cache.removeWhere((k, _) => inScope(k));
+      await action();
+    } finally {
+      for (final h in hashes) {
+        if (identical(_scopeBarriers[h], barrier.future)) {
+          unawaited(_scopeBarriers.remove(h));
+        }
       }
       barrier.complete();
     }

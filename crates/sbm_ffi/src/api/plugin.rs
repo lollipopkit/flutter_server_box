@@ -207,6 +207,7 @@ pub struct PluginPreview {
     pub glyph: String,
     pub tone: String,
     pub permissions: Vec<String>,
+    pub os: Vec<String>,
     pub signer: Option<String>,
     pub has_web_ui: bool,
 }
@@ -221,6 +222,7 @@ impl From<PackagePreview> for PluginPreview {
             glyph: p.glyph,
             tone: p.tone,
             permissions: p.permissions,
+            os: p.os,
             signer: p.signer,
             has_web_ui: p.has_web_ui,
         }
@@ -285,6 +287,7 @@ pub struct PluginInfo {
     pub glyph: String,
     pub tone: String,
     pub permissions: Vec<String>,
+    pub os: Vec<String>,
     pub approved_permissions: Vec<String>,
     pub pending_permissions: Vec<String>,
     pub signer: Option<String>,
@@ -312,6 +315,7 @@ impl From<PluginSnapshot> for PluginInfo {
             glyph: s.glyph,
             tone: s.tone,
             permissions: s.permissions,
+            os: s.os,
             approved_permissions: s.approved_permissions,
             pending_permissions: s.pending_permissions,
             signer: s.signer,
@@ -819,7 +823,7 @@ pub async fn plugin_install_fsba(
     .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
     if snap.has_hooks {
         mgr.hydrate_hooks().await;
-        if let Some(updated) = mgr.list(&locale).into_iter().find(|p| p.id == snap.id) {
+        if let Some(updated) = mgr.get(&snap.id, &locale) {
             return Ok(updated.into());
         }
     }
@@ -849,7 +853,7 @@ pub async fn plugin_mount_dev_dir(
     .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
     if snap.has_hooks {
         mgr.hydrate_hooks().await;
-        if let Some(updated) = mgr.list(&locale).into_iter().find(|p| p.id == snap.id) {
+        if let Some(updated) = mgr.get(&snap.id, &locale) {
             return Ok(updated.into());
         }
     }
@@ -867,7 +871,7 @@ pub async fn plugin_reload(id: String, locale: String) -> Result<PluginInfo, Plu
         .map_err(|e| PluginBridgeError::Io { detail: e.to_string() })??;
     if snap.has_hooks {
         mgr.hydrate_hooks().await;
-        if let Some(updated) = mgr.list(&locale).into_iter().find(|p| p.id == snap.id) {
+        if let Some(updated) = mgr.get(&snap.id, &locale) {
             return Ok(updated.into());
         }
     }
@@ -1031,7 +1035,7 @@ pub async fn plugin_dispatch_hook(
             Arc::new(DartHostBridge {
                 callback: Arc::new(move |call| cb(cb_pid.clone(), call)),
                 plugin_id: pid,
-                scope: None,
+                scope: target_id.as_ref().map(|t| format!("hook:{t}")),
                 target_id: target_id.clone(),
                 metrics: metrics.clone(),
             })
@@ -1329,12 +1333,14 @@ async fn run_local_probe_cmd(cmd: &str, timeout: Duration) -> ProbePayload {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
+            .process_group(0)
             .kill_on_drop(true)
             .spawn()
         {
             Ok(c) => c,
             Err(e) => return ProbePayload::Failed(AppError::Unavailable(e.to_string())),
         };
+        let pgid = child.id().map(|p| p as libc::pid_t);
 
         let mut out_pipe = child.stdout.take();
         let mut err_pipe = child.stderr.take();
@@ -1353,13 +1359,28 @@ async fn run_local_probe_cmd(cmd: &str, timeout: Duration) -> ProbePayload {
             buf
         };
 
-        let fut = async {
-            let (stdout, stderr, status) = tokio::join!(
+        struct KillPgidOnDrop(Option<libc::pid_t>);
+        impl Drop for KillPgidOnDrop {
+            fn drop(&mut self) {
+                if let Some(pgid) = self.0.take().filter(|&p| p > 0) {
+                    unsafe {
+                        libc::killpg(pgid, libc::SIGKILL);
+                    }
+                }
+            }
+        }
+        let mut pgid_guard = KillPgidOnDrop(pgid);
+
+        // Drain pipes before waiting so the leader stays unreaped (holding its
+        // PGID) if a grandchild keeps pipes open until timeout or cancellation.
+        match tokio::time::timeout(timeout, async {
+            let (stdout, stderr) = tokio::join!(
                 read_bounded(out_pipe.take()),
                 read_err(err_pipe.take()),
-                child.wait(),
             );
-            match status {
+            let waited = child.wait().await;
+            pgid_guard.0 = None;
+            match waited {
                 Ok(st) => ProbePayload::CmdOutput(ProbeCmdOutput {
                     status: st.code().unwrap_or(-1),
                     stdout,
@@ -1367,13 +1388,18 @@ async fn run_local_probe_cmd(cmd: &str, timeout: Duration) -> ProbePayload {
                 }),
                 Err(e) => ProbePayload::Failed(AppError::Unavailable(e.to_string())),
             }
-        };
-
-        match tokio::time::timeout(timeout, fut).await {
+        })
+        .await
+        {
             Ok(payload) => payload,
             Err(_) => {
-                // Dropping `child` with `kill_on_drop(true)` terminates the child promptly.
+                // Leader is unreaped, so `pgid` still uniquely names this group.
+                drop(pgid_guard);
                 let _ = child.start_kill();
+                // Do not await reaping here: a child stuck in uninterruptible
+                // I/O would stall the batch and hold a probe permit past its
+                // deadline. Dropping `child` delegates reaping to Tokio's
+                // orphan queue (with `kill_on_drop(true)` already enabled).
                 ProbePayload::Failed(AppError::DeadlineExceeded)
             }
         }
@@ -1469,14 +1495,25 @@ pub async fn plugin_complete_ssh_probes(
     target_id: String,
     host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
 ) -> Result<PluginProbeRunSummary, PluginBridgeError> {
+    if target_id != batch.plan.target_id {
+        return Err(PluginBridgeError::InvalidArguments {
+            detail: format!(
+                "probe target mismatch: expected '{}', got '{target_id}'",
+                batch.plan.target_id
+            ),
+        });
+    }
     let mgr = get_manager().await?;
     let slot_payloads = parse_ssh_batch_output(&batch.compiled, &stdout);
     Ok(fan_out_and_parse(mgr, &batch.plan, &slot_payloads, &target_id, Arc::new(host_call)).await)
 }
 
+/// Local probes (child processes and blocking reads) running at once.
+const MAX_LOCAL_PROBE_CONCURRENCY: usize = 4;
+
 /// Plans and runs due probes for the local host (`ServerTransport.local`):
-/// `read-files` executes via 0-fork `std::fs::read` while `exec-cmd` delegates
-/// to the host callback.
+/// `read-files` executes via 0-fork `std::fs::read` while `exec-cmd` runs
+/// directly via local `sh -c` in an isolated process group.
 pub async fn plugin_run_local_probes(
     target_id: String,
     target_os: String,
@@ -1504,25 +1541,47 @@ pub async fn plugin_run_local_probes(
     }
 
     let host_cb = Arc::new(host_call);
-    let mut slot_payloads = std::collections::HashMap::with_capacity(plan.items.len());
+    static LOCAL_PROBE_PERMITS: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> =
+        std::sync::LazyLock::new(|| Arc::new(tokio::sync::Semaphore::new(MAX_LOCAL_PROBE_CONCURRENCY)));
+    let permits = LOCAL_PROBE_PERMITS.clone();
+    let mut join_set = tokio::task::JoinSet::new();
     for item in &plan.items {
-        let payload = match &item.source {
-            ProbeSource::ReadFiles(paths) => {
-                let p = paths.clone();
-                let perms = item.required_permissions.clone();
-                match tokio::task::spawn_blocking(move || read_files_local(&p, &perms)).await {
-                    Ok(blobs) => ProbePayload::Files(blobs),
-                    Err(e) => ProbePayload::Failed(AppError::Internal(e.to_string())),
+        let slot_id = item.slot_id.clone();
+        let source = item.source.clone();
+        let perms = item.required_permissions.clone();
+        let timeout = Duration::from_millis(u64::from(
+            item.timeout_ms.max(MIN_PROBE_TIMEOUT_MS),
+        ));
+        let permits = permits.clone();
+        join_set.spawn(async move {
+            let Ok(permit) = permits.acquire_owned().await else {
+                return (slot_id, ProbePayload::Failed(AppError::Cancelled));
+            };
+            let payload = match source {
+                ProbeSource::ReadFiles(paths) => {
+                    match tokio::task::spawn_blocking(move || {
+                        let _permit = permit;
+                        read_files_local(&paths, &perms)
+                    })
+                    .await
+                    {
+                        Ok(blobs) => ProbePayload::Files(blobs),
+                        Err(e) => ProbePayload::Failed(AppError::Internal(e.to_string())),
+                    }
                 }
-            }
-            ProbeSource::ExecCmd(cmd) => {
-                let timeout = Duration::from_millis(u64::from(
-                    item.timeout_ms.max(MIN_PROBE_TIMEOUT_MS),
-                ));
-                run_local_probe_cmd(cmd, timeout).await
-            }
-        };
-        slot_payloads.insert(item.slot_id.clone(), payload);
+                ProbeSource::ExecCmd(cmd) => {
+                    let _permit = permit;
+                    run_local_probe_cmd(&cmd, timeout).await
+                }
+            };
+            (slot_id, payload)
+        });
+    }
+    let mut slot_payloads = std::collections::HashMap::with_capacity(plan.items.len());
+    while let Some(joined) = join_set.join_next().await {
+        if let Ok((slot_id, payload)) = joined {
+            slot_payloads.insert(slot_id, payload);
+        }
     }
 
     Ok(fan_out_and_parse(mgr, &plan, &slot_payloads, &target_id, host_cb).await)

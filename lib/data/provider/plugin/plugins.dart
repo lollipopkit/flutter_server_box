@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fl_lib/fl_lib.dart' show Loggers;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:server_box/core/extension/context/locale.dart';
@@ -8,6 +9,7 @@ import 'package:server_box/core/plugin/plugin_hooks.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/plugin/plugin_web_preview.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 
 /// Singleton [PluginService] exposed via Riverpod so tests can override it.
@@ -57,6 +59,7 @@ bool _pluginInfoListEquals(List<ffi.PluginInfo> a, List<ffi.PluginInfo> b) {
         x.hasProbes != y.hasProbes ||
         x.hasHooks != y.hasHooks ||
         x.hasWebUi != y.hasWebUi ||
+        !listEquals(x.os, y.os) ||
         !listEquals(x.subscribedHooks, y.subscribedHooks) ||
         !listEquals(x.approvedPermissions, y.approvedPermissions) ||
         !listEquals(x.pendingPermissions, y.pendingPermissions)) {
@@ -82,6 +85,7 @@ int _pluginInfoListHash(List<ffi.PluginInfo> list) => Object.hashAll(
       p.hasProbes,
       p.hasHooks,
       p.hasWebUi,
+      Object.hashAll(p.os),
       Object.hashAll(p.subscribedHooks),
       Object.hashAll(p.approvedPermissions),
       Object.hashAll(p.pendingPermissions),
@@ -89,12 +93,60 @@ int _pluginInfoListHash(List<ffi.PluginInfo> list) => Object.hashAll(
   ),
 );
 
+/// Mirrors Rust `TargetOs::from_str_lossy` (crates/sbm_app_runtime/src/lib.rs).
+String _targetOsFamily(String raw) => switch (raw.trim().toLowerCase()) {
+  'linux' => 'linux',
+  'darwin' || 'macos' => 'darwin',
+  'windows' => 'windows',
+  'freebsd' => 'freebsd',
+  _ => 'other',
+};
+
+/// Mirrors Rust `TargetOs::matches_str` so UI filtering agrees with the
+/// probe and background schedulers.
+@visibleForTesting
+bool pluginOsMatches(List<String> declared, String targetOs) {
+  if (declared.isEmpty) return true;
+  final families = {for (final d in declared) _targetOsFamily(d)};
+  if (targetOs.trim().toLowerCase() == 'bsd') {
+    return families.contains('freebsd') || families.contains('other');
+  }
+  return families.contains(_targetOsFamily(targetOs));
+}
+
+extension PluginInfoX on ffi.PluginInfo {
+  /// Whether this plugin supports [targetOs] (when declared in manifest `os`)
+  /// and the server's shell capability (when it requires `process` or `root`).
+  bool supportsServer({
+    String? targetOs,
+    required bool hasShellAccess,
+  }) {
+    final needsShell =
+        permissions.contains('process') || permissions.contains('root');
+    if (needsShell && !hasShellAccess) return false;
+    if (targetOs == null || targetOs.isEmpty) return true;
+    return pluginOsMatches(os, targetOs);
+  }
+}
+
 /// Value-equal projection of enabled plugins exporting `ui.card`, so
 /// `ServerDetailPage` only rebuilds when server-card plugins actually change.
 final class ServerCardPlugins {
   final List<ffi.PluginInfo> items;
 
   const ServerCardPlugins([this.items = const []]);
+
+  List<ffi.PluginInfo> forServer({
+    String? targetOs,
+    required bool hasShellAccess,
+  }) => [
+    for (final p in items)
+      if (p.supportsServer(
+        targetOs: targetOs,
+        hasShellAccess: hasShellAccess,
+      ))
+        p,
+  ];
 
   @override
   bool operator ==(Object other) =>
@@ -111,6 +163,18 @@ final class RunnableUiPlugins {
   final List<ffi.PluginInfo> items;
 
   const RunnableUiPlugins([this.items = const []]);
+
+  List<ffi.PluginInfo> forServer({
+    String? targetOs,
+    required bool hasShellAccess,
+  }) => [
+    for (final p in items)
+      if (p.supportsServer(
+        targetOs: targetOs,
+        hasShellAccess: hasShellAccess,
+      ))
+        p,
+  ];
 
   @override
   bool operator ==(Object other) =>
@@ -192,15 +256,26 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
 
     final svc = ref.read(pluginServiceProvider);
     await svc.init();
-    // Subscribe BEFORE seeding/listing so no lifecycle event can be missed,
-    // and never let optional bundle seeding fail loading already-installed plugins.
-    final cursor = await svc.subscribeEvents();
     if (_disposed) {
-      cursor.close();
-      cursor.dispose();
       return const PluginsState();
     }
-    _cursor = cursor;
+    unawaited(
+      svc
+          .pruneServerStores(() {
+            if (_disposed) return null;
+            try {
+              return ref.read(serversProvider).servers.keys;
+            } catch (_) {
+              return null;
+            }
+          })
+          .catchError(
+            (Object e, StackTrace s) =>
+                Loggers.app.warning('Prune orphan plugin stores', e, s),
+          ),
+    );
+    // Seed bundled first-party plugins before subscribing to the watch stream
+    // so first-launch seeding does not replay N redundant list() reloads.
     try {
       await svc.ensureBundledPlugins(locale: _locale);
     } catch (_) {
@@ -209,8 +284,18 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
     if (_disposed) {
       return const PluginsState();
     }
+    // Subscribe BEFORE listing so no external lifecycle event can be missed
+    // after the initial snapshot is taken.
+    final cursor = await svc.subscribeEvents();
+    if (_disposed) {
+      cursor.close();
+      cursor.dispose();
+      return const PluginsState();
+    }
+    _cursor = cursor;
     final initial = await svc.list(locale: _locale);
     if (!_disposed) {
+      ref.read(pluginMetricsRevisionsProvider.notifier).syncAllFromBackend();
       scheduleMicrotask(() => _listenEvents(svc, cursor));
     }
     return PluginsState(plugins: initial);

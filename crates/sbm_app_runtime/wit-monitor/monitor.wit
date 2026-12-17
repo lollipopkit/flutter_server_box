@@ -12,11 +12,14 @@ package sbm:monitor@0.1.0;
 interface agent {
   use sbm:app/types@0.1.0.{error};
 
-  /// The Monitor account's home directory on this machine.
+  /// The Monitor account's home directory on this machine; none without
+  /// `process` or `root`, or over a link that may not act on the machine.
   home: func() -> option<string>;
 
   /// The plugin's own folder on this machine (made 0700 on first use, never
-  /// served by `/fs`, removed with the plugin).
+  /// served by `/fs`, removed with the plugin). `permission-denied` names the
+  /// missing `process` (or `root`) permission, or why the link may not act on
+  /// the machine.
   data-dir: func() -> result<string, error>;
 
   /// Writes [contents] (e.g. a token or key) into a `0600` file readable only
@@ -87,7 +90,7 @@ interface agent {
 }
 
 /// Monitor-only streaming HTTP and verified file downloads into `data-dir`
-/// (`network` permission).
+/// (`network` permission; `download` also needs what `data-dir` does).
 interface http {
   use sbm:app/types@0.1.0.{error};
   use sbm:app/http@0.1.0.{request};
@@ -102,7 +105,8 @@ interface http {
   fetch-lines: func(request: request) -> result<tuple<u16, lines>, error>;
 
   /// Downloads [url] (at most 64 MiB) into the plugin's `data-dir` as [name]
-  /// after verifying its lowercase hex SHA-256 equals [sha256]; returns path.
+  /// after verifying its lowercase hex SHA-256 equals [sha256]; returns its
+  /// absolute path. Denied like `data-dir`.
   download: func(url: string, sha256: string, name: string) -> result<string, error>;
 }
 

@@ -8,20 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Single-quotes a POSIX shell argument safely.
-pub fn shell_quote_unix(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('\'');
-    for ch in s.chars() {
-        if ch == '\'' {
-            out.push_str("'\\''");
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
-}
+pub use sbm_plugin_sdk::shell::quote_unix as shell_quote_unix;
 
 use shell_quote_unix as q;
 
@@ -1586,7 +1573,7 @@ impl StorageView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProbeOutcome {
     Ready {
-        view: StorageView,
+        view: Box<StorageView>,
         user: Option<String>,
     },
     UnsupportedOs(String),
@@ -1668,7 +1655,7 @@ pub fn parse_probe(stdout: &str) -> ProbeOutcome {
         .find(|n| !taken.contains(&n.as_str()))
         .unwrap_or_else(|| "md999".into());
     ProbeOutcome::Ready {
-        view: StorageView {
+        view: Box::new(StorageView {
             disks,
             busy,
             system,
@@ -1693,14 +1680,14 @@ pub fn parse_probe(stdout: &str) -> ProbeOutcome {
             arrays,
             pools,
             tools: parse_tools(section("tools")),
-        },
+        }),
         user,
     }
 }
 
 pub fn parse_view(stdout: &str) -> Option<StorageView> {
     match parse_probe(stdout) {
-        ProbeOutcome::Ready { view, .. } => Some(view),
+        ProbeOutcome::Ready { view, .. } => Some(*view),
         _ => None,
     }
 }
@@ -1873,22 +1860,7 @@ pub fn check(view: &StorageView, action: &StorageAction) -> Result<(), CheckErro
 // Display helpers
 // -----------------------------------------------------------------------------
 
-pub fn format_bytes(bytes: u64) -> String {
-    const UNITS: &[&str] = &["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
-    let mut val = bytes as f64;
-    let mut unit = 0usize;
-    while val >= 1024.0 && unit + 1 < UNITS.len() {
-        val /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 {
-        format!("{bytes} B")
-    } else if val >= 100.0 {
-        format!("{val:.0} {}", UNITS[unit])
-    } else {
-        format!("{val:.1} {}", UNITS[unit])
-    }
-}
+pub use sbm_plugin_sdk::text::format_bytes;
 
 pub fn suggest_mountpoint(dev: &BlockDevice) -> String {
     let raw = dev.label.as_deref().unwrap_or(&dev.name);

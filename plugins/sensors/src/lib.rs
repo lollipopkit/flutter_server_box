@@ -21,13 +21,7 @@ use serde_json::{Value, json};
 const MAX_METRIC_SENSORS: usize = 32;
 
 fn patch_from(obj: Value) -> UiActionResult {
-    let mut res = UiActionResult::new();
-    if let Value::Object(map) = obj {
-        for (k, v) in map {
-            res.patch.insert(k, v);
-        }
-    }
-    res
+    UiActionResult::from_object(obj)
 }
 
 pub fn build_spec() -> UiSpec {
@@ -145,16 +139,7 @@ const MAX_UI_ROWS: usize = 500;
 const MAX_LABEL_BYTES: usize = 64;
 
 /// Truncates a string to at most `max_bytes` UTF-8 bytes on a valid char boundary.
-pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_string();
-    }
-    let mut end = max_bytes.min(s.len());
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s[..end].to_string()
-}
+pub use sbm_plugin_sdk::text::truncate_utf8;
 
 pub fn build_rows(chips: &[SensorChip]) -> Vec<Value> {
     let mut rows = Vec::new();

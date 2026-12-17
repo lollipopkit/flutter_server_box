@@ -9,6 +9,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:icons_plus/icons_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
@@ -309,12 +310,10 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
 
   /// The cards that are not one of the metrics the page is built around.
   ///
-  /// CPU, memory, swap, disk, network, GPU load, the hottest sensor and the
-  /// battery are no longer cards: they are the chart at the top and the rows
-  /// under it, which is what this page came to show. What is left here is
-  /// everything that is a table or a one-off reading rather than a value with
-  /// a line over time — including what those metrics carry beside their
-  /// number, like the processes holding a GPU's memory.
+  /// Core telemetry (CPU, memory, swap, disk, network) lives in the chart at
+  /// the top and the rows under it; hardware and subsystem modules such as GPU,
+  /// sensors, and battery are rendered by their plugins. What stays here is the
+  /// built-in web-apps and custom-command cards.
   late final _cardBuildMap =
       <ServerDetailCards, Widget? Function(ServerState)>{
         ServerDetailCards.webApps: _buildWebApps,
@@ -511,6 +510,15 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     });
     final serverState = ref.watch(serverProvider(serverId));
     final style = ref.watch(statusLayoutStyleProvider);
+    final hasContent = _hasContent(serverState);
+    final targetOs = knownServerOs(
+      serverState.status,
+      isLocal: SpiRouteQuery.isLocalServer(serverState.spi),
+    );
+    final hasShellAccess = ServerCapabilities.ofSpi(
+      serverState.spi,
+      granted: serverState.agentAccess,
+    ).shell;
     final cardPlugins = ref.watch(
       pluginsProvider.select(
         (s) => s.asData?.value.serverCards ?? const ServerCardPlugins(),
@@ -518,14 +526,25 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     );
     final hasUiPlugins = ref.watch(
       pluginsProvider.select(
-        (s) => s.asData?.value.runnableUi.items.isNotEmpty ?? false,
+        (s) =>
+            s.asData?.value.runnableUi
+                .forServer(targetOs: targetOs, hasShellAccess: hasShellAccess)
+                .isNotEmpty ??
+            false,
       ),
     );
     _layoutStyle = style;
-    if (!_hasContent(serverState)) {
+    if (!hasContent) {
       return _buildNothingYet(serverState);
     }
-    return _buildMainPage(serverState, style, cardPlugins, hasUiPlugins);
+    return _buildMainPage(
+      serverState,
+      style,
+      cardPlugins,
+      hasUiPlugins,
+      targetOs: targetOs,
+      hasShellAccess: hasShellAccess,
+    );
   }
 
   /// The page around the readings, or nothing when something else is the page.
@@ -565,19 +584,38 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     _ => CrispSubsystemTab.hardware,
   };
 
+  static CrispSubsystemTab _categoryOfPlugin(String pluginId) =>
+      switch (pluginId) {
+        'lk.storage' || 'lk.shares' => CrispSubsystemTab.storage,
+        'lk.iperf' || 'lk.firewall' => CrispSubsystemTab.network,
+        'lk.process' ||
+        'lk.services' ||
+        'lk.cron' ||
+        'lk.benchmark' ||
+        'lk.users' => CrispSubsystemTab.compute,
+        _ => CrispSubsystemTab.hardware,
+      };
+
   Widget _buildMainPage(
     ServerState srv,
     StatusLayoutStyle style,
     ServerCardPlugins cardPlugins,
-    bool hasUiPlugins,
-  ) {
+    bool hasUiPlugins, {
+    required String? targetOs,
+    required bool hasShellAccess,
+  }) {
     final (entries: funcBtns, any: buildFuncs) = serverDetailFuncBtns(srv);
     final showFuncBar = buildFuncs || hasUiPlugins;
     final logo = _buildLogo(srv);
+    final filteredCardPlugins = cardPlugins.forServer(
+      targetOs: targetOs,
+      hasShellAccess: hasShellAccess,
+    );
 
     // Pair cards in balanced 2-column order matching the Bento/Crisp layout:
-    // Top Processes (Bento standalone card) + GPU, Filesystems +
-    // Network & TCP, Temperature (+ Detected Services) + Linked BMC / PVE / System.
+    // Top Processes (Bento standalone card), Filesystems, Network & TCP,
+    // Temperature (+ Detected Services), Linked BMC / PVE / System, and
+    // enabled plugin server cards.
     final sensorsResult = !_cardsOff.contains(ServerDetailCards.sensor.name)
         ? _buildSensorsWithServices(
             srv,
@@ -613,9 +651,9 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
         if (!_cardsOff.contains(key.name))
           if (_cardBuildMap[key]?.call(srv) case final card?)
             (tab: _categoryOf(key), card: RepaintBoundary(child: card)),
-      for (final plugin in cardPlugins.items)
+      for (final plugin in filteredCardPlugins)
         (
-          tab: CrispSubsystemTab.hardware,
+          tab: _categoryOfPlugin(plugin.id),
           card: RepaintBoundary(
             child: PluginServerCard(
               key: ValueKey('plugin_card_${plugin.id}'),
@@ -675,8 +713,13 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
             child: HideOnScroll(
               controller: _scrollCtrl,
               child: BuiltFrom(
-                [srv.spi, ...funcBtns],
-                builder: (_) => ServerFuncBar(spi: srv.spi, btns: funcBtns),
+                [srv.spi, targetOs, hasShellAccess, ...funcBtns],
+                builder: (_) => ServerFuncBar(
+                  spi: srv.spi,
+                  btns: funcBtns,
+                  targetOs: targetOs,
+                  hasShellAccess: hasShellAccess,
+                ),
               ),
             ),
           ),

@@ -453,12 +453,20 @@ impl MetricStore {
             return Ok(Vec::new());
         };
         let mut out = Vec::new();
-        for (sid, stored) in &bucket.series {
+        let start = SeriesId {
+            key: if has_status_permission || prefix.starts_with(&own_prefix) {
+                prefix.to_string()
+            } else {
+                own_prefix.clone()
+            },
+            labels: Vec::new(),
+        };
+        for (sid, stored) in bucket.series.range(start..) {
             if !sid.key.starts_with(prefix) {
-                continue;
+                break;
             }
             if !has_status_permission && !sid.key.starts_with(&own_prefix) {
-                continue;
+                break;
             }
             out.push(stored.latest.clone());
             if out.len() >= MAX_QUERY_RESULTS {
@@ -503,10 +511,14 @@ impl MetricStore {
         let Some(bucket) = guard.targets.get(target_id) else {
             return (0, Vec::new());
         };
+        let start = SeriesId {
+            key: prefix.to_string(),
+            labels: Vec::new(),
+        };
         let samples = bucket
             .series
-            .iter()
-            .filter(|(sid, _)| sid.key.starts_with(prefix))
+            .range(start..)
+            .take_while(|(sid, _)| sid.key.starts_with(prefix))
             .take(MAX_QUERY_RESULTS)
             .map(|(_, s)| s.latest.clone())
             .collect();

@@ -38,9 +38,12 @@ description: 在 Monitor 面板的桌面中安装第三方应用
 |---|---|
 | `notifications` | 在桌面上显示通知 |
 | `background` | 窗口隐藏时继续运行 |
-| `status` | 仅 `wasm`：读取服务器状态 |
+| `status` | 仅 `wasm`：读取服务器的 `core.*` 状态指标 |
+| `metrics` | 仅 `wasm`：发布自定义服务器指标 |
 | `process` | 仅 `wasm`：以 Monitor 的系统账户运行程序 |
 | `root` | 仅 `wasm`：以 root 身份运行脚本，每次都需要你在桌面的对话框中输入 sudo 密码确认（可以记住 15 分钟） |
+| `providers` | 仅 `wasm`：访问 Agent 模式配置的 AI 模型提供方及其密钥 |
+| `network` | 仅 `wasm`：从宿主发起出站 HTTP 请求与校验下载 |
 
 后端能做什么，由应用批准时获得的权限和 Monitor 的传输规则决定：`process` 和 `root`
 与 Monitor 的其他功能一样，需要 HTTPS 或同机调用方。它们能访问的范围就是 Monitor 运行所用的

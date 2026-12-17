@@ -220,8 +220,8 @@ Future<PluginProbeRunSummary> pluginCompleteSshProbes({
 );
 
 /// Plans and runs due probes for the local host (`ServerTransport.local`):
-/// `read-files` executes via 0-fork `std::fs::read` while `exec-cmd` delegates
-/// to the host callback.
+/// `read-files` executes via 0-fork `std::fs::read` while `exec-cmd` runs
+/// directly via local `sh -c` in an isolated process group.
 Future<PluginProbeRunSummary> pluginRunLocalProbes({
   required String targetId,
   required String targetOs,
@@ -470,6 +470,7 @@ class PluginInfo {
   final String glyph;
   final String tone;
   final List<String> permissions;
+  final List<String> os;
   final List<String> approvedPermissions;
   final List<String> pendingPermissions;
   final String? signer;
@@ -494,6 +495,7 @@ class PluginInfo {
     required this.glyph,
     required this.tone,
     required this.permissions,
+    required this.os,
     required this.approvedPermissions,
     required this.pendingPermissions,
     this.signer,
@@ -520,6 +522,7 @@ class PluginInfo {
       glyph.hashCode ^
       tone.hashCode ^
       permissions.hashCode ^
+      os.hashCode ^
       approvedPermissions.hashCode ^
       pendingPermissions.hashCode ^
       signer.hashCode ^
@@ -548,6 +551,7 @@ class PluginInfo {
           glyph == other.glyph &&
           tone == other.tone &&
           permissions == other.permissions &&
+          os == other.os &&
           approvedPermissions == other.approvedPermissions &&
           pendingPermissions == other.pendingPermissions &&
           signer == other.signer &&
@@ -695,6 +699,7 @@ class PluginPreview {
   final String glyph;
   final String tone;
   final List<String> permissions;
+  final List<String> os;
   final String? signer;
   final bool hasWebUi;
 
@@ -706,6 +711,7 @@ class PluginPreview {
     required this.glyph,
     required this.tone,
     required this.permissions,
+    required this.os,
     this.signer,
     required this.hasWebUi,
   });
@@ -719,6 +725,7 @@ class PluginPreview {
       glyph.hashCode ^
       tone.hashCode ^
       permissions.hashCode ^
+      os.hashCode ^
       signer.hashCode ^
       hasWebUi.hashCode;
 
@@ -734,6 +741,7 @@ class PluginPreview {
           glyph == other.glyph &&
           tone == other.tone &&
           permissions == other.permissions &&
+          os == other.os &&
           signer == other.signer &&
           hasWebUi == other.hasWebUi;
 }

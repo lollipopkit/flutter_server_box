@@ -81,18 +81,25 @@ abstract final class LlmHost {
       serversProvider.select((s) => (s.serverOrder, s.servers)),
       (_, _) => Chats.reconfigureSoon(),
     );
-    AppContainer.container.listen(
-      pluginsProvider,
-      (_, _) => Chats.reconfigureSoon(),
-    );
     Stores.setting.agentLocalExec.listenable().addListener(
       Chats.reconfigureSoon,
     );
     _holdWhileWorking();
   }
 
+  static bool _listeningPlugins = false;
+
   /// What only a running runtime needs.
   static Future<void> _started(FlPiLlm rt) async {
+    if (!_listeningPlugins) {
+      _listeningPlugins = true;
+      // Subscribe lazily when the Agent starts rather than during cold app
+      // boot, preserving lazy Wasmtime/plugin initialization.
+      AppContainer.container.listen(
+        pluginsProvider,
+        (_, _) => Chats.reconfigureSoon(),
+      );
+    }
     // Kinds and counts only, never a value.
     rt.redactions.stream.listen((turn) {
       Diag.crumb(

@@ -30,7 +30,7 @@
 
 use crate::api::WebError;
 use crate::api::json::{Body, Max};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::sync::Arc;
 
@@ -282,49 +282,54 @@ pub fn read_package(bytes: &[u8]) -> Result<Package, Refusal> {
         return Err(refused("tooLarge"));
     }
     let sha256 = hex::encode(Sha256::digest(bytes));
-    // Everything inflated is bounded here, headers included: tar reads a
-    // long-name or PAX header whole, before any entry's own bound applies.
-    let inflated = flate2::read::GzDecoder::new(bytes).take(MAX_UNPACKED_BYTES + HEADER_ALLOWANCE);
+    // Everything inflated is bounded here, headers included (+1 byte sentinel so
+    // an archive ending right on a tar block boundary still fails `tooLarge`).
+    let inflated = flate2::read::GzDecoder::new(bytes).take(MAX_UNPACKED_BYTES + HEADER_ALLOWANCE + 1);
     let mut archive = tar::Archive::new(inflated);
     let mut files = BTreeMap::new();
     let mut total: u64 = 0;
     let mut seen = 0usize;
-    let entries = archive.entries().map_err(|_| refused("notAPackage"))?;
-    for entry in entries {
-        let mut entry = entry.map_err(|_| refused("notAPackage"))?;
-        // Directories and every other entry count too.
-        seen += 1;
-        if seen > MAX_FILES {
-            return Err(refused("tooManyFiles"));
+    {
+        let entries = archive.entries().map_err(|_| refused("notAPackage"))?;
+        for entry in entries {
+            let mut entry = entry.map_err(|_| refused("notAPackage"))?;
+            // Directories and every other entry count too.
+            seen += 1;
+            if seen > MAX_FILES {
+                return Err(refused("tooManyFiles"));
+            }
+            let raw = entry.path_bytes();
+            let path = std::str::from_utf8(&raw).map_err(|_| refused("invalidPath"))?.trim_start_matches("./").to_string();
+            let kind = entry.header().entry_type();
+            if kind.is_dir() {
+                continue;
+            }
+            if !kind.is_file() {
+                // Links, devices, and the rest.
+                return Err(refused_at("notAFile", &path));
+            }
+            if !valid_entry_path(&path) {
+                return Err(refused_at("invalidPath", &path));
+            }
+            if !allowed_top(&path) {
+                return Err(refused_at("unexpectedFile", &path));
+            }
+            // The header's size is a claim; the reader is bounded by what is
+            // left of the budget either way.
+            let left = MAX_UNPACKED_BYTES - total;
+            let mut data = Vec::new();
+            (&mut entry).take(left + 1).read_to_end(&mut data).map_err(|_| refused("notAPackage"))?;
+            total += data.len() as u64;
+            if total > MAX_UNPACKED_BYTES {
+                return Err(refused("tooLarge"));
+            }
+            if files.insert(path.clone(), data).is_some() {
+                return Err(refused_at("duplicateFile", &path));
+            }
         }
-        let raw = entry.path_bytes();
-        let path = std::str::from_utf8(&raw).map_err(|_| refused("invalidPath"))?.trim_start_matches("./").to_string();
-        let kind = entry.header().entry_type();
-        if kind.is_dir() {
-            continue;
-        }
-        if !kind.is_file() {
-            // Links, devices, and the rest.
-            return Err(refused_at("notAFile", &path));
-        }
-        if !valid_entry_path(&path) {
-            return Err(refused_at("invalidPath", &path));
-        }
-        if !allowed_top(&path) {
-            return Err(refused_at("unexpectedFile", &path));
-        }
-        // The header's size is a claim; the reader is bounded by what is
-        // left of the budget either way.
-        let left = MAX_UNPACKED_BYTES - total;
-        let mut data = Vec::new();
-        (&mut entry).take(left + 1).read_to_end(&mut data).map_err(|_| refused("notAPackage"))?;
-        total += data.len() as u64;
-        if total > MAX_UNPACKED_BYTES {
-            return Err(refused("tooLarge"));
-        }
-        if files.insert(path.clone(), data).is_some() {
-            return Err(refused_at("duplicateFile", &path));
-        }
+    }
+    if archive.into_inner().limit() == 0 {
+        return Err(refused("tooLarge"));
     }
     let raw = files.get("manifest.json").ok_or_else(|| refused("noManifest"))?;
     if raw.len() as u64 > MAX_MANIFEST_BYTES {
@@ -341,6 +346,21 @@ pub fn read_package(bytes: &[u8]) -> Result<Package, Refusal> {
         return Err(refused("backendMismatch"));
     }
     Ok(Package { manifest, files, sha256, signed_by })
+}
+
+/// Evicts compiled backend cache for [sha] only if no installed app still
+/// references that `backend.wasm` digest.
+async fn forget_if_unused(state: &AppState, sha: &str) {
+    let still_used: bool = sqlx::query_scalar(
+        "SELECT COUNT(*) > 0 FROM desk_app_file WHERE path = 'backend.wasm' AND sha256 = ?",
+    )
+    .bind(sha)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(true);
+    if !still_used {
+        state.apps.forget(sha);
+    }
 }
 
 /// The digest of [package]'s `backend.wasm`, as the blob store names it.
@@ -650,9 +670,8 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
         .fetch_optional(&state.db)
         .await
         .map_err(|e| PutError::Internal(e.to_string()))?;
-    if let Some(Some(key)) = signed
-        && package.signed_by != Some(key.as_str())
-    {
+    let installed_signer = signed.flatten();
+    if !crate::apps::catalog::replaces(installed_signer.as_deref(), package.signed_by) {
         return Err(PutError::PublisherChanged);
     }
     let before = backend_sha(&state.db, &package.manifest.id()).await;
@@ -660,20 +679,13 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
     // agent's world is refused here rather than at its first call.
     if let (Some(sha), Some(bytes)) = (backend_sha_of(package), package.files.get("backend.wasm").cloned()) {
         match state.apps.backend(&sha, move || Some(bytes)).await {
-            Err(e) => return Err(PutError::InvalidBackend(e)),
+            Err(e) => return Err(PutError::InvalidBackend(e.to_string())),
             Ok(backend) => {
                 let missing = backend.missing_permissions(&package.manifest.permissions);
                 let no_ui = !package.files.contains_key("ui/index.html") && !backend.has_native_ui();
                 if !missing.is_empty() || no_ui {
-                    let still_used: bool = sqlx::query_scalar(
-                        "SELECT COUNT(*) > 0 FROM desk_app_file WHERE path = 'backend.wasm' AND sha256 = ?",
-                    )
-                    .bind(&sha)
-                    .fetch_one(&state.db)
-                    .await
-                    .unwrap_or(true);
-                    if before.as_deref() != Some(sha.as_str()) && !still_used {
-                        state.apps.forget(&sha);
+                    if before.as_deref() != Some(sha.as_str()) {
+                        forget_if_unused(state, &sha).await;
                     }
                     if !missing.is_empty() {
                         return Err(PutError::InvalidBackend(format!(
@@ -696,7 +708,7 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
                 state.apps.remove_plugin_store(&app.id).await;
             }
             if let Some(sha) = before.filter(|sha| backend_sha_of(package).as_deref() != Some(sha)) {
-                state.apps.forget(&sha);
+                forget_if_unused(state, &sha).await;
             }
             if !app.approved_permissions.as_deref().is_some_and(|p| p.iter().any(|x| x == "metrics")) {
                 state.apps.remove_plugin_metrics(&app.id);
@@ -709,7 +721,7 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
         }
         Ok(None) => {
             if let Some(sha) = backend_sha_of(package).filter(|sha| before.as_deref() != Some(sha)) {
-                state.apps.forget(&sha);
+                forget_if_unused(state, &sha).await;
             }
             Ok(None)
         }
@@ -785,12 +797,9 @@ fn should_auto_upgrade(installed: &Installed, package: &Package) -> bool {
     if installed.approved_permissions.is_none() {
         return false;
     }
-    let trust_ok = match (installed.signed_by.as_deref(), package.signed_by) {
-        (Some(cur), Some(next)) => cur == next,
-        (None, Some(_)) | (None, None) => true,
-        (Some(_), None) => false,
-    };
-    trust_ok && installed.sha256 != package.sha256 && later(&package.manifest.version, &installed.version)
+    crate::apps::catalog::replaces(installed.signed_by.as_deref(), package.signed_by)
+        && installed.sha256 != package.sha256
+        && later(&package.manifest.version, &installed.version)
 }
 
 /// The desk apps the agent ships signed with a first-party key (and the
@@ -803,15 +812,8 @@ fn should_auto_upgrade(installed: &Installed, package: &Package) -> bool {
 pub async fn keep_first_party(state: &AppState) {
     let _one = state.apps.first_party.lock().await;
     let systems = super::machine::systems();
-    for offered in state.stacks.catalog.desk.all() {
-        if !is_first_party_auto_install(&offered) {
-            continue;
-        }
-        let package = &offered.package;
-        if !package.manifest.for_os(systems) {
-            continue;
-        }
-        let id = package.manifest.id();
+    let catalog = &state.stacks.catalog.desk;
+    for id in catalog.ids() {
         let installed = match load(&state.db, &id).await {
             Ok(i) => i,
             Err(e) => {
@@ -819,6 +821,16 @@ pub async fn keep_first_party(state: &AppState) {
                 continue;
             }
         };
+        let Some(offered) = catalog.resolve(&id, installed.as_ref().and_then(|i| i.signed_by.as_deref())) else {
+            continue;
+        };
+        if !is_first_party_auto_install(&offered) {
+            continue;
+        }
+        let package = &offered.package;
+        if !package.manifest.for_os(systems) {
+            continue;
+        }
         let wanted = match &installed {
             None => true,
             Some(i) => should_auto_upgrade(i, package),
@@ -870,7 +882,21 @@ struct OfferedView<'a> {
 /// repositories again.
 pub async fn catalog(req: HttpRequest, state: Arc<AppState>) -> Result<HttpResponse, WebError> {
     require!(authz::jwt_caller(&req, &state).await);
-    let offered = state.stacks.catalog.desk.all();
+    let signers: HashMap<String, Option<String>> = match sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT app_id, signed_by FROM desk_app_package",
+    )
+    .fetch_all(&state.db)
+    .await
+    {
+        Ok(rows) => rows.into_iter().collect(),
+        Err(e) => return Ok(super::respond::internal(&e)),
+    };
+    let catalog = &state.stacks.catalog.desk;
+    let offered: Vec<_> = catalog
+        .ids()
+        .iter()
+        .filter_map(|id| catalog.resolve(id, signers.get(id).and_then(Option::as_deref)))
+        .collect();
     let os = super::machine::systems();
     let apps: Vec<OfferedView> = offered
         .iter()
@@ -909,7 +935,11 @@ pub async fn install_offered(
     state: Arc<AppState>,
 ) -> Result<HttpResponse, WebError> {
     require!(authz::acting_caller(&req, &state).await);
-    let Some(offered) = state.stacks.catalog.desk.get(&id) else { return Ok(not_found()) };
+    let signer = match load(&state.db, &id).await {
+        Ok(installed) => installed.and_then(|i| i.signed_by),
+        Err(e) => return Ok(super::respond::internal(&e)),
+    };
+    let Some(offered) = state.stacks.catalog.desk.resolve(&id, signer.as_deref()) else { return Ok(not_found()) };
     if !offered.package.manifest.for_os(super::machine::systems()) {
         return Ok(HttpResponse::Conflict().json(&refused("notForThisSystem")));
     }
@@ -1015,7 +1045,7 @@ pub async fn remove(
             }
             state.blobs.collect_soon(&state.db);
             if let Some(sha) = backend {
-                state.apps.forget(&sha);
+                forget_if_unused(&state, &sha).await;
             }
             // Its job ends before its folder and published metrics go so a
             // finishing job cannot repopulate orphaned metric series.

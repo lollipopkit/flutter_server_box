@@ -102,25 +102,56 @@ impl From<InvokeError> for Failure {
     }
 }
 
+use sbm_app_runtime::manager::AbortOnDrop;
+
 /// A package's backend, compiled and linked by `sbm_app_runtime`.
 pub struct Backend {
     inner: ComponentBackend,
 }
 
-struct AbortOnDrop(Option<tokio::task::JoinHandle<()>>);
+fn log_guest_message(app: &str, prefix: &str, level: wit_host::Level, message: String) {
+    use wit_host::Level;
+    let message: String = message.chars().filter(|c| !c.is_control()).take(MAX_LOG).collect();
+    match level {
+        Level::Debug => tracing::debug!(app = %app, "{prefix}: {message}"),
+        Level::Info => tracing::info!(app = %app, "{prefix}: {message}"),
+        Level::Warn => tracing::warn!(app = %app, "{prefix}: {message}"),
+        Level::Error => tracing::error!(app = %app, "{prefix}: {message}"),
+    }
+}
 
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        if let Some(handle) = self.0.take() {
-            handle.abort();
+/// Why a backend did not load.
+#[derive(Debug, Clone)]
+pub enum LoadError {
+    /// An API 1 backend: a core module, which is not run any more.
+    // TODO: remove once no agent has one installed.
+    CoreModule,
+    /// Missing bytes, or a component that failed to compile or link.
+    Invalid(String),
+}
+
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CoreModule => f.write_str("a core module, not a component"),
+            Self::Invalid(e) => f.write_str(e),
         }
     }
 }
 
+/// Whether [bytes] carry the binary header of a core module (`\0asm`, version
+/// 1) rather than a component (`\0asm`, version `0x0d`, layer 1).
+fn is_core_module(bytes: &[u8]) -> bool {
+    bytes.get(..8) == Some(b"\0asm\x01\x00\x00\x00")
+}
+
 impl Backend {
     /// From the component's bytes ([sha256] their digest), through [cache].
-    pub fn load(bytes: &[u8], sha256: &str, cache: &Path) -> Result<Self, String> {
-        let inner = ComponentBackend::load(bytes, sha256, cache)?;
+    pub fn load(bytes: &[u8], sha256: &str, cache: &Path) -> Result<Self, LoadError> {
+        if is_core_module(bytes) {
+            return Err(LoadError::CoreModule);
+        }
+        let inner = ComponentBackend::load(bytes, sha256, cache).map_err(LoadError::Invalid)?;
         Ok(Self { inner })
     }
 
@@ -321,15 +352,7 @@ impl AppHost for ProbeParseHost {
     }
 
     async fn log(&self, level: wit_host::Level, message: String) {
-        use wit_host::Level;
-        let message: String = message.chars().filter(|c| !c.is_control()).take(MAX_LOG).collect();
-        let app = &self.app_id;
-        match level {
-            Level::Debug => tracing::debug!(app = %app, "probe log: {message}"),
-            Level::Info => tracing::info!(app = %app, "probe log: {message}"),
-            Level::Warn => tracing::warn!(app = %app, "probe log: {message}"),
-            Level::Error => tracing::error!(app = %app, "probe log: {message}"),
-        }
+        log_guest_message(&self.app_id, "probe log", level, message);
     }
 
     async fn exec(&self, _script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
@@ -488,29 +511,6 @@ pub async fn dispatch_plugin_notice(
     Ok(())
 }
 
-/// Ensures the spawned child's entire Unix process group is terminated with
-/// `SIGKILL` whenever the future is dropped early (outer deadline, app
-/// cancellation, or inner timeout) even if the direct leader already exited.
-#[cfg(unix)]
-struct ProcessGroupGuard {
-    pgid: Option<libc::pid_t>,
-    armed: bool,
-}
-
-#[cfg(unix)]
-impl Drop for ProcessGroupGuard {
-    fn drop(&mut self) {
-        if self.armed
-            && let Some(pgid) = self.pgid
-            && pgid > 0
-        {
-            unsafe {
-                libc::killpg(pgid, libc::SIGKILL);
-            }
-        }
-    }
-}
-
 /// Runs [script] as root without an interactive password prompt: directly as
 /// `/bin/sh` when Monitor already runs as root, or through `sudo -n` when a
 /// NOPASSWD sudoers rule exists. Returns `PermissionDenied("sudoNeedsPassword")`
@@ -552,17 +552,12 @@ async fn exec_root_unattended(script: &str, timeout: Duration) -> Result<ExecOut
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .env("DEBIAN_FRONTEND", "noninteractive")
-            .env("TERM", "dumb")
-            .process_group(0)
-            .kill_on_drop(true);
+            .env("TERM", "dumb");
 
-        let mut child = cmd.spawn().map_err(|e| AppError::Internal(e.to_string()))?;
-        let mut pg_guard = ProcessGroupGuard {
-            pgid: child.id().map(|p| p as libc::pid_t),
-            armed: true,
-        };
-        let mut stdout_pipe = child.stdout.take();
-        let mut stderr_pipe = child.stderr.take();
+        let mut group = crate::utils::process_group::Group::spawn(&mut cmd)
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        let mut stdout_pipe = group.child().stdout.take();
+        let mut stderr_pipe = group.child().stderr.take();
 
         // Retain at most MAX_OUTPUT bytes while draining any excess output to
         // EOF so closing the pipe never causes SIGPIPE/EPIPE in the child.
@@ -586,23 +581,24 @@ async fn exec_root_unattended(script: &str, timeout: Duration) -> Result<ExecOut
             out
         }
 
+        // Drain pipes before waiting so the leader remains unreaped (holding its
+        // PGID) if a grandchild keeps stdout/stderr open until timeout.
         let work = async {
-            let (out, err, status) = tokio::join!(
+            let (out, err) = tokio::join!(
                 drain_capped(stdout_pipe.take(), MAX_OUTPUT),
                 drain_capped(stderr_pipe.take(), MAX_OUTPUT),
-                child.wait()
             );
+            let status = group.child().wait().await;
             (out, err, status)
         };
 
         let (stdout, stderr, status) = match tokio::time::timeout(timeout, work).await {
             Ok(res) => {
-                pg_guard.armed = false;
+                group.reaped();
                 res
             }
             Err(_) => {
-                drop(pg_guard);
-                let _ = child.kill().await;
+                group.stop().await;
                 return Err(AppError::DeadlineExceeded);
             }
         };
@@ -677,15 +673,7 @@ impl AppHost for BackgroundHost {
     }
 
     async fn log(&self, level: wit_host::Level, message: String) {
-        use wit_host::Level;
-        let message: String = message.chars().filter(|c| !c.is_control()).take(MAX_LOG).collect();
-        let app = &self.app_id;
-        match level {
-            Level::Debug => tracing::debug!(app = %app, "bg log: {message}"),
-            Level::Info => tracing::info!(app = %app, "bg log: {message}"),
-            Level::Warn => tracing::warn!(app = %app, "bg log: {message}"),
-            Level::Error => tracing::error!(app = %app, "bg log: {message}"),
-        }
+        log_guest_message(&self.app_id, "bg log", level, message);
     }
 
     async fn exec(&self, script: String, stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
@@ -871,18 +859,20 @@ pub struct Grant {
 
 impl Grant {
     /// What the agent knows of the machine's own state (its web apps, their
-    /// folders, what it protects): for an app granted to act on the machine
-    /// (`process` or `root`); another gets nothing of it.
-    fn knows_machine(&self) -> bool {
-        self.may("process").is_ok() || self.may("root").is_ok()
+    /// folders, the app's own folder, what it protects): for an app granted
+    /// to act on the machine (`process` or `root`) over a link that may act
+    /// on it; another gets nothing of it, told which of the two it lacks.
+    fn knows_machine(&self) -> Result<(), AppError> {
+        machine_access(&self.permissions, &self.reach)
     }
+}
 
-    fn may(&self, permission: &str) -> Result<(), AppError> {
-        if !self.permissions.iter().any(|p| p == permission) {
-            return Err(AppError::PermissionDenied(permission.into()));
-        }
-        self.reach.clone().map_err(AppError::PermissionDenied)
+/// [`Grant::knows_machine`] for [permissions] over a link of [reach].
+fn machine_access(permissions: &[String], reach: &Result<(), String>) -> Result<(), AppError> {
+    if !permissions.iter().any(|p| p == "process" || p == "root") {
+        return Err(AppError::PermissionDenied("process".into()));
     }
+    reach.clone().map_err(AppError::PermissionDenied)
 }
 
 pub struct Ctx {
@@ -1027,16 +1017,22 @@ fn http_clients() -> Result<&'static Clients, AppError> {
     Ok(CLIENTS.get_or_init(|| c))
 }
 
-/// A GET of [url], following up to five redirects, within [limit].
+/// A GET of [url], following up to five redirects without https -> http
+/// downgrade, within [limit].
 async fn download(mut url: reqwest::Url, limit: Duration) -> Result<reqwest::Response, AppError> {
     let deadline = Instant::now() + limit;
     for _ in 0..=5 {
+        let was_https = url.scheme() == "https";
         let left = deadline.saturating_duration_since(Instant::now());
         let response = http_clients()?.for_url(&url).get(url.clone()).timeout(left).send().await.map_err(send_error)?;
         let next = response.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok());
         match next {
             Some(location) if response.status().is_redirection() => {
-                url = url.join(location).ok().and_then(|u| http_url(u.as_str()).ok()).ok_or_else(|| AppError::Unavailable("redirect".into()))?;
+                let target = url.join(location).ok().and_then(|u| http_url(u.as_str()).ok()).ok_or_else(|| AppError::Unavailable("redirect".into()))?;
+                if was_https && target.scheme() != "https" {
+                    return Err(AppError::Unavailable("redirectDowngrade".into()));
+                }
+                url = target;
             }
             _ => return Ok(response),
         }
@@ -1080,7 +1076,7 @@ async fn send(r: wit_http::Request, default_timeout: Option<Duration>) -> Result
 /// [response]'s body, at most [max] bytes.
 async fn body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, AppError> {
     let mut out = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| AppError::Unavailable(e.without_url().to_string()))? {
+    while let Some(chunk) = response.chunk().await.map_err(send_error)? {
         if out.len() + chunk.len() > max {
             return Err(AppError::Unavailable("tooLarge".into()));
         }
@@ -1140,8 +1136,10 @@ impl AppHost for Ctx {
     async fn exec(&self, script: String, stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
         let stdin = stdin.map(String::from_utf8).transpose().map_err(|_| AppError::InvalidArgument("stdin: UTF-8 text".into()))?;
         let state = self.grant.state.clone();
-        // A listing (packages, kernels) is longer than `/exec`'s own cap.
-        let limits = crate::api::machine::at_least(&state.remote_access.exec, MAX_OUTPUT);
+        // A listing (packages, kernels) is longer than `/exec`'s own cap, while
+        // hooks still cap wall time via `script_timeout()`.
+        let mut limits = crate::api::machine::at_least(&state.remote_access.exec, MAX_OUTPUT);
+        limits.timeout = limits.timeout.min(self.script_timeout());
         let out = crate::api::exec::run(&script, stdin.as_deref(), None, &limits)
             .await
             .map_err(|e| AppError::Internal(e.to_string()))?;
@@ -1292,10 +1290,14 @@ impl AppHost for Ctx {
     }
 
     async fn home(&self) -> Option<String> {
+        if self.grant.knows_machine().is_err() {
+            return None;
+        }
         std::env::var("HOME").ok()
     }
 
     async fn data_dir(&self) -> Result<String, AppError> {
+        self.grant.knows_machine()?;
         let (apps, app) = (self.grant.state.apps.clone(), self.grant.app.clone());
         let dir = tokio::task::spawn_blocking(move || apps.data_dir(&app)).await.map_err(|e| AppError::Internal(e.to_string()))?;
         dir.map(|d| d.to_string_lossy().into_owned()).map_err(|e| AppError::Internal(e.to_string()))
@@ -1315,6 +1317,9 @@ impl AppHost for Ctx {
 
     async fn http_download(&self, url: String, sha256: String, name: String) -> Result<String, AppError> {
         use sha2::{Digest, Sha256};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use tokio::io::AsyncWriteExt;
+
         let plain = |s: &str| !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')) && !s.starts_with('.');
         if !plain(&name) {
             return Err(AppError::InvalidArgument("name".into()));
@@ -1322,49 +1327,81 @@ impl AppHost for Ctx {
         if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
             return Err(AppError::InvalidArgument("sha256".into()));
         }
-        let response = download(http_url(&url)?, Duration::from_secs(600)).await?;
+        // The file lands in, and its path names, the app's own folder.
+        self.grant.knows_machine()?;
+        let mut response = download(http_url(&url)?, Duration::from_secs(600)).await?;
         if !response.status().is_success() {
             return Err(AppError::Unavailable(format!("HTTP {}", response.status().as_u16())));
         }
-        let bytes = body(response, MAX_DOWNLOAD).await?;
-        let digest = hex::encode(Sha256::digest(&bytes));
+        if response.content_length().is_some_and(|len| len > MAX_DOWNLOAD as u64) {
+            return Err(AppError::Unavailable("tooLarge".into()));
+        }
+        let (apps, app) = (self.grant.state.apps.clone(), self.grant.app.clone());
+        let dir = tokio::task::spawn_blocking(move || apps.data_dir(&app))
+            .await
+            .map_err(|e| AppError::Internal(e.to_string()))?
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+
+        static DOWNLOAD_SEQ: AtomicU64 = AtomicU64::new(1);
+        let seq = DOWNLOAD_SEQ.fetch_add(1, Ordering::Relaxed);
+        let part = dir.join(format!(".{name}.part.{}.{seq}", std::process::id()));
+        let path = dir.join(&name);
+
+        struct RemoveOnDrop(Option<std::path::PathBuf>);
+        impl Drop for RemoveOnDrop {
+            fn drop(&mut self) {
+                if let Some(p) = self.0.take() {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+        let mut part_guard = RemoveOnDrop(Some(part.clone()));
+
+        let mut opts = tokio::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            opts.mode(0o600);
+        }
+        let mut file = opts.open(&part).await.map_err(|e| AppError::Internal(e.to_string()))?;
+        let mut hasher = Sha256::new();
+        let mut written: usize = 0;
+        while let Some(chunk) = response.chunk().await.map_err(send_error)? {
+            written = written.saturating_add(chunk.len());
+            if written > MAX_DOWNLOAD {
+                return Err(AppError::Unavailable("tooLarge".into()));
+            }
+            hasher.update(&chunk);
+            file.write_all(&chunk).await.map_err(|e| AppError::Internal(e.to_string()))?;
+        }
+        file.sync_all().await.map_err(|e| AppError::Internal(e.to_string()))?;
+        drop(file);
+        let digest = hex::encode(hasher.finalize());
         if digest != sha256 {
             return Err(AppError::FailedPrecondition(format!("sha256 {digest}")));
         }
-        let (apps, app) = (self.grant.state.apps.clone(), self.grant.app.clone());
-        let path = tokio::task::spawn_blocking(move || -> std::io::Result<std::path::PathBuf> {
-            use std::sync::atomic::{AtomicU64, Ordering};
-            static DOWNLOAD_SEQ: AtomicU64 = AtomicU64::new(1);
-            let dir = apps.data_dir(&app)?;
-            let seq = DOWNLOAD_SEQ.fetch_add(1, Ordering::Relaxed);
-            let part = dir.join(format!(".{name}.part.{}.{seq}", std::process::id()));
-            let path = dir.join(&name);
-            if let Err(e) = std::fs::write(&part, &bytes) {
-                let _ = std::fs::remove_file(&part);
-                return Err(e);
-            }
-            if let Err(e) = std::fs::rename(&part, &path) {
-                let _ = std::fs::remove_file(&part);
-                return Err(e);
-            }
-            Ok(path)
-        })
-        .await
-        .map_err(|e| AppError::Internal(e.to_string()))?
-        .map_err(|e| AppError::Internal(e.to_string()))?;
+        tokio::fs::rename(&part, &path).await.map_err(|e| AppError::Internal(e.to_string()))?;
+        part_guard.0 = None;
         Ok(path.to_string_lossy().into_owned())
     }
 
     async fn agent_holds_state(&self, path: String) -> bool {
-        if !self.grant.knows_machine() {
+        if self.grant.knows_machine().is_err() {
             return true;
         }
-        let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| Path::new(&path).to_path_buf());
+        let canonical = tokio::task::spawn_blocking(move || {
+            std::fs::canonicalize(&path).unwrap_or_else(|_| Path::new(&path).to_path_buf())
+        })
+        .await
+        .unwrap_or_else(|_| Path::new("").to_path_buf());
+        if canonical.as_os_str().is_empty() {
+            return true;
+        }
         self.grant.state.remote_access.fs.roots.check_mutable(&canonical).is_err()
     }
 
     async fn agent_web_apps(&self) -> Vec<wit_agent::WebApp> {
-        if !self.grant.knows_machine() {
+        if self.grant.knows_machine().is_err() {
             return Vec::new();
         }
         let state = self.grant.state.clone();
@@ -1380,14 +1417,14 @@ impl AppHost for Ctx {
     }
 
     async fn agent_shared_dir(&self) -> String {
-        if !self.grant.knows_machine() {
+        if self.grant.knows_machine().is_err() {
             return String::new();
         }
         self.grant.state.stacks.shared().to_string_lossy().into_owned()
     }
 
     async fn agent_stacks(&self) -> Vec<wit_agent::StackState> {
-        if !self.grant.knows_machine() {
+        if self.grant.knows_machine().is_err() {
             return Vec::new();
         }
         let state = self.grant.state.clone();
@@ -1406,7 +1443,7 @@ impl AppHost for Ctx {
     }
 
     async fn agent_models_changed(&self) {
-        if !self.grant.knows_machine() {
+        if self.grant.knows_machine().is_err() {
             return;
         }
         crate::inference::refresh_providers(&self.grant.state);
@@ -1426,7 +1463,7 @@ impl AppHost for Ctx {
     }
 
     async fn agent_stack_leftovers(&self) -> Vec<(String, String)> {
-        if !self.grant.knows_machine() {
+        if self.grant.knows_machine().is_err() {
             return Vec::new();
         }
         let state = self.grant.state.clone();
@@ -1509,27 +1546,25 @@ impl AppHost for Ctx {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sbm_app_runtime::clock::{Clock, Timed};
 
-    #[tokio::test]
-    async fn only_running_on_a_thread_counts_as_the_guests_time() {
-        let clock = Arc::new(Mutex::new(Clock::default()));
-        let c = clock.clone();
-        Timed {
-            inner: Box::pin(async move {
-                // Running: counted.
-                std::thread::sleep(Duration::from_millis(100));
-                // Waiting to be polled again: not.
-                tokio::time::sleep(Duration::from_millis(300)).await;
-                // In a host call, even one that blocks the thread: not.
-                c.locked().enter_host();
-                std::thread::sleep(Duration::from_millis(300));
-                c.locked().leave_host();
-            }),
-            clock: clock.clone(),
-        }
-        .await;
-        let guest = clock.locked().guest();
-        assert!(guest >= Duration::from_millis(100) && guest < Duration::from_millis(300), "{guest:?}");
+    #[test]
+    fn a_core_module_is_told_apart_from_a_component_by_its_header() {
+        assert!(is_core_module(b"\0asm\x01\x00\x00\x00rest"));
+        assert!(!is_core_module(b"\0asm\x0d\x00\x01\x00rest"));
+        assert!(!is_core_module(b"\0asm"));
+        assert!(!is_core_module(b"not wasm at all"));
+    }
+
+    #[test]
+    fn machine_access_reports_the_missing_permission_or_the_link() {
+        let perms = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let denied = |r: Result<(), AppError>| match r {
+            Err(AppError::PermissionDenied(why)) => why,
+            other => panic!("{other:?}"),
+        };
+        assert!(machine_access(&perms(&["process"]), &Ok(())).is_ok());
+        assert!(machine_access(&perms(&["root"]), &Ok(())).is_ok());
+        assert_eq!(denied(machine_access(&perms(&["network"]), &Ok(()))), "process");
+        assert_eq!(denied(machine_access(&perms(&["process"]), &Err("insecureLink".into()))), "insecureLink");
     }
 }

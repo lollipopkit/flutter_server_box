@@ -29,25 +29,10 @@ const MAX_METRIC_GPUS: usize = 16;
 const MAX_LABEL_BYTES: usize = 64;
 
 fn patch_from(obj: Value) -> UiActionResult {
-    let mut res = UiActionResult::new();
-    if let Value::Object(map) = obj {
-        for (k, v) in map {
-            res.patch.insert(k, v);
-        }
-    }
-    res
+    UiActionResult::from_object(obj)
 }
 
-pub fn truncate_utf8(s: &str, max_bytes: usize) -> String {
-    if s.len() <= max_bytes {
-        return s.to_string();
-    }
-    let mut end = max_bytes.min(s.len());
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s[..end].to_string()
-}
+pub use sbm_plugin_sdk::text::truncate_utf8;
 
 pub fn build_spec() -> UiSpec {
     let root = UiNode::column(

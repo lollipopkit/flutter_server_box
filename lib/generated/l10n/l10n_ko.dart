@@ -920,9 +920,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get back => '뒤로';
 
   @override
-  String get history => '기록';
-
-  @override
   String get homeDir => '홈';
 
   @override
@@ -1405,9 +1402,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get starting => '시작 중';
 
   @override
-  String get stopping => '중지 중';
-
-  @override
   String get serverUnreachable => '이 서버에서 명령을 실행할 수 없습니다';
 
   @override
@@ -1422,15 +1416,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get power => '전원';
-
-  @override
-  String get fan => '팬';
-
-  @override
-  String get clockSpeed => '클럭';
-
-  @override
-  String get vendor => '제조사';
 
   @override
   String get continueInTerminal => '터미널에서 계속하기';
@@ -1542,9 +1527,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**다운로드: $download · 기기 저장 공간: $disk.** 전체 데이터 세트가 이 기기에 저장되며, 이후의 모든 위치 조회는 로컬에서 처리됩니다. 서버 주소나 조회 활동은 다운로드 서비스로 전송되지 않습니다.\n\n매월 업데이트됩니다. 새 버전은 설치된 데이터를 대체하며 추가 사본을 남기지 않습니다. 언제든지 삭제할 수 있습니다.';
   }
-
-  @override
-  String get benchmark => '벤치마크';
 
   @override
   String get tagsEmptyTip => '아직 태그가 없습니다. 서버를 편집할 때 태그를 추가하면 여기에 표시됩니다.';
@@ -1783,83 +1765,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get notMounted => '마운트되지 않음';
 
   @override
-  String get unitDevices => '장치';
-
-  @override
-  String get unitBatteries => '배터리';
-
-  @override
   String get unitCommands => '명령';
-
-  @override
-  String get hottest => '최고';
-
-  @override
-  String get oldest => '최장';
-
-  @override
-  String get notApplicable => '해당 없음';
-
-  @override
-  String get attributes => '속성';
-
-  @override
-  String get powerOnHours => '전원 켠 시간';
-
-  @override
-  String get powerCycles => '전원 사이클';
-
-  @override
-  String get lifeLeft => '남은 수명';
-
-  @override
-  String get lifetimeWrite => '총 쓰기';
-
-  @override
-  String get lifetimeRead => '총 읽기';
-
-  @override
-  String get averageErase => '평균 지우기';
-
-  @override
-  String get unsafeShutdowns => '비정상 종료';
-
-  @override
-  String get diskAllPassed => '모두 PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '경고 $count개';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$total개 중 $wrong개';
-  }
-
-  @override
-  String get diskSmartSortedTip => '나쁜 순';
-
-  @override
-  String readAgoFmt(String ago) {
-    return '$ago 읽음';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '프로세스 $count개';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count개 불량';
-  }
-
-  @override
-  String get diskSmartOpenTip => '탭하면 속성을 봅니다';
-
-  @override
-  String get cycle => '사이클';
 
   @override
   String get window => '기간';
@@ -1954,7 +1860,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      '확장 수집은 smartctl, sensors, amd-smi를 실행합니다. 클라이언트가 조회하지 않을 때 멈추면 아무도 읽지 않는 데이터 때문에 디스크가 깨어나는 것을 막을 수 있습니다.';
+      '확장 수집은 느린 프로브와 사용자 지정 명령을 갱신합니다. 클라이언트가 조회하지 않을 때 일시 중지하면 불필요한 백그라운드 작업과 디스크 깨움을 줄일 수 있습니다.';
 
   @override
   String get idlePauseThreshold => '유휴 기준 시간';
@@ -4869,9 +4775,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get kbServerClose => '서버: 상세 정보 닫기';
 
   @override
-  String get storagePools => 'ZFS 풀';
-
-  @override
   String get agentThisDevice => '이 기기';
 
   @override
@@ -5980,9 +5883,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sshProxy => '프록시';
 
   @override
-  String get sshProxies => '프록시';
-
-  @override
   String get sshRouteDirect => '직접 연결';
 
   @override
@@ -6329,57 +6229,13 @@ class AppLocalizationsKo extends AppLocalizations {
   String get settingsGroupConnections => '연결';
 
   @override
-  String get smartNoPerm => '권한 필요';
-
-  @override
-  String get smartStopSudo => '암호 없는 sudo 끄기';
-
-  @override
-  String get smartConfigure => '설정';
-
-  @override
-  String get smartPermSheetTitle => 'S.M.A.R.T. 접근 설정';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl은 블록 장치를 읽을 권한이 필요합니다. sudo 경고 메일이 발생하지 않도록 권한을 주는 방법을 선택하세요:';
-
-  @override
-  String get smartPermTabDisk => 'disk 그룹';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      '계정을 disk 그룹에 추가하고 SSH를 다시 연결해 새 그룹이 바로 적용되게 합니다.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Monitor 서비스 계정을 disk 그룹에 추가하고(SATA/SCSI만) Monitor 서비스를 다시 시작해 새 그룹이 적용되게 하세요.';
-
-  @override
-  String get smartPermSudoNote =>
-      '전용 sudoers 파일(/etc/sudoers.d/zz-serverbox-smartctl, 0440)을 쓰고 smartctl에 암호 없는 sudo를 켭니다.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'sudoers를 쓴 뒤 Monitor 서비스에 SBM_SMARTCTL_SUDO=1을 설정하고 다시 시작하세요.';
-
-  @override
   String get smartPermApply => '지금 설정';
 
   @override
   String get smartPermApplying => '설정 중…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. 접근이 설정되었습니다';
-
-  @override
   String get smartPermFailed => '설정 실패';
-
-  @override
-  String get smartPermEnableRecheck => '켜고 다시 확인';
 
   @override
   String get smartPermRecheck => '다시 확인';
@@ -6847,4 +6703,138 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => '탐지';
+
+  @override
+  String get pluginCatalog => '카탈로그';
+
+  @override
+  String get pluginInstallFromUrl => 'URL에서 설치';
+
+  @override
+  String get pluginJobs => '작업';
+
+  @override
+  String get pluginServerUnavailable => '대상 서버를 더 이상 사용할 수 없습니다';
+
+  @override
+  String get pluginUnsigned => '서명 없음';
+
+  @override
+  String pluginExitCode(int code) {
+    return '종료 코드 $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => '플러그인 런타임이 초기화되지 않았습니다';
+
+  @override
+  String get pluginErrPackageTooLarge => '패키지가 크기 제한을 초과했습니다';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return '잘못된 압축 파일: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return '안전하지 않은 경로: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return '압축 파일에 중복 항목이 있습니다: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return '누락된 파일: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return '잘못된 매니페스트: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return '지원되지 않는 유형: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return '지원되지 않는 API 버전: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => '패키지 서명이 올바르지 않습니다';
+
+  @override
+  String get pluginErrReservedPublisher => '예약된 게시자는 공식 서명이 필요합니다';
+
+  @override
+  String get pluginErrPublisherChanged => '서명된 플러그인은 다른 게시자로 교체할 수 없습니다';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return '매니페스트 ID `$actual`이(가) `$expected`와 일치하지 않습니다';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return '컴파일 실패: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return '플러그인을 찾을 수 없습니다: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return '플러그인이 비활성화되어 있습니다: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return '알 수 없는 메서드: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return '잘못된 인수: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return '권한이 거부되었습니다: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return '플러그인 비정상 종료: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => '실행 시간이 초과되었습니다';
+
+  @override
+  String get pluginErrCancelled => '실행이 취소되었습니다';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return '잘못된 화면 구조: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged => '검토 중 권한이 변경되었습니다. 다시 확인해 주세요';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return '더 최신 변경 사항으로 업데이트가 대체되었습니다: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return '입출력 오류: $detail';
+  }
 }

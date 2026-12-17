@@ -83,6 +83,42 @@ impl Manifest {
         if self.api != 2 {
             return Err(PackageError::UnsupportedApi(self.api));
         }
+        if !valid_localized(&self.title, 64) {
+            return Err(PackageError::InvalidManifest("invalid title".into()));
+        }
+        if self.description.as_ref().is_some_and(|d| !valid_localized(d, 600)) {
+            return Err(PackageError::InvalidManifest("invalid description".into()));
+        }
+        if !self.glyph.is_empty()
+            && (self.glyph.len() > 64
+                || !self
+                    .glyph
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+        {
+            return Err(PackageError::InvalidManifest("invalid glyph".into()));
+        }
+        if !self.tone.is_empty()
+            && (self.tone.len() > 32
+                || !self
+                    .tone
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+        {
+            return Err(PackageError::InvalidManifest("invalid tone".into()));
+        }
+        if self.keywords.len() > 16 || !self.keywords.iter().all(|k| short_text(k, 32)) {
+            return Err(PackageError::InvalidManifest("invalid keywords".into()));
+        }
+        if self.os.len() > 16
+            || !self.os.iter().all(|o| {
+                (1..=32).contains(&o.len())
+                    && o.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+            })
+        {
+            return Err(PackageError::InvalidManifest("invalid os".into()));
+        }
         let mut seen = BTreeSet::new();
         for perm in &self.permissions {
             if !KNOWN_PERMISSIONS.contains(&perm.as_str()) {
@@ -93,6 +129,24 @@ impl Manifest {
             }
         }
         Ok(())
+    }
+}
+
+fn short_text(text: &str, max: usize) -> bool {
+    (1..=max).contains(&text.chars().count()) && !text.chars().any(char::is_control)
+}
+
+fn valid_localized(text: &serde_json::Value, max: usize) -> bool {
+    match text {
+        serde_json::Value::String(t) => short_text(t, max),
+        serde_json::Value::Object(map) => {
+            !map.is_empty()
+                && map.len() <= 32
+                && map
+                    .iter()
+                    .all(|(loc, t)| short_text(loc, 16) && t.as_str().is_some_and(|s| short_text(s, max)))
+        }
+        _ => false,
     }
 }
 
@@ -298,7 +352,12 @@ fn normalize_entry_path(p: &Path) -> Result<String, PackageError> {
         || stripped.len() > MAX_PATH_BYTES
         || stripped.starts_with('/')
         || stripped.contains('\\')
-        || stripped.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        || !stripped
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+        || stripped
+            .split('/')
+            .any(|seg| seg.is_empty() || seg == "." || seg == ".." || seg.starts_with('.'))
     {
         return Err(PackageError::UnsafePath(raw.to_string()));
     }

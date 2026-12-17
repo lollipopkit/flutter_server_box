@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use wasmtime::component::Val;
 
 use crate::TargetOs;
-use crate::runtime::{AppError, encode_app_error_val};
+use crate::runtime::AppError;
 
 pub const MAX_PROBES_PER_PLUGIN: usize = 16;
 pub const MAX_FILES_PER_PROBE: usize = 16;
@@ -1271,65 +1271,69 @@ pub fn decode_probe_defs_val(val: &Val) -> Result<Vec<ProbeDef>, String> {
     Ok(defs)
 }
 
-fn bytes_to_val(bytes: &[u8]) -> Val {
-    Val::List(bytes.iter().copied().map(Val::U8).collect())
+#[derive(wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(record)]
+pub(crate) struct TypedFileBlob<'a> {
+    path: &'a str,
+    content: Option<&'a [u8]>,
+    error: Option<AppError>,
 }
 
-/// Encodes `results` directly into the WIT `Val` expected by `probes.parse()`.
-pub fn encode_probe_results_val(results: &[ProbeResult]) -> Val {
-    Val::List(
-        results
-            .iter()
-            .map(|r| {
-                let payload = match &r.payload {
-                    ProbePayload::Files(blobs) => Val::Variant(
-                        "files".into(),
-                        Some(Box::new(Val::List(
-                            blobs
-                                .iter()
-                                .map(|b| {
-                                    Val::Record(vec![
-                                        ("path".into(), Val::String(b.path.clone())),
-                                        (
-                                            "content".into(),
-                                            Val::Option(
-                                                b.content
-                                                    .as_ref()
-                                                    .map(|c| Box::new(bytes_to_val(c))),
-                                            ),
-                                        ),
-                                        (
-                                            "error".into(),
-                                            Val::Option(
-                                                b.error
-                                                    .as_ref()
-                                                    .map(|e| Box::new(encode_app_error_val(e))),
-                                            ),
-                                        ),
-                                    ])
-                                })
-                                .collect(),
-                        ))),
-                    ),
-                    ProbePayload::CmdOutput(out) => Val::Variant(
-                        "cmd-output".into(),
-                        Some(Box::new(Val::Record(vec![
-                            ("status".into(), Val::S32(out.status)),
-                            ("stdout".into(), bytes_to_val(&out.stdout)),
-                            ("stderr".into(), bytes_to_val(&out.stderr)),
-                        ]))),
-                    ),
-                    ProbePayload::Failed(err) => {
-                        Val::Variant("failed".into(), Some(Box::new(encode_app_error_val(err))))
-                    }
-                };
-                Val::Record(vec![
-                    ("probe-id".into(), Val::String(r.probe_id.clone())),
-                    ("payload".into(), payload),
-                ])
-            })
-            .collect(),
-    )
+#[derive(wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(record)]
+pub(crate) struct TypedOutput<'a> {
+    status: i32,
+    stdout: &'a [u8],
+    stderr: &'a [u8],
+}
+
+#[derive(wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(variant)]
+pub(crate) enum TypedProbePayload<'a> {
+    #[component(name = "files")]
+    Files(Vec<TypedFileBlob<'a>>),
+    #[component(name = "cmd-output")]
+    CmdOutput(TypedOutput<'a>),
+    #[component(name = "failed")]
+    Failed(AppError),
+}
+
+/// WIT `probe-result` borrowing [`ProbeResult`]'s buffers, lowered straight
+/// into guest memory by `probes.parse`.
+#[derive(wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(record)]
+pub(crate) struct TypedProbeResult<'a> {
+    #[component(name = "probe-id")]
+    probe_id: &'a str,
+    payload: TypedProbePayload<'a>,
+}
+
+/// Borrows [results] as the typed arguments of `probes.parse`.
+pub(crate) fn lower_probe_results(results: &[ProbeResult]) -> Vec<TypedProbeResult<'_>> {
+    results
+        .iter()
+        .map(|r| TypedProbeResult {
+            probe_id: &r.probe_id,
+            payload: match &r.payload {
+                ProbePayload::Files(blobs) => TypedProbePayload::Files(
+                    blobs
+                        .iter()
+                        .map(|b| TypedFileBlob {
+                            path: &b.path,
+                            content: b.content.as_deref(),
+                            error: b.error.clone(),
+                        })
+                        .collect(),
+                ),
+                ProbePayload::CmdOutput(out) => TypedProbePayload::CmdOutput(TypedOutput {
+                    status: out.status,
+                    stdout: &out.stdout,
+                    stderr: &out.stderr,
+                }),
+                ProbePayload::Failed(err) => TypedProbePayload::Failed(err.clone()),
+            },
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1736,14 +1740,41 @@ mod tests {
         assert_eq!(decoded[0].tier, ProbeTier::Fast);
         assert_eq!(decoded[0].priority, 200);
 
-        let encoded = encode_probe_results_val(&[ProbeResult {
-            probe_id: "load".into(),
-            payload: ProbePayload::Files(vec![FileBlob {
-                path: "/proc/loadavg".into(),
-                content: Some(b"0.10".to_vec()),
-                error: None,
-            }]),
-        }]);
-        assert!(matches!(encoded, Val::List(ref items) if items.len() == 1));
+        let results = [
+            ProbeResult {
+                probe_id: "load".into(),
+                payload: ProbePayload::Files(vec![FileBlob {
+                    path: "/proc/loadavg".into(),
+                    content: Some(b"0.10".to_vec()),
+                    error: None,
+                }]),
+            },
+            ProbeResult {
+                probe_id: "uptime".into(),
+                payload: ProbePayload::CmdOutput(ProbeCmdOutput {
+                    status: 0,
+                    stdout: b"up".to_vec(),
+                    stderr: Vec::new(),
+                }),
+            },
+        ];
+        let lowered = lower_probe_results(&results);
+        assert_eq!(lowered.len(), 2);
+        assert_eq!(lowered[0].probe_id, "load");
+        match &lowered[0].payload {
+            TypedProbePayload::Files(blobs) => {
+                assert_eq!(blobs[0].path, "/proc/loadavg");
+                // Borrowed, not copied: the typed call lowers the caller's buffer.
+                let ProbePayload::Files(src) = &results[0].payload else { unreachable!() };
+                assert!(std::ptr::eq(blobs[0].content.unwrap(), src[0].content.as_deref().unwrap()));
+            }
+            _ => panic!("expected files"),
+        }
+        match &lowered[1].payload {
+            TypedProbePayload::CmdOutput(out) => {
+                assert_eq!((out.status, out.stdout), (0, &b"up"[..]));
+            }
+            _ => panic!("expected cmd-output"),
+        }
     }
 }

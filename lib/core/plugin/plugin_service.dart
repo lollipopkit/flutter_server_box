@@ -546,11 +546,24 @@ final class PluginService {
     return future;
   }
 
+  /// Returns the shared [PluginStore] without eagerly initializing the
+  /// Wasmtime FFI runtime.
+  PluginStore _ensureStore({Directory? rootDir}) {
+    final dir = rootDir ?? _rootDir ?? Directory('${Paths.doc}/plugins');
+    final existing = _store;
+    if (existing != null && existing.root.path == dir.path) {
+      return existing;
+    }
+    final next = PluginStore(dir);
+    _store = next;
+    return next;
+  }
+
   Future<void> _doInit({Directory? rootDir}) async {
     final dir = rootDir ?? Directory('${Paths.doc}/plugins');
     await dir.create(recursive: true);
     _rootDir = dir;
-    _store = PluginStore(dir);
+    _ensureStore(rootDir: dir);
     _bundledTracker = BundledPluginTracker(dir.path);
     await _ffi.init(dir.path);
   }
@@ -617,6 +630,8 @@ final class PluginService {
     final existing = await _ffi.list(locale);
     final byId = {for (final p in existing) p.id: p};
 
+    // Pre-filter candidates once before doing any async asset I/O.
+    final candidates = <BundledPluginDef>[];
     for (final def in _bundledDefs) {
       final cur = byId[def.id];
       // Guard against clobbering an unresolved dev mount (e.g. unmounted volume)
@@ -624,34 +639,61 @@ final class PluginService {
       if (cur == null && await _ffi.hasKnownId(def.id)) {
         continue;
       }
-      final needsSeed = BundledPluginTracker.shouldSeed(
+      // Allow signed installs through the pre-check only so we can inspect the
+      // bundled archive's signer once loaded; unsigned or differently-signed
+      // bundled archives will be skipped cleanly below without hitting PublisherChanged.
+      if (!BundledPluginTracker.shouldSeed(
         def: def,
         dismissed: dismissed,
         installedVersion: cur?.version,
         installedIsDev: cur?.isDev ?? false,
-      );
-      if (!needsSeed) {
+      )) {
         continue;
       }
-      final bytes = await _bundledLoader(def.assetPath);
+      candidates.add(def);
+    }
+
+    if (candidates.isEmpty) return;
+
+    final loadedBytes = await Future.wait([
+      for (final def in candidates) _bundledLoader(def.assetPath),
+    ]);
+    final latestAutoGranted = await tracker.loadAutoGranted();
+
+    for (var i = 0; i < candidates.length; i++) {
+      final def = candidates[i];
+      final bytes = loadedBytes[i];
       if (bytes == null || bytes.isEmpty) {
         hadTransientFailure = true;
         continue;
       }
-      // Re-check after async asset load to prevent TOCTOU clobbering a concurrent
-      // user removal or dev mount.
+      // Re-read state right before each install so a concurrent remove(),
+      // dev mount, or manual install of the same id is observed.
       final latestDismissed = await tracker.loadDismissed();
-      final latestAutoGranted = await tracker.loadAutoGranted();
-      final latestList = await _ffi.list(locale);
-      final latestCur = {for (final p in latestList) p.id: p}[def.id];
+      final latestCur = (await _ffi.list(
+        locale,
+      )).where((p) => p.id == def.id).firstOrNull;
       if (latestCur == null && await _ffi.hasKnownId(def.id)) {
         continue;
+      }
+      final installedSigner = latestCur?.signer;
+      String? bundledSigner;
+      if (installedSigner != null) {
+        try {
+          final preview = await _ffi.inspectFsba(bytes, locale);
+          bundledSigner = preview.signer;
+        } catch (_) {
+          hadTransientFailure = true;
+          continue;
+        }
       }
       if (!BundledPluginTracker.shouldSeed(
         def: def,
         dismissed: latestDismissed,
         installedVersion: latestCur?.version,
         installedIsDev: latestCur?.isDev ?? false,
+        installedSigner: installedSigner,
+        bundledSigner: bundledSigner,
       )) {
         continue;
       }
@@ -669,6 +711,7 @@ final class PluginService {
           approvePermissions: shouldAutoApprove,
         );
         if (shouldAutoApprove) {
+          latestAutoGranted.add(def.id);
           await tracker.markAutoGranted(def.id);
         }
       } catch (e) {
@@ -714,9 +757,13 @@ final class PluginService {
     final isBundled = _bundledDefs.any((d) => d.id == id);
     var newlyDismissed = false;
     if (isBundled) {
-      // Mark dismissed before FFI removal so a concurrent bundled-plugin seed
-      // cannot observe the plugin missing and immediately reinstall it.
+      // Mark dismissed and wait for any in-flight bundled seed to finish so
+      // removal cannot race with an active installFsba and get resurrected.
       newlyDismissed = await _bundledTracker?.markDismissed(id) ?? false;
+      final inFlightSeed = _bundledSeedFuture;
+      if (inFlightSeed != null) {
+        await inFlightSeed.catchError((_) {});
+      }
     }
     try {
       await _ffi.remove(id);
@@ -992,6 +1039,24 @@ final class PluginService {
     if (_rootDir == null) return;
     await _ffi.removeProbeTarget(serverId);
   }
+
+  /// Deletes all server-scoped plugin store entries for a permanently removed
+  /// server so deleted hosts do not leak store files or cache entries.
+  Future<void> deleteServerStore(String serverId) =>
+      _ensureStore().deleteScope(serverId);
+
+  /// Carries server-scoped plugin store data over a server ID change.
+  Future<void> renameServerStore(String oldId, String newId) =>
+      _ensureStore().renameScope(oldId, newId);
+
+  /// Drops server-scoped plugin store data for servers not in [liveServerIds]
+  /// (removed via sync, or recreated by a late write after deletion).
+  Future<void> pruneServerStores(
+    Iterable<String>? Function() liveServerIds,
+  ) => _ensureStore().retainScopes(() {
+    final ids = liveServerIds();
+    return ids == null ? null : [...ids, LocalDevice.id];
+  });
 
   /// Downloads a `.fsba` archive from an HTTP(S) URL using bounded streaming
   /// (at most [maxPackageBytes]), enforcing a single total deadline and
@@ -1452,7 +1517,14 @@ final class PluginService {
         :final body,
         :final timeoutSecs,
       ):
-        return _handleHttpFetch(method, url, headers, body, timeoutSecs);
+        return _handleHttpFetch(
+          method,
+          url,
+          headers,
+          body,
+          timeoutSecs,
+          cancel: cancel,
+        );
 
       case ffi.PluginHostCall_ScheduleList():
         return _handleSchedule(
@@ -1708,6 +1780,155 @@ final class PluginService {
     );
   }
 
+  /// Resolves the target [CommandExec] and optional server metadata shared by
+  /// `_handleExec`, `_handleJobRun`, and `_handleExecRoot`.
+  Future<
+    ({
+      CommandExec? exec,
+      Spi? spi,
+      ServerNotifier? notifier,
+      bool isRoot,
+      String? label,
+      ffi.PluginHostReply? error,
+    })
+  >
+  _resolveExecTarget(
+    ProviderContainer container,
+    String? serverId, {
+    PluginCancelHandle? cancel,
+    bool forRoot = false,
+  }) async {
+    if (cancel?.isCancelled ?? false) {
+      return (
+        exec: null,
+        spi: null,
+        notifier: null,
+        isRoot: false,
+        label: null,
+        error: const ffi.PluginHostReply.cancelled(),
+      );
+    }
+    if (serverId == null || serverId.isEmpty) {
+      return (
+        exec: null,
+        spi: null,
+        notifier: null,
+        isRoot: false,
+        label: null,
+        error: const ffi.PluginHostReply.unavailable(
+          detail: 'No target server selected',
+        ),
+      );
+    }
+    if (serverId == LocalDevice.id) {
+      if (forRoot && Platform.isIOS) {
+        return (
+          exec: null,
+          spi: null,
+          notifier: null,
+          isRoot: false,
+          label: null,
+          error: const ffi.PluginHostReply.unavailable(
+            detail: 'Root execution is not available on iOS local device',
+          ),
+        );
+      }
+      final local = LocalExec.forThisDevice();
+      if (local == null || !LocalDevice.isOffered) {
+        return (
+          exec: null,
+          spi: null,
+          notifier: null,
+          isRoot: false,
+          label: null,
+          error: const ffi.PluginHostReply.unavailable(
+            detail: 'Local device shell unavailable',
+          ),
+        );
+      }
+      return (
+        exec: local,
+        spi: null,
+        notifier: null,
+        isRoot: false,
+        label: forRoot ? Platform.localHostname : null,
+        error: null,
+      );
+    }
+
+    final servers = container.read(serversProvider).servers;
+    final spi = servers[serverId];
+    if (spi == null) {
+      return (
+        exec: null,
+        spi: null,
+        notifier: null,
+        isRoot: false,
+        label: null,
+        error: ffi.PluginHostReply.unavailable(
+          detail: 'Server not found: $serverId',
+        ),
+      );
+    }
+    if (SpiRouteQuery.isLocalServer(spi) && !LocalDevice.isOffered) {
+      return (
+        exec: null,
+        spi: null,
+        notifier: null,
+        isRoot: false,
+        label: null,
+        error: const ffi.PluginHostReply.unavailable(
+          detail: 'Local server execution disabled',
+        ),
+      );
+    }
+    final notifier = container.read(serverProvider(spi.id).notifier);
+    final exec = await notifier.ensureUnattendedExec();
+    if (cancel?.isCancelled ?? false) {
+      return (
+        exec: null,
+        spi: null,
+        notifier: null,
+        isRoot: false,
+        label: null,
+        error: const ffi.PluginHostReply.cancelled(),
+      );
+    }
+    if (!notifier.isExecCurrent(exec, spi)) {
+      return (
+        exec: null,
+        spi: null,
+        notifier: null,
+        isRoot: false,
+        label: null,
+        error: const ffi.PluginHostReply.unavailable(
+          detail: 'Server configuration changed while connecting',
+        ),
+      );
+    }
+    return (
+      exec: exec,
+      spi: spi,
+      notifier: notifier,
+      isRoot: forRoot && SpiRouteQuery.isRootUserOf(spi),
+      label: forRoot ? (SpiRouteQuery.primarySshUserOf(spi) ?? spi.name) : null,
+      error: null,
+    );
+  }
+
+  static ffi.PluginHostReply _mapExecException(Object e) => switch (e) {
+    SshInteractionRequired() => const ffi.PluginHostReply.permissionDenied(
+      detail: 'Interactive SSH confirmation required; connect to server first',
+    ),
+    ServerChangedConcurrently() => const ffi.PluginHostReply.unavailable(
+      detail: 'Server changed concurrently',
+    ),
+    MonitorHttpErr(:final type) => ffi.PluginHostReply.unavailable(
+      detail: type.name,
+    ),
+    _ => ffi.PluginHostReply.internal(detail: e.toString()),
+  };
+
   Future<ffi.PluginHostReply> _handleExec(
     ProviderContainer container,
     String? serverId,
@@ -1715,14 +1936,6 @@ final class PluginService {
     Uint8List? stdin, {
     PluginCancelHandle? cancel,
   }) async {
-    if (cancel?.isCancelled ?? false) {
-      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
-    }
-    if (serverId == null || serverId.isEmpty) {
-      return const ffi.PluginHostReply.unavailable(
-        detail: 'No target server selected',
-      );
-    }
     String? stdinText;
     if (stdin != null) {
       try {
@@ -1735,50 +1948,14 @@ final class PluginService {
       }
     }
     try {
-      if (serverId == LocalDevice.id) {
-        final exec = LocalExec.forThisDevice();
-        if (exec == null || !LocalDevice.isOffered) {
-          return const ffi.PluginHostReply.unavailable(
-            detail: 'Local device shell unavailable',
-          );
-        }
-        final res = await _runPosixSh(
-          exec,
-          script,
-          stdinText: stdinText,
-          cancel: cancel?.onCancel,
-        );
-        return ffi.PluginHostReply.exec(
-          status: res.exitCode ?? -1,
-          stdout: _boundedUtf8(res.stdout),
-          stderr: _boundedUtf8(res.stderr),
-        );
-      }
-
-      final servers = container.read(serversProvider).servers;
-      final Spi? spi = servers[serverId];
-      if (spi == null) {
-        return ffi.PluginHostReply.unavailable(
-          detail: 'Server not found: $serverId',
-        );
-      }
-      if (SpiRouteQuery.isLocalServer(spi) && !LocalDevice.isOffered) {
-        return const ffi.PluginHostReply.unavailable(
-          detail: 'Local server execution disabled',
-        );
-      }
-      final notifier = container.read(serverProvider(spi.id).notifier);
-      final exec = await notifier.ensureUnattendedExec();
-      if (cancel?.isCancelled ?? false) {
-        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
-      }
-      if (!notifier.isExecCurrent(exec, spi)) {
-        return const ffi.PluginHostReply.unavailable(
-          detail: 'Server configuration changed while connecting',
-        );
-      }
+      final target = await _resolveExecTarget(
+        container,
+        serverId,
+        cancel: cancel,
+      );
+      if (target.error case final err?) return err;
       final res = await _runPosixSh(
-        exec,
+        target.exec!,
         script,
         stdinText: stdinText,
         cancel: cancel?.onCancel,
@@ -1788,18 +1965,8 @@ final class PluginService {
         stdout: _boundedUtf8(res.stdout),
         stderr: _boundedUtf8(res.stderr),
       );
-    } on SshInteractionRequired {
-      return const ffi.PluginHostReply.permissionDenied(
-        detail: 'Interactive SSH confirmation required; connect to server first',
-      );
-    } on ServerChangedConcurrently {
-      return const ffi.PluginHostReply.unavailable(
-        detail: 'Server changed concurrently',
-      );
-    } on MonitorHttpErr catch (e) {
-      return ffi.PluginHostReply.unavailable(detail: e.type.name);
     } catch (e) {
-      return ffi.PluginHostReply.internal(detail: e.toString());
+      return _mapExecException(e);
     }
   }
 
@@ -1810,48 +1977,14 @@ final class PluginService {
     PluginJobLineCallback? onJobLine,
     PluginCancelHandle? cancel,
   }) async {
-    if (cancel?.isCancelled ?? false) {
-      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
-    }
-    if (serverId == null || serverId.isEmpty) {
-      return const ffi.PluginHostReply.unavailable(
-        detail: 'No target server selected',
-      );
-    }
     try {
-      CommandExec exec;
-      if (serverId == LocalDevice.id) {
-        final local = LocalExec.forThisDevice();
-        if (local == null || !LocalDevice.isOffered) {
-          return const ffi.PluginHostReply.unavailable(
-            detail: 'Local device shell unavailable',
-          );
-        }
-        exec = local;
-      } else {
-        final servers = container.read(serversProvider).servers;
-        final spi = servers[serverId];
-        if (spi == null) {
-          return ffi.PluginHostReply.unavailable(
-            detail: 'Server not found: $serverId',
-          );
-        }
-        if (SpiRouteQuery.isLocalServer(spi) && !LocalDevice.isOffered) {
-          return const ffi.PluginHostReply.unavailable(
-            detail: 'Local server execution disabled',
-          );
-        }
-        final notifier = container.read(serverProvider(spi.id).notifier);
-        exec = await notifier.ensureUnattendedExec();
-        if (cancel?.isCancelled ?? false) {
-          return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
-        }
-        if (!notifier.isExecCurrent(exec, spi)) {
-          return const ffi.PluginHostReply.unavailable(
-            detail: 'Server configuration changed while connecting',
-          );
-        }
-      }
+      final target = await _resolveExecTarget(
+        container,
+        serverId,
+        cancel: cancel,
+      );
+      if (target.error case final err?) return err;
+      final exec = target.exec!;
       onJobLine?.call('# $script');
       final outEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
       final errEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
@@ -1878,18 +2011,8 @@ final class PluginService {
       outEmitter?.flush();
       errEmitter?.flush();
       return ffi.PluginHostReply.exitCode(status: exitCode ?? -1);
-    } on SshInteractionRequired {
-      return const ffi.PluginHostReply.permissionDenied(
-        detail: 'Interactive SSH confirmation required; connect to server first',
-      );
-    } on ServerChangedConcurrently {
-      return const ffi.PluginHostReply.unavailable(
-        detail: 'Server changed concurrently',
-      );
-    } on MonitorHttpErr catch (e) {
-      return ffi.PluginHostReply.unavailable(detail: e.type.name);
     } catch (e) {
-      return ffi.PluginHostReply.internal(detail: e.toString());
+      return _mapExecException(e);
     }
   }
 
@@ -1909,61 +2032,20 @@ final class PluginService {
     PluginJobLineCallback? onJobLine,
     PluginCancelHandle? cancel,
   }) async {
-    if (cancel?.isCancelled ?? false) {
-      return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
-    }
-    if (serverId == null || serverId.isEmpty) {
-      return const ffi.PluginHostReply.unavailable(
-        detail: 'No target server selected',
-      );
-    }
     try {
-      CommandExec exec;
-      Spi? spi;
-      ServerNotifier? serverNotifier;
-      var isRoot = false;
-      String? label;
-      if (serverId == LocalDevice.id) {
-        if (Platform.isIOS) {
-          return const ffi.PluginHostReply.unavailable(
-            detail: 'Root execution is not available on iOS local device',
-          );
-        }
-        final local = LocalExec.forThisDevice();
-        if (local == null || !LocalDevice.isOffered) {
-          return const ffi.PluginHostReply.unavailable(
-            detail: 'Local device shell unavailable',
-          );
-        }
-        exec = local;
-        label = Platform.localHostname;
-      } else {
-        final servers = container.read(serversProvider).servers;
-        spi = servers[serverId];
-        if (spi == null) {
-          return ffi.PluginHostReply.unavailable(
-            detail: 'Server not found: $serverId',
-          );
-        }
-        if (SpiRouteQuery.isLocalServer(spi) && !LocalDevice.isOffered) {
-          return const ffi.PluginHostReply.unavailable(
-            detail: 'Local server execution disabled',
-          );
-        }
-        isRoot = SpiRouteQuery.isRootUserOf(spi);
-        label = SpiRouteQuery.primarySshUserOf(spi) ?? spi.name;
-        final notifier = container.read(serverProvider(spi.id).notifier);
-        serverNotifier = notifier;
-        exec = await notifier.ensureUnattendedExec();
-        if (cancel?.isCancelled ?? false) {
-          return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
-        }
-        if (!notifier.isExecCurrent(exec, spi)) {
-          return const ffi.PluginHostReply.unavailable(
-            detail: 'Server configuration changed while connecting',
-          );
-        }
-      }
+      final target = await _resolveExecTarget(
+        container,
+        serverId,
+        cancel: cancel,
+        forRoot: true,
+      );
+      if (target.error case final err?) return err;
+      final exec = target.exec!;
+      final spi = target.spi;
+      final serverNotifier = target.notifier;
+      final isRoot = target.isRoot;
+      final label = target.label;
+      final resolvedServerId = serverId!;
 
       final outEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
       final errEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
@@ -2017,7 +2099,7 @@ final class PluginService {
         cancel: cancel?.onCancel,
       );
       if (cancel?.isCancelled ?? false) {
-        return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+        return const ffi.PluginHostReply.cancelled();
       }
       if (probeNoPwd.succeeded) {
         authed = true;
@@ -2027,8 +2109,8 @@ final class PluginService {
         // Non-interactive callers only try session-typed passwords (forgotten on
         // first refusal) so background polls cannot lock accounts with stale saved pwds.
         final candidate = sudoPrompt != null
-            ? SudoPassword.known(serverId)
-            : SudoPassword.typed(serverId);
+            ? SudoPassword.known(resolvedServerId)
+            : SudoPassword.typed(resolvedServerId);
         if (candidate != null) {
           final probeKnown = await PrivilegedExec.runVerified(
             exec,
@@ -2038,13 +2120,13 @@ final class PluginService {
             cancel: cancel?.onCancel,
           );
           if (cancel?.isCancelled ?? false) {
-            return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+            return const ffi.PluginHostReply.cancelled();
           }
           if (probeKnown.succeeded) {
             verifiedPassword = candidate;
             authed = true;
           } else {
-            SudoPassword.forget(serverId);
+            SudoPassword.forget(resolvedServerId);
             if (!probeKnown.sudoRejected) {
               final detail = probeKnown.stderr.trim();
               return ffi.PluginHostReply.permissionDenied(
@@ -2056,9 +2138,9 @@ final class PluginService {
       }
 
       if (!authed && sudoPrompt != null) {
-        final typed = await sudoPrompt(serverId, label);
+        final typed = await sudoPrompt(resolvedServerId, label);
         if (cancel?.isCancelled ?? false) {
-          return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+          return const ffi.PluginHostReply.cancelled();
         }
         if (typed == null || typed.isEmpty) {
           return const ffi.PluginHostReply.permissionDenied(
@@ -2081,13 +2163,13 @@ final class PluginService {
           cancel: cancel?.onCancel,
         );
         if (cancel?.isCancelled ?? false) {
-          return const ffi.PluginHostReply.unavailable(detail: 'cancelled');
+          return const ffi.PluginHostReply.cancelled();
         }
         if (probeTyped.succeeded) {
           verifiedPassword = typed;
           authed = true;
         } else {
-          SudoPassword.forget(serverId);
+          SudoPassword.forget(resolvedServerId);
           if (!probeTyped.sudoRejected) {
             final detail = probeTyped.stderr.trim();
             return ffi.PluginHostReply.permissionDenied(
@@ -2129,18 +2211,8 @@ final class PluginService {
         cancel: cancel?.onCancel,
       );
       return buildReply(res);
-    } on SshInteractionRequired {
-      return const ffi.PluginHostReply.permissionDenied(
-        detail: 'Interactive SSH confirmation required; connect to server first',
-      );
-    } on ServerChangedConcurrently {
-      return const ffi.PluginHostReply.unavailable(
-        detail: 'Server changed concurrently',
-      );
-    } on MonitorHttpErr catch (e) {
-      return ffi.PluginHostReply.unavailable(detail: e.type.name);
     } catch (e) {
-      return ffi.PluginHostReply.internal(detail: e.toString());
+      return _mapExecException(e);
     }
   }
 
@@ -2149,8 +2221,12 @@ final class PluginService {
     String url,
     List<(String, String)> headers,
     Uint8List? body,
-    int timeoutSecs,
-  ) async {
+    int timeoutSecs, {
+    PluginCancelHandle? cancel,
+  }) async {
+    if (cancel?.isCancelled == true) {
+      return const ffi.PluginHostReply.cancelled();
+    }
     final uri = Uri.tryParse(url);
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
@@ -2162,6 +2238,11 @@ final class PluginService {
         : timeoutSecs.clamp(1, _maxHttpTimeoutSecs);
     final timeout = Duration(seconds: clampedSecs);
     final cancelToken = CancelToken();
+    if (cancel != null) {
+      unawaited(cancel.onCancel.then((_) {
+        if (!cancelToken.isCancelled) cancelToken.cancel('cancelled');
+      }));
+    }
     try {
       final headerMap = <String, Object>{
         for (final (k, v) in headers) k: v,
@@ -2182,6 +2263,23 @@ final class PluginService {
             ),
           )
           .timeout(timeout);
+      if (cancel?.isCancelled == true) {
+        cancelToken.cancel('cancelled');
+        return const ffi.PluginHostReply.cancelled();
+      }
+      final status = resp.statusCode ?? 0;
+      final bodyless =
+          method.toUpperCase() == 'HEAD' ||
+          (status >= 100 && status < 200) ||
+          status == 204 ||
+          status == 304;
+      final rawContentLength = resp.headers.value(Headers.contentLengthHeader);
+      final parsedLength =
+          rawContentLength == null ? null : int.tryParse(rawContentLength.trim());
+      if (!bodyless && parsedLength != null && parsedLength > _maxHttpBodyBytes) {
+        cancelToken.cancel('tooLarge');
+        return const ffi.PluginHostReply.unavailable(detail: 'tooLarge');
+      }
       final stream = resp.data?.stream;
       if (stream == null) {
         return ffi.PluginHostReply.httpResponse(
@@ -2194,6 +2292,10 @@ final class PluginService {
       final deadline = DateTime.now().add(timeout);
       try {
         while (true) {
+          if (cancel?.isCancelled == true) {
+            cancelToken.cancel('cancelled');
+            return const ffi.PluginHostReply.cancelled();
+          }
           final remaining = deadline.difference(DateTime.now());
           if (remaining <= Duration.zero) {
             cancelToken.cancel('timeout');
@@ -2218,8 +2320,14 @@ final class PluginService {
       cancelToken.cancel('timeout');
       return const ffi.PluginHostReply.unavailable(detail: 'timeout');
     } on DioException catch (e) {
+      if (cancel?.isCancelled == true || e.type == DioExceptionType.cancel) {
+        return const ffi.PluginHostReply.cancelled();
+      }
       return ffi.PluginHostReply.unavailable(detail: e.type.name);
     } catch (e) {
+      if (cancel?.isCancelled == true) {
+        return const ffi.PluginHostReply.cancelled();
+      }
       return ffi.PluginHostReply.internal(detail: e.toString());
     }
   }

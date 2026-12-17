@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:server_box/core/utils/secure_token.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 
 /// Callback invoked by [PluginDevServer] when a `.fsba` package is pushed for
@@ -58,24 +58,7 @@ final class PluginDevServer {
   String? get token => _token;
   String? get bindHost => _bindHost;
 
-  /// Generates a 256-bit cryptographically random hex bearer token.
-  static String _mintToken() {
-    final rng = Random.secure();
-    final bytes = List<int>.generate(32, (_) => rng.nextInt(256));
-    return [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join();
-  }
 
-  /// Constant-time string comparison to avoid timing leaks on Bearer tokens.
-  static bool _constantTimeEq(String a, String b) {
-    final ab = utf8.encode(a);
-    final bb = utf8.encode(b);
-    var diff = ab.length ^ bb.length;
-    final len = ab.length < bb.length ? ab.length : bb.length;
-    for (var i = 0; i < len; i++) {
-      diff |= ab[i] ^ bb[i];
-    }
-    return diff == 0;
-  }
 
   void _setRunning(bool value) {
     if (!_disposed && _running.value != value) {
@@ -157,17 +140,21 @@ final class PluginDevServer {
     }
   }
 
-  /// Starts listening with a fresh one-time token and automatic idle shutdown.
+  /// Starts listening with a fresh one-time 256-bit token and automatic idle
+  /// shutdown.
   ///
   /// Defaults to `127.0.0.1` loopback so the bearer token is never exposed on
-  /// an untrusted LAN unless [address] is explicitly provided or [allowNetwork]
-  /// is enabled (which prefers an encrypted Tailscale tunnel address when
-  /// available). Concurrent `start`/`stop` calls are serialized via [_lifecycleSeq].
+  /// an untrusted LAN unless [address] is explicitly provided or [allowLan]
+  /// is opted into. When [allowNetwork] is true, an encrypted Tailscale
+  /// interface is preferred; without Tailscale, it stays on loopback unless
+  /// [allowLan] is also true. Concurrent `start`/`stop` calls are serialized
+  /// via [_lifecycleSeq].
   Future<void> start({
     required PluginDevReloadHandler onReload,
     Stream<Map<String, Object?>>? logStream,
     InternetAddress? address,
     bool allowNetwork = false,
+    bool allowLan = false,
     int port = 0,
   }) async {
     if (_disposed) throw StateError('PluginDevServer disposed');
@@ -178,9 +165,9 @@ final class PluginDevServer {
     final bindAddr =
         address ??
         (allowNetwork
-            ? await _preferredNetworkBindAddress()
+            ? await _preferredNetworkBindAddress(allowLan: allowLan)
             : InternetAddress.loopbackIPv4);
-    final token = _mintToken();
+    final token = secureHexToken(32);
     final server = await HttpServer.bind(bindAddr, port);
     if (seq != _lifecycleSeq) {
       await server.close(force: true);
@@ -290,10 +277,14 @@ final class PluginDevServer {
     return raw.length == 4 && raw[0] == 100 && (raw[1] & 0xC0) == 64;
   }
 
-  /// Selects a Tailscale (WireGuard-encrypted CGNAT) interface when present so
-  /// mobile dev sessions avoid plaintext LAN exposure, falling back to
-  /// loopback if no protected tunnel exists.
-  static Future<InternetAddress> _preferredNetworkBindAddress() async {
+  /// Binds `0.0.0.0` when [allowLan] is explicitly opted in (the HTTP endpoint
+  /// is guarded by a 256-bit Bearer token; Tailscale stays reachable too).
+  /// Otherwise prefers a Tailscale (WireGuard-encrypted CGNAT) interface and
+  /// falls back to `127.0.0.1` loopback to avoid plaintext LAN exposure.
+  static Future<InternetAddress> _preferredNetworkBindAddress({
+    required bool allowLan,
+  }) async {
+    if (allowLan) return InternetAddress.anyIPv4;
     try {
       final ifaces = await NetworkInterface.list(
         type: InternetAddressType.IPv4,
@@ -371,7 +362,7 @@ final class PluginDevServer {
     final auth = authHeaders.first;
     const prefix = 'Bearer ';
     if (!auth.startsWith(prefix) ||
-        !_constantTimeEq(
+        !constantTimeEquals(
           auth.substring(prefix.length).trim(),
           expectedToken,
         )) {

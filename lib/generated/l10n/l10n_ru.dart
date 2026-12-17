@@ -966,9 +966,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get back => 'Назад';
 
   @override
-  String get history => 'История';
-
-  @override
   String get homeDir => 'Домашняя папка';
 
   @override
@@ -1491,9 +1488,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get starting => 'Запускается';
 
   @override
-  String get stopping => 'Останавливается';
-
-  @override
   String get serverUnreachable =>
       'Не удалось выполнить команду на этом сервере';
 
@@ -1510,15 +1504,6 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get power => 'Питание';
-
-  @override
-  String get fan => 'Вентилятор';
-
-  @override
-  String get clockSpeed => 'Частота';
-
-  @override
-  String get vendor => 'Производитель';
 
   @override
   String get continueInTerminal => 'Продолжить в терминале';
@@ -1634,9 +1619,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String geoDataConsent(String download, String disk) {
     return '**Размер загрузки: $download · Место на устройстве: $disk.** Полный набор данных хранится на этом устройстве, а все последующие геолокационные запросы выполняются локально. Адреса серверов и сведения о запросах не передаются сервису загрузки.\n\nОбновляется ежемесячно. Новая версия заменяет установленные данные, не сохраняя дополнительную копию. Данные можно удалить в любой момент.';
   }
-
-  @override
-  String get benchmark => 'Тест производительности';
 
   @override
   String get tagsEmptyTip =>
@@ -1883,83 +1865,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get notMounted => 'Не смонтировано';
 
   @override
-  String get unitDevices => 'устройства';
-
-  @override
-  String get unitBatteries => 'батареи';
-
-  @override
   String get unitCommands => 'команды';
-
-  @override
-  String get hottest => 'самый горячий';
-
-  @override
-  String get oldest => 'самый старый';
-
-  @override
-  String get notApplicable => 'неприменимо';
-
-  @override
-  String get attributes => 'атрибуты';
-
-  @override
-  String get powerOnHours => 'Часов работы';
-
-  @override
-  String get powerCycles => 'Циклов включения';
-
-  @override
-  String get lifeLeft => 'Остаток ресурса';
-
-  @override
-  String get lifetimeWrite => 'Всего записано';
-
-  @override
-  String get lifetimeRead => 'Всего прочитано';
-
-  @override
-  String get averageErase => 'Среднее число стираний';
-
-  @override
-  String get unsafeShutdowns => 'Аварийных выключений';
-
-  @override
-  String get diskAllPassed => 'все PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return 'предупреждений: $count';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong из $total устройств';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Худшие сверху';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'прочитано $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return 'процессов: $count';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count с ошибками';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Нажмите, чтобы увидеть атрибуты';
-
-  @override
-  String get cycle => 'Циклы';
 
   @override
   String get window => 'окно';
@@ -2058,7 +1964,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'В расширенном цикле запускаются smartctl, sensors и amd-smi. Если приостанавливать его, когда ни один клиент не запрашивает данные, диск не будет просыпаться без необходимости.';
+      'Расширенный цикл обновляет более медленные пробы и пользовательские команды. Пауза при отсутствии опроса клиентами снижает лишнюю фоновую нагрузку и не будит диски.';
 
   @override
   String get idlePauseThreshold => 'Простой через';
@@ -5118,9 +5024,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get kbServerClose => 'Серверы: закрыть подробности';
 
   @override
-  String get storagePools => 'Пулы ZFS';
-
-  @override
   String get agentThisDevice => 'Это устройство';
 
   @override
@@ -6255,9 +6158,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get sshProxy => 'Прокси';
 
   @override
-  String get sshProxies => 'Прокси';
-
-  @override
   String get sshRouteDirect => 'Напрямую';
 
   @override
@@ -6608,57 +6508,13 @@ class AppLocalizationsRu extends AppLocalizations {
   String get settingsGroupConnections => 'Подключения';
 
   @override
-  String get smartNoPerm => 'Требуется разрешение';
-
-  @override
-  String get smartStopSudo => 'Отключить sudo без пароля';
-
-  @override
-  String get smartConfigure => 'Настроить';
-
-  @override
-  String get smartPermSheetTitle => 'Настройка доступа к S.M.A.R.T.';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl нужен доступ на чтение к блочным устройствам. Выберите способ выдать доступ, не вызывая писем-предупреждений sudo:';
-
-  @override
-  String get smartPermTabDisk => 'группа disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Добавляет учётную запись в группу disk и переподключает SSH, чтобы новая группа сразу вступила в силу.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Добавьте учётную запись службы Monitor в группу disk (только SATA/SCSI) и перезапустите службу Monitor, чтобы новая группа вступила в силу.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Записывает отдельный файл sudoers (/etc/sudoers.d/zz-serverbox-smartctl, 0440) и включает sudo без пароля для smartctl.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'После записи sudoers задайте SBM_SMARTCTL_SUDO=1 для службы Monitor и перезапустите её.';
-
-  @override
   String get smartPermApply => 'Настроить сейчас';
 
   @override
   String get smartPermApplying => 'Настройка…';
 
   @override
-  String get smartPermApplied => 'Доступ к S.M.A.R.T. настроен';
-
-  @override
   String get smartPermFailed => 'Не удалось настроить';
-
-  @override
-  String get smartPermEnableRecheck => 'Включить и проверить снова';
 
   @override
   String get smartPermRecheck => 'Проверить снова';
@@ -7157,4 +7013,142 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Проверить';
+
+  @override
+  String get pluginCatalog => 'Каталог';
+
+  @override
+  String get pluginInstallFromUrl => 'Установить по URL';
+
+  @override
+  String get pluginJobs => 'Задачи';
+
+  @override
+  String get pluginServerUnavailable => 'Целевой сервер больше недоступен';
+
+  @override
+  String get pluginUnsigned => 'Без подписи';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Код $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized =>
+      'Среда выполнения плагинов не инициализирована';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Размер пакета превышает лимит';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Некорректный архив: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Небезопасный путь: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Повторяющаяся запись в архиве: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Отсутствует файл: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Некорректный манифест: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Неподдерживаемый тип: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Неподдерживаемая версия API: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Недействительная подпись пакета';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Зарезервированный издатель требует официальной подписи';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'Подписанный плагин нельзя заменить пакетом другого издателя';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'ID манифеста `$actual` не совпадает с `$expected`';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Ошибка компиляции: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Плагин не найден: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Плагин отключён: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Неизвестный метод: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Некорректные аргументы: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'Доступ запрещён: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Сбой плагина: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Превышено время выполнения';
+
+  @override
+  String get pluginErrCancelled => 'Выполнение отменено';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Некорректная структура интерфейса: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'Права плагина изменились во время проверки; проверьте повторно';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Обновление плагина перекрыто более новым изменением: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'Ошибка ввода-вывода: $detail';
+  }
 }
