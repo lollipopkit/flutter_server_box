@@ -13,6 +13,7 @@ import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/route_transport.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/ssh/local_tunnel.dart';
+import 'package:server_box/core/utils/tcp_connect.dart';
 import 'package:server_box/core/utils/transport_failover.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
@@ -120,7 +121,7 @@ class ServerTcpDialer {
   /// made itself, so a channel cannot be handed over as one.
   Future<Socket> connect(String host, int port) => _either((transport) async {
     if (transport == ServerTransport.local) {
-      return Socket.connect(host, port, timeout: openTimeout);
+      return connectTcpSocket(host, port, timeout: openTimeout);
     }
     return _socketPair(await _channelOver(transport, host, port));
   });
@@ -315,7 +316,7 @@ class ServerTcpDialer {
         return _routeMonitor.run((client) => _monitorDial(client, host, port));
       case ServerTransport.local:
         return _SocketChannel(
-          await Socket.connect(host, port, timeout: openTimeout),
+          await connectTcpSocket(host, port, timeout: openTimeout),
         );
     }
   }
@@ -345,7 +346,7 @@ class ServerTcpDialer {
         done = Completer<void>().future;
       case ServerTransport.local:
         dial = () async => _SocketChannel(
-          await Socket.connect(host, port, timeout: openTimeout),
+          await connectTcpSocket(host, port, timeout: openTimeout),
         );
         done = Completer<void>().future;
     }
