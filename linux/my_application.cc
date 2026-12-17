@@ -16,6 +16,27 @@ struct _MyApplication {
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// Workaround for flutter/flutter#197519: on Wayland with Flutter 3.50+
+// (FlViewRendererSubsurface), hiding and re-showing the window at the same
+// size can leave the view blank/transparent because child subsurface geometry is
+// not re-allocated. Queueing a resize across the view's widget tree on
+// map-event forces GTK to re-allocate and re-commit the subsurface.
+static void queue_resize_tree(GtkWidget* widget, gpointer) {
+  gtk_widget_queue_resize(widget);
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), queue_resize_tree, nullptr);
+  }
+}
+
+static gboolean on_window_map_event(GtkWidget*,
+                                    GdkEvent*,
+                                    gpointer user_data) {
+  if (GTK_IS_WIDGET(user_data)) {
+    queue_resize_tree(GTK_WIDGET(user_data), nullptr);
+  }
+  return FALSE;
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   GList* windows = gtk_application_get_windows(GTK_APPLICATION(application));
@@ -75,6 +96,9 @@ static void my_application_activate(GApplication* application) {
   FlView* view = fl_view_new(project);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  g_signal_connect_object(window, "map-event",
+                          G_CALLBACK(on_window_map_event), view,
+                          static_cast<GConnectFlags>(0));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
