@@ -12,6 +12,8 @@ import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/route/route_dialer.dart';
 import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/core/ssh/dial_hooks.dart';
+import 'package:server_box/core/tailscale/errors.dart';
 import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
 import 'package:server_box/data/model/route/node.dart';
@@ -76,6 +78,23 @@ final class _FakeSshClient implements SSHClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+final class _ThrowingError {
+  @override
+  String toString() => throw StateError('toString exploded');
+}
+
+final class _ThrowingSshDialHooks implements SshDialHooks {
+  _ThrowingSshDialHooks(this.error);
+
+  final Object error;
+
+  @override
+  Future<SSHSocket> open(SshDialAttempt attempt) => Future.error(error);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   tearDown(() {
     DialNetworkProbe.checkConnectivityOverride = null;
@@ -127,6 +146,23 @@ void main() {
       expect(buf.forServer('b'), isEmpty);
       expect(buf.forServer('a'), [a2]);
       expect(buf.forServer('c'), [c1]);
+    });
+
+    test('drops stale writes whose generation was invalidated by removeServer', () {
+      final buf = DialTraceBuffer();
+      final genBeforeDelete = buf.generationOf('srv-1');
+      final stale = _sampleTrace('srv-1', at: DateTime.utc(2026, 12, 18, 1, 0, 1));
+      buf.removeServer('srv-1');
+
+      // Late completion from before deletion is discarded.
+      buf.record(stale, expectedGeneration: genBeforeDelete);
+      expect(buf.forServer('srv-1'), isEmpty);
+
+      // A fresh dial for a replacement server reusing the ID records normally.
+      final freshGen = buf.generationOf('srv-1');
+      final fresh = _sampleTrace('srv-1', at: DateTime.utc(2026, 12, 18, 1, 0, 2));
+      buf.record(fresh, expectedGeneration: freshGen);
+      expect(buf.forServer('srv-1'), [fresh]);
     });
   });
 
@@ -194,6 +230,19 @@ void main() {
           throw const SocketException('no interfaces');
 
       expect(await DialNetworkProbe.detect(), [DialNetworkKind.unknown]);
+    });
+
+    test('cachedOrUnknown returns fresh cache and returns unknown once expired', () async {
+      var now = DateTime.utc(2026, 12, 18, 1, 0, 0);
+      DialNetworkProbe.nowOverride = () => now;
+      DialNetworkProbe.seedCacheForTesting(
+        const [DialNetworkKind.wifi],
+        at: now,
+      );
+      expect(DialNetworkProbe.cachedOrUnknown, [DialNetworkKind.wifi]);
+
+      now = now.add(const Duration(seconds: 6));
+      expect(DialNetworkProbe.cachedOrUnknown, [DialNetworkKind.unknown]);
     });
   });
 
@@ -451,6 +500,27 @@ void main() {
       final out = DialTraceExporter.format([trace], scrubFailed: true);
       expect(out, isNot(contains('secret-host.internal')));
       expect(out, contains('<error omitted: redaction unavailable>'));
+    });
+
+    test('redacts quoted secrets with spaces, escapes, unclosed quotes, and sentence-ending IPv4', () {
+      const sample =
+          'auth failed: password="my secret \\"pass\\" value" '
+          "secret='two word secret' "
+          'reachable 192.168.1.15. version 1.2.3.4.5 '
+          'token="unclosed secret with trailing words';
+
+      final redacted = DialTraceExporter.redactText(sample);
+
+      expect(redacted, isNot(contains('my secret')));
+      expect(redacted, isNot(contains('value')));
+      expect(redacted, isNot(contains('two word secret')));
+      expect(redacted, isNot(contains('192.168.1.15')));
+      expect(redacted, isNot(contains('unclosed secret')));
+      expect(redacted, isNot(contains('trailing words')));
+      expect(redacted, contains('password="<secret>"'));
+      expect(redacted, contains("secret='<secret>'"));
+      expect(redacted, contains('reachable <ip>.'));
+      expect(redacted, contains('version 1.2.3.4.5'));
     });
 
     test('renders fallback error safely when no traces exist', () {
@@ -799,6 +869,212 @@ void main() {
       final trace = buffer.latestForServer(spi.id)!;
       expect(trace.attempts.single.hops[0].outcome, DialHopOutcome.ok);
       expect(trace.attempts.single.hops[1].outcome, DialHopOutcome.failed);
+    });
+
+    test('redacts dial-time server name at capture, survives unprintable errors, and keeps pending hops unreached', () async {
+      DialNetworkProbe.checkConnectivityOverride = () async => const [
+        ConnectivityResult.wifi,
+      ];
+      final buffer = DialTraceBuffer();
+      final spi = Spi(id: 'srv-rename', name: 'accounts-west');
+
+      // 1. Empty candidates: server name redacted at capture time even if renamed later.
+      final emptyCtx = RouteDialContext(
+        spi: spi,
+        nodesById: const {},
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      await expectLater(
+        const RouteDialer().dial(
+          const [],
+          context: emptyCtx,
+          traceBuffer: buffer,
+        ),
+        throwsA(isA<RouteDialException>()),
+      );
+      final emptyTrace = buffer.latestForServer(spi.id)!;
+      expect(emptyTrace.attempts.single.error, isNot(contains('accounts-west')));
+
+      // 2. Pending route with missing credential marks no hop as ok.
+      final proxy = ProxyNode(
+        id: 'p1',
+        name: 'proxy',
+        host: '10.0.0.2',
+        port: 1080,
+        type: ProxyType.socks5,
+      );
+      final dest = SshNode(
+        id: 's1',
+        ownerServerId: spi.id,
+        host: '10.0.0.9',
+        port: 22,
+        credentialId: 'missing-cred',
+        via: proxy.id,
+      );
+      final pending = RouteCandidate(
+        route: ServerRoute(nodeId: dest.id),
+        chain: [dest, proxy],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+        pendingRefNodeId: 'missing-cred',
+      );
+      await expectLater(
+        const RouteDialer().dial(
+          [pending],
+          context: RouteDialContext(
+            spi: spi,
+            nodesById: {proxy.id: proxy, dest.id: dest},
+            credentialsById: const {},
+            tailscaleAccountsById: const {},
+          ),
+          traceBuffer: buffer,
+        ),
+        throwsA(isA<RouteDialException>()),
+      );
+      final pendingTrace = buffer.latestForServer(spi.id)!;
+      expect(pendingTrace.attempts.single.failingHopPosition, isNull);
+      expect(
+        pendingTrace.attempts.single.hops.every(
+          (h) => h.outcome == DialHopOutcome.notReached,
+        ),
+        isTrue,
+      );
+
+      // 3. Unprintable inner error does not disrupt failover to candidate 2.
+      final n1 = SshNode(
+        id: 'bad-err-1',
+        ownerServerId: spi.id,
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c1',
+      );
+      final n2 = SshNode(
+        id: 'ok-2',
+        ownerServerId: spi.id,
+        host: '10.0.0.2',
+        port: 22,
+        credentialId: 'c1',
+      );
+      final dialer = RouteDialer(
+        verifySsh: (
+          candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          if (candidate.destination.id == n1.id) {
+            throw NodeDialFailure(
+              nodeId: n1.id,
+              failureClass: DialFailureClass.unreachable,
+              error: _ThrowingError(),
+              stackTrace: StackTrace.current,
+            );
+          }
+          return VerifiedSshHandle(
+            client: _FakeSshClient(),
+            transport: _NoopTransport(),
+            deferredIdentity: false,
+          );
+        },
+        authenticateSsh: (candidate, verified, {required cancel}) async =>
+            SshConnection(
+              route: candidate.route,
+              destination: candidate.destination as SshNode,
+              client: verified.client,
+            ),
+      );
+      final res = await dialer.dial(
+        [
+          RouteCandidate(
+            route: ServerRoute(nodeId: n1.id),
+            chain: [n1],
+            credentialsById: const {},
+            tailscaleAccountsById: const {},
+          ),
+          RouteCandidate(
+            route: ServerRoute(nodeId: n2.id),
+            chain: [n2],
+            credentialsById: const {},
+            tailscaleAccountsById: const {},
+          ),
+        ],
+        context: RouteDialContext(
+          spi: spi,
+          nodesById: {n1.id: n1, n2.id: n2},
+          credentialsById: const {},
+          tailscaleAccountsById: const {},
+        ),
+        traceBuffer: buffer,
+      );
+      expect(res.connection.destination.id, n2.id);
+      final failoverTrace = buffer.latestForServer(spi.id)!;
+      expect(failoverTrace.succeeded, isTrue);
+      expect(failoverTrace.attempts[0].error, contains('<unprintable _ThrowingError>'));
+    });
+
+    test('attributes local TailscaleErrType.unavailable to the Tailscale hop', () async {
+      final spi = _testSpi('srv-ts-unavail');
+      final acc = TailscaleAccount(id: 'ts-acc-1', name: 'work');
+      final tsHop = TailscaleNode(
+        id: 'hop-ts',
+        name: 'ts',
+        accountId: acc.id,
+      );
+      final dest = SshNode(
+        id: 'dest-ts',
+        ownerServerId: spi.id,
+        host: '100.64.0.5',
+        port: 22,
+        credentialId: 'c1',
+        via: tsHop.id,
+      );
+      final candidate = RouteCandidate(
+        route: ServerRoute(nodeId: dest.id),
+        chain: [dest, tsHop],
+        credentialsById: const {},
+        tailscaleAccountsById: {acc.id: acc},
+      );
+      final ctx = RouteDialContext(
+        spi: spi,
+        nodesById: {tsHop.id: tsHop, dest.id: dest},
+        credentialsById: const {},
+        tailscaleAccountsById: {acc.id: acc},
+      );
+      final tracker = CandidateTraceTracker(routeIndex: 0, candidate: candidate);
+      SshDialHooks.current = _ThrowingSshDialHooks(
+        const TailscaleErr(
+          type: TailscaleErrType.unavailable,
+          message: 'libtailscale unavailable',
+        ),
+      );
+      addTearDown(() => SshDialHooks.current = null);
+
+      NodeDialFailure? caught;
+      try {
+        await openTransportChainForNode(
+          dest,
+          context: ctx,
+          cancel: DialCancel(),
+          onHopTrace: tracker.recordStage,
+        );
+      } on NodeDialFailure catch (e) {
+        caught = e;
+      }
+
+      expect(caught, isNotNull);
+      expect(caught!.nodeId, tsHop.id);
+      final attempt = tracker.finishFailure(
+        failingNodeId: caught.nodeId,
+        failureClass: caught.failureClass,
+        error: caught.error,
+      );
+      expect(attempt.failingHopPosition, 0);
+      expect(attempt.hops[0].kind, NodeKind.tailscale);
+      expect(attempt.hops[0].outcome, DialHopOutcome.failed);
+      expect(attempt.hops[1].kind, NodeKind.ssh);
+      expect(attempt.hops[1].outcome, DialHopOutcome.notReached);
     });
   });
 }

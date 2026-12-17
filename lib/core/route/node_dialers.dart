@@ -752,8 +752,10 @@ final class TailscaleNodeDialer implements NodeDialer {
         }
         return SshSocketRouteTransport(sock);
       } on TailscaleErr catch (e, s) {
+        final isLocalHopError =
+            e.isAuthDenial || e.type == TailscaleErrType.unavailable;
         throw NodeDialFailure(
-          nodeId: e.isAuthDenial ? node.id : (next.nodeId ?? node.id),
+          nodeId: isLocalHopError ? node.id : (next.nodeId ?? node.id),
           failureClass: classifyDialFailure(e),
           error: SSHErr(
             type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,
@@ -785,8 +787,10 @@ final class TailscaleNodeDialer implements NodeDialer {
       );
       return SshSocketRouteTransport(sock);
     } on TailscaleErr catch (e, s) {
+      final isLocalHopError =
+          e.isAuthDenial || e.type == TailscaleErrType.unavailable;
       throw NodeDialFailure(
-        nodeId: e.isAuthDenial ? node.id : (next.nodeId ?? node.id),
+        nodeId: isLocalHopError ? node.id : (next.nodeId ?? node.id),
         failureClass: classifyDialFailure(e),
         error: SSHErr(
           type: e.isAuthDenial ? SSHErrType.auth : SSHErrType.connect,

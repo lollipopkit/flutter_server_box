@@ -71,9 +71,24 @@ final class DialHopTrace {
   final DialStage? failedStage;
   final DialFailureClass? failureClass;
 
-  /// Raw error text; always passed through `DialTraceExporter.redactText`
-  /// before leaving memory.
+  /// Raw or pre-redacted error text; always passed through
+  /// `DialTraceExporter.redactText` before leaving memory.
   final String? error;
+
+  DialHopTrace mapError(String Function(String) transform) => error == null
+      ? this
+      : DialHopTrace(
+          position: position,
+          nodeId: nodeId,
+          kind: kind,
+          outcome: outcome,
+          transportMs: transportMs,
+          verifyMs: verifyMs,
+          authMs: authMs,
+          failedStage: failedStage,
+          failureClass: failureClass,
+          error: transform(error!),
+        );
 }
 
 /// One candidate route attempt inside a [DialTrace].
@@ -100,6 +115,21 @@ final class DialAttemptTrace {
   final int? failingHopPosition;
   final DialStage? failingStage;
   final String? error;
+
+  DialAttemptTrace mapErrors(String Function(String) transform) =>
+      DialAttemptTrace(
+        routeIndex: routeIndex,
+        destinationKind: destinationKind,
+        hops: List.unmodifiable([
+          for (final h in hops) h.mapError(transform),
+        ]),
+        durationMs: durationMs,
+        succeeded: succeeded,
+        failureClass: failureClass,
+        failingHopPosition: failingHopPosition,
+        failingStage: failingStage,
+        error: error == null ? null : transform(error!),
+      );
 }
 
 /// Structured trace of a single `RouteDialer.dial` invocation.
@@ -128,6 +158,21 @@ final class DialTrace {
   final String platform;
   final String osVersion;
   final List<DialAttemptTrace> attempts;
+
+  DialTrace mapText(String Function(String) transform) => DialTrace(
+    serverId: serverId,
+    timestamp: timestamp,
+    mode: mode,
+    totalDurationMs: totalDurationMs,
+    succeeded: succeeded,
+    networks: networks,
+    appVersion: appVersion,
+    platform: platform,
+    osVersion: transform(osVersion),
+    attempts: List.unmodifiable([
+      for (final a in attempts) a.mapErrors(transform),
+    ]),
+  );
 }
 
 /// Callback invoked by transport dialers when a hop finishes or fails.
@@ -248,22 +293,26 @@ final class CandidateTraceTracker {
     int? failingPos;
     DialStage? failingStage = stage;
 
+    final isConfigBlocked = stage == DialStage.config;
+
     if (failingNodeId != null) {
       final idx = _orderedNodes.indexWhere((n) => n.id == failingNodeId);
       if (idx >= 0) failingPos = idx;
     }
-    if (failingPos == null) {
-      for (var i = 0; i < _orderedNodes.length; i++) {
-        final acc = _byNodeId[_orderedNodes[i].id];
-        if (acc?.outcome == DialHopOutcome.failed) {
-          failingPos = i;
-          failingStage ??= acc!.failedStage;
-          break;
+    if (!isConfigBlocked) {
+      if (failingPos == null) {
+        for (var i = 0; i < _orderedNodes.length; i++) {
+          final acc = _byNodeId[_orderedNodes[i].id];
+          if (acc?.outcome == DialHopOutcome.failed) {
+            failingPos = i;
+            failingStage ??= acc!.failedStage;
+            break;
+          }
         }
       }
-    }
-    if (failingPos == null && _orderedNodes.isNotEmpty) {
-      failingPos = _orderedNodes.length - 1;
+      if (failingPos == null && _orderedNodes.isNotEmpty) {
+        failingPos = _orderedNodes.length - 1;
+      }
     }
 
     final hops = <DialHopTrace>[];
@@ -275,7 +324,7 @@ final class CandidateTraceTracker {
       if (isFailing) {
         outcome = DialHopOutcome.failed;
         failingStage ??= acc?.failedStage;
-      } else if (failingPos != null && i < failingPos) {
+      } else if (!isConfigBlocked && failingPos != null && i < failingPos) {
         // Reaching a downstream hop proves every upstream hop succeeded, even
         // when a pooled jump/Tailscale dialer attributed a forwarding error
         // directly to the downstream target node.
@@ -349,10 +398,31 @@ final class DialTraceBuffer {
 
   final ListQueue<DialTrace> _all = ListQueue<DialTrace>();
   final Map<String, ListQueue<DialTrace>> _byServer = {};
+  final Map<String, int> _generations = {};
+  var _globalGeneration = 0;
 
   int get length => _all.length;
 
-  void record(DialTrace trace) {
+  /// Monotonic generation bumped by [clear].
+  int get globalGeneration => _globalGeneration;
+
+  /// Monotonic generation for [serverId], bumped by [removeServer] so in-flight
+  /// dials started before deletion or ID rename cannot restore old traces.
+  int generationOf(String serverId) => _generations[serverId] ?? 0;
+
+  void record(
+    DialTrace trace, {
+    int? expectedGeneration,
+    int? expectedGlobalGeneration,
+  }) {
+    if (expectedGlobalGeneration != null &&
+        expectedGlobalGeneration != _globalGeneration) {
+      return;
+    }
+    if (expectedGeneration != null &&
+        expectedGeneration != generationOf(trace.serverId)) {
+      return;
+    }
     final serverQueue = _byServer.putIfAbsent(
       trace.serverId,
       ListQueue<DialTrace>.new,
@@ -392,6 +462,7 @@ final class DialTraceBuffer {
   }
 
   void removeServer(String serverId) {
+    _generations[serverId] = generationOf(serverId) + 1;
     final removed = _byServer.remove(serverId);
     if (removed == null || removed.isEmpty) return;
     final set = removed.toSet();
@@ -399,8 +470,10 @@ final class DialTraceBuffer {
   }
 
   void clear() {
+    _globalGeneration++;
     _all.clear();
     _byServer.clear();
+    _generations.clear();
   }
 }
 
@@ -423,15 +496,37 @@ abstract final class DialNetworkProbe {
   static Future<List<DialNetworkKind>>? _inFlight;
 
   @visibleForTesting
+  static DateTime Function()? nowOverride;
+
+  static DateTime _now() => (nowOverride ?? DateTime.now)();
+
+  @visibleForTesting
+  static void seedCacheForTesting(
+    List<DialNetworkKind> kinds, {
+    required DateTime at,
+  }) {
+    _cached = List.unmodifiable(kinds);
+    _cachedAt = at;
+  }
+
+  @visibleForTesting
   static void resetCacheForTesting() {
     _cached = null;
     _cachedAt = null;
     _inFlight = null;
+    nowOverride = null;
   }
 
-  /// Most recently observed network types, or `[DialNetworkKind.unknown]`.
-  static List<DialNetworkKind> get cachedOrUnknown =>
-      _cached ?? const [DialNetworkKind.unknown];
+  /// Most recently observed network types when still fresh within [_cacheTtl],
+  /// or `[DialNetworkKind.unknown]` once expired.
+  static List<DialNetworkKind> get cachedOrUnknown {
+    final cached = _cached;
+    final at = _cachedAt;
+    if (cached != null && at != null && _now().difference(at) < _cacheTtl) {
+      return cached;
+    }
+    return const [DialNetworkKind.unknown];
+  }
 
   static bool get _hasOverrides =>
       checkConnectivityOverride != null || listInterfacesOverride != null;
@@ -451,7 +546,7 @@ abstract final class DialNetworkProbe {
       final at = _cachedAt;
       if (cached != null &&
           at != null &&
-          DateTime.now().difference(at) < _cacheTtl) {
+          _now().difference(at) < _cacheTtl) {
         return Future.value(cached);
       }
       final existing = _inFlight;
@@ -517,7 +612,7 @@ abstract final class DialNetworkProbe {
   static void _remember(List<DialNetworkKind> kinds) {
     if (_hasOverrides) return;
     _cached = kinds;
-    _cachedAt = DateTime.now();
+    _cachedAt = _now();
   }
 
   static List<DialNetworkKind> _mapConnectivityResults(
@@ -624,8 +719,16 @@ abstract final class DialNetworkProbe {
 /// Preserves newlines and enough length for PEM blocks / JWTs to match intact
 /// during redaction; final single-line compaction and truncation happen *after*
 /// redaction in `DialTraceExporter`.
+///
+/// Never throws even if [error]'s `toString()` throws, so trace recording can
+/// never disrupt route failover.
 String _preserveError(Object error) {
-  final raw = error.toString().trim();
+  final String raw;
+  try {
+    raw = error.toString().trim();
+  } catch (_) {
+    return '<unprintable ${error.runtimeType}>';
+  }
   const maxRaw = 4096;
   return raw.length <= maxRaw ? raw : raw.substring(0, maxRaw);
 }

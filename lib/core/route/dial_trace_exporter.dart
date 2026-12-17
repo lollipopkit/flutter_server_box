@@ -55,14 +55,14 @@ abstract final class DialTraceExporter {
     caseSensitive: false,
   );
   static final _kvSecretPattern = RegExp(
-    r'''((?:[A-Za-z0-9_-]*?(?:password|passwd|pwd|secret|token|auth[_-]?key|api[_-]?key|client[_-]?id))"?\s*[=:]\s*["']?)([^"'\s,;)\]}]+)''',
+    r'''((?:[A-Za-z0-9_-]*?(?:password|passwd|pwd|secret|token|auth[_-]?key|api[_-]?key|client[_-]?id))"?\s*[=:]\s*)(?:("(?:\\.|[^"\r\n])*(?:"|$))|('(?:\\.|[^'\r\n])*(?:'|$))|([^"'\s,;)\]}]+))''',
     caseSensitive: false,
   );
   static final _localHomePathPattern = RegExp(
     r'(/(?:Users|home)/)([^/\s:,;)"\x27]+)|([A-Za-z]:\\Users\\)([^\\\s:,;)"\x27]+)',
   );
   static final _ipv4Pattern = RegExp(
-    r'(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])',
+    r'(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?!(?:\.\d|\d))',
   );
 
   /// Candidate IPv6 matcher refined by [InternetAddress.tryParse] so trailing
@@ -71,6 +71,49 @@ abstract final class DialTraceExporter {
   static final _ipv6CandidatePattern = RegExp(
     r'(?<![A-Za-z0-9_:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:%[A-Za-z0-9_.-]+)?(?![A-Za-z0-9_])',
   );
+
+  /// Redacts [trace] at capture time using the exact dial-time configuration
+  /// snapshot (without touching any SQLite store), so later server renames or
+  /// credential edits never leave historical identifiers or secrets unredacted
+  /// in memory.
+  static DialTrace redactTraceForContext(
+    DialTrace trace, {
+    required Spi spi,
+    Iterable<Node> nodes = const [],
+    Iterable<route.Credential> credentials = const [],
+    Iterable<TailscaleAccount> tailscaleAccounts = const [],
+    Iterable<String> privateKeyPems = const [],
+    Map<String, String> cloudflareTokensByHost = const {},
+  }) {
+    final nodeList = nodes.toList(growable: false);
+    final credList = credentials.toList(growable: false);
+    final tsList = tailscaleAccounts.toList(growable: false);
+    final pkList = <PrivateKeyInfo>[
+      for (final pem in privateKeyPems)
+        if (pem.isNotEmpty) PrivateKeyInfo(id: '', name: '', key: pem),
+    ];
+    final identifiers = collectIdentifiers(
+      servers: [spi],
+      nodes: nodeList,
+      credentials: credList,
+      tailscaleAccounts: tsList,
+      tailscaleStates: TailscaleManager.shared.currentStates,
+    );
+    final secrets = collectSecrets(
+      credentials: credList,
+      privateKeys: pkList,
+      tailscaleAccounts: tsList,
+    );
+    for (final entry in cloudflareTokensByHost.entries) {
+      final host = entry.key.trim();
+      final tok = entry.value.trim();
+      if (host.length >= 3) identifiers.putIfAbsent(host, () => '<cf-host>');
+      if (tok.length >= 3) secrets[tok] = '<cf-app-token>';
+    }
+    return trace.mapText(
+      (raw) => redactText(raw, identifiers: identifiers, secrets: secrets),
+    );
+  }
 
   /// Exports recent traces for [serverId] from [buffer] (defaulting to
   /// [DialTraceBuffer.shared]), scrubbed against every stored identifier and
@@ -254,10 +297,12 @@ abstract final class DialTraceExporter {
       _headerSecretPattern,
       (m) => '${m[1]}<secret>',
     );
-    out = out.replaceAllMapped(
-      _kvSecretPattern,
-      (m) => '${m[1]}<secret>',
-    );
+    out = out.replaceAllMapped(_kvSecretPattern, (m) {
+      final prefix = m[1]!;
+      if (m[2] != null) return '$prefix"<secret>"';
+      if (m[3] != null) return "$prefix'<secret>'";
+      return '$prefix<secret>';
+    });
     out = out.replaceAllMapped(_localHomePathPattern, (m) {
       if (m[1] != null) return '${m[1]}<local-user>';
       return '${m[3]}<local-user>';

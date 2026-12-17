@@ -7,6 +7,7 @@ import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/dial_trace.dart';
+import 'package:server_box/core/route/dial_trace_exporter.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
@@ -102,6 +103,9 @@ final class RouteDialer {
     // Do not pollute the ring buffer when the caller cancelled before dialing.
     rootCancel.throwIfCancelled();
 
+    final targetBuffer = traceBuffer ?? DialTraceBuffer.shared;
+    final startServerGen = targetBuffer.generationOf(context.spi.id);
+    final startGlobalGen = targetBuffer.globalGeneration;
     final dialStarted = DateTime.now().toUtc();
     final dialStopwatch = Stopwatch()..start();
     List<DialNetworkKind>? resolvedNetworks;
@@ -122,19 +126,31 @@ final class RouteDialer {
         await Future<void>.microtask(() {});
       }
       final networks = resolvedNetworks ?? DialNetworkProbe.cachedOrUnknown;
-      (traceBuffer ?? DialTraceBuffer.shared).record(
-        DialTrace(
-          serverId: context.spi.id,
-          timestamp: dialStarted,
-          mode: mode,
-          totalDurationMs: dialStopwatch.elapsedMilliseconds,
-          succeeded: succeeded,
-          networks: networks,
-          appVersion: '1.0.${BuildData.build}',
-          platform: Platform.operatingSystem,
-          osVersion: Platform.operatingSystemVersion,
-          attempts: List.unmodifiable(attemptTraces),
-        ),
+      final rawTrace = DialTrace(
+        serverId: context.spi.id,
+        timestamp: dialStarted,
+        mode: mode,
+        totalDurationMs: dialStopwatch.elapsedMilliseconds,
+        succeeded: succeeded,
+        networks: networks,
+        appVersion: '1.0.${BuildData.build}',
+        platform: Platform.operatingSystem,
+        osVersion: Platform.operatingSystemVersion,
+        attempts: List.unmodifiable(attemptTraces),
+      );
+      final redacted = DialTraceExporter.redactTraceForContext(
+        rawTrace,
+        spi: context.spi,
+        nodes: context.nodesById.values,
+        credentials: context.credentialsById.values,
+        tailscaleAccounts: context.tailscaleAccountsById.values,
+        privateKeyPems: context.privateKeysByKeyId?.values ?? const [],
+        cloudflareTokensByHost: context.cloudflareTokens,
+      );
+      targetBuffer.record(
+        redacted,
+        expectedGeneration: startServerGen,
+        expectedGlobalGeneration: startGlobalGen,
       );
     }
 
