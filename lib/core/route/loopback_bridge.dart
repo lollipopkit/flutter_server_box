@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:server_box/core/route/dial_cancel.dart';
 import 'package:server_box/core/route/route_transport.dart';
+import 'package:server_box/core/utils/tcp_connect.dart';
 
 /// Bridges any [RouteTransport] onto a loopback `dart:io` [Socket] pair so
 /// APIs requiring a native [Socket] (`HttpClient.connectionFactory`,
@@ -59,7 +60,7 @@ abstract final class LoopbackSocketBridge {
         unawaited(listener?.close());
       });
 
-      near = await Socket.connect(
+      near = await connectTcpSocket(
         InternetAddress.loopbackIPv4,
         listener.port,
         timeout: remaining(),
