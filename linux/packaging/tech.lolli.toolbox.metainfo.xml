@@ -32,19 +32,15 @@
   <screenshots>
     <screenshot type="default">
       <caption>Server list with live resource overview</caption>
-      <image type="source" width="662" height="1440">https://cdn.lollipopkit.com/serverbox/screenshot/iphone/home.jpg</image>
+      <image type="source" width="1440" height="911">https://cdn.lollipopkit.com/serverbox/screenshot/desktop/home.jpg</image>
     </screenshot>
     <screenshot>
       <caption>Detailed CPU, memory, disk, and network charts</caption>
-      <image type="source" width="662" height="1440">https://cdn.lollipopkit.com/serverbox/screenshot/iphone/server-details.jpg</image>
-    </screenshot>
-    <screenshot>
-      <caption>Built-in SSH terminal emulator</caption>
-      <image type="source" width="662" height="1440">https://cdn.lollipopkit.com/serverbox/screenshot/iphone/terminal.jpg</image>
+      <image type="source" width="1440" height="911">https://cdn.lollipopkit.com/serverbox/screenshot/desktop/server-details.jpg</image>
     </screenshot>
     <screenshot>
       <caption>SFTP file browser and remote editor</caption>
-      <image type="source" width="662" height="1440">https://cdn.lollipopkit.com/serverbox/screenshot/iphone/files.jpg</image>
+      <image type="source" width="1440" height="911">https://cdn.lollipopkit.com/serverbox/screenshot/desktop/files.jpg</image>
     </screenshot>
   </screenshots>
   <categories>
@@ -69,6 +65,21 @@
   </requires>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.0.2129" date="2026-12-16" type="stable">
+      <url type="details">https://github.com/lollipopkit/ServerBox/releases/tag/v1.0.2129</url>
+    </release>
+    <release version="1.0.2072" date="2026-12-08" type="stable">
+      <url type="details">https://github.com/lollipopkit/ServerBox/releases/tag/v1.0.2072</url>
+    </release>
+    <release version="1.0.2028" date="2026-12-04" type="stable">
+      <url type="details">https://github.com/lollipopkit/ServerBox/releases/tag/v1.0.2028</url>
+    </release>
+    <release version="1.0.1989" date="2026-12-01" type="stable">
+      <url type="details">https://github.com/lollipopkit/ServerBox/releases/tag/v1.0.1989</url>
+    </release>
+    <release version="1.0.1986" date="2026-11-30" type="stable">
+      <url type="details">https://github.com/lollipopkit/ServerBox/releases/tag/v1.0.1986</url>
+    </release>
     <release version="1.0.1962" date="2026-11-23" type="stable">
       <url type="details">https://github.com/lollipopkit/ServerBox/releases/tag/v1.0.1962</url>
     </release>
