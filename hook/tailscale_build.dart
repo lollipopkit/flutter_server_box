@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 
+import 'deployment_target.dart';
+
 /// Builds `native/tailscale` (`serverbox_tsnet`, backed by `tailscale.com/tsnet`)
 /// as a Dart native code asset.
 ///
@@ -139,20 +141,19 @@ Future<void> buildTailscaleAsset(BuildInput input, BuildOutputBuilder output) as
     }
     if (targetOS == OS.macOS) {
       cgoLdFlags.add('-Wl,-headerpad_max_install_names');
-      if (code.macOS.deploymentVersion.major > 0) {
-        final minFlag =
-            '-mmacosx-version-min=${code.macOS.deploymentVersion.major}.0';
+      final minMac = formatAppleDeploymentVersion(code.macOS.deploymentVersion);
+      if (minMac != null) {
+        final minFlag = '-mmacosx-version-min=$minMac';
         cgoCFlags.add(minFlag);
         cgoLdFlags.add(minFlag);
       }
     } else if (isIos) {
-      final minIosMajor = code.iOS.deploymentVersion.major > 0
-          ? code.iOS.deploymentVersion.major
-          : 15;
+      final minIos =
+          formatAppleDeploymentVersion(code.iOS.deploymentVersion) ?? '15.0';
       final flagName = code.iOS.targetSdk == IOSSdk.iPhoneSimulator
           ? '-miphonesimulator-version-min'
           : '-miphoneos-version-min';
-      iosMinFlag = '$flagName=$minIosMajor.0';
+      iosMinFlag = '$flagName=$minIos';
       cgoCFlags.add(iosMinFlag);
       cgoLdFlags.add(iosMinFlag);
     }
