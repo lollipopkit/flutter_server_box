@@ -751,27 +751,9 @@ jobs:
       - name: Build (unsigned)
         shell: bash
         run: |
-          set -o pipefail
-          echo "=== Direct fl_lib_ffi diagnostic ==="
-          which cmake || true
-          echo "SDKROOT=${SDKROOT:-<unset>} IPHONEOS_DEPLOYMENT_TARGET=${IPHONEOS_DEPLOYMENT_TARGET:-<unset>}"
-          (
-            cd packages/fl_lib/rust/ffi
-            CARGO_ENCODED_RUSTFLAGS="$(printf '%s\037%s' "--remap-path-prefix=$HOME/.cargo=/cargo" "--remap-path-prefix=$PWD/../..=/source")" \
-              cargo build --release \
-              --package fl_lib_ffi \
-              --target aarch64-apple-ios \
-              --target-dir "$RUNNER_TEMP/fl_lib_diag_target"
-          ) || exit 1
-          log="$RUNNER_TEMP/flutter-build-ios.log"
-          if ! flutter build ios --release --no-codesign -v \
+          flutter build ios --release --no-codesign \
             --build-number="${BUILD_NUMBER}" \
-            --build-name="1.0.${BUILD_NUMBER}" > "$log" 2>&1; then
-            echo "=== Undefined symbols context ==="
-            grep -n -B 3 -A 30 'Undefined symbols' "$log" | tail -n 120 || true
-            exit 1
-          fi
-          tail -n 40 "$log"
+            --build-name="1.0.${BUILD_NUMBER}"
       # The engine is on by default: fl_tty's hook fetches the libraries the
       # fork published for the revision its gitlink names and links them into
       # fl_tty.framework. This is what says it arrived — a build without it
