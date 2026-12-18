@@ -108,10 +108,15 @@ final class RouteDialer {
     final startGlobalGen = targetBuffer.globalGeneration;
     final dialStarted = DateTime.now().toUtc();
     final dialStopwatch = Stopwatch()..start();
+    final probeEpoch = DialNetworkProbe.epoch;
     List<DialNetworkKind>? resolvedNetworks;
     unawaited(
       DialNetworkProbe.detect().then(
-        (v) => resolvedNetworks = v,
+        (v) {
+          if (DialNetworkProbe.epoch == probeEpoch) {
+            resolvedNetworks = v;
+          }
+        },
         onError: (Object _) {},
       ),
     );
@@ -122,10 +127,12 @@ final class RouteDialer {
 
     Future<void> emitTrace({required bool succeeded}) async {
       dialStopwatch.stop();
-      if (resolvedNetworks == null) {
+      if (resolvedNetworks == null && DialNetworkProbe.epoch == probeEpoch) {
         await Future<void>.microtask(() {});
       }
-      final networks = resolvedNetworks ?? DialNetworkProbe.cachedOrUnknown;
+      final networks = DialNetworkProbe.epoch != probeEpoch
+          ? DialNetworkProbe.cachedOrUnknown
+          : (resolvedNetworks ?? DialNetworkProbe.cachedOrUnknown);
       final rawTrace = DialTrace(
         serverId: context.spi.id,
         timestamp: dialStarted,
@@ -1163,7 +1170,9 @@ final class RouteDialer {
             trace?.recordStage(
               nodeId: e is NodeDialFailure ? e.nodeId : dest.id,
               kind: dest.kind,
-              stage: DialStage.verify,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.verify)
+                  : DialStage.verify,
               durationMs: sw.elapsedMilliseconds,
               succeeded: false,
               failureClass: e is NodeDialFailure
@@ -1206,7 +1215,9 @@ final class RouteDialer {
           trace?.recordStage(
             nodeId: e is NodeDialFailure ? e.nodeId : dest.id,
             kind: dest.kind,
-            stage: DialStage.verify,
+            stage: e is NodeDialFailure
+                ? (e.stage ?? DialStage.verify)
+                : DialStage.verify,
             durationMs: sw.elapsedMilliseconds,
             succeeded: false,
             failureClass: e is NodeDialFailure
@@ -1235,7 +1246,9 @@ final class RouteDialer {
             trace?.recordStage(
               nodeId: e is NodeDialFailure ? e.nodeId : dest.id,
               kind: dest.kind,
-              stage: DialStage.verify,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.verify)
+                  : DialStage.verify,
               durationMs: sw.elapsedMilliseconds,
               succeeded: false,
               failureClass: e is NodeDialFailure
@@ -1301,7 +1314,9 @@ final class RouteDialer {
             trace?.recordStage(
               nodeId: dest.id,
               kind: dest.kind,
-              stage: DialStage.verify,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.verify)
+                  : DialStage.verify,
               durationMs: sw.elapsedMilliseconds,
               succeeded: false,
               failureClass: failureClass,
@@ -1369,7 +1384,7 @@ final class RouteDialer {
           // and dial again with a fresh tracker after unlocking.
           verified.destroy();
           if (verified.trace case final firstTracker?) {
-            attemptTraces?.add(firstTracker.finishSuccess());
+            attemptTraces?.add(firstTracker.finishVerifiedOnly());
           }
           final retryTracker = CandidateTraceTracker(
             routeIndex: verified.trace?.routeIndex ?? 0,
@@ -1408,7 +1423,9 @@ final class RouteDialer {
             verified.trace?.recordStage(
               nodeId: e is NodeDialFailure ? e.nodeId : node.id,
               kind: node.kind,
-              stage: DialStage.auth,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.auth)
+                  : DialStage.auth,
               durationMs: sw.elapsedMilliseconds,
               succeeded: false,
               failureClass: e is NodeDialFailure
@@ -1483,7 +1500,9 @@ final class RouteDialer {
           verified.trace?.recordStage(
             nodeId: e is NodeDialFailure ? e.nodeId : node.id,
             kind: node.kind,
-            stage: DialStage.auth,
+            stage: e is NodeDialFailure
+                ? (e.stage ?? DialStage.auth)
+                : DialStage.auth,
             durationMs: sw.elapsedMilliseconds,
             succeeded: false,
             failureClass: failureClass,
@@ -1527,7 +1546,9 @@ final class RouteDialer {
               verified.trace?.recordStage(
                 nodeId: node.id,
                 kind: node.kind,
-                stage: DialStage.auth,
+                stage: e is NodeDialFailure
+                    ? (e.stage ?? DialStage.auth)
+                    : DialStage.auth,
                 durationMs: sw.elapsedMilliseconds,
                 succeeded: false,
                 failureClass: e is NodeDialFailure
@@ -1582,7 +1603,9 @@ final class RouteDialer {
             verified.trace?.recordStage(
               nodeId: node.id,
               kind: node.kind,
-              stage: DialStage.auth,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.auth)
+                  : DialStage.auth,
               durationMs: sw.elapsedMilliseconds,
               succeeded: false,
               failureClass: failureClass,

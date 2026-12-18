@@ -32,7 +32,11 @@ abstract final class DialTraceExporter {
   static const _maxStoredErrorChars = 4096;
   static const _omittedRedactionError =
       '<error omitted: redaction unavailable>';
-  static final _singlePlaceholderPattern = RegExp(r'^<[^<>]+>$');
+  static const _omittedShortSecretError =
+      '<error omitted: protected secret>';
+  static final _knownPlaceholderPattern = RegExp(
+    r'^<(?:host|ip|agent|proxy|tailcat|derp|cf-host|cf-auth-domain|bmc|tailscale-(?:host|ctrl|tailnet|self|dns|auth|auth-host|ip)|server|server-id|node|node-id|alias)(?:-\d+)*>$',
+  );
 
   /// Matches both complete and truncated PEM blocks.
   static final _pemBlockPattern = RegExp(
@@ -46,11 +50,11 @@ abstract final class DialTraceExporter {
     r'(?<![A-Za-z0-9_-])tskey-[A-Za-z0-9_-]+',
   );
   static final _urlAuthorityPattern = RegExp(
-    r'''([a-zA-Z][a-zA-Z0-9+.-]*://)((?:<[^<>\s/?#;,'"()]+>|[^\s/?#;,'"()<>])+)''',
+    r'''([a-zA-Z][a-zA-Z0-9+.-]*://)(?:((?:(?!://)[^\s/?#"<>])+@))?((?:<(?:<[^<>\s/?#;,'"()]+>|[^<>\s/?#;,'"()])+>|[^\s/?#;,'"()<>])+)''',
   );
   static final _hostPortSuffixPattern = RegExp(r'^(.*)(:\d{1,5})$');
   static final _hostLookupPattern = RegExp(
-    r'''(failed host lookup\s*:\s*['"]?)((?:\[[^\]]+\]|<[^<>\s'",;)]+>|[^\s'",;)\[\]<>])+)''',
+    r'''(failed host lookup\s*:\s*)(?:'([^'\r\n]+)(?:'|$)|"([^"\r\n]+)(?:"|$)|([^\s'",;)]+))''',
     caseSensitive: false,
   );
   static final _cookieHeaderPattern = RegExp(
@@ -115,16 +119,40 @@ abstract final class DialTraceExporter {
       final host = entry.key.trim();
       final tok = entry.value.trim();
       if (host.length >= 3) identifiers.putIfAbsent(host, () => '<cf-host>');
-      if (tok.length >= 3) secrets[tok] = '<cf-app-token>';
+      if (tok.isNotEmpty) secrets[tok] = '<cf-app-token>';
     }
-    return trace.mapText((raw) {
-      final redacted = redactText(
-        raw,
-        identifiers: identifiers,
-        secrets: secrets,
-      );
-      return _truncate(_singleLine(redacted), _maxStoredErrorChars);
-    });
+    return DialTrace(
+      serverId: trace.serverId,
+      timestamp: trace.timestamp,
+      mode: trace.mode,
+      totalDurationMs: trace.totalDurationMs,
+      succeeded: trace.succeeded,
+      networks: trace.networks,
+      appVersion: trace.appVersion,
+      platform: trace.platform,
+      osVersion: _truncate(
+        _singleLine(
+          redactText(
+            trace.osVersion,
+            identifiers: identifiers,
+            secrets: secrets,
+            omitOnShortSecret: false,
+          ),
+        ),
+        _maxStoredErrorChars,
+      ),
+      attempts: List.unmodifiable([
+        for (final a in trace.attempts)
+          a.mapErrors(
+            (raw) => _truncate(
+              _singleLine(
+                redactText(raw, identifiers: identifiers, secrets: secrets),
+              ),
+              _maxStoredErrorChars,
+            ),
+          ),
+      ]),
+    );
   }
 
   /// Exports recent traces for [serverId] from [buffer] (defaulting to
@@ -156,6 +184,7 @@ abstract final class DialTraceExporter {
     List<Node> nodes = const [],
     List<route.Credential> credentials = const [],
     List<BmcTarget> bmcTargets = const [],
+    List<BmcCredential> bmcCredentials = const [],
     List<TailscaleAccount> tailscaleAccounts = const [],
     Map<String, TailscaleNodeState> tailscaleStates = const {},
     List<PrivateKeyInfo> privateKeys = const [],
@@ -209,6 +238,9 @@ abstract final class DialTraceExporter {
       addId(pk.name, '<key-name-$n>');
       addId(pk.comment, '<key-comment-$n>');
     }
+    for (var i = 0; i < bmcCredentials.length; i++) {
+      addId(bmcCredentials[i].user, '<bmc-user-${i + 1}>');
+    }
     return out;
   }
 
@@ -225,7 +257,7 @@ abstract final class DialTraceExporter {
     final out = <String, String>{};
     void addSecret(String? value, [String replacement = '<secret>']) {
       final trimmed = value?.trim();
-      if (trimmed == null || trimmed.length < 3) return;
+      if (trimmed == null || trimmed.isEmpty) return;
       out[trimmed] = replacement;
     }
 
@@ -262,7 +294,6 @@ abstract final class DialTraceExporter {
     }
     for (final bmcCred in bmcCredentials) {
       addSecret(bmcCred.pwd);
-      addSecret(bmcCred.user, '<bmc-user>');
     }
     for (final pass in keyPassphrases) {
       addSecret(pass);
@@ -279,14 +310,34 @@ abstract final class DialTraceExporter {
     String text, {
     Map<String, String> identifiers = const {},
     Map<String, String> secrets = const {},
+    bool omitOnShortSecret = true,
   }) {
     if (text.isEmpty) return text;
     var out = text.replaceAll(_pemBlockPattern, '<private-key>');
 
     // 1. Exact (case-sensitive) pass for secrets first so secret values always
     // win over any overlapping identifier placeholder.
+    // Short secrets (1–2 chars) cannot be safely substring-replaced without
+    // corrupting ordinary words, so if one still appears after long-secret
+    // substitution, omit the free-form text fail-closed.
     if (secrets.isNotEmpty) {
-      out = KnownIdentifiers.substitute(out, secrets);
+      final longSecrets = <String, String>{};
+      final shortSecrets = <String>[];
+      for (final entry in secrets.entries) {
+        if (entry.key.length >= 3) {
+          longSecrets[entry.key] = entry.value;
+        } else if (entry.key.isNotEmpty) {
+          shortSecrets.add(entry.key);
+        }
+      }
+      if (longSecrets.isNotEmpty) {
+        out = KnownIdentifiers.substitute(out, longSecrets);
+      }
+      if (omitOnShortSecret &&
+          shortSecrets.isNotEmpty &&
+          shortSecrets.any(out.contains)) {
+        return _omittedShortSecretError;
+      }
     }
 
     // 2. Case-insensitive pass for known hosts, usernames, names, and IDs so
@@ -300,19 +351,35 @@ abstract final class DialTraceExporter {
     out = out.replaceAllMapped(_urlAuthorityPattern, _redactUrlAuthority);
     out = out.replaceAllMapped(_hostLookupPattern, (m) {
       final prefix = m[1]!;
-      final rawHost = m[2]!;
-      if (_singlePlaceholderPattern.hasMatch(rawHost)) return m[0]!;
+      final full = m[0]!;
+      final String openQuote;
+      final String closeQuote;
+      final String rawHost;
+      if (m[2] != null) {
+        openQuote = "'";
+        closeQuote = full.endsWith("'") ? "'" : '';
+        rawHost = m[2]!;
+      } else if (m[3] != null) {
+        openQuote = '"';
+        closeQuote = full.endsWith('"') ? '"' : '';
+        rawHost = m[3]!;
+      } else {
+        openQuote = '';
+        closeQuote = '';
+        rawHost = m[4]!;
+      }
+      if (_knownPlaceholderPattern.hasMatch(rawHost)) return full;
       if (rawHost.startsWith('[') && rawHost.endsWith(']')) {
         final inner = rawHost.substring(1, rawHost.length - 1);
-        final masked = _singlePlaceholderPattern.hasMatch(inner)
+        final masked = _knownPlaceholderPattern.hasMatch(inner)
             ? rawHost
             : '[<ip>]';
-        return '$prefix$masked';
+        return '$prefix$openQuote$masked$closeQuote';
       }
       final masked = _isFullIpv4(rawHost) || _isValidIpv6(rawHost)
           ? '<ip>'
           : '<host>';
-      return '$prefix$masked';
+      return '$prefix$openQuote$masked$closeQuote';
     });
     out = out.replaceAllMapped(
       _cookieHeaderPattern,
@@ -360,7 +427,12 @@ abstract final class DialTraceExporter {
 
     String scrubMeta(String raw) => _truncate(
       _singleLine(
-        redactText(raw, identifiers: identifiers, secrets: secrets),
+        redactText(
+          raw,
+          identifiers: identifiers,
+          secrets: secrets,
+          omitOnShortSecret: false,
+        ),
       ),
       _maxErrorChars,
     );
@@ -414,6 +486,10 @@ abstract final class DialTraceExporter {
           sb.writeln(
             '  attempt ${a.routeIndex + 1} ($chainLabel): OK ${a.durationMs}ms',
           );
+        } else if (a.verifiedOnly) {
+          sb.writeln(
+            '  attempt ${a.routeIndex + 1} ($chainLabel): VERIFIED ${a.durationMs}ms',
+          );
         } else if (a.cancelled) {
           sb.writeln(
             '  attempt ${a.routeIndex + 1} ($chainLabel): CANCELLED ${a.durationMs}ms',
@@ -440,6 +516,7 @@ abstract final class DialTraceExporter {
           );
         }
         if (!a.succeeded &&
+            !a.verifiedOnly &&
             !a.cancelled &&
             a.error != null &&
             !a.hops.any((h) => h.error != null)) {
@@ -508,17 +585,17 @@ abstract final class DialTraceExporter {
 
   static String _redactUrlAuthority(Match m) {
     final scheme = m[1]!;
-    final authority = m[2]!;
-    final at = authority.lastIndexOf('@');
+    final rawUserInfoWithAt = m[2];
+    final hostPort = m[3]!;
     final String userInfo;
-    final String hostPort;
-    if (at >= 0) {
-      final rawUserInfo = authority.substring(0, at);
+    if (rawUserInfoWithAt != null) {
+      final rawUserInfo = rawUserInfoWithAt.substring(
+        0,
+        rawUserInfoWithAt.length - 1,
+      );
       userInfo = rawUserInfo.contains(':') ? '<user>:<secret>@' : '<user>@';
-      hostPort = authority.substring(at + 1);
     } else {
       userInfo = '';
-      hostPort = authority;
     }
 
     if (hostPort.isEmpty) return '$scheme$userInfo';
@@ -529,7 +606,7 @@ abstract final class DialTraceExporter {
         final inner = hostPort.substring(1, close);
         final tail = hostPort.substring(close + 1);
         final port = RegExp(r'^:\d{1,5}$').hasMatch(tail) ? tail : '';
-        final maskedHost = _singlePlaceholderPattern.hasMatch(inner)
+        final maskedHost = _knownPlaceholderPattern.hasMatch(inner)
             ? '[$inner]'
             : '[<ip>]';
         return '$scheme$userInfo$maskedHost$port';
@@ -541,7 +618,7 @@ abstract final class DialTraceExporter {
     final rawHost = portMatch != null ? portMatch[1]! : hostPort;
     final port = portMatch != null ? portMatch[2]! : '';
     final String maskedHost;
-    if (_singlePlaceholderPattern.hasMatch(rawHost)) {
+    if (_knownPlaceholderPattern.hasMatch(rawHost)) {
       maskedHost = rawHost;
     } else if (_isFullIpv4(rawHost)) {
       maskedHost = '<ip>';
@@ -664,6 +741,7 @@ abstract final class DialTraceExporter {
       nodes: nodes,
       credentials: credentials,
       bmcTargets: bmcTargets,
+      bmcCredentials: bmcCredentials,
       tailscaleAccounts: tailscaleAccounts,
       tailscaleStates: TailscaleManager.shared.currentStates,
       privateKeys: privateKeys,

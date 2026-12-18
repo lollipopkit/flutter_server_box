@@ -15,6 +15,7 @@ export 'package:server_box/core/route/failures.dart' show DialStage;
 /// Outcome of a single hop inside a candidate dial attempt.
 enum DialHopOutcome {
   ok,
+  cancelled,
   failed,
   notReached,
 }
@@ -93,6 +94,7 @@ final class DialAttemptTrace {
     required this.hops,
     required this.durationMs,
     required this.succeeded,
+    this.verifiedOnly = false,
     this.cancelled = false,
     this.destinationKind,
     this.failureClass,
@@ -106,6 +108,7 @@ final class DialAttemptTrace {
   final List<DialHopTrace> hops;
   final int durationMs;
   final bool succeeded;
+  final bool verifiedOnly;
   final bool cancelled;
   final DialFailureClass? failureClass;
   final int? failingHopPosition;
@@ -121,6 +124,7 @@ final class DialAttemptTrace {
         ]),
         durationMs: durationMs,
         succeeded: succeeded,
+        verifiedOnly: verifiedOnly,
         cancelled: cancelled,
         failureClass: failureClass,
         failingHopPosition: failingHopPosition,
@@ -245,7 +249,17 @@ final class CandidateTraceTracker {
     }
   }
 
-  DialAttemptTrace finishSuccess() {
+  DialAttemptTrace finishSuccess() => _finishCompleted(succeeded: true);
+
+  /// Records a verification-only pass (for example a race winner that must
+  /// unlock a passphrase-protected key and redial before authenticating).
+  DialAttemptTrace finishVerifiedOnly() =>
+      _finishCompleted(succeeded: false, verifiedOnly: true);
+
+  DialAttemptTrace _finishCompleted({
+    required bool succeeded,
+    bool verifiedOnly = false,
+  }) {
     _started.stop();
     final hops = <DialHopTrace>[];
     for (var i = 0; i < _orderedNodes.length; i++) {
@@ -268,19 +282,31 @@ final class CandidateTraceTracker {
       destinationKind: _destinationKind,
       hops: List.unmodifiable(hops),
       durationMs: _started.elapsedMilliseconds,
-      succeeded: true,
+      succeeded: succeeded,
+      verifiedOnly: verifiedOnly,
     );
   }
 
   DialAttemptTrace finishCancelled() {
     _started.stop();
     final hops = <DialHopTrace>[];
+    final lastIdx = _orderedNodes.length - 1;
     for (var i = 0; i < _orderedNodes.length; i++) {
       final node = _orderedNodes[i];
       final acc = _byNodeId[node.id];
-      final outcome = acc == null
-          ? DialHopOutcome.notReached
-          : acc.outcome;
+      final DialHopOutcome outcome;
+      if (acc == null) {
+        outcome = DialHopOutcome.notReached;
+      } else if (acc.outcome == DialHopOutcome.failed) {
+        outcome = DialHopOutcome.failed;
+      } else if (i == lastIdx) {
+        // The destination hop did not finish the full attempt (for example TCP
+        // opened before host-key verification completed); mark it cancelled
+        // while preserving any recorded stage timings.
+        outcome = DialHopOutcome.cancelled;
+      } else {
+        outcome = acc.outcome;
+      }
       hops.add(
         DialHopTrace(
           position: i,
@@ -530,6 +556,10 @@ abstract final class DialNetworkProbe {
   static int _epoch = 0;
   static StreamSubscription<List<ConnectivityResult>>? _changeSub;
 
+  /// Monotonic counter bumped on every connectivity change event so callers can
+  /// detect whether a probe result predates a newer network transition.
+  static int get epoch => _epoch;
+
   @visibleForTesting
   static DateTime Function()? nowOverride;
 
@@ -625,7 +655,9 @@ abstract final class DialNetworkProbe {
   /// same connectivity epoch) so network switches are never masked by a stale
   /// cache, while updating [cachedOrUnknown] for synchronous fallback.
   static Future<List<DialNetworkKind>> detect() {
-    _ensureChangeListener();
+    if (onConnectivityChangedOverride != null) {
+      _ensureChangeListener();
+    }
     if (!_hasOverrides) {
       final existing = _inFlight;
       if (existing != null && _inFlightEpoch == _epoch) return existing;
@@ -652,6 +684,13 @@ abstract final class DialNetworkProbe {
         final check =
             checkConnectivityOverride ?? () => Connectivity().checkConnectivity();
         final raw = await check();
+        // Only activate the platform EventChannel after `checkConnectivity()`
+        // succeeds: calling `receiveBroadcastStream().listen` when the plugin
+        // is not registered (such as in widget tests) reports a
+        // `MissingPluginException` directly to `FlutterError.onError`.
+        if (checkConnectivityOverride == null) {
+          _ensureChangeListener();
+        }
         final mapped = _mapConnectivityResults(raw);
         if (mapped.isNotEmpty &&
             !(mapped.length == 1 && mapped.first == DialNetworkKind.other)) {
@@ -664,6 +703,7 @@ abstract final class DialNetworkProbe {
     }
 
     if (fromPlugin != null) {
+      if (myEpoch != _epoch) return cachedOrUnknown;
       _remember(fromPlugin, myEpoch);
       return fromPlugin;
     }
@@ -681,6 +721,7 @@ abstract final class DialNetworkProbe {
         operatingSystem: operatingSystemOverride ?? Platform.operatingSystem,
       );
       if (inferred.isNotEmpty) {
+        if (myEpoch != _epoch) return cachedOrUnknown;
         _remember(inferred, myEpoch);
         return inferred;
       }
@@ -688,7 +729,8 @@ abstract final class DialNetworkProbe {
       // Interface enumeration unavailable.
     }
 
-    if (!_hasOverrides && myEpoch == _epoch) {
+    if (myEpoch != _epoch) return cachedOrUnknown;
+    if (!_hasOverrides) {
       _cached = null;
       _cachedAt = null;
     }

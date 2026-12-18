@@ -545,7 +545,16 @@ void main() {
           'd=<https://wrapped.example:443/a> '
           "e=Failed host lookup: 'prod.secret-corp.lan' "
           "f=Failed host lookup: '[2001:db8::1]' "
-          'g=https://[<server-1>.secret.<server-2>]:8443/z';
+          'g=https://[<server-1>.secret.<server-2>]:8443/z '
+          'h=https://user:pass;sampleWord@hidden3.example/x '
+          "i=https://user:a,b(c)'d@hidden4.example:8443/y "
+          'j=(https://paren.example:8443) '
+          "k=Failed host lookup: '<unlisted-dns.lan>' "
+          'l=https://<unlisted-angle.lan>/p '
+          'm=https://ambig.example;extra=1 '
+          "n=['https://first.corp','https://u:sec99@second.corp'] "
+          'o=https://third.corp,https://fourth.corp '
+          "p=Failed host lookup: 'unclosed-host.example";
 
       final out = DialTraceExporter.redactText(raw, identifiers: identifiers);
       for (final leak in const [
@@ -560,6 +569,20 @@ void main() {
         'secret-corp',
         '2001:db8::1',
         '.secret.',
+        'sampleWord',
+        'hidden3.example',
+        'hidden4.example',
+        'paren.example',
+        'unlisted-dns.lan',
+        'unlisted-angle.lan',
+        'unlisted-angle',
+        'ambig.example',
+        'first.corp',
+        'sec99',
+        'second.corp',
+        'third.corp',
+        'fourth.corp',
+        'unclosed-host.example',
       ]) {
         expect(out, isNot(contains(leak)), reason: 'leaked $leak in $out');
       }
@@ -570,6 +593,40 @@ void main() {
       expect(out, contains("e=Failed host lookup: '<host>'"));
       expect(out, contains("f=Failed host lookup: '[<ip>]'"));
       expect(out, contains('g=https://[<ip>]:8443/z'));
+      expect(out, contains('h=https://<user>:<secret>@<host>/x'));
+      expect(out, contains('i=https://<user>:<secret>@<host>:8443/y'));
+      expect(out, contains('j=(https://<host>:8443)'));
+      expect(out, contains("k=Failed host lookup: '<host>'"));
+      expect(out, contains('l=https://<host>/p'));
+      expect(out, contains('m=https://<host>;extra=1'));
+      expect(
+        out,
+        contains("n=['https://<host>','https://<user>:<secret>@<host>']"),
+      );
+      expect(out, contains('o=https://<host>,https://<host>'));
+      expect(out, contains("p=Failed host lookup: '<host>"));
+    });
+
+    test('protects short configured secrets by omitting matching free-form errors', () {
+      final secrets = DialTraceExporter.collectSecrets(
+        credentials: [
+          route.MonitorCredential(id: 'mc-short', pwd: 'pw'),
+        ],
+      );
+      expect(secrets, contains('pw'));
+
+      final leaked = DialTraceExporter.redactText(
+        'rejected value [pw]',
+        secrets: secrets,
+      );
+      expect(leaked, isNot(contains('pw')));
+      expect(leaked, contains('<error omitted: protected secret>'));
+
+      final unrelated = DialTraceExporter.redactText(
+        'Connection refused',
+        secrets: secrets,
+      );
+      expect(unrelated, 'Connection refused');
     });
 
     test('fails closed when core store redaction fails', () {
@@ -1416,13 +1473,122 @@ void main() {
       final trace = buffer.latestForServer(spi.id)!;
       final n1Attempts = trace.attempts.where((a) => a.routeIndex == 0).toList();
       expect(n1Attempts, hasLength(2));
-      // First pass preserved as a verification-only record.
-      expect(n1Attempts[0].succeeded, isTrue);
+      // First pass preserved as a verification-only record (not OK).
+      expect(n1Attempts[0].succeeded, isFalse);
+      expect(n1Attempts[0].verifiedOnly, isTrue);
       expect(n1Attempts[0].hops.single.verifyMs, isNotNull);
       expect(n1Attempts[0].hops.single.authMs, isNull);
-      // Retry recorded separately with its failure.
+      // Retry recorded separately with consistent auth stage on attempt and hop.
       expect(n1Attempts[1].succeeded, isFalse);
       expect(n1Attempts[1].failureClass, DialFailureClass.authentication);
+      expect(n1Attempts[1].failingStage, DialStage.auth);
+      expect(n1Attempts[1].hops.single.failedStage, DialStage.auth);
+
+      final exported = DialTraceExporter.format([trace]);
+      expect(exported, contains('attempt 1 (ssh): VERIFIED'));
+      expect(exported, isNot(contains('attempt 1 (ssh): OK')));
+    });
+
+    test('marks interrupted destination hop as cancelled while keeping completed upstream hops ok', () {
+      final spi = _testSpi('srv-interrupted-hop');
+      final proxy = ProxyNode(
+        id: 'hop-p',
+        name: 'proxy',
+        host: '10.0.0.2',
+        port: 1080,
+        type: ProxyType.socks5,
+      );
+      final dest = SshNode(
+        id: 'dest-s',
+        ownerServerId: spi.id,
+        host: '10.0.0.9',
+        port: 22,
+        credentialId: 'c1',
+        via: proxy.id,
+      );
+      final candidate = RouteCandidate(
+        route: ServerRoute(nodeId: dest.id),
+        chain: [dest, proxy],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      final tracker = CandidateTraceTracker(routeIndex: 0, candidate: candidate)
+        ..recordStage(
+          nodeId: proxy.id,
+          kind: proxy.kind,
+          stage: DialStage.transport,
+          durationMs: 7,
+          succeeded: true,
+        )
+        ..recordStage(
+          nodeId: dest.id,
+          kind: dest.kind,
+          stage: DialStage.transport,
+          durationMs: 12,
+          succeeded: true,
+        );
+      final attempt = tracker.finishCancelled();
+      expect(attempt.cancelled, isTrue);
+      expect(attempt.hops[0].outcome, DialHopOutcome.ok);
+      expect(attempt.hops[0].transportMs, 7);
+      expect(attempt.hops[1].outcome, DialHopOutcome.cancelled);
+      expect(attempt.hops[1].transportMs, 12);
+    });
+
+    test('discards stale network probe reply when a newer connectivity event arrives before trace emission', () async {
+      final changes = StreamController<List<ConnectivityResult>>.broadcast();
+      addTearDown(changes.close);
+      final staleProbe = Completer<List<ConnectivityResult>>();
+      DialNetworkProbe.checkConnectivityOverride = () => staleProbe.future;
+      DialNetworkProbe.onConnectivityChangedOverride = () => changes.stream;
+
+      final buffer = DialTraceBuffer();
+      final spi = _testSpi('srv-stale-probe');
+      final dest = SshNode(
+        id: 's1',
+        ownerServerId: spi.id,
+        host: '10.0.0.1',
+        port: 22,
+        credentialId: 'c1',
+      );
+      final candidate = RouteCandidate(
+        route: ServerRoute(nodeId: dest.id),
+        chain: [dest],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      final ctx = RouteDialContext(
+        spi: spi,
+        nodesById: {dest.id: dest},
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+
+      final dialer = RouteDialer(
+        verifySsh: (
+          candidate, {
+          required context,
+          required siblingNodeIds,
+          required cancel,
+          beforeFirstContactPrompt,
+        }) async {
+          // Newer connectivity change arrives while initial probe is still pending.
+          changes.add(const [ConnectivityResult.mobile]);
+          await Future<void>.microtask(() {});
+          // Stale Wi-Fi probe reply completes after the cellular switch.
+          staleProbe.complete(const [ConnectivityResult.wifi]);
+          await Future<void>.microtask(() {});
+          throw const SocketException('Connection refused');
+        },
+      );
+
+      await expectLater(
+        dialer.dial([candidate], context: ctx, traceBuffer: buffer),
+        throwsA(isA<RouteDialException>()),
+      );
+
+      final trace = buffer.latestForServer(spi.id)!;
+      expect(trace.networks, [DialNetworkKind.cellular]);
     });
 
     test('records cold Monitor bastion auth failure under auth stage instead of transport', () async {
