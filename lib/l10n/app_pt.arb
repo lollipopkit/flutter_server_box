@@ -511,6 +511,7 @@
   "plainHttpTip": "Senhas e todos os dados solicitados pelo app serão enviados sem criptografia. Nenhum dado será enviado antes de você permitir a conexão.",
   "allowForThisServer": "Permitir para este servidor",
   "viewError": "Ver o erro",
+  "copyConnectionTrace": "Copiar rastreamento",
   "connection": "Conexão",
   "transportNoneOn": "Ambos estão desligados — não é possível conectar a este servidor.",
   "thisDevice": "Este dispositivo",

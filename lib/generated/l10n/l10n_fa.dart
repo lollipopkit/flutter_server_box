@@ -323,6 +323,9 @@ class AppLocalizationsFa extends AppLocalizations {
   String get viewError => 'مشاهده خطا';
 
   @override
+  String get copyConnectionTrace => 'کپی گزارش اتصال';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'فقط در یک شبکه خصوصی قابل‌اعتماد که خودِ لایه انتقال را رمزگذاری می‌کند، مانند Tailscale';
 

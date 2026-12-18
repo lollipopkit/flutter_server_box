@@ -521,6 +521,7 @@
   "plainHttpTip": "密碼和 App 要求的所有資料都會以未加密的方式傳送。在你允許連線前，不會傳送任何資料。",
   "allowForThisServer": "只對這台伺服器允許",
   "viewError": "檢視錯誤",
+  "copyConnectionTrace": "複製診斷資訊",
   "connection": "連線方式",
   "transportNoneOn": "請至少啟用一種連線方式。",
   "thisDevice": "本機",

@@ -305,6 +305,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get viewError => '查看错误';
 
   @override
+  String get copyConnectionTrace => '复制诊断信息';
+
+  @override
   String get monitorAllowInsecureHttpTip => '仅建议在已具备传输层加密的可信专网（如 Tailscale）中开启';
 
   @override
@@ -7030,6 +7033,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get viewError => '檢視錯誤';
+
+  @override
+  String get copyConnectionTrace => '複製診斷資訊';
 
   @override
   String get monitorAllowInsecureHttpTip =>

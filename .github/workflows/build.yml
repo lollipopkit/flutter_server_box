@@ -1046,6 +1046,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       APP_NAME: ${{ needs.reproducibilityCheck.outputs.appName }}
       BUILD_NUMBER: ${{ needs.reproducibilityCheck.outputs.buildNumber }}
@@ -1124,6 +1126,13 @@ jobs:
 
           echo "publishing:"
           ls -la assets
+      # Attest the built release assets before writing SHA256SUMS (which
+      # `scripts/release/release-macos-dmg.sh` later updates when adding
+      # locally notarized macOS DMGs).
+      - name: Attest build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: assets/*
       # For checking a download by hand: none of the Windows or Linux builds is
       # signed, and a checksum next to the file is what there is to go by.
       # After the pruning above, so it lists exactly what is published.

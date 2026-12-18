@@ -393,6 +393,12 @@ ${err.message ?? 'null'}
             },
             text: l10n.monitorAllowInsecureHttp,
           ),
+        Btn.text(
+          onTap: () => Pfs.copy(
+            DialTraceExporter.exportForServer(srv.spi.id, fallbackError: err),
+          ),
+          text: l10n.copyConnectionTrace,
+        ),
         Btn.text(onTap: () => Pfs.copy(md), text: libL10n.copy),
         Btn.text(onTap: () => context.popSheet(), text: libL10n.close),
       ],

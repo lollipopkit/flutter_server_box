@@ -511,6 +511,7 @@
   "plainHttpTip": "비밀번호와 앱이 요청하는 모든 데이터가 암호화되지 않은 상태로 전송됩니다. 연결을 허용하기 전에는 데이터가 전송되지 않습니다.",
   "allowForThisServer": "이 서버에만 허용",
   "viewError": "오류 보기",
+  "copyConnectionTrace": "연결 추적 복사",
   "connection": "연결",
   "transportNoneOn": "둘 다 꺼져 있습니다 — 이 서버에는 연결할 수 없습니다.",
   "thisDevice": "이 기기",

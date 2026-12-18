@@ -325,6 +325,9 @@ class AppLocalizationsNl extends AppLocalizations {
   String get viewError => 'Fout bekijken';
 
   @override
+  String get copyConnectionTrace => 'Trace kopiëren';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'Alleen op een vertrouwd privénetwerk dat het transport zelf versleutelt, zoals Tailscale';
 

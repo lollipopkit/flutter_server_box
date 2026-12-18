@@ -528,6 +528,7 @@
   "plainHttpTip": "Parol və tətbiqin soruşduğu bütün məlumatlar şifrələnmədən ötürüləcək. Bağlantıya icazə verənədək heç bir məlumat göndərilmir.",
   "allowForThisServer": "Bu server üçün icazə ver",
   "viewError": "Xətaya bax",
+  "copyConnectionTrace": "Bağlantı izini kopyala",
   "connection": "Bağlantı",
   "transportNoneOn": "Hər ikisi bağlıdır — bu serverə qoşulmaq mümkün deyil.",
   "thisDevice": "Bu cihaz",

@@ -325,6 +325,9 @@ class AppLocalizationsAz extends AppLocalizations {
   String get viewError => 'Xətaya bax';
 
   @override
+  String get copyConnectionTrace => 'Bağlantı izini kopyala';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'Yalnız Tailscale kimi ötürülməni özü şifrələyən etibarlı özəl şəbəkədə';
 

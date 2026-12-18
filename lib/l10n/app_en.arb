@@ -386,6 +386,10 @@
   "@viewError": {
     "description": "Error message shown when view error."
   },
+  "copyConnectionTrace": "Copy trace",
+  "@copyConnectionTrace": {
+    "description": "Action label to copy a redacted connection trace for bug reports."
+  },
   "monitorAllowInsecureHttpTip": "Only on a trusted private network that encrypts the transport itself, such as Tailscale",
   "@monitorAllowInsecureHttpTip": {
     "description": "Help text for the monitor allow insecure HTTP setting or action."

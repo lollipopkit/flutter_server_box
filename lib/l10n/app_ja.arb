@@ -511,6 +511,7 @@
   "plainHttpTip": "パスワードとアプリが要求するすべてのデータは暗号化されずに送信されます。接続を許可するまではデータは送信されません。",
   "allowForThisServer": "このサーバーにだけ許可",
   "viewError": "エラーを見る",
+  "copyConnectionTrace": "接続トレースをコピー",
   "connection": "接続",
   "transportNoneOn": "どちらも無効です — このサーバーには接続できません。",
   "thisDevice": "このデバイス",

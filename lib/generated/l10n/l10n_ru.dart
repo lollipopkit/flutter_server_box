@@ -102,7 +102,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get askAiDeleteConversationTip =>
-      'Удаляет её с этого устройства. Отменить нельзя.';
+      'Удаляет его с этого устройства. Отменить нельзя.';
 
   @override
   String get agentNoConversations => 'Нет сохранённых диалогов';
@@ -232,7 +232,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Пароль резервной копии будет удалён со всех устройств, использующих ту же связку ключей iCloud. Синхронизация на них приостановится, пока вы не зададите новый пароль.';
 
   @override
-  String get backupPasswordRemoved => 'Пароль резервной копии удален';
+  String get backupPasswordRemoved => 'Пароль резервной копии удалён';
 
   @override
   String get backupPasswordSet => 'Пароль резервной копии установлен';
@@ -327,6 +327,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get viewError => 'Посмотреть ошибку';
 
   @override
+  String get copyConnectionTrace => 'Копировать трассировку';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'Только в доверенной частной сети, которая сама шифрует транспорт, например Tailscale';
 
@@ -379,7 +382,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get launchAtLogin => 'Запускать при входе в систему';
 
   @override
-  String get startMinimized => 'Запускать свернутым в системный трей';
+  String get startMinimized => 'Запускать свёрнутым в системный трей';
 
   @override
   String get bgRunNeedsNotification =>
@@ -487,7 +490,7 @@ class AppLocalizationsRu extends AppLocalizations {
       'Текущая производительность подсветки кода неудовлетворительна, можно отключить для улучшения.';
 
   @override
-  String get envVars => 'Переменная окружения';
+  String get envVars => 'Переменные окружения';
 
   @override
   String get extraArgs => 'Дополнительные аргументы';
@@ -511,7 +514,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get fileDirGone => 'Этой папки больше нет';
 
   @override
-  String get fileDirGoneTip => 'Он удалён или переименован';
+  String get fileDirGoneTip => 'Она удалена или переименована';
 
   @override
   String get fullScreen => 'Полный экран';
@@ -541,7 +544,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get goto => 'Перейти к';
 
   @override
-  String get homeTabs => 'Вкладки дома';
+  String get homeTabs => 'Вкладки главного экрана';
 
   @override
   String get homeTabsCustomizeDesc =>
@@ -552,7 +555,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get macDmgImportDenied =>
-      'macOS не дал прочитать данные предыдущей версии';
+      'macOS не разрешила прочитать данные предыдущей версии';
 
   @override
   String get macDmgImported => 'Данные предыдущей версии импортированы';
@@ -1134,7 +1137,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get sshConfigFound => 'В системе найдена конфигурация SSH.';
 
   @override
-  String get sshConfigImport => 'Импорт SSH Конфигурации';
+  String get sshConfigImport => 'Импорт конфигурации SSH';
 
   @override
   String get sshConfigImportPermission =>
@@ -1160,7 +1163,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String sshHostKeyNewDesc(String serverName) {
-    return 'Получен новый ключ SSH-хоста от $serverName. Проверьте fingerprint, прежде чем доверять ему.';
+    return 'Получен новый ключ SSH-хоста от $serverName. Проверьте отпечаток, прежде чем доверять ему.';
   }
 
   @override
@@ -1172,8 +1175,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get sshVerificationCode => 'Код подтверждения';
 
   @override
-  String get sshConfigManualSelect =>
-      'Хотели бы вы вручную выбрать файл конфигурации SSH?';
+  String get sshConfigManualSelect => 'Выбрать файл конфигурации SSH вручную?';
 
   @override
   String get sshConfigPermissionDenied =>
@@ -1181,7 +1183,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get sshTermHelp =>
-      'Когда терминал можно прокручивать, горизонтальное перетаскивание позволяет выделить текст. Нажатие на кнопку клавиатуры включает/выключает клавиатуру. Иконка файла открывает текущий путь SFTP. Кнопка буфера обмена копирует содержимое, когда текст выделен, и вставляет содержимое из буфера обмена в терминал, когда текст не выделен, а в буфере есть содержимое. Иконка кода вставляет фрагменты кода в терминал и выполняет их.';
+      'Когда терминал можно прокручивать, горизонтальное перетаскивание позволяет выделить текст. Нажатие на кнопку клавиатуры включает/выключает клавиатуру. Иконка файла открывает текущий путь SFTP. Кнопка буфера обмена копирует содержимое, когда текст выделен, и вставляет содержимое из буфера обмена в терминал, когда текст не выделен, а в буфере есть содержимое. Иконка кода вставляет сниппеты в терминал и выполняет их.';
 
   @override
   String get sshVirtualKeyAutoOff =>
@@ -1311,13 +1313,13 @@ class AppLocalizationsRu extends AppLocalizations {
   String get waitConnection => 'Пожалуйста, дождитесь установки соединения';
 
   @override
-  String get wakeLock => 'Держать включенным';
+  String get wakeLock => 'Не выключать экран';
 
   @override
   String get watchNotPaired => 'Apple Watch не сопряжены';
 
   @override
-  String get webdavSettingEmpty => 'Настройки Webdav пусты';
+  String get webdavSettingEmpty => 'Настройки WebDAV не заданы';
 
   @override
   String get whenOpenApp => 'При открытии приложения';
@@ -1331,7 +1333,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get writeScriptFailTip =>
-      'Запись скрипта не удалась, возможно, из-за отсутствия прав или потому что, директории не существует.';
+      'Запись скрипта не удалась — возможно, нет прав или директория не существует.';
 
   @override
   String get sshPasswordChangeRequiredTip =>
@@ -1735,7 +1737,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get agentSnippetToolsTip =>
-      'Просматривайте, добавляйте, изменяйте и удаляйте snippets.';
+      'Просматривайте, добавляйте, изменяйте и удаляйте сниппеты.';
 
   @override
   String get agentVirtToolsTip =>

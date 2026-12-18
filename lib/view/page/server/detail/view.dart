@@ -12,6 +12,7 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/dial_trace_exporter.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/feature.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';

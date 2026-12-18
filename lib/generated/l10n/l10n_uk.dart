@@ -325,6 +325,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get viewError => 'Переглянути помилку';
 
   @override
+  String get copyConnectionTrace => 'Копіювати трасування';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'Лише в довіреній приватній мережі, що сама шифрує транспорт, наприклад Tailscale';
 

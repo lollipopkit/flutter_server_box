@@ -511,6 +511,7 @@
   "plainHttpTip": "Das Passwort und alle von der App angeforderten Daten werden unverschlüsselt übertragen. Bevor du die Verbindung erlaubst, werden keine Daten gesendet.",
   "allowForThisServer": "Für diesen Server erlauben",
   "viewError": "Fehler ansehen",
+  "copyConnectionTrace": "Verbindungsprotokoll kopieren",
   "connection": "Verbindung",
   "transportNoneOn": "Beide sind aus — dieser Server kann nicht verbunden werden.",
   "thisDevice": "Dieses Gerät",

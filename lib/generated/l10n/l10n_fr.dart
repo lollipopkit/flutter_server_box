@@ -327,6 +327,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get viewError => 'Voir l\'erreur';
 
   @override
+  String get copyConnectionTrace => 'Copier la trace';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'Uniquement sur un réseau privé de confiance qui chiffre lui-même le transport, comme Tailscale';
 
