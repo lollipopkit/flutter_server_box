@@ -182,26 +182,27 @@ Thanks to <a href="https://openai.com">OpenAI</a> for providing six months of Ch
 | Windows | [GitHub](https://github.com/lollipopkit/ServerBox/releases) (`.exe` installer & portable `.zip`) / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
 | Linux | [GitHub](https://github.com/lollipopkit/ServerBox/releases) (`.deb`, `.rpm`, `.AppImage`, portable `.tar.gz`) |
 
-Download packages only from sources you trust.
+Download packages only from sources you trust. CI-built GitHub Release artifacts include SLSA build provenance attestations verifiable with `gh attestation verify` (macOS `.dmg` releases are Apple Developer ID signed and notarized).
 
 ## Features
 
 **Connecting**
 
-- Connect directly over SSH, through a jump host, reusable SSH proxy or `ProxyCommand`, or over **Mosh** with local echo prediction. Supports [SSH host key and CA certificate verification](https://serverbox.lollipopkit.com/docs/advanced/host-keys/), post-quantum SSH (`mlkem768x25519-sha256`, `ssh-mldsa44-ed25519`), `ssh-agent` authentication and forwarding, multi-key auth and private key management (including ECDSA P-384/P-521), host discovery (SSH config, Tailscale, Cloudflare Tunnel, LAN), Wake-on-LAN and [bulk JSON import](https://serverbox.lollipopkit.com/docs/advanced/bulk-import/).
-- Connect over HTTP through the [Monitor](https://serverbox.lollipopkit.com/docs/advanced/monitor-agent/) (with fallback address support) when you do not want to expose a host's SSH port. A server can use both SSH and Monitor, with automatic fallback if one is unavailable.
-- Open a shell on this device or install a Linux userland ([local terminal](https://serverbox.lollipopkit.com/docs/advanced/local-terminal/)) on supported platforms.
+- Connect directly over SSH, through a jump host, reusable proxy or `ProxyCommand`, over **Mosh** with local echo prediction, through built-in cross-platform userspace **Tailscale** (per-server accounts & Tailcat transport), or via native **Cloudflare Access** SSH (no `cloudflared` required). Arrange multi-hop and failover paths in a visual route topology canvas, and troubleshoot failures by exporting redacted connection traces.
+- Supports [SSH host key and CA certificate verification](https://serverbox.lollipopkit.com/docs/advanced/host-keys/), post-quantum SSH (`mlkem768x25519-sha256`, `ssh-mldsa44-ed25519`), `ssh-agent` authentication and forwarding, multi-key auth and private key management (including ECDSA P-384/P-521), host discovery (SSH config, Tailscale, Cloudflare Tunnel, LAN), Wake-on-LAN and [bulk JSON import](https://serverbox.lollipopkit.com/docs/advanced/bulk-import/).
+- Connect over HTTP through the [Monitor](https://serverbox.lollipopkit.com/docs/advanced/monitor-agent/) (with fallback address and `trusted_proxies` support) when you do not want to expose a host's SSH port. A server can use both SSH and Monitor, with automatic failover if one is unavailable.
+- Open a shell on this device (with customizable default shell on desktop) or install a Linux userland ([local terminal](https://serverbox.lollipopkit.com/docs/advanced/local-terminal/)) on supported platforms.
 
 **Watching**
 
 - Live and historical charts for CPU, memory, swap, disks, disk I/O and network, plus sensors, GPUs (NVIDIA, AMD), batteries, disk S.M.A.R.T. and [custom commands](https://serverbox.lollipopkit.com/docs/advanced/custom-commands/).
 - View servers, standalone BMC hosts and **Uptimer** cards in customizable status layouts, manage tags and category filters, share status as a poster or text, or view hosts on a [globe](https://serverbox.lollipopkit.com/docs/advanced/globe/).
-- Push alerts (with custom threshold rules and notification channels), [home-screen widgets](https://serverbox.lollipopkit.com/docs/advanced/widgets/), a watchOS app, and a desktop system tray (macOS, Windows, Linux) with launch at login and start minimized to tray. The Monitor keeps alerts, widgets and the watch app working while the app is closed.
+- Push alerts (with custom threshold rules and notification channels), native [widgets](https://serverbox.lollipopkit.com/docs/advanced/widgets/) (iOS, Android, macOS), a watchOS app, and a desktop system tray (macOS, Windows, Linux) with launch at login and start minimized to tray. The Monitor keeps alerts, widgets and the watch app working while the app is closed.
 
 **Working on a server**
 
-- A full terminal with virtual keys on phones, **Mosh** transport, tmux integration (including pane zoom), [program status](https://serverbox.lollipopkit.com/docs/advanced/program-status/) indicators and notifications (`OSC 7501`, `OSC 9;4`, `OSC 133`), terminal color and light/dark scheme reporting (`OSC 4/10/11/12`, `CSI ? 996 n`, `DEC Mode 2031`), built-in and custom [terminal palettes](https://serverbox.lollipopkit.com/docs/advanced/terminal-palettes/) (with Palette Studio and JSON import/export), plus a [workspace](https://serverbox.lollipopkit.com/docs/advanced/workspace/) with split panes that can send input to several terminals at once.
-- Browse, upload, download and edit files over SFTP, SCP or the Monitor file API. Markdown files open in a rendered preview.
+- A full terminal with virtual keys on phones, customizable title bar, **Mosh** transport, tmux integration (including control mode on SSH & Monitor and pane zoom), [program status](https://serverbox.lollipopkit.com/docs/advanced/program-status/) indicators and notifications (`OSC 7501`, `OSC 9;4`, `OSC 133`), terminal color and light/dark scheme reporting (`OSC 4/10/11/12`, `CSI ? 996 n`, `DEC Mode 2031`), built-in and custom [terminal palettes](https://serverbox.lollipopkit.com/docs/advanced/terminal-palettes/) (with Palette Studio and JSON import/export), plus a [workspace](https://serverbox.lollipopkit.com/docs/advanced/workspace/) with split panes that can send input to several terminals at once.
+- Browse, upload, download and edit files over SFTP, SCP or the Monitor file API, with built-in previews (Markdown, images, SVGs, archives, structured data), a chunked viewer for large text and binary/hex files, and a fast editor with incremental syntax highlighting.
 - [RDP and VNC](https://serverbox.lollipopkit.com/docs/advanced/remote-desktop/), to the server itself or to a desktop it can reach.
 - Docker and Podman, processes, systemd services, users and groups, firewall rules (`ufw`, `firewalld`), storage management (disks, RAID, ZFS), network shares (SMB, NFS), scheduled tasks, power actions, port forwards and snippets.
 - Virtual machines and containers on libvirt and Proxmox VE (snapshots, hardware, backups, VNC and serial consoles), and a server's hardware over Redfish ([BMC](https://serverbox.lollipopkit.com/docs/advanced/bmc/): sensors, power, logs, drives, boot order and virtual media).
@@ -222,7 +223,7 @@ Download packages only from sources you trust.
 
 ## Help
 
-- [ServerBox Monitor](https://github.com/lollipopkit/ServerBox/tree/main/monitor) is a component you install on your servers. It is required for features that need to work while the app is closed — **push notifications**, **home-screen widgets**, and the **watch app**. It also offers another way to add a server: the app can connect to it over HTTP instead of SSH, which suits hosts whose SSH port you prefer not to expose, and gives charts historical data from before the app's first connection. Monitor also serves its own web panel.
+- [ServerBox Monitor](https://github.com/lollipopkit/ServerBox/tree/main/monitor) is a component you install on your servers. It is required for features that need to work while the app is closed — **push notifications**, **widgets**, and the **watch app**. It also offers another way to add a server: the app can connect to it over HTTP instead of SSH, which suits hosts whose SSH port you prefer not to expose, and gives charts historical data from before the app's first connection. Monitor also serves its own web panel.
 - **Agent skills:** This repository includes four skills for AI agents. Add them with
 
   ```sh
