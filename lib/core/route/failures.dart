@@ -12,6 +12,14 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/store/server.dart' show ServerChangedConcurrently;
 
+/// Protocol-level stage at which a hop ran or failed.
+enum DialStage {
+  config,
+  transport,
+  verify,
+  auth,
+}
+
 /// Failure classification table for route dialing (#2107 Failures).
 ///
 /// Every dial failure is classified strictly by typed exception — never by
@@ -160,6 +168,7 @@ final class NodeDialFailure implements Exception {
     required this.stackTrace,
     this.credentialId,
     this.excludeNode,
+    this.stage,
   });
 
   final String nodeId;
@@ -174,9 +183,14 @@ final class NodeDialFailure implements Exception {
   /// - `null`: follow the default exclusion rule for [failureClass].
   final bool? excludeNode;
 
+  /// Protocol-level stage where this node failed, when known (for example
+  /// `verify` or `auth` inside a cold SSH/Monitor bastion hop).
+  final DialStage? stage;
+
   NodeDialFailure copyWith({
     String? nodeId,
     bool? excludeNode,
+    DialStage? stage,
   }) => NodeDialFailure(
     nodeId: nodeId ?? this.nodeId,
     failureClass: failureClass,
@@ -184,6 +198,7 @@ final class NodeDialFailure implements Exception {
     stackTrace: stackTrace,
     credentialId: credentialId,
     excludeNode: excludeNode ?? this.excludeNode,
+    stage: stage ?? this.stage,
   );
 
   @override

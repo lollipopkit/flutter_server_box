@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io'
+    show HandshakeException, HttpException, SocketException, TlsException;
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
@@ -1405,14 +1407,36 @@ Future<SSHClient> dialAuthenticatedSshNode(
         context: context,
         cancel: cancel,
       );
-  final verified = await verifySshOverTransport(
-    node,
-    transport: transport,
-    context: context,
-    siblingNodeIds: const {},
-    cancel: cancel,
-    preResolvedIdentityFiles: preResolvedIdentityFiles,
-  );
+  final VerifiedSshHandle verified;
+  try {
+    verified = await verifySshOverTransport(
+      node,
+      transport: transport,
+      context: context,
+      siblingNodeIds: const {},
+      cancel: cancel,
+      preResolvedIdentityFiles: preResolvedIdentityFiles,
+    );
+  } on DialCancelledException {
+    rethrow;
+  } catch (e, s) {
+    if (cancel.isCancelled ||
+        (e is NodeDialFailure && e.error is DialCancelledException)) {
+      throw const DialCancelledException();
+    }
+    if (e is NodeDialFailure) {
+      throw e.stage != null ? e : e.copyWith(stage: DialStage.verify);
+    }
+    throw NodeDialFailure(
+      nodeId: node.id,
+      failureClass: classifyDialFailure(e),
+      error: e,
+      stackTrace: s,
+      credentialId: node.credentialId,
+      excludeNode: true,
+      stage: DialStage.verify,
+    );
+  }
   try {
     if (!verified.alreadyAuthenticated) {
       verified.client.authenticate();
@@ -1424,12 +1448,34 @@ Future<SSHClient> dialAuthenticatedSshNode(
     );
     context.unattended?.settle();
     return verified.client;
-  } catch (e) {
+  } on DialCancelledException {
+    verified.client.close();
+    rethrow;
+  } catch (e, s) {
     verified.client.close();
     if (verified.deferredIdentity && e is SSHAuthError) {
-      throw SshInteractionRequired();
+      throw NodeDialFailure(
+        nodeId: node.id,
+        failureClass: DialFailureClass.userDecision,
+        error: SshInteractionRequired(),
+        stackTrace: s,
+        credentialId: node.credentialId,
+        excludeNode: true,
+        stage: DialStage.auth,
+      );
     }
-    rethrow;
+    if (e is NodeDialFailure) {
+      throw e.stage != null ? e : e.copyWith(stage: DialStage.auth);
+    }
+    throw NodeDialFailure(
+      nodeId: node.id,
+      failureClass: classifyDialFailure(e),
+      error: e,
+      stackTrace: s,
+      credentialId: node.credentialId,
+      excludeNode: true,
+      stage: DialStage.auth,
+    );
   }
 }
 
@@ -1487,10 +1533,13 @@ Future<RouteTransport> openTransportChainForNode(
       final failureClass = e is NodeDialFailure
           ? e.failureClass
           : classifyDialFailure(e);
+      final stage = e is NodeDialFailure
+          ? (e.stage ?? DialStage.transport)
+          : DialStage.transport;
       onHopTrace?.call(
         nodeId: e is NodeDialFailure ? e.nodeId : destination.id,
         kind: destination.kind,
-        stage: DialStage.transport,
+        stage: stage,
         durationMs: sw.elapsedMilliseconds,
         succeeded: false,
         failureClass: failureClass,
@@ -1503,6 +1552,7 @@ Future<RouteTransport> openTransportChainForNode(
         error: e,
         stackTrace: s,
         credentialId: destination.credentialId,
+        stage: stage,
       );
     }
   }
@@ -1556,10 +1606,13 @@ Future<RouteTransport> openTransportChainForNode(
         : classifyDialFailure(e, fromProxy: hop is ProxyNode);
     final failingNodeId = e is NodeDialFailure ? e.nodeId : hop.id;
     final failingKind = context.nodesById[failingNodeId]?.kind ?? hop.kind;
+    final stage = e is NodeDialFailure
+        ? (e.stage ?? DialStage.transport)
+        : DialStage.transport;
     onHopTrace?.call(
       nodeId: failingNodeId,
       kind: failingKind,
-      stage: DialStage.transport,
+      stage: stage,
       durationMs: sw.elapsedMilliseconds,
       succeeded: false,
       failureClass: failureClass,
@@ -1572,6 +1625,7 @@ Future<RouteTransport> openTransportChainForNode(
       error: e,
       stackTrace: s,
       credentialId: hop.credentialId,
+      stage: stage,
     );
   }
 }
@@ -2119,6 +2173,18 @@ Future<T> withDirectMonitor<T>(
   }
 }
 
+/// Whether [error] indicates a transport-layer failure before receiving an HTTP
+/// response from a direct Monitor bastion (`node.via == null`).
+bool _isDirectMonitorTransportError(Object error) => switch (error) {
+  MonitorHttpErr(:final type) => type == MonitorHttpErrType.net,
+  SocketException() ||
+      TimeoutException() ||
+      HandshakeException() ||
+      TlsException() ||
+      HttpException() => true,
+  _ => false,
+};
+
 /// Opens and authenticates a [MonitorHttpClient] for [node].
 Future<MonitorHttpClient> dialAuthenticatedMonitorNode(
   MonitorNode node, {
@@ -2128,9 +2194,49 @@ Future<MonitorHttpClient> dialAuthenticatedMonitorNode(
   final client = buildMonitorClientForNode(node, context: context);
   final disposeCancel = cancel.listen(client.dispose);
   try {
-    await client.probeHealth(cancel: cancel);
+    try {
+      await client.probeHealth(cancel: cancel);
+    } on DialCancelledException {
+      rethrow;
+    } catch (e, s) {
+      if (cancel.isCancelled) throw const DialCancelledException();
+      if (e is NodeDialFailure) rethrow;
+      final failureClass = classifyDialFailure(e);
+      final stage = node.via == null && _isDirectMonitorTransportError(e)
+          ? DialStage.transport
+          : DialStage.verify;
+      throw NodeDialFailure(
+        nodeId: node.id,
+        failureClass: failureClass,
+        error: e,
+        stackTrace: s,
+        credentialId: node.credentialId,
+        excludeNode: true,
+        stage: stage,
+      );
+    }
     cancel.throwIfCancelled();
-    await client.authenticate();
+    try {
+      await client.authenticate();
+    } on DialCancelledException {
+      rethrow;
+    } catch (e, s) {
+      if (cancel.isCancelled) throw const DialCancelledException();
+      if (e is NodeDialFailure) rethrow;
+      final failureClass = classifyDialFailure(e);
+      final stage = node.via == null && _isDirectMonitorTransportError(e)
+          ? DialStage.transport
+          : DialStage.auth;
+      throw NodeDialFailure(
+        nodeId: node.id,
+        failureClass: failureClass,
+        error: e,
+        stackTrace: s,
+        credentialId: node.credentialId,
+        excludeNode: true,
+        stage: stage,
+      );
+    }
     cancel.throwIfCancelled();
     return client;
   } catch (_) {

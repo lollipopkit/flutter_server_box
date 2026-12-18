@@ -10,13 +10,7 @@ import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/route/server_route.dart';
 
-/// Protocol-level stage at which a hop ran or failed.
-enum DialStage {
-  config,
-  transport,
-  verify,
-  auth,
-}
+export 'package:server_box/core/route/failures.dart' show DialStage;
 
 /// Outcome of a single hop inside a candidate dial attempt.
 enum DialHopOutcome {
@@ -99,6 +93,7 @@ final class DialAttemptTrace {
     required this.hops,
     required this.durationMs,
     required this.succeeded,
+    this.cancelled = false,
     this.destinationKind,
     this.failureClass,
     this.failingHopPosition,
@@ -111,6 +106,7 @@ final class DialAttemptTrace {
   final List<DialHopTrace> hops;
   final int durationMs;
   final bool succeeded;
+  final bool cancelled;
   final DialFailureClass? failureClass;
   final int? failingHopPosition;
   final DialStage? failingStage;
@@ -125,6 +121,7 @@ final class DialAttemptTrace {
         ]),
         durationMs: durationMs,
         succeeded: succeeded,
+        cancelled: cancelled,
         failureClass: failureClass,
         failingHopPosition: failingHopPosition,
         failingStage: failingStage,
@@ -204,15 +201,8 @@ final class CandidateTraceTracker {
   final int routeIndex;
   final List<({String id, NodeKind kind})> _orderedNodes;
   final NodeKind? _destinationKind;
-  Stopwatch _started;
+  final Stopwatch _started;
   final Map<String, _HopAccumulator> _byNodeId = {};
-
-  /// Clears accumulated stage timings before re-dialling the same candidate
-  /// (for example after unlocking a passphrase-protected key).
-  void reset() {
-    _byNodeId.clear();
-    _started = Stopwatch()..start();
-  }
 
   /// Whether [nodeId] has already recorded a failed stage in this attempt.
   bool hasFailed(String nodeId) =>
@@ -279,6 +269,44 @@ final class CandidateTraceTracker {
       hops: List.unmodifiable(hops),
       durationMs: _started.elapsedMilliseconds,
       succeeded: true,
+    );
+  }
+
+  DialAttemptTrace finishCancelled() {
+    _started.stop();
+    final hops = <DialHopTrace>[];
+    for (var i = 0; i < _orderedNodes.length; i++) {
+      final node = _orderedNodes[i];
+      final acc = _byNodeId[node.id];
+      final outcome = acc == null
+          ? DialHopOutcome.notReached
+          : acc.outcome;
+      hops.add(
+        DialHopTrace(
+          position: i,
+          nodeId: node.id,
+          kind: node.kind,
+          outcome: outcome,
+          transportMs: acc?.transportMs,
+          verifyMs: acc?.verifyMs,
+          authMs: acc?.authMs,
+          failedStage: outcome == DialHopOutcome.failed
+              ? acc?.failedStage
+              : null,
+          failureClass: outcome == DialHopOutcome.failed
+              ? acc?.failureClass
+              : null,
+          error: outcome == DialHopOutcome.failed ? acc?.error : null,
+        ),
+      );
+    }
+    return DialAttemptTrace(
+      routeIndex: routeIndex,
+      destinationKind: _destinationKind,
+      hops: List.unmodifiable(hops),
+      durationMs: _started.elapsedMilliseconds,
+      succeeded: false,
+      cancelled: true,
     );
   }
 
@@ -485,6 +513,10 @@ abstract final class DialNetworkProbe {
   static Future<List<ConnectivityResult>> Function()? checkConnectivityOverride;
 
   @visibleForTesting
+  static Stream<List<ConnectivityResult>> Function()?
+  onConnectivityChangedOverride;
+
+  @visibleForTesting
   static Future<List<NetworkInterface>> Function()? listInterfacesOverride;
 
   @visibleForTesting
@@ -494,6 +526,9 @@ abstract final class DialNetworkProbe {
   static List<DialNetworkKind>? _cached;
   static DateTime? _cachedAt;
   static Future<List<DialNetworkKind>>? _inFlight;
+  static int _inFlightEpoch = 0;
+  static int _epoch = 0;
+  static StreamSubscription<List<ConnectivityResult>>? _changeSub;
 
   @visibleForTesting
   static DateTime Function()? nowOverride;
@@ -511,25 +546,35 @@ abstract final class DialNetworkProbe {
 
   @visibleForTesting
   static void resetCacheForTesting() {
+    unawaited(_changeSub?.cancel());
+    _changeSub = null;
     _cached = null;
     _cachedAt = null;
     _inFlight = null;
+    _epoch++;
+    _inFlightEpoch = _epoch;
     nowOverride = null;
+    onConnectivityChangedOverride = null;
   }
 
   /// Most recently observed network types when still fresh within [_cacheTtl],
-  /// or `[DialNetworkKind.unknown]` once expired.
+  /// or `[DialNetworkKind.unknown]` once expired or invalidated.
   static List<DialNetworkKind> get cachedOrUnknown {
     final cached = _cached;
     final at = _cachedAt;
-    if (cached != null && at != null && _now().difference(at) < _cacheTtl) {
-      return cached;
+    if (cached != null && at != null) {
+      final age = _now().difference(at);
+      if (age >= Duration.zero && age < _cacheTtl) {
+        return cached;
+      }
     }
     return const [DialNetworkKind.unknown];
   }
 
   static bool get _hasOverrides =>
-      checkConnectivityOverride != null || listInterfacesOverride != null;
+      checkConnectivityOverride != null ||
+      listInterfacesOverride != null ||
+      onConnectivityChangedOverride != null;
 
   static bool get _hasServicesBinding {
     try {
@@ -540,28 +585,65 @@ abstract final class DialNetworkProbe {
     }
   }
 
+  static void _ensureChangeListener() {
+    if (_changeSub != null) return;
+    final streamFactory = onConnectivityChangedOverride;
+    if (streamFactory == null && !_hasServicesBinding) return;
+    try {
+      final stream = streamFactory != null
+          ? streamFactory()
+          : Connectivity().onConnectivityChanged;
+      _changeSub = stream.listen(
+        (results) {
+          _epoch++;
+          _inFlight = null;
+          final mapped = _mapConnectivityResults(results);
+          if (mapped.isNotEmpty &&
+              !(mapped.length == 1 && mapped.first == DialNetworkKind.other)) {
+            _cached = mapped;
+            _cachedAt = _now();
+          } else {
+            _cached = null;
+            _cachedAt = null;
+          }
+        },
+        onError: (_) {
+          _epoch++;
+          _inFlight = null;
+          _cached = null;
+          _cachedAt = null;
+        },
+      );
+    } catch (_) {
+      // MissingPluginException or unsupported platform stream.
+    }
+  }
+
+  /// Probes the current network types for a new dial.
+  ///
+  /// Always performs a fresh probe (coalescing only concurrent calls within the
+  /// same connectivity epoch) so network switches are never masked by a stale
+  /// cache, while updating [cachedOrUnknown] for synchronous fallback.
   static Future<List<DialNetworkKind>> detect() {
+    _ensureChangeListener();
     if (!_hasOverrides) {
-      final cached = _cached;
-      final at = _cachedAt;
-      if (cached != null &&
-          at != null &&
-          _now().difference(at) < _cacheTtl) {
-        return Future.value(cached);
-      }
       final existing = _inFlight;
-      if (existing != null) return existing;
+      if (existing != null && _inFlightEpoch == _epoch) return existing;
     }
 
-    final future = _detectNow();
+    final myEpoch = _epoch;
+    final future = _detectNow(myEpoch);
     if (!_hasOverrides) {
-      _inFlight = future.whenComplete(() => _inFlight = null);
+      _inFlightEpoch = myEpoch;
+      _inFlight = future.whenComplete(() {
+        if (_inFlightEpoch == myEpoch) _inFlight = null;
+      });
       return _inFlight!;
     }
     return future;
   }
 
-  static Future<List<DialNetworkKind>> _detectNow() async {
+  static Future<List<DialNetworkKind>> _detectNow(int myEpoch) async {
     List<DialNetworkKind>? fromPlugin;
     final shouldTryPlugin =
         checkConnectivityOverride != null || _hasServicesBinding;
@@ -582,7 +664,7 @@ abstract final class DialNetworkProbe {
     }
 
     if (fromPlugin != null) {
-      _remember(fromPlugin);
+      _remember(fromPlugin, myEpoch);
       return fromPlugin;
     }
 
@@ -599,18 +681,22 @@ abstract final class DialNetworkProbe {
         operatingSystem: operatingSystemOverride ?? Platform.operatingSystem,
       );
       if (inferred.isNotEmpty) {
-        _remember(inferred);
+        _remember(inferred, myEpoch);
         return inferred;
       }
     } catch (_) {
       // Interface enumeration unavailable.
     }
 
+    if (!_hasOverrides && myEpoch == _epoch) {
+      _cached = null;
+      _cachedAt = null;
+    }
     return const [DialNetworkKind.unknown];
   }
 
-  static void _remember(List<DialNetworkKind> kinds) {
-    if (_hasOverrides) return;
+  static void _remember(List<DialNetworkKind> kinds, int myEpoch) {
+    if (_hasOverrides || myEpoch != _epoch) return;
     _cached = kinds;
     _cachedAt = _now();
   }
@@ -716,12 +802,13 @@ abstract final class DialNetworkProbe {
       name.startsWith('ethernet');
 }
 
-/// Preserves newlines and enough length for PEM blocks / JWTs to match intact
-/// during redaction; final single-line compaction and truncation happen *after*
-/// redaction in `DialTraceExporter`.
+/// Preserves the complete error text (without mid-token slicing that could
+/// split a credential across a truncation boundary) so `DialTraceExporter`
+/// always redacts the full string before compacting and truncating it.
 ///
-/// Never throws even if [error]'s `toString()` throws, so trace recording can
-/// never disrupt route failover.
+/// Oversized error strings (> 64 KiB) are replaced with a fixed marker rather
+/// than sliced, and throwing `toString()` implementations never disrupt route
+/// failover.
 String _preserveError(Object error) {
   final String raw;
   try {
@@ -729,6 +816,9 @@ String _preserveError(Object error) {
   } catch (_) {
     return '<unprintable ${error.runtimeType}>';
   }
-  const maxRaw = 4096;
-  return raw.length <= maxRaw ? raw : raw.substring(0, maxRaw);
+  const maxRaw = 65536;
+  if (raw.length > maxRaw) {
+    return '<error omitted: oversized ${error.runtimeType}>';
+  }
+  return raw;
 }

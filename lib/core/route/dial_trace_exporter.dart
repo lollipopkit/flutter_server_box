@@ -29,8 +29,10 @@ import 'package:server_box/data/store/tailscale_account.dart';
 abstract final class DialTraceExporter {
   static const defaultMaxTraces = 5;
   static const _maxErrorChars = 240;
+  static const _maxStoredErrorChars = 4096;
   static const _omittedRedactionError =
       '<error omitted: redaction unavailable>';
+  static final _singlePlaceholderPattern = RegExp(r'^<[^<>]+>$');
 
   /// Matches both complete and truncated PEM blocks.
   static final _pemBlockPattern = RegExp(
@@ -43,8 +45,13 @@ abstract final class DialTraceExporter {
   static final _tailscaleKeyPattern = RegExp(
     r'(?<![A-Za-z0-9_-])tskey-[A-Za-z0-9_-]+',
   );
-  static final _urlCredentialsPattern = RegExp(
-    r'([a-zA-Z][a-zA-Z0-9+.-]*://)([^\s/@:]+)(?::([^\s/@]+))?@',
+  static final _urlAuthorityPattern = RegExp(
+    r'''([a-zA-Z][a-zA-Z0-9+.-]*://)((?:<[^<>\s/?#;,'"()]+>|[^\s/?#;,'"()<>])+)''',
+  );
+  static final _hostPortSuffixPattern = RegExp(r'^(.*)(:\d{1,5})$');
+  static final _hostLookupPattern = RegExp(
+    r'''(failed host lookup\s*:\s*['"]?)((?:\[[^\]]+\]|<[^<>\s'",;)]+>|[^\s'",;)\[\]<>])+)''',
+    caseSensitive: false,
   );
   static final _cookieHeaderPattern = RegExp(
     r'(cookie\s*:\s*)([^\r\n]+)',
@@ -110,9 +117,14 @@ abstract final class DialTraceExporter {
       if (host.length >= 3) identifiers.putIfAbsent(host, () => '<cf-host>');
       if (tok.length >= 3) secrets[tok] = '<cf-app-token>';
     }
-    return trace.mapText(
-      (raw) => redactText(raw, identifiers: identifiers, secrets: secrets),
-    );
+    return trace.mapText((raw) {
+      final redacted = redactText(
+        raw,
+        identifiers: identifiers,
+        secrets: secrets,
+      );
+      return _truncate(_singleLine(redacted), _maxStoredErrorChars);
+    });
   }
 
   /// Exports recent traces for [serverId] from [buffer] (defaulting to
@@ -285,9 +297,22 @@ abstract final class DialTraceExporter {
 
     out = out.replaceAll(_jwtPattern, '<jwt>');
     out = out.replaceAll(_tailscaleKeyPattern, '<tailscale-key>');
-    out = out.replaceAllMapped(_urlCredentialsPattern, (m) {
-      final hasPwd = m[3] != null;
-      return hasPwd ? '${m[1]}<user>:<secret>@' : '${m[1]}<user>@';
+    out = out.replaceAllMapped(_urlAuthorityPattern, _redactUrlAuthority);
+    out = out.replaceAllMapped(_hostLookupPattern, (m) {
+      final prefix = m[1]!;
+      final rawHost = m[2]!;
+      if (_singlePlaceholderPattern.hasMatch(rawHost)) return m[0]!;
+      if (rawHost.startsWith('[') && rawHost.endsWith(']')) {
+        final inner = rawHost.substring(1, rawHost.length - 1);
+        final masked = _singlePlaceholderPattern.hasMatch(inner)
+            ? rawHost
+            : '[<ip>]';
+        return '$prefix$masked';
+      }
+      final masked = _isFullIpv4(rawHost) || _isValidIpv6(rawHost)
+          ? '<ip>'
+          : '<host>';
+      return '$prefix$masked';
     });
     out = out.replaceAllMapped(
       _cookieHeaderPattern,
@@ -389,11 +414,17 @@ abstract final class DialTraceExporter {
           sb.writeln(
             '  attempt ${a.routeIndex + 1} ($chainLabel): OK ${a.durationMs}ms',
           );
+        } else if (a.cancelled) {
+          sb.writeln(
+            '  attempt ${a.routeIndex + 1} ($chainLabel): CANCELLED ${a.durationMs}ms',
+          );
         } else {
-          final failLoc = a.failingHopPosition != null
-              ? ' at hop ${a.failingHopPosition}'
-                    '${a.failingStage != null ? ' (${a.failingStage!.name})' : ''}'
-              : '';
+          final failLoc = switch ((a.failingHopPosition, a.failingStage)) {
+            (final pos?, final stage?) => ' at hop $pos (${stage.name})',
+            (final pos?, null) => ' at hop $pos',
+            (null, final stage?) => ' (${stage.name})',
+            (null, null) => '',
+          };
           final cls = a.failureClass != null ? ' [${a.failureClass!.name}]' : '';
           sb.writeln(
             '  attempt ${a.routeIndex + 1} ($chainLabel): FAILED$failLoc$cls ${a.durationMs}ms',
@@ -409,6 +440,7 @@ abstract final class DialTraceExporter {
           );
         }
         if (!a.succeeded &&
+            !a.cancelled &&
             a.error != null &&
             !a.hops.any((h) => h.error != null)) {
           sb.writeln('    error: ${scrubError(a.error!)}');
@@ -473,6 +505,56 @@ abstract final class DialTraceExporter {
         }
         return raw;
       });
+
+  static String _redactUrlAuthority(Match m) {
+    final scheme = m[1]!;
+    final authority = m[2]!;
+    final at = authority.lastIndexOf('@');
+    final String userInfo;
+    final String hostPort;
+    if (at >= 0) {
+      final rawUserInfo = authority.substring(0, at);
+      userInfo = rawUserInfo.contains(':') ? '<user>:<secret>@' : '<user>@';
+      hostPort = authority.substring(at + 1);
+    } else {
+      userInfo = '';
+      hostPort = authority;
+    }
+
+    if (hostPort.isEmpty) return '$scheme$userInfo';
+
+    if (hostPort.startsWith('[')) {
+      final close = hostPort.indexOf(']');
+      if (close > 0) {
+        final inner = hostPort.substring(1, close);
+        final tail = hostPort.substring(close + 1);
+        final port = RegExp(r'^:\d{1,5}$').hasMatch(tail) ? tail : '';
+        final maskedHost = _singlePlaceholderPattern.hasMatch(inner)
+            ? '[$inner]'
+            : '[<ip>]';
+        return '$scheme$userInfo$maskedHost$port';
+      }
+      return '$scheme$userInfo<host>';
+    }
+
+    final portMatch = _hostPortSuffixPattern.firstMatch(hostPort);
+    final rawHost = portMatch != null ? portMatch[1]! : hostPort;
+    final port = portMatch != null ? portMatch[2]! : '';
+    final String maskedHost;
+    if (_singlePlaceholderPattern.hasMatch(rawHost)) {
+      maskedHost = rawHost;
+    } else if (_isFullIpv4(rawHost)) {
+      maskedHost = '<ip>';
+    } else {
+      maskedHost = '<host>';
+    }
+    return '$scheme$userInfo$maskedHost$port';
+  }
+
+  static bool _isFullIpv4(String raw) {
+    final match = _ipv4Pattern.firstMatch(raw);
+    return match != null && match.start == 0 && match.end == raw.length;
+  }
 
   static bool _isValidIpv6(String raw) {
     final pct = raw.indexOf('%');
