@@ -214,7 +214,10 @@ class _AgentCard extends ConsumerWidget {
           [err?.message ?? libL10n.fail, if (!tooOld) ?err?.solution].join('\n'),
           scheme.error,
         ),
-        ServerConn.connecting => _line(Icons.hourglass_empty, libL10n.loadingEllipsis, null),
+        ServerConn.connecting ||
+        ServerConn.connected ||
+        ServerConn.loading =>
+          _line(Icons.hourglass_empty, libL10n.loadingEllipsis, null),
         _ => _line(Icons.link_off, libL10n.disconnected, null),
       };
     } else if (!overview.offers(MonitorFeature.alerts)) {

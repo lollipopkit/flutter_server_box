@@ -479,18 +479,9 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
                 Loggers.app.warning('Prune orphan plugin stores', e, s),
           ),
     );
-    // Seed bundled first-party plugins before subscribing to the watch stream
-    // so first-launch seeding does not replay N redundant list() reloads.
-    try {
-      await svc.ensureBundledPlugins(locale: _locale);
-    } catch (_) {
-      // Optional seeding stays retryable on subsequent attempts without blocking installed plugins.
-    }
-    if (_disposed) {
-      return const PluginsState();
-    }
-    // Subscribe BEFORE listing so no external lifecycle event can be missed
-    // after the initial snapshot is taken.
+    // Subscribe BEFORE listing or background bundled seeding so no lifecycle
+    // event is missed and the UI displays the Plugins trigger as soon as the
+    // first plugin is ready.
     final cursor = await svc.subscribeEvents();
     if (_disposed) {
       cursor.close();
@@ -500,16 +491,32 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
     _cursor = cursor;
     final initial = await svc.list(locale: _locale);
     if (!_disposed) {
-      final initialIds = {for (final p in initial) p.id};
-      syncPluginInstallOrder([
-        for (final b in kBundledPlugins)
-          if (initialIds.contains(b.id)) b.id,
-        for (final p in initial) p.id,
-      ]);
+      _syncCanonicalInstallOrder(initial);
       ref.read(pluginMetricsRevisionsProvider.notifier).syncAllFromBackend();
-      scheduleMicrotask(() => _listenEvents(svc, cursor));
+      final locale = _locale;
+      scheduleMicrotask(() {
+        if (_disposed) return;
+        unawaited(_listenEvents(svc, cursor));
+        unawaited(
+          svc.ensureBundledPlugins(locale: locale).catchError((
+            Object e,
+            StackTrace s,
+          ) {
+            Loggers.app.warning('Seed bundled plugins', e, s);
+          }),
+        );
+      });
     }
     return PluginsState(plugins: initial);
+  }
+
+  void _syncCanonicalInstallOrder(List<ffi.PluginInfo> plugins) {
+    final ids = {for (final p in plugins) p.id};
+    syncPluginInstallOrder([
+      for (final b in kBundledPlugins)
+        if (ids.contains(b.id)) b.id,
+      for (final p in plugins) p.id,
+    ]);
   }
 
   Future<void> _listenEvents(
@@ -533,8 +540,7 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
                 .read(pluginMetricsRevisionsProvider.notifier)
                 .syncAllFromBackend();
             await _reloadList(svc, clearReloadError: true);
-          case ffi.PluginWatchEvent_Installed(:final id):
-            syncPluginInstallOrder([id]);
+          case ffi.PluginWatchEvent_Installed():
             ref
                 .read(pluginMetricsRevisionsProvider.notifier)
                 .syncAllFromBackend();
@@ -560,7 +566,7 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
     final seq = ++_refreshSeq;
     final list = await svc.list(locale: _locale);
     if (_disposed || seq != _refreshSeq) return;
-    syncPluginInstallOrder(list.map((p) => p.id));
+    _syncCanonicalInstallOrder(list);
     final cur = state.asData?.value ?? const PluginsState();
     state = AsyncData(
       cur.copyWith(plugins: list, clearReloadError: clearReloadError),

@@ -1013,7 +1013,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
                 ),
                 from: const Offset(0, 14),
               ),
-              UIs.height13,
+              if (isCrisp) UIs.height13,
               _entering(buildLowerBody(), from: const Offset(0, 20)),
             ],
           ),

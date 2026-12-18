@@ -6,6 +6,42 @@ import 'package:material_ui/material_ui.dart';
 /// Standard 14px card corner radius shared by detail cards and plugin surfaces.
 const kSurfaceCardRadius = BorderRadius.all(Radius.circular(14));
 
+/// Unified tracked circular loading ring shared across plugin surfaces.
+///
+/// Wraps [SizedLoading.circularBuilder] so plugin views never fall back to
+/// [SizedLoading]'s default bare `LinearProgressIndicator`.
+class LoadingRing extends StatelessWidget {
+  final double size;
+  final double padding;
+  final Animation<Color>? valueColor;
+
+  const LoadingRing({
+    super.key,
+    required this.size,
+    this.padding = 2,
+    this.valueColor,
+  });
+
+  /// Compact ring for AppBar action slots and card headers (`16x16`).
+  static const inline = LoadingRing(size: 16, padding: 0);
+
+  /// Small ring for cards, charts, and bottom sheets (`24x24`).
+  static const small = LoadingRing(size: 24, padding: 2);
+
+  /// Page-level ring for full-screen initial loading states (`36x36`).
+  static const medium = LoadingRing(size: 36, padding: 4);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedLoading(
+      size,
+      padding: padding,
+      valueColor: valueColor,
+      builder: SizedLoading.circularBuilder,
+    );
+  }
+}
+
 /// Sliver counterpart of [CardX] for lazily virtualized [SliverList] and
 /// [SliverFixedExtentList] sections inside a [CustomScrollView].
 class SliverCard extends StatelessWidget {

@@ -108,6 +108,18 @@ opt-level = 3
 [profile.dev.package.wasmtime-internal-cranelift]
 opt-level = 3
 
+[profile.dev.package.wasmtime]
+opt-level = 3
+
+[profile.dev.package.blake3]
+opt-level = 3
+
+[profile.dev.package.flate2]
+opt-level = 3
+
+[profile.dev.package.zip]
+opt-level = 3
+
 # The agent built to deploy to a test machine while developing: the release
 # profile's optimisation without `release-monitor`'s fat LTO, and incremental,
 # so a change to the agent alone relinks in minutes rather than the quarter of

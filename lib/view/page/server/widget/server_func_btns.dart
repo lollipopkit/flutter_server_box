@@ -198,7 +198,7 @@ class ServerFuncBtns extends StatefulWidget {
   final bool topStrip;
 
   /// Renders the mobile floating frosted stadium dock with a detached circular
-  /// plugins trigger when plugins are grouped.
+  /// plugins trigger whenever at least one runnable plugin is available.
   final bool floatingDock;
 
   /// Canonical target OS (`linux`, `macos`, `freebsd`, `windows`, `bsd`) used
@@ -427,33 +427,15 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
                       ),
                     ),
                   ),
-                if (showPluginDivider)
-                  Padding(
-                    padding: EdgeInsetsDirectional.only(end: gap),
-                    child: Center(
-                      child: SizedBox(
-                        width: Hairline.thickness,
-                        height: 18,
-                        child: ColoredBox(color: Hairline.color(context)),
-                      ),
-                    ),
-                  ),
-                if (inlinePlugins && !groupedPlugins)
-                  for (final plugin in filteredPlugins)
-                    Padding(
-                      key: ValueKey('plugin_func_${plugin.id}'),
-                      padding: EdgeInsetsDirectional.only(end: gap),
-                      child: widget._buildPluginItem(context, plugin),
-                    )
-                else if (inlinePlugins)
-                  Padding(
-                    key: const ValueKey('plugin_func_group'),
-                    padding: EdgeInsetsDirectional.only(end: gap),
-                    child: widget._buildPluginGroupItem(
-                      context,
-                      filteredPlugins,
-                    ),
-                  ),
+                _AnimatedInlinePluginTrail(
+                  visible: inlinePlugins,
+                  showDivider: showPluginDivider,
+                  grouped: groupedPlugins,
+                  gap: gap,
+                  plugins: filteredPlugins,
+                  buildPluginItem: widget._buildPluginItem,
+                  buildPluginGroupItem: widget._buildPluginGroupItem,
+                ),
               ],
             ),
           );
@@ -463,43 +445,314 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
           return buildList(detachPluginTrigger: false);
         }
 
-        final wantsDetached = hasLiveSlots && groupedPlugins;
-        if (!wantsDetached) {
-          return _FrostedDockSurface(
-            height: barHeight,
-            child: buildList(detachPluginTrigger: false),
-          );
-        }
-
+        final wantsDetached = hasLiveSlots && filteredPlugins.isNotEmpty;
         return LayoutBuilder(
           builder: (_, cons) {
+            final bounded = cons.maxWidth.isFinite;
+            final fitsOrb = !bounded || cons.maxWidth >= barHeight + 8;
             final canDetach =
-                !cons.maxWidth.isFinite || cons.maxWidth >= barHeight * 2 + 8;
+                wantsDetached && (!bounded || cons.maxWidth >= barHeight * 2 + 8);
             final mainCapsule = _FrostedDockSurface(
               height: barHeight,
               child: buildList(detachPluginTrigger: canDetach),
             );
-            if (!canDetach) return mainCapsule;
             return Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Flexible(child: mainCapsule),
-                const SizedBox(width: 8),
-                _FrostedDockSurface(
-                  key: const ValueKey('plugin_func_group'),
-                  height: barHeight,
-                  width: barHeight,
-                  circular: true,
-                  child: widget._buildDetachedPluginButton(
-                    context,
-                    filteredPlugins,
+                if (bounded) Flexible(child: mainCapsule) else mainCapsule,
+                if (fitsOrb)
+                  _AnimatedDetachedPluginOrb(
+                    visible: canDetach,
+                    size: barHeight,
+                    plugins: filteredPlugins,
+                    buildButton: widget._buildDetachedPluginButton,
                   ),
-                ),
               ],
             );
           },
         );
       },
+    );
+  }
+}
+
+/// Smoothly reveals or collapses the trailing inline plugin shortcuts inside
+/// the horizontal action list using the same timing as [_Slot].
+class _AnimatedInlinePluginTrail extends StatefulWidget {
+  const _AnimatedInlinePluginTrail({
+    required this.visible,
+    required this.showDivider,
+    required this.grouped,
+    required this.gap,
+    required this.plugins,
+    required this.buildPluginItem,
+    required this.buildPluginGroupItem,
+  });
+
+  final bool visible;
+  final bool showDivider;
+  final bool grouped;
+  final double gap;
+  final List<ffi.PluginInfo> plugins;
+  final Widget Function(BuildContext context, ffi.PluginInfo plugin)
+      buildPluginItem;
+  final Widget Function(BuildContext context, List<ffi.PluginInfo> plugins)
+      buildPluginGroupItem;
+
+  @override
+  State<_AnimatedInlinePluginTrail> createState() =>
+      _AnimatedInlinePluginTrailState();
+}
+
+class _AnimatedInlinePluginTrailState extends State<_AnimatedInlinePluginTrail>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final CurvedAnimation _curve;
+  List<ffi.PluginInfo> _lastPlugins = const [];
+  bool _lastShowDivider = false;
+  bool _lastGrouped = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _snapshotIfVisible();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: _kSlotDuration,
+      value: widget.visible ? 1.0 : 0.0,
+    );
+    _curve = CurvedAnimation(
+      parent: _ctrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _ctrl.addStatusListener(_onStatus);
+  }
+
+  void _snapshotIfVisible() {
+    if (!widget.visible || widget.plugins.isEmpty) return;
+    _lastPlugins = widget.plugins;
+    _lastShowDivider = widget.showDivider;
+    _lastGrouped = widget.grouped;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ctrl.duration = context.motion(_kSlotDuration);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedInlinePluginTrail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _snapshotIfVisible();
+    if (widget.visible != oldWidget.visible) {
+      if (widget.visible) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.dismissed) {
+      setState(() => _lastPlugins = const []);
+    } else if (status == AnimationStatus.completed) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.removeStatusListener(_onStatus);
+    _curve.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.visible && _ctrl.isDismissed) {
+      return const SizedBox.shrink();
+    }
+    final active = widget.visible;
+    final plugins = active ? widget.plugins : _lastPlugins;
+    if (plugins.isEmpty) return const SizedBox.shrink();
+    final showDivider = active ? widget.showDivider : _lastShowDivider;
+    final grouped = active ? widget.grouped : _lastGrouped;
+    final child = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showDivider)
+          Padding(
+            padding: EdgeInsetsDirectional.only(end: widget.gap),
+            child: Center(
+              child: SizedBox(
+                width: Hairline.thickness,
+                height: 18,
+                child: ColoredBox(color: Hairline.color(context)),
+              ),
+            ),
+          ),
+        if (!grouped)
+          for (final plugin in plugins)
+            Padding(
+              key: active ? ValueKey('plugin_func_${plugin.id}') : null,
+              padding: EdgeInsetsDirectional.only(end: widget.gap),
+              child: widget.buildPluginItem(context, plugin),
+            )
+        else
+          Padding(
+            key: active ? const ValueKey('plugin_func_group') : null,
+            padding: EdgeInsetsDirectional.only(end: widget.gap),
+            child: widget.buildPluginGroupItem(context, plugins),
+          ),
+      ],
+    );
+    final settled = active && _ctrl.isCompleted;
+    return ExcludeSemantics(
+      excluding: !active,
+      child: IgnorePointer(
+        ignoring: !active,
+        child: AnimatedBuilder(
+          animation: _curve,
+          child: child,
+          builder: (context, inner) {
+            final t = settled ? 1.0 : _curve.value.clamp(0.0, 1.0);
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: settled ? null : t,
+              child: Opacity(opacity: t, child: inner),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Smoothly expands, fades, and scales the detached circular plugins trigger
+/// beside the main floating capsule without remounting the capsule or clipping
+/// the orb's drop shadow once settled.
+class _AnimatedDetachedPluginOrb extends StatefulWidget {
+  const _AnimatedDetachedPluginOrb({
+    required this.visible,
+    required this.size,
+    required this.plugins,
+    required this.buildButton,
+  });
+
+  final bool visible;
+  final double size;
+  final List<ffi.PluginInfo> plugins;
+  final Widget Function(BuildContext context, List<ffi.PluginInfo> plugins)
+      buildButton;
+
+  @override
+  State<_AnimatedDetachedPluginOrb> createState() =>
+      _AnimatedDetachedPluginOrbState();
+}
+
+class _AnimatedDetachedPluginOrbState extends State<_AnimatedDetachedPluginOrb>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final CurvedAnimation _curve;
+  List<ffi.PluginInfo> _lastPlugins = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _lastPlugins = widget.plugins;
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: _kSlotDuration,
+      value: widget.visible ? 1.0 : 0.0,
+    );
+    _curve = CurvedAnimation(
+      parent: _ctrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _ctrl.addStatusListener(_onStatus);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ctrl.duration = context.motion(_kSlotDuration);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedDetachedPluginOrb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.plugins.isNotEmpty) _lastPlugins = widget.plugins;
+    if (widget.visible != oldWidget.visible) {
+      if (widget.visible) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.dismissed) {
+      setState(() => _lastPlugins = const []);
+    } else if (status == AnimationStatus.completed) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.removeStatusListener(_onStatus);
+    _curve.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.visible && _ctrl.isDismissed) {
+      return const SizedBox.shrink();
+    }
+    final active = widget.visible;
+    final plugins = active ? widget.plugins : _lastPlugins;
+    if (plugins.isEmpty) return const SizedBox.shrink();
+    final orb = Padding(
+      padding: const EdgeInsetsDirectional.only(start: 8),
+      child: _FrostedDockSurface(
+        key: active ? const ValueKey('plugin_func_group') : null,
+        height: widget.size,
+        width: widget.size,
+        circular: true,
+        child: widget.buildButton(context, plugins),
+      ),
+    );
+    final settled = active && _ctrl.isCompleted;
+    return ExcludeSemantics(
+      excluding: !active,
+      child: IgnorePointer(
+        ignoring: !active,
+        child: AnimatedBuilder(
+          animation: _curve,
+          child: orb,
+          builder: (context, child) {
+            final t = settled ? 1.0 : _curve.value.clamp(0.0, 1.0);
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: settled ? null : t,
+              child: Opacity(
+                opacity: t,
+                child: Transform.scale(scale: 0.78 + 0.22 * t, child: child),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

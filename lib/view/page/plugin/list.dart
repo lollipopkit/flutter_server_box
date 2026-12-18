@@ -14,6 +14,7 @@ import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
 import 'package:server_box/view/widget/plugin_permission_sheet.dart';
+import 'package:server_box/view/widget/surface_widgets.dart';
 
 enum _PluginsTab { installed, catalog }
 
@@ -594,8 +595,8 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     final actions = [
       if (_installing || _loadingCatalog)
         const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8),
-          child: SizedLoading.small,
+          padding: EdgeInsets.symmetric(horizontal: 11),
+          child: LoadingRing.inline,
         ),
       devServer.runningListenable.listenVal(
         (devRunning) => Builder(
@@ -622,7 +623,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     ];
 
     final body = asyncState.when(
-      loading: () => const Center(child: SizedLoading.medium),
+      loading: () => const Center(child: LoadingRing.medium),
       error: (err, _) => Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -768,7 +769,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
         return const [
           Padding(
             padding: EdgeInsets.symmetric(vertical: 48),
-            child: Center(child: SizedLoading.medium),
+            child: Center(child: LoadingRing.medium),
           ),
         ];
       }

@@ -238,7 +238,7 @@ impl HttpLines {
 }
 
 /// Export interface category supported by a component plugin.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub enum ExportKind {
     Api,
     Job,
@@ -249,7 +249,7 @@ pub enum ExportKind {
 }
 
 /// Exported method metadata surfaced to hosts and developer tools.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ExportedMethod {
     pub kind: ExportKind,
     pub name: String,

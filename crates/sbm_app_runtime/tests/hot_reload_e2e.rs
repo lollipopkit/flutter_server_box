@@ -1939,3 +1939,43 @@ fn unresolved_installed_allows_recovery_while_unresolved_dev_is_protected() {
         "expected PublisherChanged for tampered signed record, got {err2:?}"
     );
 }
+
+#[test]
+fn cached_metadata_restores_lazily_and_prunes_orphan_cwasm_cache() {
+    const MINIMAL_COMPONENT_WASM: &[u8] = b"\x00asm\x0d\x00\x01\x00";
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    let manifest = serde_json::to_vec(&json!({
+        "publisher": "lk",
+        "name": "lazy_probe",
+        "version": "0.1.0",
+        "api": 2,
+        "kind": "wasm",
+        "title": "Lazy Probe",
+        "glyph": "clock",
+        "tone": "teal",
+        "permissions": []
+    }))
+    .unwrap();
+    let fsba = make_fsba(&manifest, MINIMAL_COMPONENT_WASM);
+
+    let active_digest = {
+        let mgr = PluginManager::new(root.clone()).unwrap();
+        let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
+        assert_eq!(snap.id, "lk.lazy_probe");
+        snap.wasm_digest
+    };
+
+    // Seed an orphan .cwasm artifact in cache/ and confirm a fresh manager
+    // restores from cached_meta and deletes only the orphan file.
+    let cache_dir = root.join("cache");
+    let orphan = cache_dir.join("0000000000000000-pulley64.cwasm");
+    std::fs::write(&orphan, b"stale-cache").unwrap();
+
+    let mgr2 = PluginManager::new(root.clone()).unwrap();
+    let listed = mgr2.list("en");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, "lk.lazy_probe");
+    assert_eq!(listed[0].wasm_digest, active_digest);
+    assert!(!orphan.exists(), "orphan .cwasm cache file should be pruned on restore");
+}

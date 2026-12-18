@@ -136,8 +136,12 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
 
   Timer? _pollTimer;
   int _actionSeq = 0;
+  int _initSeq = 0;
   int _inFlightUser = 0;
   bool _pollInFlight = false;
+  bool _initInFlight = false;
+  bool _initializing = false;
+  bool _hasInitialized = false;
   final ValueNotifier<bool> _userBusy = ValueNotifier<bool>(false);
   int _sheetTokenSeq = 0;
   final List<({int token, BuildContext ctx})> _sheetStack = [];
@@ -174,8 +178,10 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
     }
     if (oldWidget.sessionId != widget.sessionId) {
       _actionSeq++;
+      _initSeq++;
       _inFlightUser = 0;
       _pollInFlight = false;
+      _initInFlight = false;
       if (_userBusy.value) _userBusy.value = false;
       widget.controller?._setBusy(false, defer: true);
       _mountSpec(preserve: false, runInit: true);
@@ -211,6 +217,19 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
     _pollTimer = null;
     final targetSession = widget.sessionId;
     final targetSpec = widget.spec;
+    final initAction = targetSpec.initAction;
+    final hasInit = initAction != null && initAction.isNotEmpty;
+    if (runInit) {
+      _initSeq++;
+      _initInFlight = false;
+      _hasInitialized = false;
+      _initializing = hasInit;
+    } else if (_initializing && !hasInit) {
+      _initSeq++;
+      _initInFlight = false;
+      _initializing = false;
+      _hasInitialized = true;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
           widget.sessionId != targetSession ||
@@ -221,17 +240,36 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
           .read(pluginStoreProvider(targetSession).notifier)
           .mountSpec(targetSpec, preserveState: preserve);
       _configurePoll();
-      if (runInit && targetSpec.initAction != null) {
-        unawaited(
-          _runRemote(
-            targetSpec.initAction!,
-            const {},
-            isPoll: false,
-            depth: 0,
-          ),
-        );
+      final shouldInit = (runInit || (!_hasInitialized && !_initInFlight)) && hasInit;
+      if (shouldInit) {
+        final initSeq = ++_initSeq;
+        _initInFlight = true;
+        unawaited(_runInitialLoad(initAction, targetSession, initSeq));
+      } else if (_initializing && !_initInFlight) {
+        _hasInitialized = true;
+        setState(() => _initializing = false);
       }
     });
+  }
+
+  Future<void> _runInitialLoad(
+    String actionId,
+    String targetSession,
+    int initSeq,
+  ) async {
+    try {
+      await _runRemote(actionId, const {}, isPoll: false, depth: 0);
+    } finally {
+      if (mounted &&
+          widget.sessionId == targetSession &&
+          initSeq == _initSeq) {
+        _initInFlight = false;
+        _hasInitialized = true;
+        if (_initializing) {
+          setState(() => _initializing = false);
+        }
+      }
+    }
   }
 
   void _configurePoll() {
@@ -543,37 +581,108 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
 
   @override
   Widget build(BuildContext context) {
+    // Keep the auto-disposed session store alive across the initial `initAction`
+    // loading gate (before any reactive child mounts to watch it) without
+    // rebuilding on key mutations.
+    ref.watch(pluginStoreProvider(widget.sessionId).select((s) => s.specRev));
+    final fadeDuration = context.motion(Durations.short3);
     if (!widget.scrollable) {
+      final child = _initializing
+          ? const Padding(
+              key: ValueKey('plugin_reactive_init_loading'),
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(child: LoadingRing.medium),
+            )
+          : KeyedSubtree(
+              key: const ValueKey('plugin_reactive_content'),
+              child: _ReactiveNode(
+                sessionId: widget.sessionId,
+                node: widget.spec.root,
+                userBusy: _userBusy,
+                dispatch: _dispatch,
+              ),
+            );
       return _PluginTargetScope(
         serverId: widget.serverId,
-        child: _ReactiveNode(
+        child: AnimatedSwitcher(
+          duration: fadeDuration,
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            alignment: AlignmentDirectional.topStart,
+            fit: StackFit.passthrough,
+            children: [...previousChildren, ?currentChild],
+          ),
+          child: child,
+        ),
+      );
+    }
+    final padding =
+        widget.scrollPadding ?? const EdgeInsets.fromLTRB(13, 12, 13, 24);
+    if (widget.headerSlivers.isNotEmpty) {
+      // Keep headerSlivers mounted once so cross-fading never duplicates them.
+      final scrollView = _buildCenteredSliverScrollView(
+        padding: padding,
+        physics: _initializing ? null : widget.scrollPhysics,
+        headerSlivers: widget.headerSlivers,
+        buildSliver: (bottomSpacing) => _initializing
+            ? const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: LoadingRing.medium),
+              )
+            : _ReactiveSliverNode(
+                sessionId: widget.sessionId,
+                node: widget.spec.root,
+                userBusy: _userBusy,
+                dispatch: _dispatch,
+                bottomSpacing: bottomSpacing,
+              ),
+      );
+      return _PluginTargetScope(
+        serverId: widget.serverId,
+        child: widget.onRefresh == null
+            ? scrollView
+            : RefreshIndicator(
+                onRefresh: widget.onRefresh!,
+                notificationPredicate: _initializing
+                    ? (_) => false
+                    : defaultScrollNotificationPredicate,
+                child: scrollView,
+              ),
+      );
+    }
+    final Widget body;
+    if (_initializing) {
+      body = const KeyedSubtree(
+        key: ValueKey('plugin_reactive_init_loading'),
+        child: Center(child: LoadingRing.medium),
+      );
+    } else {
+      final scrollView = _buildCenteredSliverScrollView(
+        padding: padding,
+        physics: widget.scrollPhysics,
+        buildSliver: (bottomSpacing) => _ReactiveSliverNode(
           sessionId: widget.sessionId,
           node: widget.spec.root,
           userBusy: _userBusy,
           dispatch: _dispatch,
+          bottomSpacing: bottomSpacing,
         ),
       );
+      body = KeyedSubtree(
+        key: const ValueKey('plugin_reactive_content'),
+        child: widget.onRefresh == null
+            ? scrollView
+            : RefreshIndicator(
+                onRefresh: widget.onRefresh!,
+                child: scrollView,
+              ),
+      );
     }
-    final scrollView = _buildCenteredSliverScrollView(
-      padding: widget.scrollPadding ?? const EdgeInsets.fromLTRB(13, 12, 13, 24),
-      physics: widget.scrollPhysics,
-      headerSlivers: widget.headerSlivers,
-      buildSliver: (bottomSpacing) => _ReactiveSliverNode(
-        sessionId: widget.sessionId,
-        node: widget.spec.root,
-        userBusy: _userBusy,
-        dispatch: _dispatch,
-        bottomSpacing: bottomSpacing,
-      ),
-    );
     return _PluginTargetScope(
       serverId: widget.serverId,
-      child: widget.onRefresh == null
-          ? scrollView
-          : RefreshIndicator(
-              onRefresh: widget.onRefresh!,
-              child: scrollView,
-            ),
+      child: AnimatedSwitcher(
+        duration: fadeDuration,
+        child: body,
+      ),
     );
   }
 }
@@ -2814,7 +2923,7 @@ final class _BoundItemList extends ConsumerWidget {
                 meta,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.end,
                 style: TextStyle(
                   fontSize: 11.5,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -2857,17 +2966,21 @@ final class _BoundItemList extends ConsumerWidget {
     final hasSwitch = node.enabledField != null && node.toggleAction != null;
     final hasChips = showBadge || tag.isNotEmpty;
     final hasFooter = hasChips || meta.isNotEmpty;
-    final showChevron =
-        node.rowAction != null && !hasSwitch && node.menuActions.isEmpty;
-    final innerW = math.max(0.0, rowMaxWidth - 28.0);
+    final hasMenu = node.menuActions.isNotEmpty;
+    final showChevron = node.rowAction != null && !hasSwitch && !hasMenu;
+    // `_buildMenu` adds 10px touch padding around its 17px icon, so outer end
+    // inset is 5px + 10px = 15px visual inset; lower rows add the same 10px
+    // trailing inset to stay aligned with the icon above and the 15px left edge.
+    final trailingInset = hasMenu ? 10.0 : 0.0;
+    final innerW = math.max(0.0, rowMaxWidth - 30.0);
     final metaMax = math.max(0.0, math.min(185.0, innerW * 0.50));
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(
+      padding: EdgeInsetsDirectional.fromSTEB(
         15,
-        hasSwitch ? 6 : 9,
-        node.menuActions.isNotEmpty ? 8 : 13,
-        9,
+        hasSwitch || hasMenu ? 6 : 12,
+        hasMenu ? 5 : 15,
+        12,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2890,7 +3003,7 @@ final class _BoundItemList extends ConsumerWidget {
                 const SizedBox(width: 8),
                 _buildSwitch(row, enabled: enabled, busy: busy),
               ],
-              if (node.menuActions.isNotEmpty) ...[
+              if (hasMenu) ...[
                 const SizedBox(width: 2),
                 _buildMenu(row, busy: busy),
               ] else if (showChevron) ...[
@@ -2907,59 +3020,69 @@ final class _BoundItemList extends ConsumerWidget {
           ),
           if (subtitle.isNotEmpty) ...[
             const SizedBox(height: 2),
-            _buildSubtitle(context, subtitle, enabled),
+            Padding(
+              padding: EdgeInsetsDirectional.only(end: trailingInset),
+              child: _buildSubtitle(context, subtitle, enabled),
+            ),
           ],
           if (hasFooter) ...[
             const SizedBox(height: 6),
-            if (!hasChips)
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: Text(
-                  meta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              )
-            else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (showBadge) _buildExprChip(context, badge, enabled),
-                        if (tag.isNotEmpty) _buildTag(context, tag),
-                      ],
-                    ),
-                  ),
-                  if (meta.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: metaMax),
+            Padding(
+              padding: EdgeInsetsDirectional.only(end: trailingInset),
+              child: !hasChips
+                  ? Align(
+                      alignment: AlignmentDirectional.centerEnd,
                       child: Text(
                         meta,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
+                        textAlign: TextAlign.end,
                         style: TextStyle(
                           fontSize: 11.5,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
+                    )
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (showBadge)
+                                _buildExprChip(context, badge, enabled),
+                              if (tag.isNotEmpty) _buildTag(context, tag),
+                            ],
+                          ),
+                        ),
+                        if (meta.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: metaMax),
+                            child: Text(
+                              meta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                ],
-              ),
+            ),
           ],
         ],
       ),

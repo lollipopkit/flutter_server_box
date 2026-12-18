@@ -497,7 +497,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                 if (_calling)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
-                    child: SizedLoading.small,
+                    child: Center(child: LoadingRing.small),
                   ),
                 if (_lastCallError case final err?)
                   Text(
@@ -869,47 +869,60 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                   actions: [
                     if (currentSpec != null)
                       _reactiveController.busyListenable.listenVal(
-                        (busy) => Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final ha in inlineHeaderActions)
-                              Btn.icon(
-                                icon: Icon(
-                                  resolvePluginUiIcon(ha.icon),
-                                  size: 18,
-                                ),
-                                text: ha.label,
-                                onTap: busy
-                                    ? null
-                                    : () => _reactiveController.dispatch(
-                                        ha.action,
-                                      ),
-                              ),
-                            if (fabSpec != null)
-                              _buildPrimaryActionButton(
-                                context,
-                                fabSpec,
-                                wide: wide,
-                                busy: busy,
-                              ),
-                            if (currentSpec.refreshAction != null)
-                              if (busy)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 11),
-                                  child: SizedLoading(
-                                    16,
-                                    padding: 0,
-                                    builder: SizedLoading.circularBuilder,
-                                  ),
-                                )
-                              else
+                        (busy) {
+                          final disabledColor = busy
+                              ? Theme.of(
+                                  context,
+                                ).colorScheme.onSurface.withValues(alpha: 0.38)
+                              : null;
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final ha in inlineHeaderActions)
                                 Btn.icon(
-                                  icon: const Icon(Icons.refresh, size: 18),
-                                  text: libL10n.refresh,
-                                  onTap: _reactiveController.refresh,
+                                  icon: Icon(
+                                    resolvePluginUiIcon(ha.icon),
+                                    size: 18,
+                                    color: disabledColor,
+                                  ),
+                                  text: ha.label,
+                                  onTap: busy
+                                      ? null
+                                      : () => _reactiveController.dispatch(
+                                          ha.action,
+                                        ),
                                 ),
-                          ],
-                        ),
+                              if (fabSpec != null)
+                                Btn.icon(
+                                  icon: Icon(
+                                    resolvePluginUiIcon(fabSpec.icon),
+                                    size: 18,
+                                    color: disabledColor,
+                                  ),
+                                  text: fabSpec.label,
+                                  onTap: busy
+                                      ? null
+                                      : () => _reactiveController.dispatch(
+                                          fabSpec.action,
+                                        ),
+                                ),
+                              if (currentSpec.refreshAction != null)
+                                if (busy)
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                    child: LoadingRing.inline,
+                                  )
+                                else
+                                  Btn.icon(
+                                    icon: const Icon(Icons.refresh, size: 18),
+                                    text: libL10n.refresh,
+                                    onTap: _reactiveController.refresh,
+                                  ),
+                            ],
+                          );
+                        },
                       ),
                     if (plugin != null)
                       Btn.icon(
@@ -923,79 +936,13 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                   ],
                 ),
           body: asyncState.isLoading && plugin == null
-              ? const Center(child: SizedLoading.medium)
+              ? const Center(child: LoadingRing.medium)
               : plugin == null
               ? Center(child: Text(libL10n.empty, style: UIs.text13Grey))
               : _buildScrollBody(context, plugin, warnColor, wide: wide),
         );
       },
     );
-  }
-
-  Widget _buildPrimaryActionButton(
-    BuildContext context,
-    PluginUiFabSpec fabSpec, {
-    required bool wide,
-    required bool busy,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    final onTap = busy
-        ? null
-        : () => _reactiveController.dispatch(fabSpec.action);
-    final visualPill = Container(
-      padding: EdgeInsets.symmetric(horizontal: wide ? 10 : 8, vertical: 5),
-      decoration: BoxDecoration(
-        color: scheme.primary.withValues(alpha: busy ? 0.06 : 0.14),
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: scheme.primary.withValues(alpha: busy ? 0.14 : 0.32),
-          width: 0.9,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            resolvePluginUiIcon(fabSpec.icon),
-            size: 16,
-            color: busy ? scheme.onSurfaceVariant : scheme.primary,
-          ),
-          if (wide) ...[
-            const SizedBox(width: 5),
-            Text(
-              fabSpec.label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: busy ? scheme.onSurfaceVariant : scheme.primary,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-    // Keep the visible pill compact while guaranteeing a >= 44x44 tap target
-    // outside the pill decoration (matching CustomAppBar height & HIG/Material).
-    final button = Semantics(
-      button: true,
-      enabled: !busy,
-      label: fabSpec.label,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-          child: Center(
-            widthFactor: 1.0,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: visualPill,
-            ),
-          ),
-        ),
-      ),
-    );
-    return wide ? button : Tooltip(message: fabSpec.label, child: button);
   }
 
   Widget _buildScrollBody(
@@ -1091,6 +1038,36 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       );
     }
 
+    if (plugin.enabled &&
+        plugin.hasNativeUi &&
+        currentSpec == null &&
+        (_loadingUi || uiErrorCard == null)) {
+      if (pendingPermsCard == null) {
+        return const Center(child: LoadingRing.medium);
+      }
+      return CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
+            sliver: SliverToBoxAdapter(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: kPluginWorkspaceMaxWidth,
+                  ),
+                  child: pendingPermsCard,
+                ),
+              ),
+            ),
+          ),
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: LoadingRing.medium),
+          ),
+        ],
+      );
+    }
+
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1117,11 +1094,6 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
             ),
           )
         else if (plugin.hasNativeUi) ...[
-          if (_loadingUi)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 24),
-              child: SizedLoading.medium,
-            ),
           if (uiErrorCard != null) ...[
             uiErrorCard,
             const SizedBox(height: 10),

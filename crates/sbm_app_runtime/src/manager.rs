@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
@@ -73,6 +73,70 @@ pub enum PluginSource {
     DevDir { dir: PathBuf },
 }
 
+const CACHED_META_SCHEMA_VERSION: u32 = 1;
+const CACHED_META_RUNTIME_ABI: &str = concat!(env!("CARGO_PKG_VERSION"), ":wit-app-0.1.0");
+
+/// Cached manifest and export metadata persisted inside `registry.json` so
+/// cold startup can list installed plugins immediately without deserializing
+/// every `.cwasm` component up front.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedPluginMeta {
+    #[serde(default)]
+    schema_version: u32,
+    #[serde(default)]
+    runtime_abi: String,
+    manifest: Manifest,
+    wasm_digest: String,
+    content_digest: String,
+    has_web_ui: bool,
+    has_native_ui: bool,
+    has_server_card: bool,
+    has_probes: bool,
+    has_hooks: bool,
+    methods: Vec<ExportedMethod>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_len: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_mtime_ns: Option<u128>,
+}
+
+fn metadata_fingerprint(meta: &std::fs::Metadata) -> Option<(u64, u128)> {
+    let mtime_ns = meta
+        .modified()
+        .ok()?
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some((meta.len(), mtime_ns))
+}
+
+fn file_fingerprint(path: &Path) -> Option<(u64, u128)> {
+    let meta = std::fs::metadata(path).ok()?;
+    metadata_fingerprint(&meta)
+}
+
+/// Reads an installed `.fsba` file and captures its `(len, mtime_ns)` from the
+/// same open file descriptor so validation and fingerprinting have no TOCTOU gap.
+fn read_fsba_with_fingerprint(path: &Path) -> Result<(LoadedPackage, Option<(u64, u128)>), PackageError> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let fp = file.metadata().ok().and_then(|m| metadata_fingerprint(&m));
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let pkg = load_fsba(&bytes)?;
+    Ok((pkg, fp))
+}
+
+/// Tolerates schema evolution or corruption in a single record's `cached_meta`
+/// by falling back to `None` (eager restore) instead of discarding `registry.json`.
+fn deserialize_cached_meta_lenient<'de, D>(deserializer: D) -> Result<Option<CachedPluginMeta>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<Value>::deserialize(deserializer)?;
+    Ok(raw.and_then(|v| serde_json::from_value::<CachedPluginMeta>(v).ok()))
+}
+
 /// Persisted index entry so installed plugins, dev mounts, and approved
 /// permissions restore across restarts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -84,6 +148,12 @@ struct RegistryRecord {
     approved_permissions: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     signer: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_cached_meta_lenient"
+    )]
+    cached_meta: Option<CachedPluginMeta>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -177,18 +247,172 @@ pub enum ManagerError {
     Io(#[from] std::io::Error),
 }
 
+/// On-demand holder for a plugin's compiled [`ComponentBackend`].
+///
+/// Installed plugins restored from `registry.json` with a fresh
+/// [`CachedPluginMeta`] start unloaded so `plugin_init()` and `list()` finish
+/// in milliseconds without deserializing every `.cwasm` artifact up front. The
+/// first invocation verifies the `.fsba` archive and loads the cached `.cwasm`
+/// once, caching the result in `loaded`.
+struct LazyBackend {
+    loaded: OnceLock<Arc<ComponentBackend>>,
+    load_lock: Mutex<()>,
+    engine: Engine,
+    cache_dir: PathBuf,
+    source: PluginSource,
+    expected_id: String,
+    expected_signer: Option<String>,
+    expected_wasm_digest: String,
+    expected_content_digest: String,
+    declared_permissions: Vec<String>,
+}
+
+impl LazyBackend {
+    #[allow(clippy::too_many_arguments)]
+    fn ready(
+        backend: Arc<ComponentBackend>,
+        engine: Engine,
+        cache_dir: PathBuf,
+        source: PluginSource,
+        expected_id: String,
+        expected_signer: Option<String>,
+        expected_wasm_digest: String,
+        expected_content_digest: String,
+        declared_permissions: Vec<String>,
+    ) -> Self {
+        let loaded = OnceLock::new();
+        let _ = loaded.set(backend);
+        Self {
+            loaded,
+            load_lock: Mutex::new(()),
+            engine,
+            cache_dir,
+            source,
+            expected_id,
+            expected_signer,
+            expected_wasm_digest,
+            expected_content_digest,
+            declared_permissions,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn deferred(
+        engine: Engine,
+        cache_dir: PathBuf,
+        source: PluginSource,
+        expected_id: String,
+        expected_signer: Option<String>,
+        expected_wasm_digest: String,
+        expected_content_digest: String,
+        declared_permissions: Vec<String>,
+    ) -> Self {
+        Self {
+            loaded: OnceLock::new(),
+            load_lock: Mutex::new(()),
+            engine,
+            cache_dir,
+            source,
+            expected_id,
+            expected_signer,
+            expected_wasm_digest,
+            expected_content_digest,
+            declared_permissions,
+        }
+    }
+
+    fn get_loaded(&self) -> Option<Arc<ComponentBackend>> {
+        self.loaded.get().cloned()
+    }
+
+    fn get_or_load(&self, scope_rx: &watch::Receiver<bool>) -> Result<Arc<ComponentBackend>, ManagerError> {
+        if *scope_rx.borrow() {
+            return Err(ManagerError::Superseded(self.expected_id.clone()));
+        }
+        if let Some(ready) = self.loaded.get() {
+            return Ok(ready.clone());
+        }
+        let _guard = self.load_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if *scope_rx.borrow() {
+            return Err(ManagerError::Superseded(self.expected_id.clone()));
+        }
+        if let Some(ready) = self.loaded.get() {
+            return Ok(ready.clone());
+        }
+        let pkg = match &self.source {
+            PluginSource::Installed { file } => {
+                let bytes = std::fs::read(file)?;
+                load_fsba(&bytes)?
+            }
+            PluginSource::DevDir { dir } => load_dev_dir(dir)?,
+        };
+        if pkg.manifest.id() != self.expected_id {
+            return Err(ManagerError::IdMismatch {
+                expected: self.expected_id.clone(),
+                actual: pkg.manifest.id(),
+            });
+        }
+        if pkg.signer != self.expected_signer {
+            return Err(ManagerError::PublisherChanged);
+        }
+        if pkg.content_digest != self.expected_content_digest
+            || pkg.wasm_digest != self.expected_wasm_digest
+        {
+            return Err(ManagerError::Compile(format!(
+                "package digest changed on disk for `{}`",
+                self.expected_id
+            )));
+        }
+        if !permission_sets_equal(&pkg.manifest.permissions, &self.declared_permissions) {
+            return Err(ManagerError::PermissionsChanged);
+        }
+        if *scope_rx.borrow() {
+            return Err(ManagerError::Superseded(self.expected_id.clone()));
+        }
+        let backend = Arc::new(
+            ComponentBackend::load_with_engine(
+                self.engine.clone(),
+                &pkg.wasm_bytes,
+                &pkg.wasm_digest,
+                &self.cache_dir,
+            )
+            .map_err(ManagerError::Compile)?,
+        );
+        let missing = backend.missing_permissions(&pkg.manifest.permissions);
+        if !missing.is_empty() {
+            return Err(ManagerError::Compile(format!(
+                "component imports require undeclared permissions: {}",
+                missing.join(", ")
+            )));
+        }
+        if *scope_rx.borrow() {
+            return Err(ManagerError::Superseded(self.expected_id.clone()));
+        }
+        let _ = self.loaded.set(backend.clone());
+        Ok(backend)
+    }
+}
+
 struct LivePlugin {
     reg_id: u64,
     manifest: Manifest,
     source: PluginSource,
+    /// Verified `(file_len, file_mtime_ns)` captured at read/install time so
+    /// unrelated `registry.json` writes never re-stat unverified files on disk.
+    file_fingerprint: Option<(u64, u128)>,
     signer: Option<String>,
     wasm_digest: String,
     content_digest: String,
     has_web_ui: bool,
+    has_native_ui: bool,
+    has_server_card: bool,
+    has_probes: bool,
+    has_hooks: bool,
+    methods: Vec<ExportedMethod>,
     enabled: bool,
     approved_permissions: Vec<String>,
     generation: u64,
-    backend: Arc<ComponentBackend>,
+    backend: Arc<LazyBackend>,
     /// Validated `probes.spec()` result cached once per plugin generation.
     probe_defs: Option<Vec<ProbeDef>>,
     /// Subscribed `sbm:app/hooks` kinds cached once per plugin generation.
@@ -199,6 +423,28 @@ struct LivePlugin {
 }
 
 impl LivePlugin {
+    fn cached_meta(&self) -> Option<CachedPluginMeta> {
+        if !matches!(self.source, PluginSource::Installed { .. }) {
+            return None;
+        }
+        let (len, mtime) = self.file_fingerprint?;
+        Some(CachedPluginMeta {
+            schema_version: CACHED_META_SCHEMA_VERSION,
+            runtime_abi: CACHED_META_RUNTIME_ABI.to_string(),
+            manifest: self.manifest.clone(),
+            wasm_digest: self.wasm_digest.clone(),
+            content_digest: self.content_digest.clone(),
+            has_web_ui: self.has_web_ui,
+            has_native_ui: self.has_native_ui,
+            has_server_card: self.has_server_card,
+            has_probes: self.has_probes,
+            has_hooks: self.has_hooks,
+            methods: self.methods.clone(),
+            file_len: Some(len),
+            file_mtime_ns: Some(mtime),
+        })
+    }
+
     fn to_record(&self) -> RegistryRecord {
         RegistryRecord {
             id: self.manifest.id(),
@@ -206,6 +452,7 @@ impl LivePlugin {
             enabled: self.enabled,
             approved_permissions: self.approved_permissions.clone(),
             signer: self.signer.clone(),
+            cached_meta: self.cached_meta(),
         }
     }
 
@@ -250,13 +497,13 @@ impl LivePlugin {
             generation: self.generation,
             enabled: self.enabled,
             is_dev,
-            has_native_ui: self.backend.has_native_ui(),
-            has_server_card: self.backend.has_server_card(),
-            has_probes: self.backend.has_probes(),
-            has_hooks: self.backend.has_hooks(),
+            has_native_ui: self.has_native_ui,
+            has_server_card: self.has_server_card,
+            has_probes: self.has_probes,
+            has_hooks: self.has_hooks,
             subscribed_hooks: self.subscribed_hooks.clone().unwrap_or_default(),
             has_web_ui: self.has_web_ui,
-            methods: self.backend.exported_methods(),
+            methods: self.methods.clone(),
             source_path,
         }
     }
@@ -393,123 +640,326 @@ impl PluginManager {
     fn restore_from_disk(&self) {
         let Ok(raw) = std::fs::read(self.registry_path()) else { return };
         let Ok(disk) = serde_json::from_slice::<RegistryDisk>(&raw) else { return };
-        for mut rec in disk.plugins {
-            let loaded = match &rec.source {
-                PluginSource::Installed { file } => std::fs::read(file)
-                    .map_err(PackageError::Io)
-                    .and_then(|b| load_fsba(&b)),
-                PluginSource::DevDir { dir } => load_dev_dir(dir),
-            };
-            let Ok(pkg) = loaded else {
-                // Keep unresolved record so toggling another plugin does not erase
-                // mounts on temporarily unavailable volumes.
-                let signer_verified = rec.signer.is_some();
-                self.state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .unresolved
-                    .insert(
-                        rec.id.clone(),
-                        UnresolvedRecord {
-                            record: rec,
-                            signer_verified,
-                        },
-                    );
-                continue;
-            };
-            // Prevent manifest tampering on disk from hijacking another plugin's id.
-            if pkg.manifest.id() != rec.id {
-                self.state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .unresolved
-                    .insert(
-                        rec.id.clone(),
-                        UnresolvedRecord {
-                            record: rec,
-                            signer_verified: false,
-                        },
-                    );
-                continue;
-            }
-            // Reject on-disk substitution of a previously signed package with an
-            // unsigned or differently-signed archive so it cannot inherit the
-            // persisted `approved_permissions`.
-            if let Some(expected) = rec.signer.as_deref()
-                && pkg.signer.as_deref() != Some(expected)
+
+        let mut eager_records = Vec::new();
+        let cache_dir = self.cache_dir();
+
+        for rec in disk.plugins {
+            if let PluginSource::Installed { ref file } = rec.source
+                && let Some(meta) = rec.cached_meta.as_ref()
+                && meta.schema_version == CACHED_META_SCHEMA_VERSION
+                && meta.runtime_abi == CACHED_META_RUNTIME_ABI
+                && meta.manifest.id() == rec.id
+                && meta.manifest.validate(rec.signer.as_deref()).is_ok()
+                && let (Some(expected_len), Some(expected_mtime)) = (meta.file_len, meta.file_mtime_ns)
+                && file_fingerprint(file) == Some((expected_len, expected_mtime))
             {
-                self.state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .unresolved
-                    .insert(
-                        rec.id.clone(),
-                        UnresolvedRecord {
-                            record: rec,
-                            signer_verified: false,
-                        },
-                    );
+                let lazy = Arc::new(LazyBackend::deferred(
+                    self.engine.clone(),
+                    cache_dir.clone(),
+                    rec.source.clone(),
+                    rec.id.clone(),
+                    rec.signer.clone(),
+                    meta.wasm_digest.clone(),
+                    meta.content_digest.clone(),
+                    meta.manifest.permissions.clone(),
+                ));
+                let (tx, _) = watch::channel(false);
+                let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                let reg_id = st.alloc_reg_id();
+                st.unresolved.remove(&rec.id);
+                st.plugins.insert(
+                    rec.id,
+                    LivePlugin {
+                        reg_id,
+                        manifest: meta.manifest.clone(),
+                        source: rec.source,
+                        file_fingerprint: Some((expected_len, expected_mtime)),
+                        signer: rec.signer,
+                        wasm_digest: meta.wasm_digest.clone(),
+                        content_digest: meta.content_digest.clone(),
+                        has_web_ui: meta.has_web_ui,
+                        has_native_ui: meta.has_native_ui,
+                        has_server_card: meta.has_server_card,
+                        has_probes: meta.has_probes,
+                        has_hooks: meta.has_hooks,
+                        methods: meta.methods.clone(),
+                        enabled: rec.enabled,
+                        approved_permissions: rec.approved_permissions,
+                        generation: 1,
+                        backend: lazy,
+                        probe_defs: None,
+                        subscribed_hooks: None,
+                        scope_cancel: tx,
+                    },
+                );
                 continue;
             }
-            if rec.signer.is_none() {
-                rec.signer = pkg.signer.clone();
+            eager_records.push(rec);
+        }
+
+        enum RestoreOutcome {
+            Live {
+                rec: RegistryRecord,
+                pkg: LoadedPackage,
+                file_fp: Option<(u64, u128)>,
+                backend: Arc<ComponentBackend>,
+            },
+            Unresolved {
+                rec: RegistryRecord,
+                signer_verified: bool,
+            },
+        }
+
+        let mut persist_upgraded_registry = false;
+        if !eager_records.is_empty() {
+            let worker_count = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(2)
+                .clamp(1, 4)
+                .min(eager_records.len());
+            let queue = Mutex::new(eager_records.into_iter());
+            let outcomes = Mutex::new(Vec::new());
+
+            std::thread::scope(|scope| {
+                for _ in 0..worker_count {
+                    scope.spawn(|| {
+                        loop {
+                            let next = queue
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .next();
+                            let Some(mut rec) = next else { break };
+                            let loaded = match &rec.source {
+                                PluginSource::Installed { file } => {
+                                    read_fsba_with_fingerprint(file)
+                                }
+                                PluginSource::DevDir { dir } => {
+                                    load_dev_dir(dir).map(|pkg| (pkg, None))
+                                }
+                            };
+                            let outcome = match loaded {
+                                Err(_) => RestoreOutcome::Unresolved {
+                                    signer_verified: rec.signer.is_some(),
+                                    rec,
+                                },
+                                Ok((mut pkg, file_fp)) => {
+                                    if pkg.manifest.id() != rec.id {
+                                        RestoreOutcome::Unresolved {
+                                            rec,
+                                            signer_verified: false,
+                                        }
+                                    } else if let Some(expected) = rec.signer.as_deref()
+                                        && pkg.signer.as_deref() != Some(expected)
+                                    {
+                                        RestoreOutcome::Unresolved {
+                                            rec,
+                                            signer_verified: false,
+                                        }
+                                    } else {
+                                        if rec.signer.is_none() {
+                                            rec.signer = pkg.signer.clone();
+                                        }
+                                        match ComponentBackend::load_with_engine(
+                                            self.engine.clone(),
+                                            &pkg.wasm_bytes,
+                                            &pkg.wasm_digest,
+                                            &cache_dir,
+                                        ) {
+                                            Ok(backend)
+                                                if backend
+                                                    .missing_permissions(&pkg.manifest.permissions)
+                                                    .is_empty() =>
+                                            {
+                                                // Drop raw Wasm bytes immediately so parallel workers do
+                                                // not retain every decoded archive in memory until merge.
+                                                pkg.wasm_bytes = Vec::new();
+                                                RestoreOutcome::Live {
+                                                    rec,
+                                                    pkg,
+                                                    file_fp,
+                                                    backend: Arc::new(backend),
+                                                }
+                                            }
+                                            _ => RestoreOutcome::Unresolved {
+                                                rec,
+                                                signer_verified: true,
+                                            },
+                                        }
+                                    }
+                                }
+                            };
+                            outcomes
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .push(outcome);
+                        }
+                    });
+                }
+            });
+
+            let outcomes = outcomes.into_inner().unwrap_or_else(|e| e.into_inner());
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            for outcome in outcomes {
+                match outcome {
+                    RestoreOutcome::Unresolved {
+                        rec,
+                        signer_verified,
+                    } => {
+                        st.unresolved.insert(
+                            rec.id.clone(),
+                            UnresolvedRecord {
+                                record: rec,
+                                signer_verified,
+                            },
+                        );
+                    }
+                    RestoreOutcome::Live {
+                        rec,
+                        pkg,
+                        file_fp,
+                        backend,
+                    } => {
+                        if matches!(rec.source, PluginSource::Installed { .. }) {
+                            persist_upgraded_registry = true;
+                        }
+                        let has_native_ui = backend.has_native_ui();
+                        let has_server_card = backend.has_server_card();
+                        let has_probes = backend.has_probes();
+                        let has_hooks = backend.has_hooks();
+                        let methods = backend.exported_methods();
+                        let lazy = Arc::new(LazyBackend::ready(
+                            backend,
+                            self.engine.clone(),
+                            cache_dir.clone(),
+                            rec.source.clone(),
+                            rec.id.clone(),
+                            pkg.signer.clone(),
+                            pkg.wasm_digest.clone(),
+                            pkg.content_digest.clone(),
+                            pkg.manifest.permissions.clone(),
+                        ));
+                        let (tx, _) = watch::channel(false);
+                        let reg_id = st.alloc_reg_id();
+                        st.unresolved.remove(&rec.id);
+                        st.plugins.insert(
+                            rec.id,
+                            LivePlugin {
+                                reg_id,
+                                manifest: pkg.manifest,
+                                source: rec.source,
+                                file_fingerprint: file_fp,
+                                signer: pkg.signer,
+                                wasm_digest: pkg.wasm_digest,
+                                content_digest: pkg.content_digest,
+                                has_web_ui: pkg.has_web_ui,
+                                has_native_ui,
+                                has_server_card,
+                                has_probes,
+                                has_hooks,
+                                methods,
+                                enabled: rec.enabled,
+                                approved_permissions: rec.approved_permissions,
+                                generation: 1,
+                                backend: lazy,
+                                probe_defs: None,
+                                subscribed_hooks: None,
+                                scope_cancel: tx,
+                            },
+                        );
+                    }
+                }
             }
-            let Ok(backend) = ComponentBackend::load_with_engine(
-                self.engine.clone(),
-                &pkg.wasm_bytes,
-                &pkg.wasm_digest,
-                &self.cache_dir(),
-            ) else {
-                self.state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .unresolved
-                    .insert(
-                        rec.id.clone(),
-                        UnresolvedRecord {
-                            record: rec,
-                            signer_verified: true,
-                        },
-                    );
+        }
+
+        if persist_upgraded_registry {
+            let records = self
+                .state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .records();
+            let _ = self.write_registry_records(records);
+        }
+
+        self.prune_orphan_cache_files();
+    }
+
+    /// Removes orphaned `.cwasm` artifacts in `cache/` not referenced by any
+    /// currently installed or unresolved plugin record.
+    fn prune_orphan_cache_files(&self) {
+        let active_digests: BTreeSet<String> = {
+            let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let mut set: BTreeSet<String> = st
+                .plugins
+                .values()
+                .map(|p| p.wasm_digest.clone())
+                .collect();
+            for u in st.unresolved.values() {
+                if let Some(meta) = u.record.cached_meta.as_ref() {
+                    set.insert(meta.wasm_digest.clone());
+                }
+            }
+            set
+        };
+        let Ok(entries) = std::fs::read_dir(self.cache_dir()) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("cwasm") {
+                continue;
+            }
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if !backend.missing_permissions(&pkg.manifest.permissions).is_empty() {
-                self.state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .unresolved
-                    .insert(
-                        rec.id.clone(),
-                        UnresolvedRecord {
-                            record: rec,
-                            signer_verified: true,
-                        },
-                    );
-                continue;
+            let digest = stem.split('-').next().unwrap_or(stem);
+            if !active_digests.contains(digest) {
+                let _ = std::fs::remove_file(&path);
             }
-            let (tx, _) = watch::channel(false);
-            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            let reg_id = st.alloc_reg_id();
-            st.unresolved.remove(&rec.id);
-            st.plugins.insert(
-                rec.id,
-                LivePlugin {
-                    reg_id,
-                    manifest: pkg.manifest,
-                    source: rec.source,
-                    signer: pkg.signer,
-                    wasm_digest: pkg.wasm_digest,
-                    content_digest: pkg.content_digest,
-                    has_web_ui: pkg.has_web_ui,
-                    enabled: rec.enabled,
-                    approved_permissions: rec.approved_permissions,
-                    generation: 1,
-                    backend: Arc::new(backend),
-                    probe_defs: None,
-                    subscribed_hooks: None,
-                    scope_cancel: tx,
-                },
-            );
+        }
+    }
+
+    async fn resolve_backend(
+        lazy: Arc<LazyBackend>,
+        scope_rx: watch::Receiver<bool>,
+    ) -> Result<Arc<ComponentBackend>, ManagerError> {
+        if *scope_rx.borrow() {
+            return Err(ManagerError::Superseded(lazy.expected_id.clone()));
+        }
+        if let Some(ready) = lazy.get_loaded() {
+            return Ok(ready);
+        }
+        tokio::task::spawn_blocking(move || lazy.get_or_load(&scope_rx))
+            .await
+            .map_err(|e| ManagerError::Io(std::io::Error::other(e)))?
+    }
+
+    /// Resolves [lazy] while racing against [cancel_rx] so a cancelled caller
+    /// returns [`AppError::Cancelled`] immediately without interrupting a shared
+    /// in-progress backend load for other callers.
+    async fn resolve_backend_cancellable(
+        lazy: Arc<LazyBackend>,
+        scope_rx: watch::Receiver<bool>,
+        mut cancel_rx: watch::Receiver<bool>,
+    ) -> Result<Arc<ComponentBackend>, InvokeFailure> {
+        if *cancel_rx.borrow() {
+            return Err(InvokeFailure::Invoke(InvokeError::App(AppError::Cancelled)));
+        }
+        if let Some(ready) = lazy.get_loaded() {
+            return Ok(ready);
+        }
+        let load = Self::resolve_backend(lazy, scope_rx);
+        tokio::pin!(load);
+        tokio::select! {
+            biased;
+            () = crate::runtime::wait_cancelled(&mut cancel_rx) => {
+                Err(InvokeFailure::Invoke(InvokeError::App(AppError::Cancelled)))
+            }
+            res = &mut load => match res {
+                Ok(backend) => Ok(backend),
+                Err(ManagerError::Superseded(_)) => {
+                    Err(InvokeFailure::Invoke(InvokeError::App(AppError::Cancelled)))
+                }
+                Err(e) => Err(InvokeFailure::Manager(e)),
+            }
         }
     }
 
@@ -609,10 +1059,12 @@ impl PluginManager {
         let short_digest = &pkg.content_digest[..pkg.content_digest.len().min(12)];
         let pkg_path = self.packages_dir().join(format!("{id}-{short_digest}-{seq}.fsba"));
         atomic_write_unique(&pkg_path, bytes)?;
+        let file_fp = file_fingerprint(&pkg_path);
 
         match self.commit_install(
             pkg,
             PluginSource::Installed { file: pkg_path.clone() },
+            file_fp,
             Arc::new(backend),
             locale,
             approve_permissions,
@@ -671,6 +1123,7 @@ impl PluginManager {
         let (snapshot, was_existing) = self.commit_install(
             pkg,
             PluginSource::DevDir { dir },
+            None,
             Arc::new(backend),
             locale,
             approve_permissions,
@@ -693,14 +1146,11 @@ impl PluginManager {
                 .ok_or_else(|| ManagerError::NotFound(id.to_string()))?
         };
         let loaded = match &source {
-            PluginSource::Installed { file } => {
-                let bytes = std::fs::read(file)?;
-                load_fsba(&bytes)
-            }
-            PluginSource::DevDir { dir } => load_dev_dir(dir),
+            PluginSource::Installed { file } => read_fsba_with_fingerprint(file),
+            PluginSource::DevDir { dir } => load_dev_dir(dir).map(|pkg| (pkg, None)),
         };
-        let pkg = match loaded {
-            Ok(p) => p,
+        let (pkg, file_fp) = match loaded {
+            Ok(pair) => pair,
             Err(e) => {
                 let _ = self.events.send(PluginEvent::ReloadFailed {
                     id: id.to_string(),
@@ -745,7 +1195,7 @@ impl PluginManager {
             return Err(err);
         }
 
-        let snapshot = self.commit_reload(id, expected_reg_id, pkg, source, backend, locale)?;
+        let snapshot = self.commit_reload(id, expected_reg_id, pkg, source, file_fp, backend, locale)?;
         self.emit_post_commit(&snapshot, true);
         Ok(snapshot)
     }
@@ -828,10 +1278,12 @@ impl PluginManager {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn commit_install(
         &self,
         pkg: LoadedPackage,
         source: PluginSource,
+        file_fp: Option<(u64, u128)>,
         backend: Arc<ComponentBackend>,
         locale: &str,
         approve_permissions: bool,
@@ -874,6 +1326,29 @@ impl PluginManager {
             for (k, p) in &st.plugins {
                 by_id.insert(k.clone(), p.to_record());
             }
+            let has_native_ui = backend.has_native_ui();
+            let has_server_card = backend.has_server_card();
+            let has_probes = backend.has_probes();
+            let has_hooks = backend.has_hooks();
+            let methods = backend.exported_methods();
+            let cached_meta = match &source {
+                PluginSource::Installed { .. } => file_fp.map(|(len, mtime)| CachedPluginMeta {
+                    schema_version: CACHED_META_SCHEMA_VERSION,
+                    runtime_abi: CACHED_META_RUNTIME_ABI.to_string(),
+                    manifest: pkg.manifest.clone(),
+                    wasm_digest: pkg.wasm_digest.clone(),
+                    content_digest: pkg.content_digest.clone(),
+                    has_web_ui: pkg.has_web_ui,
+                    has_native_ui,
+                    has_server_card,
+                    has_probes,
+                    has_hooks,
+                    methods: methods.clone(),
+                    file_len: Some(len),
+                    file_mtime_ns: Some(mtime),
+                }),
+                PluginSource::DevDir { .. } => None,
+            };
             by_id.insert(
                 id.clone(),
                 RegistryRecord {
@@ -882,6 +1357,7 @@ impl PluginManager {
                     enabled,
                     approved_permissions: approved_permissions.clone(),
                     signer: pkg.signer.clone(),
+                    cached_meta,
                 },
             );
             (by_id.into_values().collect(), generation, enabled, approved_permissions)
@@ -915,7 +1391,7 @@ impl PluginManager {
                         stale_fsba = Some(file);
                     }
                     old_cancel = Some(p.scope_cancel);
-                    old_backend = Some(p.backend);
+                    old_backend = p.backend.get_loaded();
                     Some(p.wasm_digest)
                 }
                 None => {
@@ -937,18 +1413,40 @@ impl PluginManager {
 
             let reg_id = st.alloc_reg_id();
             let (tx, _) = watch::channel(false);
+            let has_native_ui = backend.has_native_ui();
+            let has_server_card = backend.has_server_card();
+            let has_probes = backend.has_probes();
+            let has_hooks = backend.has_hooks();
+            let methods = backend.exported_methods();
+            let lazy = Arc::new(LazyBackend::ready(
+                backend,
+                self.engine.clone(),
+                self.cache_dir(),
+                source.clone(),
+                id.clone(),
+                pkg.signer.clone(),
+                pkg.wasm_digest.clone(),
+                pkg.content_digest.clone(),
+                pkg.manifest.permissions.clone(),
+            ));
             let entry = LivePlugin {
                 reg_id,
                 manifest: pkg.manifest,
                 source,
+                file_fingerprint: file_fp,
                 signer: pkg.signer,
                 wasm_digest: pkg.wasm_digest,
                 content_digest: pkg.content_digest,
                 has_web_ui: pkg.has_web_ui,
+                has_native_ui,
+                has_server_card,
+                has_probes,
+                has_hooks,
+                methods,
                 enabled,
                 approved_permissions,
                 generation,
-                backend,
+                backend: lazy,
                 probe_defs: None,
                 subscribed_hooks: None,
                 scope_cancel: tx,
@@ -985,12 +1483,14 @@ impl PluginManager {
         Ok((snapshot, was_existing))
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn commit_reload(
         &self,
         id: &str,
         expected_reg_id: u64,
         pkg: LoadedPackage,
         source: PluginSource,
+        file_fp: Option<(u64, u128)>,
         backend: Arc<ComponentBackend>,
         locale: &str,
     ) -> Result<PluginSnapshot, ManagerError> {
@@ -1029,6 +1529,24 @@ impl PluginManager {
             if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
                 rec.approved_permissions = approved_permissions.clone();
                 rec.signer = pkg.signer.clone();
+                rec.cached_meta = match &source {
+                    PluginSource::Installed { .. } => file_fp.map(|(len, mtime)| CachedPluginMeta {
+                        schema_version: CACHED_META_SCHEMA_VERSION,
+                        runtime_abi: CACHED_META_RUNTIME_ABI.to_string(),
+                        manifest: pkg.manifest.clone(),
+                        wasm_digest: pkg.wasm_digest.clone(),
+                        content_digest: pkg.content_digest.clone(),
+                        has_web_ui: pkg.has_web_ui,
+                        has_native_ui: backend.has_native_ui(),
+                        has_server_card: backend.has_server_card(),
+                        has_probes: backend.has_probes(),
+                        has_hooks: backend.has_hooks(),
+                        methods: backend.exported_methods(),
+                        file_len: Some(len),
+                        file_mtime_ns: Some(mtime),
+                    }),
+                    PluginSource::DevDir { .. } => None,
+                };
             }
             (records, approved_permissions)
         };
@@ -1037,7 +1555,7 @@ impl PluginManager {
 
         let mut evict_digest: Option<String> = None;
         let old_cancel: watch::Sender<bool>;
-        let old_backend: Arc<ComponentBackend>;
+        let old_backend: Option<Arc<ComponentBackend>>;
         let snapshot: PluginSnapshot;
 
         {
@@ -1047,22 +1565,44 @@ impl PluginManager {
                 .remove(id)
                 .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
             old_cancel = prev.scope_cancel;
-            old_backend = prev.backend;
+            old_backend = prev.backend.get_loaded();
             let old_digest = prev.wasm_digest;
 
             let (tx, _) = watch::channel(false);
+            let has_native_ui = backend.has_native_ui();
+            let has_server_card = backend.has_server_card();
+            let has_probes = backend.has_probes();
+            let has_hooks = backend.has_hooks();
+            let methods = backend.exported_methods();
+            let lazy = Arc::new(LazyBackend::ready(
+                backend,
+                self.engine.clone(),
+                self.cache_dir(),
+                source.clone(),
+                id.to_string(),
+                pkg.signer.clone(),
+                pkg.wasm_digest.clone(),
+                pkg.content_digest.clone(),
+                pkg.manifest.permissions.clone(),
+            ));
             let entry = LivePlugin {
                 reg_id: prev.reg_id,
                 manifest: pkg.manifest,
                 source,
+                file_fingerprint: file_fp,
                 signer: pkg.signer,
                 wasm_digest: pkg.wasm_digest,
                 content_digest: pkg.content_digest,
                 has_web_ui: pkg.has_web_ui,
+                has_native_ui,
+                has_server_card,
+                has_probes,
+                has_hooks,
+                methods,
                 enabled: prev.enabled,
                 approved_permissions,
                 generation: prev.generation + 1,
-                backend,
+                backend: lazy,
                 probe_defs: None,
                 subscribed_hooks: None,
                 scope_cancel: tx,
@@ -1076,7 +1616,9 @@ impl PluginManager {
         }
 
         let _ = old_cancel.send(true);
-        old_backend.trim_idle(std::time::Duration::ZERO);
+        if let Some(old_be) = old_backend {
+            old_be.trim_idle(std::time::Duration::ZERO);
+        }
         if !snapshot.enabled || !snapshot.approved_permissions.iter().any(|p| p == "metrics") {
             self.metrics.remove_plugin(&snapshot.id);
         }
@@ -1117,7 +1659,7 @@ impl PluginManager {
                 .ok_or_else(|| ManagerError::NotFound(id.to_string()))?;
             entry.enabled = enabled;
             if !enabled {
-                Some((entry.scope_cancel.clone(), entry.backend.clone()))
+                Some((entry.scope_cancel.clone(), entry.backend.get_loaded()))
             } else {
                 entry.scope_cancel = watch::channel(false).0;
                 None
@@ -1125,7 +1667,9 @@ impl PluginManager {
         };
         if let Some((tx, backend)) = disabled_cleanup {
             let _ = tx.send(true);
-            backend.trim_idle(std::time::Duration::ZERO);
+            if let Some(be) = backend {
+                be.trim_idle(std::time::Duration::ZERO);
+            }
             self.metrics.remove_plugin(id);
             self.probe_scheduler
                 .lock()
@@ -1177,7 +1721,9 @@ impl PluginManager {
             (removed, evict)
         };
         let _ = removed.scope_cancel.send(true);
-        removed.backend.trim_idle(std::time::Duration::ZERO);
+        if let Some(be) = removed.backend.get_loaded() {
+            be.trim_idle(std::time::Duration::ZERO);
+        }
         self.metrics.remove_plugin(id);
         self.probe_scheduler
             .lock()
@@ -1245,7 +1791,10 @@ impl PluginManager {
     pub fn trim_idle_instances(&self, max_age: std::time::Duration) -> usize {
         let backends: Vec<Arc<ComponentBackend>> = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            st.plugins.values().map(|p| p.backend.clone()).collect()
+            st.plugins
+                .values()
+                .filter_map(|p| p.backend.get_loaded())
+                .collect()
         };
         backends.iter().map(|b| b.trim_idle(max_age)).sum()
     }
@@ -1272,7 +1821,7 @@ impl PluginManager {
         host: Arc<dyn AppHost>,
         caller_cancel: Option<watch::Receiver<bool>>,
     ) -> Result<Value, InvokeFailure> {
-        let (backend, permissions, scope_rx) = {
+        let (lazy_backend, permissions, scope_rx) = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let entry = st
                 .plugins
@@ -1288,7 +1837,9 @@ impl PluginManager {
             )
         };
 
-        let (cancel_rx, _merge_guard) = merge_cancel_receivers(scope_rx, caller_cancel);
+        let (cancel_rx, _merge_guard) = merge_cancel_receivers(scope_rx.clone(), caller_cancel);
+        let backend =
+            Self::resolve_backend_cancellable(lazy_backend, scope_rx, cancel_rx.clone()).await?;
 
         backend
             .invoke(kind, method, args, permissions, host, Some(cancel_rx))
@@ -1344,7 +1895,7 @@ impl PluginManager {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.plugins
                 .values()
-                .filter(|p| p.enabled && p.backend.has_hooks() && p.subscribed_hooks.is_none())
+                .filter(|p| p.enabled && p.has_hooks && p.subscribed_hooks.is_none())
                 .map(|p| {
                     (
                         p.manifest.id(),
@@ -1360,8 +1911,11 @@ impl PluginManager {
             return;
         }
         let mut join_set = tokio::task::JoinSet::new();
-        for (id, reg_id, generation, backend, cancel_rx) in uncached {
+        for (id, reg_id, generation, lazy_backend, cancel_rx) in uncached {
             join_set.spawn(async move {
+                let Ok(backend) = Self::resolve_backend(lazy_backend, cancel_rx.clone()).await else {
+                    return (id, reg_id, generation, None);
+                };
                 let hooks = Self::query_plugin_hooks(&backend, cancel_rx).await;
                 (id, reg_id, generation, hooks)
             });
@@ -1386,7 +1940,7 @@ impl PluginManager {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.plugins
                 .values()
-                .filter(|p| p.enabled && p.backend.has_hooks())
+                .filter(|p| p.enabled && p.has_hooks)
                 .filter(|p| match &p.subscribed_hooks {
                     Some(hooks) => hooks.contains(&kind),
                     None => true,
@@ -1408,12 +1962,18 @@ impl PluginManager {
             return Vec::new();
         }
         let mut join_set = tokio::task::JoinSet::new();
-        for (idx, (id, reg_id, generation, backend, perms, cached, cancel_rx)) in
+        for (idx, (id, reg_id, generation, lazy_backend, perms, cached, cancel_rx)) in
             candidates.into_iter().enumerate()
         {
             let host = host_for(&id);
             let ev = event.clone();
             join_set.spawn(async move {
+                let backend = match Self::resolve_backend(lazy_backend, cancel_rx.clone()).await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        return (idx, id, reg_id, generation, None, Some(Err(InvokeFailure::Manager(e))));
+                    }
+                };
                 let discovered = if cached.is_none() {
                     let hooks = Self::query_plugin_hooks(&backend, cancel_rx.clone()).await;
                     let should_run = hooks.as_ref().is_some_and(|list| list.contains(&kind));
@@ -1451,7 +2011,7 @@ impl PluginManager {
         let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.plugins
             .values()
-            .any(|p| p.enabled && p.backend.has_probes())
+            .any(|p| p.enabled && p.has_probes)
     }
 
     /// Plans due background probes for [target_id] running [target_os] at
@@ -1468,7 +2028,7 @@ impl PluginManager {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.plugins
                 .values()
-                .filter(|p| p.enabled && p.backend.has_probes() && p.probe_defs.is_none())
+                .filter(|p| p.enabled && p.has_probes && p.probe_defs.is_none())
                 .map(|p| {
                     (
                         p.manifest.id(),
@@ -1483,8 +2043,23 @@ impl PluginManager {
 
         if !uncached.is_empty() {
             let mut join_set = tokio::task::JoinSet::new();
-            for (id, reg_id, generation, backend, cancel_rx) in uncached {
+            for (id, reg_id, generation, lazy_backend, cancel_rx) in uncached {
                 join_set.spawn(async move {
+                    let backend = match Self::resolve_backend(lazy_backend, cancel_rx.clone()).await {
+                        Ok(b) => b,
+                        Err(
+                            ManagerError::Compile(_)
+                            | ManagerError::IdMismatch { .. }
+                            | ManagerError::PublisherChanged
+                            | ManagerError::PermissionsChanged
+                            | ManagerError::Package(_),
+                        ) => {
+                            // Deterministic verification/compilation failure: cache empty
+                            // probe set for this generation so server polls do not loop-retry.
+                            return (id, reg_id, generation, Some(Vec::new()));
+                        }
+                        Err(_) => return (id, reg_id, generation, None),
+                    };
                     let host: Arc<dyn AppHost> = Arc::new(PureSpecHost);
                     // Leave `probe_defs` unset on runtime/transient failures so
                     // re-enabling or a later tick retries discovery. Cache
@@ -1514,7 +2089,7 @@ impl PluginManager {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.plugins
                 .values()
-                .filter(|p| p.enabled && p.backend.has_probes())
+                .filter(|p| p.enabled && p.has_probes)
                 .filter_map(|p| {
                     let probes = p.probe_defs.as_ref()?;
                     if probes.is_empty() {
@@ -1564,7 +2139,7 @@ impl PluginManager {
         host: Arc<dyn AppHost>,
         caller_cancel: Option<watch::Receiver<bool>>,
     ) -> Result<(), InvokeFailure> {
-        let (backend, permissions, scope_rx) = {
+        let (lazy_backend, permissions, scope_rx) = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let entry = st
                 .plugins
@@ -1585,7 +2160,9 @@ impl PluginManager {
             )
         };
 
-        let (cancel_rx, _merge_guard) = merge_cancel_receivers(scope_rx, caller_cancel);
+        let (cancel_rx, _merge_guard) = merge_cancel_receivers(scope_rx.clone(), caller_cancel);
+        let backend =
+            Self::resolve_backend_cancellable(lazy_backend, scope_rx, cancel_rx.clone()).await?;
 
         backend
             .probe_parse(results, permissions, host, Some(cancel_rx))

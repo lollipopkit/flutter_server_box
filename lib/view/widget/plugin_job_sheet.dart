@@ -10,6 +10,7 @@ import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/widget/progress_line.dart';
+import 'package:server_box/view/widget/surface_widgets.dart';
 
 /// Launches a plugin's streaming `jobs.<method>` inside a native bottom sheet
 /// with live monospace log output and cooperative cancellation.
@@ -188,7 +189,7 @@ class _PluginJobSheetBodyState extends ConsumerState<_PluginJobSheetBody> {
               child: _visibleLines.isEmpty
                   ? Center(
                       child: running
-                          ? SizedLoading.small
+                          ? LoadingRing.small
                           : Text(
                               _errorText ?? _resultText ?? '—',
                               style: const TextStyle(

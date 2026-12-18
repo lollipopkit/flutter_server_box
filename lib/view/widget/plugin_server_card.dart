@@ -347,11 +347,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
             if (_loading && _node != null)
               const Padding(
                 padding: EdgeInsets.only(right: 4),
-                child: SizedLoading(
-                  14,
-                  padding: 0,
-                  builder: SizedLoading.circularBuilder,
-                ),
+                child: LoadingRing(size: 14, padding: 0),
               ),
             Icon(
               Icons.chevron_right_rounded,
@@ -362,8 +358,8 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
         ),
         if (_loading && _node == null)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: SizedLoading.small,
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Center(child: LoadingRing.small),
           ),
         if (_error case final err?)
           Text(
@@ -582,11 +578,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
             if (_loading && _node != null)
               const Padding(
                 padding: EdgeInsets.only(left: 6),
-                child: SizedLoading(
-                  12,
-                  padding: 0,
-                  builder: SizedLoading.circularBuilder,
-                ),
+                child: LoadingRing(size: 12, padding: 0),
               ),
             const SizedBox(width: 4),
             Icon(

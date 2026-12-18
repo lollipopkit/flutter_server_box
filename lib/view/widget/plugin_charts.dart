@@ -19,7 +19,7 @@ import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
 import 'package:server_box/view/widget/plugin_ui.dart' show resolvePluginUiTone;
 import 'package:server_box/view/widget/surface_widgets.dart'
-    show kSurfaceCardRadius;
+    show LoadingRing, kSurfaceCardRadius;
 
 const _kMaxChartPoints = 300;
 const _kMaxHeatCells = 256;
@@ -623,7 +623,7 @@ class _PluginTimeSeriesChartWidgetState
                 height: height,
                 child: Center(
                   child: _loadingMonitor
-                      ? SizedLoading.small
+                      ? LoadingRing.small
                       : Text('--', style: UIs.text13Grey),
                 ),
               );

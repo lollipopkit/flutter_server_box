@@ -68,4 +68,40 @@ void main() {
     await expectLater(scheduler.refresh(['bad']), throwsA(isA<StateError>()));
     expect(calls, ['bad', 'good', 'bad']);
   });
+
+  test('fast lane runs without waiting for saturated dial lane while deduplicating ids', () async {
+    final dialRelease = Completer<void>();
+    final started = <String>[];
+    final scheduler = ServerRefreshScheduler(
+      maxConcurrent: 1,
+      refresh: (serverId) async {
+        started.add(serverId);
+        if (serverId.startsWith('slow')) {
+          await dialRelease.future;
+        }
+      },
+    );
+
+    final dialFuture = scheduler.refresh(
+      ['slow-1', 'slow-2'],
+      laneOf: (_) => ServerRefreshLane.dial,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(started, ['slow-1']);
+
+    // Even while dial lane is saturated by slow-1, fast-1 completes immediately
+    // and slow-1 is coalesced rather than launched a second time.
+    final fastFuture = scheduler.refresh(
+      ['fast-1', 'slow-1'],
+      laneOf: (id) => id.startsWith('fast')
+          ? ServerRefreshLane.fast
+          : ServerRefreshLane.dial,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(started, ['slow-1', 'fast-1']);
+
+    dialRelease.complete();
+    await Future.wait([dialFuture, fastFuture]);
+    expect(started, ['slow-1', 'fast-1', 'slow-2']);
+  });
 }

@@ -1366,6 +1366,54 @@ void main() {
         expect(calls, hasLength(2));
       });
     });
+
+    test('startAutoRefresh keeps polling connected servers while slow offline dials are in flight', () {
+      final listInterfaces = ServerConnections.listInterfaces;
+      addTearDown(() => ServerConnections.listInterfaces = listInterfaces);
+      ServerConnections.listInterfaces = () async => const [];
+      fakeAsync((async) {
+        Stores.setting.serverStatusUpdateInterval.put(3);
+        final fastSpi = seedSshServer(name: 'pve', id: 'pve', host: '10.0.0.21');
+        final slowSpi = seedSshServer(name: 'offline', id: 'offline', host: '10.0.0.22');
+        final hang = Completer<void>();
+        final fastCalls = <int>[];
+        final slowCalls = <int>[];
+
+        final container = ProviderContainer(
+          overrides: [
+            serverProvider(fastSpi.id).overrideWith(
+              () => _ConnectedPollNotifier(fastSpi.id, fastCalls),
+            ),
+            serverProvider(slowSpi.id).overrideWith(
+              () => _HangingDialNotifier(slowSpi.id, slowCalls, hang.future),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.read(serversProvider);
+
+        final conns = container.read(serverConnectionsProvider);
+        conns.startAutoRefresh();
+
+        async.elapse(const Duration(seconds: 3));
+        expect(fastCalls, hasLength(1));
+        expect(slowCalls, hasLength(1));
+
+        // Next 3s ticks still poll the connected fast server on cadence while
+        // the hanging offline dial is coalesced with zero duplicate dials.
+        async.elapse(const Duration(seconds: 3));
+        expect(fastCalls, hasLength(2));
+        expect(slowCalls, hasLength(1));
+
+        async.elapse(const Duration(seconds: 3));
+        expect(fastCalls, hasLength(3));
+        expect(slowCalls, hasLength(1));
+
+        conns.stopAutoRefresh();
+        hang.complete();
+        async.flushMicrotasks();
+      });
+    });
   });
 
   group('ServerLifecycle', () {
@@ -1767,4 +1815,36 @@ final class _FakePersistentSession implements SSHSession {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _ConnectedPollNotifier extends ServerNotifier {
+  _ConnectedPollNotifier(this.id, this.calls);
+
+  final String id;
+  final List<int> calls;
+
+  @override
+  ServerState build(String serverId) {
+    final s = super.build(serverId);
+    return s.copyWith(conn: ServerConn.finished);
+  }
+
+  @override
+  Future<void> refresh({bool interactive = false}) async {
+    calls.add(calls.length + 1);
+  }
+}
+
+final class _HangingDialNotifier extends ServerNotifier {
+  _HangingDialNotifier(this.id, this.calls, this.hang);
+
+  final String id;
+  final List<int> calls;
+  final Future<void> hang;
+
+  @override
+  Future<void> refresh({bool interactive = false}) async {
+    calls.add(calls.length + 1);
+    await hang;
+  }
 }

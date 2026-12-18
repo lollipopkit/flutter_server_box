@@ -466,10 +466,7 @@ class BentoKpiStrip extends StatelessWidget {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final (i, m) in items.indexed) ...[
-                if (i > 0) const SizedBox(width: 9),
-                Expanded(child: tile(m)),
-              ],
+              for (final m in items) Expanded(child: tile(m)),
             ],
           );
         }
@@ -481,7 +478,6 @@ class BentoKpiStrip extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: tile(items[i])),
-                const SizedBox(width: 8),
                 if (second != null)
                   Expanded(child: tile(second))
                 else
@@ -489,7 +485,6 @@ class BentoKpiStrip extends StatelessWidget {
               ],
             ),
           );
-          if (i + 2 < items.length) rows.add(const SizedBox(height: 8));
         }
         return Column(children: rows);
       },

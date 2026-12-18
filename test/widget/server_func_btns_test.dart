@@ -543,6 +543,92 @@ void main() {
     expect(find.byType(Frosted), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('floating dock animates detached plugins orb smoothly when plugins resolve', (
+    tester,
+  ) async {
+    ffi.PluginInfo mkPlugin(String id, String title) => ffi.PluginInfo(
+      id: id,
+      version: '1.0.0',
+      title: title,
+      description: null,
+      glyph: 'cpu',
+      tone: 'info',
+      permissions: const [],
+      approvedPermissions: const [],
+      pendingPermissions: const [],
+      os: const [],
+      enabled: true,
+      isDev: false,
+      generation: BigInt.one,
+      wasmDigest: 'digest',
+      hasNativeUi: true,
+      hasServerCard: false,
+      hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
+      hasWebUi: false,
+      methods: const [],
+      sourcePath: '/tmp/$id.fsba',
+    );
+
+    final controller = _MutablePluginsNotifier(const []);
+    await tester.pumpWidget(
+      ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          pluginsProvider.overrideWith(() => controller),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: const [...appLocalizationsDelegates],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: ServerFuncBar(spi: spi, btns: entries(all)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Initially no plugins -> single capsule, no detached orb.
+    expect(find.byType(Frosted), findsOneWidget);
+    expect(find.byKey(const ValueKey('plugin_func_group')), findsNothing);
+    final capsuleScroll = tester.state<ScrollableState>(
+      find.byType(Scrollable),
+    );
+
+    // Resolve even a single plugin -> detached orb animates in smoothly.
+    controller.setPlugins([
+      mkPlugin('lk.a', 'Alpha'),
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+
+    final orbFinder = find.byKey(const ValueKey('plugin_func_group'));
+    expect(orbFinder, findsOneWidget);
+    final alignFinder = find.ancestor(
+      of: orbFinder,
+      matching: find.byWidgetPredicate((w) => w is Align && w.widthFactor != null),
+    );
+    expect(alignFinder, findsOneWidget);
+    final midWidth = tester.getRect(alignFinder).width;
+    expect(midWidth, greaterThan(0));
+    expect(midWidth, lessThan(kFuncBarHeight + 8));
+    // Main capsule stays mounted (same ScrollableState instance).
+    expect(
+      identical(tester.state<ScrollableState>(find.byType(Scrollable)), capsuleScroll),
+      isTrue,
+    );
+
+    await tester.pumpAndSettle();
+    expect(find.byType(Frosted), findsNWidgets(2));
+    expect(alignFinder, findsNothing);
+    expect(tester.getRect(orbFinder).width, closeTo(kFuncBarHeight, 0.5));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 final class _FixedPluginsNotifier extends PluginsNotifier {
@@ -551,4 +637,17 @@ final class _FixedPluginsNotifier extends PluginsNotifier {
 
   @override
   Future<PluginsState> build() async => PluginsState(plugins: _items);
+}
+
+final class _MutablePluginsNotifier extends PluginsNotifier {
+  List<ffi.PluginInfo> _items;
+  _MutablePluginsNotifier(this._items);
+
+  @override
+  Future<PluginsState> build() async => PluginsState(plugins: _items);
+
+  void setPlugins(List<ffi.PluginInfo> next) {
+    _items = next;
+    state = AsyncData(PluginsState(plugins: next));
+  }
 }

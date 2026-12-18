@@ -269,10 +269,7 @@ extension on _ServerDetailPageState {
             rangeLabel: _rangeLabel(wide: true),
             onFocus: _selectMetric,
           ),
-          if (sideCard != null) ...[
-            UIs.height7,
-            sideCard,
-          ],
+          ?sideCard,
         ],
       );
     }
@@ -298,7 +295,6 @@ extension on _ServerDetailPageState {
           staleAt: serverStaleSince(srv),
           onSelect: _selectMetric,
         ),
-        const SizedBox(height: 11),
         if (wide && hasCompanion)
           LayoutBuilder(
             builder: (context, cons) {
@@ -382,10 +378,7 @@ extension on _ServerDetailPageState {
                               ignoring: !promoteCoresFullWidth,
                               child: Opacity(
                                 opacity: fullFactor,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 11),
-                                  child: fullCompanion,
-                                ),
+                                child: fullCompanion,
                               ),
                             ),
                           ),
@@ -398,10 +391,7 @@ extension on _ServerDetailPageState {
           )
         else ...[
           focusCard,
-          if (companionCard(inHeroSide: false) case final companion?) ...[
-            const SizedBox(height: 11),
-            companion,
-          ],
+          ?companionCard(inHeroSide: false),
         ],
       ],
     );

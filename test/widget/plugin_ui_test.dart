@@ -2651,6 +2651,237 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'PluginReactiveView shows centered circular LoadingRing during initAction with zero bare LinearProgressIndicator',
+    (tester) async {
+      final completer = Completer<PluginUiActionResult>();
+      final spec = PluginUiSpec(
+        initAction: 'load',
+        initialState: const {'ready': ''},
+        root: const PluginUiText(text: '', textKey: 'ready'),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: PluginReactiveView(
+                sessionId: 'init-loading-ring-test',
+                spec: spec,
+                scrollable: true,
+                onRemoteAction: (_, _, {required isPoll}) => completer.future,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(LoadingRing), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      completer.complete(
+        const PluginUiActionResult(patch: {'ready': 'Loaded rows'}),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoadingRing), findsNothing);
+      expect(find.text('Loaded rows'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Narrow ItemList row with menuActions aligns bottom-right meta padding symmetrically with menu icon and left edge',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final spec = PluginUiSpec(
+        initialState: const {
+          'disks': [
+            {
+              'id': 'nvme0n1',
+              'name': 'nvme0n1',
+              'sub': '/dev/nvme0n1 · 932 GiB · NVME · SSD',
+              'badge': 'System partition',
+              'meta': '3 parts',
+            },
+          ],
+        },
+        root: const PluginUiItemList(
+          id: 'disks',
+          itemsKey: 'disks',
+          itemKey: 'id',
+          titleField: 'name',
+          subtitleField: 'sub',
+          badgeField: 'badge',
+          metaField: 'meta',
+          menuActions: [
+            PluginUiItemMenuAction(
+              label: 'Details',
+              action: PluginUiActionRemote(action: 'details'),
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: PluginReactiveView(
+                sessionId: 'narrow-item-list-padding-test',
+                spec: spec,
+                scrollable: true,
+                onRemoteAction: (_, _, {required isPoll}) async =>
+                    const PluginUiActionResult(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rowRect = tester.getRect(
+        find.ancestor(
+          of: find.text('nvme0n1'),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Padding &&
+                w.padding is EdgeInsetsDirectional &&
+                (w.padding as EdgeInsetsDirectional).start == 15,
+          ),
+        ),
+      );
+      final titleRect = tester.getRect(find.text('nvme0n1'));
+      final metaRect = tester.getRect(find.text('3 parts'));
+      final menuIconRect = tester.getRect(find.byIcon(Icons.more_horiz));
+
+      final leftInset = titleRect.left - rowRect.left;
+      final metaRightInset = rowRect.right - metaRect.right;
+      final menuRightInset = rowRect.right - menuIconRect.right;
+      final bottomInset = rowRect.bottom - metaRect.bottom;
+
+      expect(leftInset, closeTo(15.0, 0.5));
+      expect(metaRightInset, closeTo(15.0, 0.5));
+      expect(menuRightInset, closeTo(15.0, 0.5));
+      expect(bottomInset, greaterThanOrEqualTo(11.5));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'PluginRunPage renders spec.fab as standard Btn.icon in CustomAppBar and uses LoadingRing while loading',
+    (tester) async {
+      final specGate = Completer<String>();
+      final adapter = _GatedSpecFfiAdapter(specGate.future);
+      final svc = PluginService(ffiAdapter: adapter);
+      final plugin = ffi.PluginInfo(
+        id: 'lk.cron',
+        version: '1.0.0',
+        title: 'Cron Tasks',
+        description: null,
+        glyph: 'schedule',
+        tone: 'info',
+        permissions: const [],
+        os: const [],
+        approvedPermissions: const [],
+        pendingPermissions: const [],
+        signer: null,
+        wasmDigest: 'digest',
+        generation: BigInt.one,
+        enabled: true,
+        isDev: false,
+        hasNativeUi: true,
+        hasServerCard: false,
+        hasProbes: false,
+        hasHooks: false,
+        subscribedHooks: const [],
+        hasWebUi: false,
+        methods: const [
+          ffi.PluginMethodInfo(
+            kind: ffi.PluginExportKind.ui,
+            name: 'spec',
+            params: [],
+          ),
+        ],
+        sourcePath: '/tmp/cron.fsba',
+      );
+      final notifier = _StaticPluginsNotifier(PluginsState(plugins: [plugin]));
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pluginServiceProvider.overrideWithValue(svc),
+            pluginsProvider.overrideWith(() => notifier),
+            serversProvider.overrideWith(_EmptyServersNotifier.new),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const PluginRunPage(args: PluginRunArgs('lk.cron')),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byType(LoadingRing), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      specGate.complete(
+        jsonEncode({
+          'version': 1,
+          'fab': {
+            'icon': 'add',
+            'label': 'Add job',
+            'action': {'kind': 'set', 'key': 'added', 'value': true},
+          },
+          'root': {'type': 'text', 'text': 'Cron list'},
+          'initialState': const <String, Object?>{},
+        }),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(LoadingRing), findsNothing);
+      final addIconFinder = find.descendant(
+        of: find.byType(CustomAppBar),
+        matching: find.byIcon(Icons.add),
+      );
+      expect(addIconFinder, findsOneWidget);
+      expect(
+        find.ancestor(of: addIconFinder, matching: find.byType(Btn)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+final class _GatedSpecFfiAdapter extends _CardFfiAdapter {
+  final Future<String> _specJson;
+
+  _GatedSpecFfiAdapter(this._specJson);
+
+  @override
+  Future<String> invoke(
+    ffi.PluginInvokeRequest req,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  ) {
+    if (req.method == 'spec') return _specJson;
+    return super.invoke(req, hostCall);
+  }
 }
 
 final class _FakePluginMetricsBackend implements PluginMetricsBackend {
