@@ -404,19 +404,12 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
 
     return CardX(
       radius: BorderRadius.circular(14),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: hairline, width: 0.9),
-        ),
-        child: InkWell(
-          onTap: _openPlugin,
-          borderRadius: BorderRadius.circular(14),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-            child: inner,
-          ),
+      child: InkWell(
+        onTap: _openPlugin,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: inner,
         ),
       ),
     );

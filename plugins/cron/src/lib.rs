@@ -77,9 +77,9 @@ fn build_task_list(id: &str, items_key: &str, with_disabled_tag: bool) -> UiNode
 }
 
 /// Builds the reactive `UiSpec` matching ServerBox's native `ScheduledTasksPage`:
-/// compact user/summary bar, hairline divider, next-run highlight banner,
+/// compact user/summary bar, next-run highlight banner,
 /// enabled/disabled grouped task cards with inline switch and context menu,
-/// preserved-lines collapsible block, AppBar raw crontab preview, and add FAB.
+/// preserved-lines collapsible block, AppBar raw crontab preview, and primary add action.
 pub fn build_spec() -> UiSpec {
     let root = UiNode::column(
         10.0,
@@ -91,7 +91,7 @@ pub fn build_spec() -> UiSpec {
                         text: String::new(),
                         text_key: Some("user".into()),
                         icon: Some("person".into()),
-                        tone: None,
+                        tone: Some(UiTone::Primary),
                     },
                     UiNode::Text {
                         text: String::new(),
@@ -102,7 +102,6 @@ pub fn build_spec() -> UiSpec {
                     },
                 ],
             ),
-            UiNode::Divider,
             UiNode::Cond {
                 key: "totalCount".into(),
                 equals: None,
@@ -131,10 +130,7 @@ pub fn build_spec() -> UiSpec {
                 key: "visibleCount".into(),
                 equals: None,
                 truthy: Some(false),
-                then: vec![UiNode::Empty {
-                    title: "No scheduled tasks".into(),
-                    icon: Some("alarm_off".into()),
-                }],
+                then: vec![UiNode::empty("No scheduled tasks", Some("alarm_off"))],
                 otherwise: Vec::new(),
             },
             UiNode::Cond {

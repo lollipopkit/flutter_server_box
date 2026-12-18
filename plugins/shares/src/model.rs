@@ -18,7 +18,8 @@ pub const EXIT_NOT_A_FOLDER: i32 = 3;
 pub const EXIT_REFUSED: i32 = 4;
 
 /// Non-root probe: OS, tools, active services, SMB/NFS configs, regular accounts, and mounted folders.
-pub const READ_COMMAND: &str = r####"echo '### os'; uname -s 2>/dev/null
+pub const READ_COMMAND: &str = r####"PATH="$PATH:/usr/sbin:/sbin"; export PATH
+echo '### os'; uname -s 2>/dev/null
 echo '### tools'; for t in smbd testparm smbpasswd exportfs; do command -v $t >/dev/null 2>&1 && echo $t; done
 echo '### active'; for s in smbd smb nfs-server nfs-kernel-server; do [ "$(systemctl is-active $s 2>/dev/null)" = active ] && echo $s; done
 echo '### smb'; command -v testparm >/dev/null 2>&1 && testparm -s 2>/dev/null

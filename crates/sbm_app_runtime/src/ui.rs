@@ -886,9 +886,22 @@ fn validate_node<'a>(node: &'a UiNode, depth: usize, state: &mut ValidationState
             }
         }
         UiNode::Divider | UiNode::Hidden => {}
-        UiNode::Empty { title, icon } => {
+        UiNode::Empty {
+            title,
+            subtitle,
+            subtitle_key,
+            icon,
+            action_label,
+            action,
+        } => {
             state.account_text(title)?;
+            state.account_opt(subtitle)?;
+            state.account_opt_ident("empty.subtitleKey", subtitle_key)?;
             state.account_opt(icon)?;
+            state.account_opt(action_label)?;
+            if let Some(a) = action {
+                validate_action(a, state)?;
+            }
         }
     }
     Ok(())

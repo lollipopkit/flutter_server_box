@@ -17,7 +17,8 @@ import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
-import 'package:server_box/view/widget/plugin_ui.dart' show resolvePluginUiTone;
+import 'package:server_box/view/widget/plugin_ui.dart'
+    show PluginBentoCard, resolvePluginUiTone;
 
 const _kMaxChartPoints = 300;
 const _kMaxHeatCells = 256;
@@ -626,27 +627,68 @@ class _PluginTimeSeriesChartWidgetState
                 ),
               );
         final hasTitle = node.title != null && node.title!.isNotEmpty;
-        final Widget content;
-        if (!hasTitle && !showRangeSelector) {
-          content = chartBody;
+        final singleSeries = historySeries.length == 1;
+        final latestVal = singleSeries
+            ? historySeries.first.values.lastWhere(
+                (v) => v != null,
+                orElse: () => null,
+              )
+            : null;
+        final latestText = latestVal != null ? fmt.format(latestVal) : null;
+        final leadColor = singleSeries
+            ? historySeries.first.color
+            : Theme.of(context).colorScheme.primary;
+        final Widget inner;
+        if (!hasTitle && !showRangeSelector && (widget.compact || latestText == null)) {
+          inner = chartBody;
         } else {
-          content = Column(
+          inner = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
-            spacing: 6,
+            spacing: widget.compact ? 6 : 8,
             children: [
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 8,
-                runSpacing: 4,
+                runSpacing: 6,
                 children: [
-                  if (hasTitle)
-                    Text(
-                      node.title!,
-                      style: widget.compact
-                          ? UIs.text12Grey
-                          : Theme.of(context).textTheme.titleSmall,
+                  if (hasTitle || (!widget.compact && latestText != null))
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (hasTitle)
+                          Text(
+                            node.title!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: widget.compact
+                                ? UIs.text12Grey
+                                : const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                          ),
+                        if (!widget.compact && latestText != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            latestText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 20,
+                              height: 1.15,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                              color: leadColor,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   if (showRangeSelector) _buildWindowSelector(context),
                 ],
@@ -655,6 +697,14 @@ class _PluginTimeSeriesChartWidgetState
             ],
           );
         }
+        final content = widget.compact
+            ? inner
+            : PluginBentoCard(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
+                  child: inner,
+                ),
+              );
         return constraints.hasBoundedWidth
             ? content
             : SizedBox(width: 320, child: content);
@@ -745,22 +795,31 @@ class PluginHeatGridWidget extends ConsumerWidget {
             },
           );
 
+    final Widget inner;
     if (node.title == null || node.title!.isEmpty) {
-      return body;
+      inner = body;
+    } else {
+      inner = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          Text(
+            node.title!,
+            style: compact
+                ? UIs.text12Grey
+                : const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+          body,
+        ],
+      );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      spacing: 6,
-      children: [
-        Text(
-          node.title!,
-          style: compact
-              ? UIs.text12Grey
-              : Theme.of(context).textTheme.titleSmall,
-        ),
-        body,
-      ],
+    if (compact) return inner;
+    return PluginBentoCard(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+        child: inner,
+      ),
     );
   }
 

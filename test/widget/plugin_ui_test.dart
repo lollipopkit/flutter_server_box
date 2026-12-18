@@ -21,7 +21,6 @@ import 'package:server_box/view/page/plugin/list.dart';
 import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart' show MetricChart;
-import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/plugin_reactive_view.dart';
 import 'package:server_box/view/widget/plugin_server_card.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
@@ -589,7 +588,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Server srv-a'), findsOneWidget);
+    expect(find.text('SERVER SRV-A'), findsOneWidget);
     expect(find.text('Native Demo'), findsOneWidget);
     expect(find.text('Alpha'), findsOneWidget);
     expect(find.byIcon(Icons.expand_more), findsOneWidget);
@@ -601,7 +600,7 @@ void main() {
     await tester.tap(find.text('Beta'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Server srv-a'), findsNothing);
+    expect(find.text('SERVER SRV-A'), findsNothing);
     expect(find.textContaining('server unreachable'), findsOneWidget);
     expect(find.text('Beta'), findsOneWidget);
     expect(find.text('Alpha'), findsNothing);
@@ -613,7 +612,7 @@ void main() {
     expect(find.text('Alpha'), findsOneWidget);
     await tester.tap(find.text('Alpha'));
     await tester.pumpAndSettle();
-    expect(find.text('Server srv-a'), findsOneWidget);
+    expect(find.text('SERVER SRV-A'), findsOneWidget);
     expect(find.text('Alpha'), findsOneWidget);
   });
 
@@ -952,7 +951,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Nodes'), findsOneWidget);
+    expect(find.text('NODES'), findsOneWidget);
     await tester.tap(find.text('Edge'));
     await tester.pumpAndSettle();
     expect(firedId, 'filters');
@@ -1442,10 +1441,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(GroupTitle), findsOneWidget);
+    expect(find.byType(PluginBentoSectionHeader), findsOneWidget);
     expect(find.byType(PluginSafeMarkdown), findsOneWidget);
     expect(find.byType(InputDropdown<String>), findsOneWidget);
-    expect(find.byType(ChoiceWidget<String>), findsNWidgets(2));
+    expect(find.byType(SegmentedTabs<String?>), findsOneWidget);
+    expect(find.byType(ChoiceWidget<String>), findsOneWidget);
     expect(find.byType(ProgressLine), findsOneWidget);
     expect(find.byType(EmptyMark), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -1623,8 +1623,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('root'), findsOneWidget);
-      expect(find.text('ENABLED · 1'), findsOneWidget);
-      expect(find.text('Next run'), findsOneWidget);
+      expect(find.text('Enabled'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
+      expect(find.text('NEXT RUN'), findsOneWidget);
       expect(find.text('Every hour'), findsOneWidget);
       expect(find.text('/usr/bin/uptime'), findsOneWidget);
       expect(find.text('0 * * * *'), findsOneWidget);
@@ -2126,6 +2127,527 @@ void main() {
         ).badgeText(AppLocalizationsEn()),
         '1 process',
       );
+    },
+  );
+
+  testWidgets(
+    'PluginReactiveView renders Bento unified hairline ItemList card, KPI stat tile, and framed TimeSeriesChart',
+    (tester) async {
+      final spec = PluginUiSpec(
+        root: PluginUiColumn(
+          spacing: 10,
+          children: [
+            const PluginUiGrid(
+              columns: 2,
+              children: [
+                PluginUiStat(
+                  label: 'Processes',
+                  value: '304',
+                  delta: '2 running',
+                ),
+                PluginUiStat(
+                  label: 'Load',
+                  value: '3.07',
+                  tone: PluginUiTone.primary,
+                ),
+              ],
+            ),
+            const PluginUiTimeSeriesChart(
+              title: 'Peak Temp',
+              unit: '°C',
+              series: [
+                PluginUiChartSeries(
+                  label: 'Peak',
+                  values: [48.0, 50.5, 52.0],
+                  tone: PluginUiTone.warning,
+                ),
+              ],
+            ),
+            const PluginUiSectionHeader(
+              label: 'Services',
+              countKey: 'svcCount',
+            ),
+            const PluginUiItemList(
+              id: 'svc_list',
+              itemsKey: 'svcs',
+              itemKey: 'name',
+              titleField: 'name',
+              subtitleField: 'desc',
+              badgeField: 'status',
+              metaField: 'meta',
+            ),
+          ],
+        ),
+        initialState: const {
+          'svcCount': 3,
+          'svcs': [
+            {
+              'name': 'pveproxy.service',
+              'desc': 'PVE API Proxy',
+              'status': 'running',
+              'meta': '34d',
+            },
+            {
+              'name': 'nginx.service',
+              'desc': 'Web server',
+              'status': 'failed',
+              'meta': '2m ago',
+            },
+            {
+              'name': 'smbd.service',
+              'desc': 'Samba daemon',
+              'status': 'running',
+              'meta': '34d',
+            },
+          ],
+        },
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: PluginReactiveView(
+                  sessionId: 'bento-subpage-test',
+                  spec: spec,
+                  onRemoteAction: (_, _, {required isPoll}) async =>
+                      const PluginUiActionResult(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // KPI tiles render uppercase labels + tabular figures inside Bento cards.
+      expect(find.byType(PluginBentoStatTile), findsNWidgets(2));
+      expect(find.text('PROCESSES'), findsOneWidget);
+      expect(find.text('304'), findsOneWidget);
+
+      // Chart is framed in a Bento card with live latest reading.
+      expect(find.text('Peak Temp'), findsOneWidget);
+      expect(find.text('52°C'), findsWidgets);
+
+      // Section header displays right-aligned count meta.
+      expect(find.byType(PluginBentoSectionHeader), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+
+      // All 3 ItemList rows share ONE unified PluginBentoCard (4 total Bento cards:
+      // 2 KPI tiles + 1 chart + 1 unified ItemList card, NOT 6 separate cards).
+      expect(find.byType(PluginBentoCard), findsNWidgets(4));
+      expect(find.text('pveproxy.service'), findsOneWidget);
+      expect(find.text('nginx.service'), findsOneWidget);
+      expect(find.text('smbd.service'), findsOneWidget);
+      expect(find.byType(PluginBentoChip), findsNWidgets(3));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Bento sub-page handles >50-row virtualized ItemList in ListView, long banner trailing, and narrow form grids without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final manyRows = [
+        for (var i = 0; i < 65; i++)
+          {
+            'id': 'svc-$i',
+            'name': 'service-$i.service',
+            'desc': 'Background daemon $i',
+            'status': i == 0 ? 'failed' : 'running',
+            'meta': '${i}m',
+          },
+      ];
+      final spec = PluginUiSpec(
+        root: PluginUiColumn(
+          spacing: 10,
+          children: [
+            const PluginUiBanner(
+              icon: 'warning',
+              label: 'Notice',
+              title: 'Unit listing truncated on remote host',
+              trailing:
+                  'Very long trailing diagnostic detail exceeding phone width to verify ellipsis truncation without RenderFlex overflow',
+              tone: PluginUiTone.warning,
+            ),
+            const PluginUiCard(
+              title: 'Form',
+              children: [
+                PluginUiGrid(
+                  columns: 2,
+                  children: [
+                    PluginUiInput(id: 'f_port', label: 'Port', value: '5201'),
+                    PluginUiSelect(
+                      id: 'f_proto',
+                      label: 'Protocol',
+                      value: 'tcp',
+                      options: [
+                        PluginUiOption(value: 'tcp', label: 'TCP'),
+                        PluginUiOption(value: 'udp', label: 'UDP'),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const PluginUiItemList(
+              id: 'many_svcs',
+              itemsKey: 'rows',
+              itemKey: 'id',
+              titleField: 'name',
+              subtitleField: 'desc',
+              badgeField: 'status',
+              metaField: 'meta',
+            ),
+          ],
+        ),
+        initialState: {'rows': manyRows},
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ListView(
+                padding: const EdgeInsets.all(13),
+                children: [
+                  PluginReactiveView(
+                    sessionId: 'bento-stress-test',
+                    spec: spec,
+                    onRemoteAction: (_, _, {required isPoll}) async =>
+                        const PluginUiActionResult(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PluginBentoBanner), findsOneWidget);
+      expect(find.text('service-0.service'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'PluginReactiveView(scrollable: true) virtualizes 200-row ItemList as full-page slivers without nested ListView',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final manyRows = [
+        for (var i = 0; i < 200; i++)
+          {
+            'id': 'svc-$i',
+            'name': 'unit-$i.service',
+            'desc': 'Daemon #$i',
+            'status': i.isEven ? 'Running' : 'Stopped',
+            'tag': 'user · service',
+            'meta': 'up ${i}d',
+          },
+      ];
+      final spec = PluginUiSpec(
+        root: const PluginUiColumn(
+          spacing: 10,
+          children: [
+            PluginUiChipGroup(
+              id: 'status_filter',
+              selected: ['all'],
+              bind: 'filter',
+              multi: false,
+              options: [
+                PluginUiOption(value: 'all', label: 'All'),
+                PluginUiOption(value: 'running', label: 'Running'),
+                PluginUiOption(value: 'stopped', label: 'Stopped'),
+              ],
+            ),
+            PluginUiCond(
+              key: 'showList',
+              truthy: true,
+              then: [
+                PluginUiSectionHeader(label: 'Services', countKey: 'count'),
+                PluginUiItemList(
+                  id: 'sliver_svcs',
+                  itemsKey: 'rows',
+                  itemKey: 'id',
+                  titleField: 'name',
+                  subtitleField: 'desc',
+                  badgeField: 'status',
+                  tagField: 'tag',
+                  metaField: 'meta',
+                ),
+              ],
+            ),
+          ],
+        ),
+        initialState: {
+          'filter': 'all',
+          'showList': true,
+          'count': '200',
+          'rows': manyRows,
+        },
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: PluginReactiveView(
+                sessionId: 'sliver-full-page-test',
+                spec: spec,
+                scrollable: true,
+                onRemoteAction: (_, _, {required isPoll}) async =>
+                    const PluginUiActionResult(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SegmentedTabs<String?>), findsOneWidget);
+      expect(find.byType(PluginBentoSliverCard), findsOneWidget);
+      expect(find.byType(ListView), findsNothing);
+      expect(find.text('unit-0.service'), findsOneWidget);
+      expect(find.text('unit-199.service'), findsNothing);
+
+      final verticalScrollable = find.byWidgetPredicate(
+        (w) => w is Scrollable && w.axis == Axis.vertical,
+      );
+      await tester.scrollUntilVisible(
+        find.text('unit-199.service'),
+        500,
+        scrollable: verticalScrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('unit-199.service'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Sliver DataTable, RefreshIndicator, headerSlivers, narrow/680px rows, and empty-selected SegmentedTabs render without overflow',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(260, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final rows = [
+        for (var i = 0; i < 40; i++)
+          {'id': 'r$i', 'name': 'row-$i', 'val': '$i%'},
+      ];
+      final itemRows = [
+        {
+          'id': 'i0',
+          'title': 'Extremely Long Service Unit Name For Boundary Layout Testing',
+          'sub': '/usr/bin/example --flag=very-long-argument-value',
+          'badge': 'Running Long Status',
+          'tag': 'user · socket · enabled · extra',
+          'meta': 'in 10h 6m · Tomorrow 03:00',
+          'enabled': true,
+        },
+      ];
+      final spec = PluginUiSpec(
+        root: const PluginUiColumn(
+          spacing: double.nan,
+          children: [
+            PluginUiRow(
+              children: [
+                PluginUiChipGroup(
+                  id: 'unset_single',
+                  selected: [],
+                  bind: 'unset',
+                  multi: false,
+                  options: [
+                    PluginUiOption(value: 'a', label: 'Alpha'),
+                    PluginUiOption(value: 'b', label: 'Beta'),
+                  ],
+                ),
+                PluginUiButton(
+                  id: 'ord',
+                  label: 'Desc',
+                  action: PluginUiActionSet(key: 'unset', value: 'a'),
+                ),
+              ],
+            ),
+            PluginUiSectionHeader(
+              label: 'Very Long Section Title On Tiny Screen',
+              countKey: 'longMeta',
+            ),
+            PluginUiItemList(
+              id: 'boundary_items',
+              itemsKey: 'items',
+              itemKey: 'id',
+              titleField: 'title',
+              subtitleField: 'sub',
+              badgeField: 'badge',
+              tagField: 'tag',
+              metaField: 'meta',
+              enabledField: 'enabled',
+              toggleAction: PluginUiActionSet(key: 'toggled', value: true),
+              menuActions: [
+                PluginUiItemMenuAction(
+                  label: 'Inspect',
+                  action: PluginUiActionSet(key: 'inspected', value: true),
+                ),
+              ],
+            ),
+            PluginUiDataTable(
+              id: 'sliver_tbl',
+              itemsKey: 'rows',
+              itemKey: 'id',
+              sortKeyBind: 'sortKey',
+              sortDescBind: 'sortDesc',
+              columns: [
+                PluginUiDataColumn(key: 'name', label: 'Name', sortable: true),
+                PluginUiDataColumn(
+                  key: 'val',
+                  label: 'Value',
+                  numeric: true,
+                  sortable: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+        initialState: {
+          'unset': null,
+          'longMeta': '141 running · 321 total units',
+          'items': itemRows,
+          'rows': rows,
+          'sortKey': 'name',
+          'sortDesc': false,
+        },
+      );
+
+      Widget buildApp() => ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: appLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: PluginReactiveView(
+              sessionId: 'sliver-boundary-test',
+              spec: spec,
+              scrollable: true,
+              headerSlivers: const [
+                SliverToBoxAdapter(child: Text('HEADER_BANNER')),
+              ],
+              onRefresh: () async {},
+              onRemoteAction: (_, _, {required isPoll}) async =>
+                  const PluginUiActionResult(),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildApp());
+      await tester.pumpAndSettle();
+
+      expect(find.text('HEADER_BANNER'), findsOneWidget);
+      expect(find.byType(RefreshIndicator), findsOneWidget);
+      expect(find.byType(SegmentedTabs<String?>), findsOneWidget);
+      expect(find.byType(PluginBentoSliverCard), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      // Re-test right at the 680px wide-row breakpoint.
+      await tester.binding.setSurfaceSize(const Size(720, 844));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Trailing PluginUiEmpty centers inside SliverFillRemaining with subtitle and tonal CTA button',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final calls = <String>[];
+      final spec = PluginUiSpec(
+        initialState: const {'tab': 'a', 'otherVisible': false},
+        root: const PluginUiColumn(
+          children: [
+            PluginUiBadge(text: 'ufw · Inactive', icon: 'shield'),
+            PluginUiCond(
+              key: 'tab',
+              equals: 'a',
+              then: [
+                PluginUiEmpty(
+                  title: 'Root required',
+                  subtitle:
+                      'Root privileges are required to read firewall rules.',
+                  icon: 'lock',
+                  actionLabel: 'Unlock',
+                  action: PluginUiActionRemote(action: 'load'),
+                ),
+              ],
+            ),
+            // Trailing inactive sibling must not prevent centering the visible Empty.
+            PluginUiCond(
+              key: 'otherVisible',
+              truthy: true,
+              then: [PluginUiText(text: 'Hidden sibling')],
+            ),
+          ],
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: PluginReactiveView(
+                sessionId: 'centered-empty-test',
+                spec: spec,
+                scrollable: true,
+                onRemoteAction: (action, _, {required isPoll}) async {
+                  calls.add(action);
+                  return const PluginUiActionResult();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SliverFillRemaining), findsOneWidget);
+      expect(find.byType(EmptyMark), findsOneWidget);
+      expect(find.text('Root required'), findsOneWidget);
+      expect(
+        find.text('Root privileges are required to read firewall rules.'),
+        findsOneWidget,
+      );
+      final unlockFinder = find.widgetWithText(FilledButton, 'Unlock');
+      expect(unlockFinder, findsOneWidget);
+
+      // Verify exact viewport fit (zero phantom 24px scroll extent) & centering.
+      final scrollableState = tester.state<ScrollableState>(
+        find.byWidgetPredicate(
+          (w) => w is Scrollable && w.axis == Axis.vertical,
+        ),
+      );
+      expect(scrollableState.position.maxScrollExtent, 0.0);
+      final center = tester.getCenter(find.byType(EmptyMark));
+      expect(center.dy, greaterThan(300));
+
+      await tester.tap(unlockFinder);
+      await tester.pumpAndSettle();
+      expect(calls, ['load']);
+      expect(tester.takeException(), isNull);
     },
   );
 }

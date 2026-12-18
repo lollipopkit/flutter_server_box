@@ -429,21 +429,11 @@ class ServerDetailReadoutCard extends StatelessWidget {
 
     return CardX(
       radius: BorderRadius.circular(14),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.28),
-            width: 0.9,
-          ),
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: footer.isEmpty && inlineFooter == null && open ? 8 : 0,
         ),
-        child: Padding(
-          padding: EdgeInsets.only(
-            bottom: footer.isEmpty && inlineFooter == null && open ? 8 : 0,
-          ),
-          child: content,
-        ),
+        child: content,
       ),
     );
   }

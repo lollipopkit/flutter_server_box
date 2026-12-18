@@ -35,57 +35,57 @@ final class BundledPluginDef {
 const kBundledPlugins = <BundledPluginDef>[
   BundledPluginDef(
     id: 'lk.cron',
-    version: '0.2.0',
+    version: '0.2.2',
     assetPath: 'assets/plugins/lk.cron.fsba',
   ),
   BundledPluginDef(
     id: 'lk.users',
-    version: '0.2.0',
+    version: '0.2.1',
     assetPath: 'assets/plugins/lk.users.fsba',
   ),
   BundledPluginDef(
     id: 'lk.services',
-    version: '0.2.0',
+    version: '0.2.2',
     assetPath: 'assets/plugins/lk.services.fsba',
   ),
   BundledPluginDef(
     id: 'lk.firewall',
-    version: '0.2.0',
+    version: '0.2.1',
     assetPath: 'assets/plugins/lk.firewall.fsba',
   ),
   BundledPluginDef(
     id: 'lk.storage',
-    version: '0.2.0',
+    version: '0.2.1',
     assetPath: 'assets/plugins/lk.storage.fsba',
   ),
   BundledPluginDef(
     id: 'lk.sensors',
-    version: '0.2.0',
+    version: '0.2.2',
     assetPath: 'assets/plugins/lk.sensors.fsba',
   ),
   BundledPluginDef(
     id: 'lk.gpu',
-    version: '0.2.0',
+    version: '0.2.1',
     assetPath: 'assets/plugins/lk.gpu.fsba',
   ),
   BundledPluginDef(
     id: 'lk.battery',
-    version: '0.2.0',
+    version: '0.2.1',
     assetPath: 'assets/plugins/lk.battery.fsba',
   ),
   BundledPluginDef(
     id: 'lk.shares',
-    version: '0.2.0',
+    version: '0.2.1',
     assetPath: 'assets/plugins/lk.shares.fsba',
   ),
   BundledPluginDef(
     id: 'lk.iperf',
-    version: '0.2.0',
+    version: '0.2.2',
     assetPath: 'assets/plugins/lk.iperf.fsba',
   ),
   BundledPluginDef(
     id: 'lk.process',
-    version: '0.2.0',
+    version: '0.2.1',
     assetPath: 'assets/plugins/lk.process.fsba',
   ),
   BundledPluginDef(

@@ -5,11 +5,30 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub const LINUX_SENSORS_CMD: &str = "sensors 2>/dev/null";
+macro_rules! linux_sysfs_fallback {
+    () => {
+        r#"for d in /sys/class/hwmon/hwmon*; do [ -d "$d" ] || continue; name=""; { read -r name < "$d/name" || [ -n "$name" ]; } 2>/dev/null; [ -n "$name" ] || name="${d##*/}"; blk=""; for f in "$d"/temp*_input; do [ -r "$f" ] || continue; v=""; { read -r v < "$f" || [ -n "$v" ]; } 2>/dev/null || continue; case "${v#-}" in ''|*[!0-9]*) continue;; esac; base="${f%_input}"; lbl=""; { read -r lbl < "${base}_label" || [ -n "$lbl" ]; } 2>/dev/null; [ -n "$lbl" ] || lbl="${base##*/}"; sign='+'; n="$v"; case "$n" in -*) sign='-'; n="${n#-}";; esac; z=${n%%[!0]*}; n=${n#"$z"}; [ -n "$n" ] || n=0; blk="${blk}${lbl}: ${sign}$((n/1000)).$(((n%1000)/100))°C
+"; done; for f in "$d"/fan*_input; do [ -r "$f" ] || continue; v=""; { read -r v < "$f" || [ -n "$v" ]; } 2>/dev/null || continue; case "$v" in ''|*[!0-9]*) continue;; esac; z=${v%%[!0]*}; n=${v#"$z"}; [ -n "$n" ] || n=0; base="${f%_input}"; lbl=""; { read -r lbl < "${base}_label" || [ -n "$lbl" ]; } 2>/dev/null; [ -n "$lbl" ] || lbl="${base##*/}"; blk="${blk}${lbl}: ${n} RPM
+"; done; for f in "$d"/in*_input; do [ -r "$f" ] || continue; v=""; { read -r v < "$f" || [ -n "$v" ]; } 2>/dev/null || continue; case "${v#-}" in ''|*[!0-9]*) continue;; esac; sign='+'; n="$v"; case "$n" in -*) sign='-'; n="${n#-}";; esac; z=${n%%[!0]*}; n=${n#"$z"}; [ -n "$n" ] || n=0; base="${f%_input}"; lbl=""; { read -r lbl < "${base}_label" || [ -n "$lbl" ]; } 2>/dev/null; [ -n "$lbl" ] || lbl="${base##*/}"; mv=$(( (n%1000)/10 )); [ "$mv" -lt 10 ] && mv="0$mv"; blk="${blk}${lbl}: ${sign}$((n/1000)).${mv} V
+"; done; seen_p="|"; for f in "$d"/power*_average "$d"/power*_input; do [ -r "$f" ] || continue; base="${f%_average}"; base="${base%_input}"; case "$seen_p" in *"|${base}|"*) continue;; esac; v=""; { read -r v < "$f" || [ -n "$v" ]; } 2>/dev/null || continue; case "$v" in ''|*[!0-9]*) continue;; esac; z=${v%%[!0]*}; n=${v#"$z"}; [ -n "$n" ] || n=0; seen_p="${seen_p}${base}|"; lbl=""; { read -r lbl < "${base}_label" || [ -n "$lbl" ]; } 2>/dev/null; [ -n "$lbl" ] || lbl="${base##*/}"; mw=$(( (n%1000000)/10000 )); [ "$mw" -lt 10 ] && mw="0$mw"; blk="${blk}${lbl}: $((n/1000000)).${mw} W
+"; done; if [ -n "$blk" ]; then found=1; printf '%s\nAdapter: sysfs\n%s\n' "$name" "$blk"; fi; done; if [ "$found" -eq 0 ]; then for z in /sys/class/thermal/thermal_zone*; do [ -r "$z/temp" ] || continue; v=""; { read -r v < "$z/temp" || [ -n "$v" ]; } 2>/dev/null || continue; case "${v#-}" in ''|*[!0-9]*) continue;; esac; t=""; { read -r t < "$z/type" || [ -n "$t" ]; } 2>/dev/null; [ -n "$t" ] || t="${z##*/}"; sign='+'; n="$v"; case "$n" in -*) sign='-'; n="${n#-}";; esac; lz=${n%%[!0]*}; n=${n#"$lz"}; [ -n "$n" ] || n=0; found=1; printf '%s\nAdapter: thermal\ntemp1: %s%d.%d°C\n\n' "$t" "$sign" "$((n/1000))" "$(((n%1000)/100))"; done; fi"#
+    };
+}
+
+pub const LINUX_SENSORS_CMD: &str = concat!(
+    r#"if command -v sensors >/dev/null 2>&1; then out=$(sensors 2>/dev/null); case "$out" in *Adapter:*) printf '%s\n' "$out"; exit 0;; esac; fi; found=0; "#,
+    linux_sysfs_fallback!(),
+);
 pub const WINDOWS_SENSORS_CMD: &str = r#"powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_TemperatureProbe -ErrorAction SilentlyContinue | Select-Object Name,CurrentReading | ConvertTo-Json -Compress""#;
-/// Single-RTT POSIX shell command for live refresh: runs `sensors` when
-/// available, or falls back to `powershell.exe` only when present (Windows/WSL).
-pub const LIVE_SENSORS_CMD: &str = r#"if command -v sensors >/dev/null 2>&1; then sensors 2>/dev/null; elif command -v powershell.exe >/dev/null 2>&1; then powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_TemperatureProbe -ErrorAction SilentlyContinue | Select-Object Name,CurrentReading | ConvertTo-Json -Compress" 2>/dev/null; fi"#;
+/// Single-RTT POSIX shell command for live refresh: tries `lm-sensors`, falls
+/// back to Linux sysfs (`/sys/class/hwmon` / `/sys/class/thermal`), and if
+/// nothing was found (e.g. Windows/WSL2 with empty sysfs) tries `powershell.exe`.
+pub const LIVE_SENSORS_CMD: &str = concat!(
+    r#"if command -v sensors >/dev/null 2>&1; then out=$(sensors 2>/dev/null); case "$out" in *Adapter:*) printf '%s\n' "$out"; exit 0;; esac; fi; "#,
+    r#"found=0; if [ -d /sys/class/hwmon ] || [ -d /sys/class/thermal ]; then "#,
+    linux_sysfs_fallback!(),
+    r#"; fi; if [ "$found" -eq 0 ] && command -v powershell.exe >/dev/null 2>&1; then powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_TemperatureProbe -ErrorAction SilentlyContinue | Select-Object Name,CurrentReading | ConvertTo-Json -Compress" 2>/dev/null; fi"#,
+);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -281,6 +300,82 @@ PPT:          24.50 W  (cap = 65.00 W)
         assert_eq!(rc, 5);
         assert_eq!(max_c, Some(52.0));
         assert_eq!(label.as_deref(), Some("coretemp-isa-0000 · Package id 0"));
+    }
+
+    #[test]
+    fn parses_sysfs_and_thermal_fallback_blocks() {
+        let raw = "\
+coretemp
+Adapter: sysfs
+Package id 0: +53.0°C
+Core 0: +48.5°C
+
+nct6775
+Adapter: sysfs
+fan1: 1240 RPM
+in0: +1.05 V
+power1: 15.08 W
+
+x86_pkg_temp
+Adapter: thermal
+temp1: +54.0°C
+";
+        let chips = parse_lm_sensors(raw);
+        assert_eq!(chips.len(), 3);
+        assert_eq!(chips[0].device, "coretemp");
+        assert_eq!(chips[0].readings[0].celsius, Some(53.0));
+        assert_eq!(chips[1].readings[0].kind, SensorKind::Fan);
+        assert_eq!(chips[1].readings[1].kind, SensorKind::Voltage);
+        assert_eq!(chips[1].readings[2].kind, SensorKind::Power);
+        assert_eq!(chips[2].device, "x86_pkg_temp");
+        assert_eq!(chips[2].readings[0].celsius, Some(54.0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sysfs_shell_fallback_handles_leading_zeros_negative_values_and_unreadable_power_average() {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+        use std::process::Command;
+
+        let dir = std::env::temp_dir().join(format!(
+            "sbm_sensors_sysfs_test_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let hwmon0 = dir.join("hwmon/hwmon0");
+        fs::create_dir_all(&hwmon0).unwrap();
+        fs::write(hwmon0.join("name"), "coretemp\n").unwrap();
+        // Leading-zero value `08500` would crash POSIX sh arithmetic if parsed as octal.
+        fs::write(hwmon0.join("temp1_input"), "08500\n").unwrap();
+        fs::write(hwmon0.join("temp1_label"), "Package id 0\n").unwrap();
+        fs::write(hwmon0.join("temp2_input"), "-05200\n").unwrap();
+        fs::write(hwmon0.join("fan1_input"), "0950\n").unwrap();
+        fs::write(hwmon0.join("in0_input"), "-0850\n").unwrap();
+        // Empty/non-numeric power1_average must not mask readable power1_input.
+        fs::write(hwmon0.join("power1_average"), "").unwrap();
+        fs::set_permissions(hwmon0.join("power1_average"), fs::Permissions::from_mode(0o444))
+            .unwrap();
+        fs::write(hwmon0.join("power1_input"), "09500000\n").unwrap();
+
+        let script = format!(
+            "found=0; {}",
+            linux_sysfs_fallback!()
+                .replace("/sys/class/hwmon", &dir.join("hwmon").display().to_string())
+                .replace("/sys/class/thermal", &dir.join("thermal").display().to_string())
+        );
+        let out = Command::new("sh").args(["-c", &script]).output().unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(out.status.success(), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let chips = parse_lm_sensors(&stdout);
+        assert_eq!(chips.len(), 1, "raw output:\n{stdout}");
+        let readings = &chips[0].readings;
+        assert!(readings.iter().any(|r| r.label == "Package id 0" && r.celsius == Some(8.5)));
+        assert!(readings.iter().any(|r| r.label == "temp2" && r.celsius == Some(-5.2)));
+        assert!(readings.iter().any(|r| r.kind == SensorKind::Fan && r.numeric == Some(950.0)));
+        assert!(readings.iter().any(|r| r.kind == SensorKind::Voltage && r.numeric == Some(-0.85)));
+        assert!(readings.iter().any(|r| r.kind == SensorKind::Power && r.numeric == Some(9.5)));
     }
 
     #[test]

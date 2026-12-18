@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugin_store.dart';
-import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/plugin_charts.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 import 'package:server_box/view/widget/progress_line.dart';
@@ -103,6 +102,14 @@ class PluginReactiveView extends ConsumerStatefulWidget {
   final PluginReactiveController? controller;
   final bool preserveStateOnSpecUpdate;
 
+  /// When true, renders a full-page [CustomScrollView] where top-level lists
+  /// and tables become lazily virtualized slivers without nested scroll boxes.
+  final bool scrollable;
+  final List<Widget> headerSlivers;
+  final EdgeInsetsGeometry? scrollPadding;
+  final ScrollPhysics? scrollPhysics;
+  final Future<void> Function()? onRefresh;
+
   const PluginReactiveView({
     super.key,
     required this.sessionId,
@@ -112,6 +119,11 @@ class PluginReactiveView extends ConsumerStatefulWidget {
     this.onRunJob,
     this.controller,
     this.preserveStateOnSpecUpdate = true,
+    this.scrollable = false,
+    this.headerSlivers = const [],
+    this.scrollPadding,
+    this.scrollPhysics,
+    this.onRefresh,
   });
 
   @override
@@ -129,6 +141,7 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
   int _sheetTokenSeq = 0;
   final List<({int token, BuildContext ctx})> _sheetStack = [];
   int _pushedSubPages = 0;
+  bool _disposed = false;
 
   @override
   void initState() {
@@ -175,11 +188,14 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
 
   @override
   void dispose() {
+    _disposed = true;
     _detachController(widget.controller);
     _pollTimer?.cancel();
     _pollTimer = null;
     _sheetStack.clear();
-    _userBusy.dispose();
+    if (_pushedSubPages == 0) {
+      _userBusy.dispose();
+    }
     super.dispose();
   }
 
@@ -502,16 +518,15 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
             appBar: CustomAppBar(title: Text(title)),
             body: _PluginTargetScope(
               serverId: widget.serverId,
-              child: ListView(
-                padding: const EdgeInsets.all(13),
-                children: [
-                  _ReactiveNode(
-                    sessionId: sid,
-                    node: page.body,
-                    userBusy: _userBusy,
-                    dispatch: _dispatch,
-                  ),
-                ],
+              child: _buildCenteredSliverScrollView(
+                padding: const EdgeInsets.fromLTRB(13, 12, 13, 24),
+                buildSliver: (bottomSpacing) => _ReactiveSliverNode(
+                  sessionId: sid,
+                  node: page.body,
+                  userBusy: _userBusy,
+                  dispatch: _dispatch,
+                  bottomSpacing: bottomSpacing,
+                ),
               ),
             ),
           ),
@@ -519,19 +534,255 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
       );
     } finally {
       _pushedSubPages = math.max(0, _pushedSubPages - 1);
+      if (_disposed && _pushedSubPages == 0) {
+        _userBusy.dispose();
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return _PluginTargetScope(
-      serverId: widget.serverId,
-      child: _ReactiveNode(
+    if (!widget.scrollable) {
+      return _PluginTargetScope(
+        serverId: widget.serverId,
+        child: _ReactiveNode(
+          sessionId: widget.sessionId,
+          node: widget.spec.root,
+          userBusy: _userBusy,
+          dispatch: _dispatch,
+        ),
+      );
+    }
+    final scrollView = _buildCenteredSliverScrollView(
+      padding: widget.scrollPadding ?? const EdgeInsets.fromLTRB(13, 12, 13, 24),
+      physics: widget.scrollPhysics,
+      headerSlivers: widget.headerSlivers,
+      buildSliver: (bottomSpacing) => _ReactiveSliverNode(
         sessionId: widget.sessionId,
         node: widget.spec.root,
         userBusy: _userBusy,
         dispatch: _dispatch,
+        bottomSpacing: bottomSpacing,
       ),
+    );
+    return _PluginTargetScope(
+      serverId: widget.serverId,
+      child: widget.onRefresh == null
+          ? scrollView
+          : RefreshIndicator(
+              onRefresh: widget.onRefresh!,
+              child: scrollView,
+            ),
+    );
+  }
+}
+
+Widget _buildCenteredSliverScrollView({
+  required EdgeInsetsGeometry padding,
+  required Widget Function(double bottomSpacing) buildSliver,
+  List<Widget> headerSlivers = const [],
+  ScrollPhysics? physics,
+}) {
+  return LayoutBuilder(
+    builder: (context, cons) {
+      final resolved = padding.resolve(Directionality.of(context));
+      final maxW = cons.maxWidth.isFinite ? cons.maxWidth : kPluginWorkspaceMaxWidth;
+      final extraSide = math.max(0.0, (maxW - kPluginWorkspaceMaxWidth) / 2);
+      final left = math.max(resolved.left, extraSide);
+      final right = math.max(resolved.right, extraSide);
+      return CustomScrollView(
+        physics: physics,
+        slivers: [
+          // Keep bottom padding inside the trailing sliver (not outer
+          // SliverPadding) so SliverFillRemaining computes exact viewport height
+          // without creating a 24px phantom scroll extent.
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(left, resolved.top, right, 0),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                ...headerSlivers,
+                buildSliver(resolved.bottom),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+double _clampReactiveSpacing(double? raw, {required double fallback}) =>
+    raw != null && raw.isFinite ? raw.clamp(0.0, 64.0) : fallback;
+
+Widget _sliverWithBottomGap(Widget sliver, double gap) =>
+    gap.isFinite && gap > 0
+        ? SliverPadding(padding: EdgeInsets.only(bottom: gap), sliver: sliver)
+        : sliver;
+
+/// Sliver-aware dispatcher for top-level scrollable plugin pages.
+///
+/// Turns `Column`, `Cond`, `ItemList`, and `DataTable` into native slivers so
+/// long lists (hundreds of services or processes) virtualize smoothly inside
+/// the page's single [CustomScrollView] with no fixed-height nested scroll box.
+final class _ReactiveSliverNode extends StatelessWidget {
+  final String sessionId;
+  final PluginUiNode node;
+  final ValueListenable<bool> userBusy;
+  final _ActionDispatcher dispatch;
+  final double bottomSpacing;
+  final bool isTrailing;
+
+  const _ReactiveSliverNode({
+    required this.sessionId,
+    required this.node,
+    required this.userBusy,
+    required this.dispatch,
+    this.bottomSpacing = 0,
+    this.isTrailing = true,
+  });
+
+  @override
+  Widget build(BuildContext context) => switch (node) {
+    PluginUiColumn(:final spacing, :final children) => children.isEmpty
+        ? const SliverToBoxAdapter(child: SizedBox.shrink())
+        : _BoundSliverSequence(
+            sessionId: sessionId,
+            nodes: children,
+            gap: _clampReactiveSpacing(spacing, fallback: 10),
+            userBusy: userBusy,
+            dispatch: dispatch,
+            bottomSpacing: bottomSpacing,
+            isTrailing: isTrailing,
+          ),
+    PluginUiCond() => _BoundSliverSequence(
+      sessionId: sessionId,
+      nodes: [node],
+      gap: 10,
+      userBusy: userBusy,
+      dispatch: dispatch,
+      bottomSpacing: bottomSpacing,
+      isTrailing: isTrailing,
+    ),
+    PluginUiItemList() => _BoundItemList(
+      sessionId: sessionId,
+      node: node as PluginUiItemList,
+      userBusy: userBusy,
+      dispatch: dispatch,
+      asSliver: true,
+      bottomSpacing: bottomSpacing,
+      isTrailing: isTrailing,
+    ),
+    PluginUiDataTable() => _BoundDataTable(
+      sessionId: sessionId,
+      node: node as PluginUiDataTable,
+      dispatch: dispatch,
+      asSliver: true,
+      bottomSpacing: bottomSpacing,
+    ),
+    PluginUiEmpty() => _BoundEmpty(
+      sessionId: sessionId,
+      node: node as PluginUiEmpty,
+      userBusy: userBusy,
+      dispatch: dispatch,
+      asSliver: true,
+      fillRemaining: isTrailing,
+      bottomSpacing: bottomSpacing,
+    ),
+    PluginUiHidden() => const SliverToBoxAdapter(child: SizedBox.shrink()),
+    _ => _sliverWithBottomGap(
+      SliverToBoxAdapter(
+        child: _ReactiveNode(
+          sessionId: sessionId,
+          node: node,
+          userBusy: userBusy,
+          dispatch: dispatch,
+        ),
+      ),
+      bottomSpacing,
+    ),
+  };
+}
+
+/// Dynamically flattens `Cond`/`Hidden`/empty-`ItemList` siblings so `isTrailing`
+/// accurately tracks the last *visible* sliver at runtime (allowing centered
+/// `SliverFillRemaining` empty placeholders inside multi-tab/multi-cond pages).
+final class _BoundSliverSequence extends ConsumerWidget {
+  final String sessionId;
+  final List<PluginUiNode> nodes;
+  final double gap;
+  final ValueListenable<bool> userBusy;
+  final _ActionDispatcher dispatch;
+  final double bottomSpacing;
+  final bool isTrailing;
+
+  const _BoundSliverSequence({
+    required this.sessionId,
+    required this.nodes,
+    required this.gap,
+    required this.userBusy,
+    required this.dispatch,
+    required this.bottomSpacing,
+    required this.isTrailing,
+  });
+
+  List<PluginUiNode> _flattenVisible(WidgetRef ref, List<PluginUiNode> input) {
+    final out = <PluginUiNode>[];
+    for (final n in input) {
+      if (n is PluginUiHidden) continue;
+      if (n is PluginUiCond) {
+        final val = ref.watch(pluginValueProvider((sessionId, n.key))).value;
+        final matches = n.hasEquals
+            ? val == n.equals
+            : (n.truthy != null
+                  ? _isTruthyValue(val) == n.truthy
+                  : _isTruthyValue(val));
+        final branch = matches ? n.then : n.otherwise;
+        if (branch.isEmpty) continue;
+        out.addAll(_flattenVisible(ref, branch));
+        continue;
+      }
+      if (n is PluginUiItemList &&
+          (n.emptyText == null || n.emptyText!.isEmpty)) {
+        final raw = ref
+            .watch(pluginValueProvider((sessionId, n.itemsKey)))
+            .value;
+        final hasRows =
+            raw is List<Object?> && raw.any((e) => e is Map<String, Object?>);
+        if (!hasRows) continue;
+      }
+      out.add(n);
+    }
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final visible = _flattenVisible(ref, nodes);
+    if (visible.isEmpty) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    if (visible.length == 1) {
+      return _ReactiveSliverNode(
+        sessionId: sessionId,
+        node: visible.first,
+        userBusy: userBusy,
+        dispatch: dispatch,
+        bottomSpacing: bottomSpacing,
+        isTrailing: isTrailing,
+      );
+    }
+    return SliverMainAxisGroup(
+      slivers: [
+        for (var i = 0; i < visible.length; i++)
+          _ReactiveSliverNode(
+            sessionId: sessionId,
+            node: visible[i],
+            userBusy: userBusy,
+            dispatch: dispatch,
+            bottomSpacing: i == visible.length - 1 ? bottomSpacing : gap,
+            isTrailing: isTrailing && i == visible.length - 1,
+          ),
+      ],
     );
   }
 }
@@ -548,6 +799,19 @@ final class _PluginTargetScope extends InheritedWidget {
   @override
   bool updateShouldNotify(_PluginTargetScope oldWidget) =>
       serverId != oldWidget.serverId;
+}
+
+/// Signals that descendant form controls (`Input`, `InputDropdown`) already sit
+/// inside a [PluginBentoCard] so they use `noWrap: true` instead of nesting a
+/// second `CardX`.
+final class _PluginCardScope extends InheritedWidget {
+  const _PluginCardScope({required super.child});
+
+  static bool isInsideCard(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PluginCardScope>() != null;
+
+  @override
+  bool updateShouldNotify(_PluginCardScope oldWidget) => false;
 }
 
 /// Stateless template dispatcher. Only leaf widgets that bind to a store/derived
@@ -570,7 +834,7 @@ final class _ReactiveNode extends StatelessWidget {
     PluginUiColumn(:final spacing, :final children) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      spacing: spacing ?? 10,
+      spacing: _clampReactiveSpacing(spacing, fallback: 10),
       children: [
         for (final c in children)
           _ReactiveNode(
@@ -584,8 +848,8 @@ final class _ReactiveNode extends StatelessWidget {
     PluginUiRow(:final spacing, :final justify, :final children) =>
       justify == null && !children.any(_rowShouldExpand)
           ? Wrap(
-              spacing: spacing ?? 8,
-              runSpacing: spacing ?? 8,
+              spacing: _clampReactiveSpacing(spacing, fallback: 8),
+              runSpacing: _clampReactiveSpacing(spacing, fallback: 8),
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 for (final c in children)
@@ -604,7 +868,7 @@ final class _ReactiveNode extends StatelessWidget {
                 _ => MainAxisAlignment.start,
               },
               crossAxisAlignment: CrossAxisAlignment.center,
-              spacing: spacing ?? 8,
+              spacing: _clampReactiveSpacing(spacing, fallback: 8),
               children: [
                 for (final c in children)
                   if (_rowShouldExpand(c))
@@ -638,11 +902,16 @@ final class _ReactiveNode extends StatelessWidget {
     PluginUiGrid(:final columns, :final spacing, :final children) =>
       LayoutBuilder(
         builder: (_, constraints) {
-          final gap = spacing ?? 8;
-          final cols = columns.clamp(1, 6);
+          final gap = _clampReactiveSpacing(spacing, fallback: 8);
           final maxW = constraints.maxWidth.isFinite
               ? constraints.maxWidth
               : 360.0;
+          final hasFormControls = children.any(
+            (c) => c is PluginUiInput || c is PluginUiSelect,
+          );
+          final cols = hasFormControls && maxW < 420
+              ? 1
+              : columns.clamp(1, 6);
           final rawW = (maxW - gap * (cols - 1)) / cols;
           final itemW = math.max(0.0, rawW - 0.5);
           return Wrap(
@@ -663,50 +932,72 @@ final class _ReactiveNode extends StatelessWidget {
           );
         },
       ),
-    PluginUiCard(:final title, :final subtitle, :final children) => CardX(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 8,
-          children: [
-            if (title != null && title.isNotEmpty)
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
-            if (subtitle != null && subtitle.isNotEmpty)
-              Text(subtitle, style: UIs.text12Grey),
-            for (final c in children)
-              _ReactiveNode(
-                sessionId: sessionId,
-                node: c,
-                userBusy: userBusy,
-                dispatch: dispatch,
-              ),
-          ],
-        ),
-      ),
-    ),
-    PluginUiSettingsGroup(:final title, :final children) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (title != null && title.isNotEmpty) GroupTitle(title),
-        CardX(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final c in children)
-                _ReactiveNode(
-                  sessionId: sessionId,
-                  node: c,
-                  userBusy: userBusy,
-                  dispatch: dispatch,
-                ),
-            ],
+    PluginUiCard(:final title, :final subtitle, :final children) =>
+      PluginBentoCard(
+        child: _PluginCardScope(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (title != null && title.isNotEmpty)
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                if (subtitle != null && subtitle.isNotEmpty)
+                  Text(subtitle, style: UIs.text12Grey),
+                for (final c in children)
+                  _ReactiveNode(
+                    sessionId: sessionId,
+                    node: c,
+                    userBusy: userBusy,
+                    dispatch: dispatch,
+                  ),
+              ],
+            ),
           ),
         ),
-      ],
-    ),
+      ),
+    PluginUiSettingsGroup(:final title, :final children) => () {
+      final hairline = Hairline.color(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: title != null && title.isNotEmpty ? 6 : 0,
+        children: [
+          if (title != null && title.isNotEmpty)
+            PluginBentoSectionHeader(label: title),
+          PluginBentoCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: Hairline.thickness,
+                      thickness: Hairline.thickness,
+                      color: hairline,
+                    ),
+                  _ReactiveNode(
+                    sessionId: sessionId,
+                    node: children[i],
+                    userBusy: userBusy,
+                    dispatch: dispatch,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+    }(),
     PluginUiListTile(
       :final title,
       :final subtitle,
@@ -753,20 +1044,46 @@ final class _ReactiveNode extends StatelessWidget {
       node: n,
       dispatch: dispatch,
     ),
-    PluginUiTable(:final columns, :final rows) => CardX(
+    PluginUiTable(:final columns, :final rows) => columns.isEmpty
+        ? const SizedBox.shrink()
+        : PluginBentoCard(
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: DataTable(
-          headingRowHeight: 38,
+          headingRowHeight: 34,
           dataRowMinHeight: 36,
-          dataRowMaxHeight: 48,
-          columns: [for (final col in columns) DataColumn(label: Text(col))],
+          dataRowMaxHeight: 46,
+          horizontalMargin: 15,
+          columnSpacing: 18,
+          dividerThickness: 0.7,
+          columns: [
+            for (final col in columns)
+              DataColumn(
+                label: Text(
+                  col.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.5,
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
+                ),
+              ),
+          ],
           rows: [
             for (final row in rows)
               DataRow(
                 cells: [
                   for (var i = 0; i < columns.length; i++)
-                    DataCell(Text(i < row.length ? row[i] : '')),
+                    DataCell(
+                      Text(
+                        i < row.length ? row[i] : '',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
                 ],
               ),
           ],
@@ -839,14 +1156,80 @@ final class _ReactiveNode extends StatelessWidget {
       color: Hairline.color(context),
     ),
     PluginUiHidden() => const SizedBox.shrink(),
-    PluginUiEmpty(:final title, :final icon) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-      child: EmptyMark(
-        icon: resolvePluginUiIcon(icon ?? 'extension'),
-        label: title,
-      ),
+    final PluginUiEmpty n => _BoundEmpty(
+      sessionId: sessionId,
+      node: n,
+      userBusy: userBusy,
+      dispatch: dispatch,
     ),
   };
+}
+
+final class _BoundEmpty extends ConsumerWidget {
+  final String sessionId;
+  final PluginUiEmpty node;
+  final ValueListenable<bool> userBusy;
+  final _ActionDispatcher dispatch;
+  final bool asSliver;
+  final bool fillRemaining;
+  final double bottomSpacing;
+
+  const _BoundEmpty({
+    required this.sessionId,
+    required this.node,
+    required this.userBusy,
+    required this.dispatch,
+    this.asSliver = false,
+    this.fillRemaining = false,
+    this.bottomSpacing = 0,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rawSub = node.subtitleKey != null
+        ? (ref.watch(pluginValueProvider((sessionId, node.subtitleKey!))).value
+                  ?.toString() ??
+              node.subtitle)
+        : node.subtitle;
+    final sub = rawSub != null && rawSub.trim().isNotEmpty
+        ? rawSub.trim()
+        : null;
+    final hasAction =
+        node.action != null &&
+        node.actionLabel != null &&
+        node.actionLabel!.isNotEmpty;
+    final isRemoteAction = node.action is PluginUiActionRemote;
+    final actionWidget = !hasAction
+        ? null
+        : isRemoteAction
+        ? userBusy.listenVal(
+            (busy) => FilledButton.tonal(
+              onPressed: busy ? null : () => unawaited(dispatch(node.action!)),
+              child: Text(node.actionLabel!),
+            ),
+          )
+        : FilledButton.tonal(
+            onPressed: () => unawaited(dispatch(node.action!)),
+            child: Text(node.actionLabel!),
+          );
+    final padBottom = fillRemaining && bottomSpacing.isFinite && bottomSpacing > 0
+        ? 32.0 + bottomSpacing
+        : 32.0;
+    final mark = Padding(
+      padding: EdgeInsets.fromLTRB(16, 32, 16, padBottom),
+      child: EmptyMark(
+        icon: resolvePluginUiIcon(node.icon ?? 'extension'),
+        title: sub != null ? node.title : null,
+        label: sub ?? node.title,
+        action: actionWidget,
+      ),
+    );
+    if (!asSliver) return mark;
+    if (fillRemaining) {
+      return SliverFillRemaining(hasScrollBody: false, child: mark);
+    }
+    return _sliverWithBottomGap(SliverToBoxAdapter(child: mark), bottomSpacing);
+  }
 }
 
 bool _rowShouldExpand(PluginUiNode node) =>
@@ -986,19 +1369,22 @@ final class _BoundKvRow extends ConsumerWidget {
               node.value)
         : node.value;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
-          Text(node.label, style: UIs.text13Grey),
+          Text(node.label, style: UIs.text12Grey),
           Expanded(
             child: Text(
               val,
               textAlign: TextAlign.end,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
                 fontFamily: node.monospace ? 'monospace' : null,
+                color: Theme.of(context).colorScheme.onSurface,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ),
@@ -1026,28 +1412,11 @@ final class _BoundStat extends ConsumerWidget {
                   ?.toString() ??
               node.delta)
         : node.delta;
-    final toneColor = resolvePluginUiTone(context, node.tone);
-    return CardX(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            Text(node.label, style: UIs.text12Grey),
-            Text(
-              val,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                color: toneColor,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (delta != null && delta.isNotEmpty)
-              Text(delta, style: UIs.text11Grey),
-          ],
-        ),
-      ),
+    return PluginBentoStatTile(
+      label: node.label,
+      value: val,
+      delta: delta,
+      tone: node.tone,
     );
   }
 }
@@ -1065,43 +1434,13 @@ final class _BoundBadge extends ConsumerWidget {
                   ?.toString() ??
               node.text)
         : node.text;
-    final scheme = Theme.of(context).colorScheme;
-    final hasTone = node.tone != null;
-    final color = hasTone ? resolvePluginUiTone(context, node.tone) : scheme.onSurface;
     return Align(
       alignment: Alignment.centerLeft,
       widthFactor: 1.0,
-      child: Container(
-        padding: EdgeInsets.fromLTRB(node.icon != null ? 9 : 8, 4, 11, 4),
-        decoration: BoxDecoration(
-          color: hasTone ? color.withValues(alpha: 0.14) : scheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (node.icon != null) ...[
-              Icon(
-                resolvePluginUiIcon(node.icon!),
-                size: 15,
-                color: hasTone ? color : scheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 6),
-            ],
-            Flexible(
-              child: Text(
-                text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: hasTone ? 11.5 : 13,
-                  fontWeight: hasTone ? FontWeight.w600 : FontWeight.normal,
-                  color: color,
-                ),
-              ),
-            ),
-          ],
-        ),
+      child: PluginBentoChip(
+        text: text,
+        icon: node.icon == null ? null : resolvePluginUiIcon(node.icon!),
+        tone: node.tone,
       ),
     );
   }
@@ -1155,19 +1494,9 @@ final class _BoundLogView extends ConsumerWidget {
         lines = [for (final e in raw) e?.toString() ?? ''];
       }
     }
-    return Container(
-      constraints: const BoxConstraints(maxHeight: 220),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: SingleChildScrollView(
-        child: SelectableText(
-          lines.join('\n'),
-          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-        ),
-      ),
+    return PluginBentoLogBox(
+      text: lines.join('\n'),
+      maxHeight: 220,
     );
   }
 }
@@ -1347,15 +1676,41 @@ class _BoundInputState extends ConsumerState<_BoundInput> {
         );
       }
     });
-    return Input(
+    final inCard = _PluginCardScope.isInsideCard(context);
+    final input = Input(
       controller: _ctrl,
       node: _focus,
       label: widget.node.label,
       hint: widget.node.placeholder,
       obscureText: widget.node.obscure,
+      noWrap: inCard,
       onChanged: (v) => ref
           .read(pluginStoreProvider(widget.sessionId).notifier)
           .setLocal(_key, v),
+    );
+    if (!inCard) return input;
+    return _RecessedFieldFrame(child: input);
+  }
+}
+
+final class _RecessedFieldFrame extends StatelessWidget {
+  final Widget child;
+
+  const _RecessedFieldFrame({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.onSurface.withValues(alpha: 0.035),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.25),
+          width: 0.8,
+        ),
+      ),
+      child: child,
     );
   }
 }
@@ -1530,11 +1885,13 @@ final class _BoundSelect extends ConsumerWidget {
       orElse: () => unique.first,
     );
     final labelByValue = {for (final o in unique) o.value: o.label};
-    return InputDropdown<String>(
+    final inCard = _PluginCardScope.isInsideCard(context);
+    final dropdown = InputDropdown<String>(
       label: node.label ?? node.id,
       value: current.value,
       items: [for (final o in unique) o.value],
       itemText: (v) => labelByValue[v] ?? v,
+      noWrap: inCard,
       onChanged: (picked) {
         if (!context.mounted || picked == current.value) return;
         ref
@@ -1545,6 +1902,8 @@ final class _BoundSelect extends ConsumerWidget {
         }
       },
     );
+    if (!inCard) return dropdown;
+    return _RecessedFieldFrame(child: dropdown);
   }
 }
 
@@ -1581,22 +1940,39 @@ final class _BoundChipGroup extends ConsumerWidget {
         if (validSet.contains(s)) s,
     ];
     final currentSingle = selected.isNotEmpty ? selected.first : null;
+    if (!node.multi) {
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1.0,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SegmentedTabs<String?>(
+            selected: currentSingle,
+            segments: [
+              for (final o in unique)
+                SegmentedTab<String?>(value: o.value, label: o.label),
+            ],
+            onSelected: (next) {
+              if (next == null || next == currentSingle) return;
+              ref
+                  .read(pluginStoreProvider(sessionId).notifier)
+                  .setLocal(key, next);
+              if (node.action case final act?) {
+                unawaited(dispatch(act));
+              }
+            },
+          ),
+        ),
+      );
+    }
     return ChoiceWidget<String>(
-      multi: node.multi,
-      clearable: node.multi,
+      multi: true,
+      clearable: true,
       items: items,
-      selected: node.multi
-          ? selected
-          : (currentSingle != null ? [currentSingle] : const []),
+      selected: selected,
       display: (v) => labelByValue[v] ?? v,
       onChanged: (next) {
-        final notifier = ref.read(pluginStoreProvider(sessionId).notifier);
-        if (node.multi) {
-          notifier.setLocal(key, next);
-        } else {
-          if (next.isEmpty || next.first == currentSingle) return;
-          notifier.setLocal(key, next.first);
-        }
+        ref.read(pluginStoreProvider(sessionId).notifier).setLocal(key, next);
         if (node.action case final act?) {
           unawaited(dispatch(act));
         }
@@ -1665,11 +2041,15 @@ final class _BoundDataTable extends ConsumerWidget {
   final String sessionId;
   final PluginUiDataTable node;
   final _ActionDispatcher dispatch;
+  final bool asSliver;
+  final double bottomSpacing;
 
   const _BoundDataTable({
     required this.sessionId,
     required this.node,
     required this.dispatch,
+    this.asSliver = false,
+    this.bottomSpacing = 0,
   });
 
   @override
@@ -1703,58 +2083,151 @@ final class _BoundDataTable extends ConsumerWidget {
       return count == 0 ? candidate : (candidate, count);
     }, growable: false);
 
+    List<PluginUiDataColumn> resolveCols(double maxWidth) {
+      final narrow = maxWidth < _narrowBreakpoint;
+      var cols = narrow
+          ? [
+              for (final c in node.columns)
+                if (!c.hideOnNarrow) c,
+            ]
+          : node.columns;
+      if (cols.isEmpty && node.columns.isNotEmpty) {
+        cols = [node.columns.first];
+      }
+      return cols;
+    }
+
+    Widget buildHeader(
+      BuildContext ctx,
+      List<PluginUiDataColumn> cols,
+      Color hairline,
+    ) => Material(
+      type: MaterialType.transparency,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 15),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(width: 0.7, color: hairline)),
+        ),
+        child: Row(
+          spacing: 8,
+          children: [
+            for (final col in cols)
+              Expanded(
+                flex: col.flex,
+                child: _buildHeaderCell(
+                  ctx,
+                  ref,
+                  col,
+                  active: sortKey == col.key,
+                  desc: sortDesc,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    Widget buildRow(
+      BuildContext ctx,
+      int index,
+      List<PluginUiDataColumn> cols,
+      ColorScheme scheme,
+      Color hairline, {
+      BorderRadius? borderRadius,
+    }) {
+      final raw = rows[index];
+      final map = raw is Map<String, Object?>
+          ? raw
+          : <String, Object?>{'value': raw};
+      return Material(
+        key: ValueKey(rowKeys[index]),
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: borderRadius,
+          onTap: node.rowAction == null
+              ? null
+              : () => unawaited(dispatch(node.rowAction!, row: map)),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 15),
+            decoration: BoxDecoration(
+              border: index == rows.length - 1
+                  ? null
+                  : Border(bottom: BorderSide(width: 0.6, color: hairline)),
+            ),
+            child: Row(
+              spacing: 8,
+              children: [
+                for (final col in cols)
+                  Expanded(
+                    flex: col.flex,
+                    child: _buildDataCell(ctx, col, map[col.key], scheme),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (asSliver) {
+      return _sliverWithBottomGap(
+        SliverLayoutBuilder(
+          builder: (ctx, constraints) {
+            final cols = resolveCols(constraints.crossAxisExtent);
+            final hairline = Hairline.color(ctx);
+            const innerR = Radius.circular(kPluginBentoRadius);
+            return PluginBentoSliverCard(
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  SliverToBoxAdapter(child: buildHeader(ctx, cols, hairline)),
+                  if (rows.isEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                          child: Text(
+                            node.emptyText ?? libL10n.empty,
+                            style: UIs.text13Grey,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverFixedExtentList.builder(
+                      itemCount: rows.length,
+                      itemExtent: rowHeight,
+                      itemBuilder: (itemCtx, index) => buildRow(
+                        itemCtx,
+                        index,
+                        cols,
+                        Theme.of(itemCtx).colorScheme,
+                        Hairline.color(itemCtx),
+                        borderRadius: index == rows.length - 1
+                            ? const BorderRadius.vertical(bottom: innerR)
+                            : null,
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+        bottomSpacing,
+      );
+    }
+
     return LayoutBuilder(
       builder: (ctx, constraints) {
-        final narrow = constraints.maxWidth < _narrowBreakpoint;
-        var cols = narrow
-            ? [
-                for (final c in node.columns)
-                  if (!c.hideOnNarrow) c,
-              ]
-            : node.columns;
-        if (cols.isEmpty && node.columns.isNotEmpty) {
-          cols = [node.columns.first];
-        }
-
-        final scheme = Theme.of(ctx).colorScheme;
+        final cols = resolveCols(constraints.maxWidth);
         final listHeight = rows.isEmpty
             ? 0.0
             : math.min(rows.length * rowHeight, _maxViewportHeight);
-
-        return CardX(
+        final hairline = Hairline.color(ctx);
+        return PluginBentoCard(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      width: Hairline.thickness,
-                      color: Hairline.color(ctx),
-                    ),
-                  ),
-                ),
-                child: Row(
-                  spacing: 8,
-                  children: [
-                    for (final col in cols)
-                      Expanded(
-                        flex: col.flex,
-                        child: _buildHeaderCell(
-                          ctx,
-                          ref,
-                          col,
-                          active: sortKey == col.key,
-                          desc: sortDesc,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              buildHeader(ctx, cols, hairline),
               if (rows.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
@@ -1767,50 +2240,17 @@ final class _BoundDataTable extends ConsumerWidget {
                 SizedBox(
                   height: listHeight,
                   child: ListView.builder(
+                    primary: false,
+                    padding: EdgeInsets.zero,
                     itemCount: rows.length,
                     itemExtent: rowHeight,
-                    itemBuilder: (_, index) {
-                      final raw = rows[index];
-                      final map = raw is Map<String, Object?>
-                          ? raw
-                          : <String, Object?>{'value': raw};
-                      return InkWell(
-                        key: ValueKey(rowKeys[index]),
-                        onTap: node.rowAction == null
-                            ? null
-                            : () => unawaited(
-                                dispatch(node.rowAction!, row: map),
-                              ),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            border: index == rows.length - 1
-                                ? null
-                                : Border(
-                                    bottom: BorderSide(
-                                      width: Hairline.thickness,
-                                      color: Hairline.color(ctx),
-                                    ),
-                                  ),
-                          ),
-                          child: Row(
-                            spacing: 8,
-                            children: [
-                              for (final col in cols)
-                                Expanded(
-                                  flex: col.flex,
-                                  child: _buildDataCell(
-                                    ctx,
-                                    col,
-                                    map[col.key],
-                                    scheme,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
+                    itemBuilder: (itemCtx, index) => buildRow(
+                      itemCtx,
+                      index,
+                      cols,
+                      Theme.of(itemCtx).colorScheme,
+                      Hairline.color(itemCtx),
+                    ),
                   ),
                 ),
             ],
@@ -1837,10 +2277,14 @@ final class _BoundDataTable extends ConsumerWidget {
       children: [
         Flexible(
           child: Text(
-            col.label,
-            style: UIs.text12Grey.copyWith(
-              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              color: active ? Theme.of(context).colorScheme.primary : null,
+            col.label.toUpperCase(),
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.5,
+              color: active
+                  ? Theme.of(context).colorScheme.primary
+                  : Theme.of(context).colorScheme.outline,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -1854,7 +2298,11 @@ final class _BoundDataTable extends ConsumerWidget {
           ),
       ],
     );
-    if (!canSort) return label;
+    final padded = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: label,
+    );
+    if (!canSort) return padded;
     return InkWell(
       borderRadius: BorderRadius.circular(6),
       onTap: () {
@@ -1868,7 +2316,7 @@ final class _BoundDataTable extends ConsumerWidget {
           }
         }
       },
-      child: label,
+      child: padded,
     );
   }
 
@@ -1895,21 +2343,11 @@ final class _BoundDataTable extends ConsumerWidget {
     if (col.badge && text.isNotEmpty) {
       return Align(
         alignment: col.numeric ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: scheme.secondaryContainer,
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            text,
-            style: TextStyle(
-              fontSize: 11,
-              color: scheme.onSecondaryContainer,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+        child: PluginBentoChip(
+          text: text,
+          tone: _inferBadgeTone(text),
+          monospace: col.monospace || col.numeric,
+          compact: true,
         ),
       );
     }
@@ -1921,6 +2359,7 @@ final class _BoundDataTable extends ConsumerWidget {
       style: TextStyle(
         fontSize: 12.5,
         fontFamily: col.monospace ? 'monospace' : null,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
@@ -1937,8 +2376,10 @@ final class _BoundSectionHeader extends ConsumerWidget {
     final count = node.countKey != null
         ? ref.watch(pluginValueProvider((sessionId, node.countKey!))).value
         : null;
-    final text = count == null ? node.label : '${node.label} · $count';
-    return GroupTitle(text, padding: const EdgeInsets.fromLTRB(4, 10, 4, 2));
+    return PluginBentoSectionHeader(
+      label: node.label,
+      meta: count?.toString(),
+    );
   }
 }
 
@@ -1965,121 +2406,16 @@ final class _BoundBanner extends ConsumerWidget {
                   ?.toString() ??
               node.trailing)
         : node.trailing;
-    final scheme = Theme.of(context).colorScheme;
-    final accent = resolvePluginUiTone(
-      context,
-      node.tone ?? PluginUiTone.primary,
-    );
-    final trailingWidget = trailing != null && trailing.isNotEmpty
-        ? Flexible(
-            flex: 2,
-            child: Text(
-              trailing,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: accent,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          )
-        : null;
-
-    return CardX(
-      color: scheme.surfaceContainer,
-      child: InkWell(
-        onTap: node.action == null ? null : () => unawaited(dispatch(node.action!)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-          child: LayoutBuilder(
-            builder: (_, cons) {
-              final wide = cons.maxWidth >= 660;
-              if (wide) {
-                return Row(
-                  children: [
-                    if (node.icon != null) ...[
-                      Icon(resolvePluginUiIcon(node.icon!), size: 20, color: accent),
-                      const SizedBox(width: 11),
-                    ],
-                    Flexible(
-                      child: Text(
-                        node.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                    ),
-                    const SizedBox(width: 11),
-                    Container(
-                      width: 1,
-                      height: 15,
-                      color: Hairline.color(context),
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: node.monospace ? 'monospace' : null,
-                          fontSize: 13,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    if (trailingWidget != null) ...[
-                      const SizedBox(width: 9),
-                      trailingWidget,
-                    ],
-                  ],
-                );
-              }
-              return Row(
-                children: [
-                  if (node.icon != null) ...[
-                    Icon(resolvePluginUiIcon(node.icon!), size: 20, color: accent),
-                    const SizedBox(width: 11),
-                  ],
-                  Expanded(
-                    flex: 3,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          node.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: UIs.text12Grey,
-                        ),
-                        if (title.isNotEmpty)
-                          Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontFamily: node.monospace ? 'monospace' : null,
-                              fontSize: 13,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (trailingWidget != null) ...[
-                    const SizedBox(width: 9),
-                    trailingWidget,
-                  ],
-                ],
-              );
-            },
-          ),
-        ),
-      ),
+    return PluginBentoBanner(
+      icon: node.icon == null ? null : resolvePluginUiIcon(node.icon!),
+      label: node.label,
+      title: title,
+      trailing: trailing,
+      monospace: node.monospace,
+      tone: node.tone ?? PluginUiTone.primary,
+      onTap: node.action == null
+          ? null
+          : () => unawaited(dispatch(node.action!)),
     );
   }
 }
@@ -2104,12 +2440,19 @@ final class _BoundExpand extends ConsumerWidget {
                   ?.toString() ??
               node.subtitle)
         : node.subtitle;
-    return CardX(
+    return PluginBentoCard(
       child: ExpandTile(
         leading: node.icon != null
-            ? Icon(resolvePluginUiIcon(node.icon!), size: 18, color: UIs.textGrey.color)
+            ? Icon(
+                resolvePluginUiIcon(node.icon!),
+                size: 18,
+                color: UIs.textGrey.color,
+              )
             : null,
-        title: Text(node.title, style: const TextStyle(fontSize: 14)),
+        title: Text(
+          node.title,
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+        ),
         subtitle: subtitle != null && subtitle.isNotEmpty
             ? Text(
                 subtitle,
@@ -2118,7 +2461,7 @@ final class _BoundExpand extends ConsumerWidget {
                 style: UIs.text12Grey,
               )
             : null,
-        childrenPadding: const EdgeInsets.fromLTRB(17, 0, 17, 13),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 13),
         children: [
           for (final c in node.children)
             _ReactiveNode(
@@ -2133,17 +2476,55 @@ final class _BoundExpand extends ConsumerWidget {
   }
 }
 
+/// Infers subtle semantic chip tone from common status strings emitted by
+/// plugins (matching `ReadoutVerdict` / `ServerDetailPage` visual rhythm).
+PluginUiTone? _inferBadgeTone(String text) {
+  final lower = text.trim().toLowerCase();
+  if (lower.isEmpty) return null;
+  if (lower.contains('fail') ||
+      lower.contains('error') ||
+      lower.contains('crit') ||
+      lower.startsWith('deny') ||
+      lower.startsWith('reject')) {
+    return PluginUiTone.danger;
+  }
+  if (lower.contains('warn') ||
+      lower.contains('degrad') ||
+      lower.startsWith('limit') ||
+      lower.contains('pending')) {
+    return PluginUiTone.warning;
+  }
+  if (lower == 'running' ||
+      lower == 'active' ||
+      lower == 'enabled' ||
+      lower == 'ok' ||
+      lower == 'healthy' ||
+      lower == 'completed' ||
+      lower.startsWith('smart ok') ||
+      lower.startsWith('allow') ||
+      lower.startsWith('passed')) {
+    return PluginUiTone.success;
+  }
+  return null;
+}
+
 final class _BoundItemList extends ConsumerWidget {
   final String sessionId;
   final PluginUiItemList node;
   final ValueListenable<bool> userBusy;
   final _ActionDispatcher dispatch;
+  final bool asSliver;
+  final double bottomSpacing;
+  final bool isTrailing;
 
   const _BoundItemList({
     required this.sessionId,
     required this.node,
     required this.userBusy,
     required this.dispatch,
+    this.asSliver = false,
+    this.bottomSpacing = 0,
+    this.isTrailing = false,
   });
 
   @override
@@ -2154,56 +2535,136 @@ final class _BoundItemList extends ConsumerWidget {
         : const <Map<String, Object?>>[];
     if (rows.isEmpty) {
       if (node.emptyText == null || node.emptyText!.isEmpty) {
-        return const SizedBox.shrink();
+        return asSliver
+            ? const SliverToBoxAdapter(child: SizedBox.shrink())
+            : const SizedBox.shrink();
       }
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
+      final padBottom =
+          asSliver && isTrailing && bottomSpacing.isFinite && bottomSpacing > 0
+          ? 32.0 + bottomSpacing
+          : 32.0;
+      final emptyMark = Padding(
+        padding: EdgeInsets.fromLTRB(16, 32, 16, padBottom),
         child: EmptyMark(
           icon: resolvePluginUiIcon(node.emptyIcon ?? 'alarm_off'),
           label: node.emptyText!,
         ),
       );
+      if (!asSliver) return emptyMark;
+      if (isTrailing) {
+        return SliverFillRemaining(hasScrollBody: false, child: emptyMark);
+      }
+      return _sliverWithBottomGap(
+        SliverToBoxAdapter(child: emptyMark),
+        bottomSpacing,
+      );
     }
 
     final rowKeys = _uniqueRowKeys(rows, node.itemKey);
-    return LayoutBuilder(
-      builder: (ctx, cons) {
-        final wide = cons.maxWidth >= 680;
-        return userBusy.listenVal((busy) {
-          // Virtualize large lists so `MAX_DATA_ROWS = 2000` never builds all
-          // cards synchronously, while short lists flow naturally in the page.
-          if (rows.length > 50) {
-            return ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 560),
-              child: ListView.separated(
-                itemCount: rows.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 7),
-                itemBuilder: (_, i) => _buildCard(
-                  ctx,
-                  rows[i],
-                  rowKey: rowKeys[i],
-                  wide: wide,
-                  busy: busy,
+    final hairline = Hairline.color(context);
+
+    if (asSliver) {
+      const innerR = Radius.circular(kPluginBentoRadius);
+      return _sliverWithBottomGap(
+        SliverLayoutBuilder(
+          builder: (_, cons) {
+            final rowMaxW = cons.crossAxisExtent.isFinite
+                ? cons.crossAxisExtent
+                : 360.0;
+            final wide = rowMaxW >= 680;
+            return PluginBentoSliverCard(
+              sliver: userBusy.listenVal(
+                (busy) => SliverList.separated(
+                  itemCount: rows.length,
+                  separatorBuilder: (_, _) => Divider(
+                    height: Hairline.thickness,
+                    thickness: Hairline.thickness,
+                    color: hairline,
+                  ),
+                  itemBuilder: (itemCtx, i) {
+                    final BorderRadius? radius;
+                    if (rows.length == 1) {
+                      radius = const BorderRadius.all(innerR);
+                    } else if (i == 0) {
+                      radius = const BorderRadius.vertical(top: innerR);
+                    } else if (i == rows.length - 1) {
+                      radius = const BorderRadius.vertical(bottom: innerR);
+                    } else {
+                      radius = null;
+                    }
+                    return _buildRowTile(
+                      itemCtx,
+                      rows[i],
+                      rowKey: rowKeys[i],
+                      wide: wide,
+                      rowMaxWidth: rowMaxW,
+                      busy: busy,
+                      borderRadius: radius,
+                    );
+                  },
                 ),
               ),
             );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            spacing: 7,
-            children: [
-              for (var i = 0; i < rows.length; i++)
-                _buildCard(
-                  ctx,
-                  rows[i],
-                  rowKey: rowKeys[i],
-                  wide: wide,
-                  busy: busy,
+          },
+        ),
+        bottomSpacing,
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (_, cons) {
+        final rowMaxW = cons.maxWidth.isFinite ? cons.maxWidth : 360.0;
+        final wide = rowMaxW >= 680;
+        return PluginBentoCard(
+          child: userBusy.listenVal((busy) {
+            // Bounded fallback only when embedded inside a non-sliver container.
+            if (rows.length > 50) {
+              return ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 560),
+                child: ListView.separated(
+                  primary: false,
+                  padding: EdgeInsets.zero,
+                  itemCount: rows.length,
+                  separatorBuilder: (_, _) => Divider(
+                    height: Hairline.thickness,
+                    thickness: Hairline.thickness,
+                    color: hairline,
+                  ),
+                  itemBuilder: (itemCtx, i) => _buildRowTile(
+                    itemCtx,
+                    rows[i],
+                    rowKey: rowKeys[i],
+                    wide: wide,
+                    rowMaxWidth: rowMaxW,
+                    busy: busy,
+                  ),
                 ),
-            ],
-          );
-        });
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < rows.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: Hairline.thickness,
+                      thickness: Hairline.thickness,
+                      color: hairline,
+                    ),
+                  _buildRowTile(
+                    context,
+                    rows[i],
+                    rowKey: rowKeys[i],
+                    wide: wide,
+                    rowMaxWidth: rowMaxW,
+                    busy: busy,
+                  ),
+                ],
+              ],
+            );
+          }),
+        );
       },
     );
   }
@@ -2224,23 +2685,37 @@ final class _BoundItemList extends ConsumerWidget {
     ];
   }
 
-  Widget _buildCard(
+  Widget _buildRowTile(
     BuildContext context,
     Map<String, Object?> row, {
     required String rowKey,
     required bool wide,
+    required double rowMaxWidth,
     required bool busy,
+    BorderRadius? borderRadius,
   }) {
     return KeyedSubtree(
       key: ValueKey<String>(rowKey),
-      child: CardX(
+      child: Material(
+        type: MaterialType.transparency,
         child: InkWell(
+          borderRadius: borderRadius,
           onTap: busy || node.rowAction == null
               ? null
               : () => unawaited(dispatch(node.rowAction!, row: row)),
           child: wide
-              ? _buildWideRow(context, row, busy: busy)
-              : _buildNarrowRow(context, row, busy: busy),
+              ? _buildWideRow(
+                  context,
+                  row,
+                  rowMaxWidth: rowMaxWidth,
+                  busy: busy,
+                )
+              : _buildNarrowRow(
+                  context,
+                  row,
+                  rowMaxWidth: rowMaxWidth,
+                  busy: busy,
+                ),
         ),
       ),
     );
@@ -2260,6 +2735,7 @@ final class _BoundItemList extends ConsumerWidget {
   Widget _buildWideRow(
     BuildContext context,
     Map<String, Object?> row, {
+    required double rowMaxWidth,
     required bool busy,
   }) {
     final enabled = _isEnabled(row);
@@ -2270,14 +2746,18 @@ final class _BoundItemList extends ConsumerWidget {
     final meta = _str(row, node.metaField);
     final showBadge = badge.isNotEmpty && badge != title;
     final hasSwitch = node.enabledField != null && node.toggleAction != null;
+    final showChevron =
+        node.rowAction != null && !hasSwitch && node.menuActions.isEmpty;
+    final chipMax = math.max(64.0, math.min(150.0, rowMaxWidth * 0.18));
+    final metaMax = math.max(72.0, math.min(160.0, rowMaxWidth * 0.22));
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(9, 7, 9, 7),
+      padding: const EdgeInsets.fromLTRB(15, 9, 12, 9),
       child: Row(
         children: [
           if (hasSwitch) ...[
             _buildSwitch(row, enabled: enabled, busy: busy),
-            const SizedBox(width: 11),
+            const SizedBox(width: 10),
           ],
           Expanded(
             child: Column(
@@ -2291,40 +2771,46 @@ final class _BoundItemList extends ConsumerWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 13.5,
                           fontWeight: FontWeight.w500,
                           color: enabled ? null : UIs.textGrey.color,
                         ),
                       ),
                     ),
                     if (showBadge) ...[
-                      const SizedBox(width: 9),
-                      Flexible(child: _buildExprChip(context, badge, enabled)),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: chipMax),
+                        child: _buildExprChip(context, badge, enabled),
+                      ),
                     ],
                     if (tag.isNotEmpty) ...[
-                      const SizedBox(width: 7),
-                      Flexible(child: _buildTag(context, tag)),
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: chipMax),
+                        child: _buildTag(context, tag),
+                      ),
                     ],
                   ],
                 ),
                 if (subtitle.isNotEmpty) ...[
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2.5),
                   _buildSubtitle(context, subtitle, enabled),
                 ],
               ],
             ),
           ),
           if (meta.isNotEmpty) ...[
-            const SizedBox(width: 11),
+            const SizedBox(width: 10),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 156),
+              constraints: BoxConstraints(maxWidth: metaMax),
               child: Text(
                 meta,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 11.5,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -2332,8 +2818,17 @@ final class _BoundItemList extends ConsumerWidget {
             ),
           ],
           if (node.menuActions.isNotEmpty) ...[
-            const SizedBox(width: 11),
+            const SizedBox(width: 6),
             _buildMenu(row, busy: busy),
+          ] else if (showChevron) ...[
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 16,
+              color: Theme.of(
+                context,
+              ).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+            ),
           ],
         ],
       ),
@@ -2343,6 +2838,7 @@ final class _BoundItemList extends ConsumerWidget {
   Widget _buildNarrowRow(
     BuildContext context,
     Map<String, Object?> row, {
+    required double rowMaxWidth,
     required bool busy,
   }) {
     final enabled = _isEnabled(row);
@@ -2353,10 +2849,20 @@ final class _BoundItemList extends ConsumerWidget {
     final meta = _str(row, node.metaField);
     final showBadge = badge.isNotEmpty && badge != title;
     final hasSwitch = node.enabledField != null && node.toggleAction != null;
-    final hasFooter = showBadge || tag.isNotEmpty || meta.isNotEmpty;
+    final hasChips = showBadge || tag.isNotEmpty;
+    final hasFooter = hasChips || meta.isNotEmpty;
+    final showChevron =
+        node.rowAction != null && !hasSwitch && node.menuActions.isEmpty;
+    final innerW = math.max(0.0, rowMaxWidth - 28.0);
+    final metaMax = math.max(0.0, math.min(185.0, innerW * 0.50));
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(13, 6, 9, 11),
+      padding: EdgeInsets.fromLTRB(
+        15,
+        hasSwitch ? 6 : 9,
+        node.menuActions.isNotEmpty ? 8 : 13,
+        9,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2368,60 +2874,86 @@ final class _BoundItemList extends ConsumerWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w500,
                     color: enabled ? null : UIs.textGrey.color,
                   ),
                 ),
               ),
               if (hasSwitch) ...[
-                const SizedBox(width: 9),
+                const SizedBox(width: 8),
                 _buildSwitch(row, enabled: enabled, busy: busy),
               ],
               if (node.menuActions.isNotEmpty) ...[
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 _buildMenu(row, busy: busy),
+              ] else if (showChevron) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 16,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                ),
               ],
             ],
           ),
-          if (subtitle.isNotEmpty) _buildSubtitle(context, subtitle, enabled),
+          if (subtitle.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            _buildSubtitle(context, subtitle, enabled),
+          ],
           if (hasFooter) ...[
-            const SizedBox(height: 7),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (showBadge)
-                        Flexible(child: _buildExprChip(context, badge, enabled)),
-                      if (tag.isNotEmpty) ...[
-                        if (showBadge) const SizedBox(width: 7),
-                        Flexible(child: _buildTag(context, tag)),
-                      ],
-                    ],
+            const SizedBox(height: 6),
+            if (!hasChips)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(
+                  meta,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                if (meta.isNotEmpty)
-                  Flexible(
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 9),
+              )
+            else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (showBadge) _buildExprChip(context, badge, enabled),
+                        if (tag.isNotEmpty) _buildTag(context, tag),
+                      ],
+                    ),
+                  ),
+                  if (meta.isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: metaMax),
                       child: Text(
                         meta,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11.5,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
+                  ],
+                ],
+              ),
           ],
         ],
       ),
@@ -2459,15 +2991,17 @@ final class _BoundItemList extends ConsumerWidget {
           ),
       ],
       child: const Padding(
-        padding: EdgeInsets.all(7),
-        child: Icon(Icons.more_horiz, size: 18),
+        padding: EdgeInsets.all(10),
+        child: Icon(Icons.more_horiz, size: 17),
       ),
     );
   }
 
   Widget _buildSubtitle(BuildContext context, String text, bool enabled) {
     final scheme = Theme.of(context).colorScheme;
-    final color = enabled ? scheme.onSurfaceVariant : UIs.textGrey.color;
+    final color = enabled
+        ? scheme.onSurfaceVariant.withValues(alpha: 0.85)
+        : UIs.textGrey.color;
     return Row(
       children: [
         if (node.subtitlePrefix case final prefix? when prefix.isNotEmpty) ...[
@@ -2479,12 +3013,12 @@ final class _BoundItemList extends ConsumerWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontFamily: node.subtitleMonospace ? 'monospace' : null,
-                fontSize: 13,
+                fontSize: 11.5,
                 color: UIs.textGrey.color,
               ),
             ),
           ),
-          const SizedBox(width: 7),
+          const SizedBox(width: 6),
         ],
         Expanded(
           child: Text(
@@ -2493,7 +3027,7 @@ final class _BoundItemList extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontFamily: node.subtitleMonospace ? 'monospace' : null,
-              fontSize: 13,
+              fontSize: 11.5,
               color: color,
             ),
           ),
@@ -2503,40 +3037,34 @@ final class _BoundItemList extends ConsumerWidget {
   }
 
   Widget _buildExprChip(BuildContext context, String text, bool enabled) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: enabled
-            ? scheme.surfaceContainerHighest
-            : scheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(7),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 12,
-          color: enabled ? scheme.onSurfaceVariant : UIs.textGrey.color,
-        ),
-      ),
+    return PluginBentoChip(
+      text: text,
+      tone: enabled ? _inferBadgeTone(text) : PluginUiTone.neutral,
+      monospace: true,
+      compact: true,
     );
   }
 
   Widget _buildTag(BuildContext context, String text) {
     return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(7),
+        border: Border.all(
+          color: Theme.of(
+            context,
+          ).colorScheme.outlineVariant.withValues(alpha: 0.35),
+          width: 0.7,
+        ),
+        borderRadius: BorderRadius.circular(6),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       child: Text(
         text,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: UIs.text11Grey,
+        style: UIs.text11Grey.copyWith(
+          fontSize: 10.5,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
       ),
     );
   }

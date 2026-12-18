@@ -166,10 +166,7 @@ pub fn build_spec() -> UiSpec {
                 key: "visibleUsersCount".into(),
                 equals: None,
                 truthy: Some(false),
-                then: vec![UiNode::Empty {
-                    title: "No matching accounts".into(),
-                    icon: Some("person".into()),
-                }],
+                then: vec![UiNode::empty("No matching accounts", Some("person"))],
                 otherwise: Vec::new(),
             },
             UiNode::Cond {
@@ -232,10 +229,7 @@ pub fn build_spec() -> UiSpec {
                 key: "visibleGroupsCount".into(),
                 equals: None,
                 truthy: Some(false),
-                then: vec![UiNode::Empty {
-                    title: "No matching groups".into(),
-                    icon: Some("group".into()),
-                }],
+                then: vec![UiNode::empty("No matching groups", Some("group"))],
                 otherwise: Vec::new(),
             },
             UiNode::Cond {
@@ -286,15 +280,12 @@ pub fn build_spec() -> UiSpec {
                 key: "unsupported".into(),
                 equals: None,
                 truthy: Some(true),
-                then: vec![UiNode::Banner {
-                    icon: Some("warning".into()),
-                    label: "Linux only".into(),
-                    title: "Account and group management requires a Linux host.".into(),
-                    title_key: None,
-                    trailing: None,
-                    trailing_key: None,
-                    monospace: false,
-                    tone: Some(UiTone::Warning),
+                then: vec![UiNode::Empty {
+                    title: "Linux only".into(),
+                    subtitle: Some("Account and group management requires a Linux host.".into()),
+                    subtitle_key: None,
+                    icon: Some("person".into()),
+                    action_label: None,
                     action: None,
                 }],
                 otherwise: vec![

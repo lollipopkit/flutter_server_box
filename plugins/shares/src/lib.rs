@@ -33,106 +33,111 @@ pub fn build_spec() -> UiSpec {
         vec![
             UiNode::Cond {
                 key: "hasSmb".into(),
-                equals: None,
-                truthy: Some(true),
-                then: vec![UiNode::row(
-                    8.0,
-                    vec![
-                        UiNode::Button {
-                            id: "smb_add_btn".into(),
-                            label: "Add SMB share".into(),
-                            icon: Some("add".into()),
-                            primary: true,
-                            destructive: false,
-                            disabled: false,
-                            disabled_key: None,
-                            action: Some(
-                                UiActionSpec::remote("open_smb_editor")
-                                    .with_arg("isNew", true)
-                                    .with_send_keys(["sharesJson"]),
-                            ),
-                        },
-                        UiNode::Button {
-                            id: "smb_pw_btn".into(),
-                            label: "Samba password".into(),
-                            icon: Some("key".into()),
-                            primary: false,
-                            destructive: false,
-                            disabled: false,
-                            disabled_key: None,
-                            action: Some(
-                                UiActionSpec::remote("open_smb_password")
-                                    .with_send_keys(["sharesJson"]),
-                            ),
-                        },
-                    ],
-                )],
-                otherwise: vec![UiNode::Banner {
-                    icon: Some("info".into()),
-                    label: "SAMBA".into(),
-                    title: "Samba (smbd) is not installed on this host".into(),
-                    title_key: None,
-                    trailing: Some("Install".into()),
-                    trailing_key: None,
-                    monospace: false,
-                    tone: Some(UiTone::Warning),
+                equals: Some(json!("missing")),
+                truthy: None,
+                then: vec![UiNode::Empty {
+                    title: "Samba not installed".into(),
+                    subtitle: Some("Samba (smbd) is not installed on this host.".into()),
+                    subtitle_key: None,
+                    icon: Some("folder".into()),
+                    action_label: Some("Install".into()),
                     action: Some(UiActionSpec::remote("install").with_arg("nfs", false)),
                 }],
-            },
-            UiNode::SearchBar {
-                id: "smb_search".into(),
-                bind: "query".into(),
-                placeholder: Some("Filter SMB shares by name or path...".into()),
-            },
-            UiNode::SectionHeader {
-                label: "SMB Shares".into(),
-                count_key: Some("filteredSmbCount".into()),
-            },
-            UiNode::ItemList {
-                id: "smb_list".into(),
-                items_key: "filteredSmb".into(),
-                item_key: "name".into(),
-                title_field: "name".into(),
-                subtitle_field: Some("subtitle".into()),
-                subtitle_prefix: None,
-                subtitle_monospace: true,
-                badge_field: Some("badge".into()),
-                tag_field: Some("tag".into()),
-                meta_field: Some("meta".into()),
-                enabled_field: None,
-                toggle_action: None,
-                row_action: Some(
-                    UiActionSpec::remote("open_smb_editor")
-                        .with_arg("isNew", false)
-                        .with_from_row("name", "name")
-                        .with_send_keys(["sharesJson"]),
-                ),
-                menu_actions: vec![
-                    UiItemMenuAction {
-                        label: "Edit / Inspect".into(),
-                        icon: Some("edit".into()),
-                        destructive: false,
-                        action: UiActionSpec::remote("open_smb_editor")
-                            .with_arg("isNew", false)
-                            .with_from_row("name", "name")
-                            .with_send_keys(["sharesJson"]),
+                otherwise: vec![
+                    UiNode::Cond {
+                        key: "hasSmb".into(),
+                        equals: Some(json!("ready")),
+                        truthy: None,
+                        then: vec![UiNode::row(
+                            8.0,
+                            vec![
+                                UiNode::Button {
+                                    id: "smb_add_btn".into(),
+                                    label: "Add SMB share".into(),
+                                    icon: Some("add".into()),
+                                    primary: true,
+                                    destructive: false,
+                                    disabled: false,
+                                    disabled_key: None,
+                                    action: Some(
+                                        UiActionSpec::remote("open_smb_editor")
+                                            .with_arg("isNew", true)
+                                            .with_send_keys(["sharesJson"]),
+                                    ),
+                                },
+                                UiNode::Button {
+                                    id: "smb_pw_btn".into(),
+                                    label: "Samba password".into(),
+                                    icon: Some("key".into()),
+                                    primary: false,
+                                    destructive: false,
+                                    disabled: false,
+                                    disabled_key: None,
+                                    action: Some(
+                                        UiActionSpec::remote("open_smb_password")
+                                            .with_send_keys(["sharesJson"]),
+                                    ),
+                                },
+                            ],
+                        )],
+                        otherwise: vec![],
                     },
-                    UiItemMenuAction {
-                        label: "Delete".into(),
-                        icon: Some("delete".into()),
-                        destructive: true,
-                        action: UiActionSpec::remote("delete_smb")
-                            .with_from_row("name", "name")
-                            .with_confirm(UiConfirmSpec {
-                                title: "Delete SMB share?".into(),
-                                message: "Removes this ServerBox-managed Samba share and reloads smbd. Files on disk are not deleted.".into(),
-                                confirm_label: Some("Delete".into()),
+                    UiNode::SearchBar {
+                        id: "smb_search".into(),
+                        bind: "query".into(),
+                        placeholder: Some("Filter SMB shares by name or path...".into()),
+                    },
+                    UiNode::SectionHeader {
+                        label: "SMB Shares".into(),
+                        count_key: Some("filteredSmbCount".into()),
+                    },
+                    UiNode::ItemList {
+                        id: "smb_list".into(),
+                        items_key: "filteredSmb".into(),
+                        item_key: "name".into(),
+                        title_field: "name".into(),
+                        subtitle_field: Some("subtitle".into()),
+                        subtitle_prefix: None,
+                        subtitle_monospace: true,
+                        badge_field: Some("badge".into()),
+                        tag_field: Some("tag".into()),
+                        meta_field: Some("meta".into()),
+                        enabled_field: None,
+                        toggle_action: None,
+                        row_action: Some(
+                            UiActionSpec::remote("open_smb_editor")
+                                .with_arg("isNew", false)
+                                .with_from_row("name", "name")
+                                .with_send_keys(["sharesJson"]),
+                        ),
+                        menu_actions: vec![
+                            UiItemMenuAction {
+                                label: "Edit / Inspect".into(),
+                                icon: Some("edit".into()),
+                                destructive: false,
+                                action: UiActionSpec::remote("open_smb_editor")
+                                    .with_arg("isNew", false)
+                                    .with_from_row("name", "name")
+                                    .with_send_keys(["sharesJson"]),
+                            },
+                            UiItemMenuAction {
+                                label: "Delete".into(),
+                                icon: Some("delete".into()),
                                 destructive: true,
-                            }),
+                                action: UiActionSpec::remote("delete_smb")
+                                    .with_from_row("name", "name")
+                                    .with_confirm(UiConfirmSpec {
+                                        title: "Delete SMB share?".into(),
+                                        message: "Removes this ServerBox-managed Samba share and reloads smbd. Files on disk are not deleted.".into(),
+                                        confirm_label: Some("Delete".into()),
+                                        destructive: true,
+                                    }),
+                            },
+                        ],
+                        empty_text: Some("No SMB shares configured".into()),
+                        empty_icon: Some("folder".into()),
                     },
                 ],
-                empty_text: Some("No SMB shares configured".into()),
-                empty_icon: Some("folder".into()),
             },
         ],
     );
@@ -142,91 +147,96 @@ pub fn build_spec() -> UiSpec {
         vec![
             UiNode::Cond {
                 key: "hasNfs".into(),
-                equals: None,
-                truthy: Some(true),
-                then: vec![UiNode::row(
-                    8.0,
-                    vec![UiNode::Button {
-                        id: "nfs_add_btn".into(),
-                        label: "Add NFS export".into(),
-                        icon: Some("add".into()),
-                        primary: true,
-                        destructive: false,
-                        disabled: false,
-                        disabled_key: None,
-                        action: Some(
-                            UiActionSpec::remote("open_nfs_editor")
-                                .with_arg("isNew", true)
-                                .with_send_keys(["sharesJson"]),
-                        ),
-                    }],
-                )],
-                otherwise: vec![UiNode::Banner {
-                    icon: Some("info".into()),
-                    label: "NFS".into(),
-                    title: "NFS server (exportfs) is not installed on this host".into(),
-                    title_key: None,
-                    trailing: Some("Install".into()),
-                    trailing_key: None,
-                    monospace: false,
-                    tone: Some(UiTone::Warning),
+                equals: Some(json!("missing")),
+                truthy: None,
+                then: vec![UiNode::Empty {
+                    title: "NFS server not installed".into(),
+                    subtitle: Some("NFS server (exportfs) is not installed on this host.".into()),
+                    subtitle_key: None,
+                    icon: Some("folder".into()),
+                    action_label: Some("Install".into()),
                     action: Some(UiActionSpec::remote("install").with_arg("nfs", true)),
                 }],
-            },
-            UiNode::SearchBar {
-                id: "nfs_search".into(),
-                bind: "query".into(),
-                placeholder: Some("Filter NFS exports by path or client...".into()),
-            },
-            UiNode::SectionHeader {
-                label: "NFS Exports".into(),
-                count_key: Some("filteredNfsCount".into()),
-            },
-            UiNode::ItemList {
-                id: "nfs_list".into(),
-                items_key: "filteredNfs".into(),
-                item_key: "path".into(),
-                title_field: "path".into(),
-                subtitle_field: Some("subtitle".into()),
-                subtitle_prefix: None,
-                subtitle_monospace: true,
-                badge_field: Some("badge".into()),
-                tag_field: Some("tag".into()),
-                meta_field: Some("meta".into()),
-                enabled_field: None,
-                toggle_action: None,
-                row_action: Some(
-                    UiActionSpec::remote("open_nfs_editor")
-                        .with_arg("isNew", false)
-                        .with_from_row("path", "path")
-                        .with_send_keys(["sharesJson"]),
-                ),
-                menu_actions: vec![
-                    UiItemMenuAction {
-                        label: "Edit / Inspect".into(),
-                        icon: Some("edit".into()),
-                        destructive: false,
-                        action: UiActionSpec::remote("open_nfs_editor")
-                            .with_arg("isNew", false)
-                            .with_from_row("path", "path")
-                            .with_send_keys(["sharesJson"]),
+                otherwise: vec![
+                    UiNode::Cond {
+                        key: "hasNfs".into(),
+                        equals: Some(json!("ready")),
+                        truthy: None,
+                        then: vec![UiNode::row(
+                            8.0,
+                            vec![UiNode::Button {
+                                id: "nfs_add_btn".into(),
+                                label: "Add NFS export".into(),
+                                icon: Some("add".into()),
+                                primary: true,
+                                destructive: false,
+                                disabled: false,
+                                disabled_key: None,
+                                action: Some(
+                                    UiActionSpec::remote("open_nfs_editor")
+                                        .with_arg("isNew", true)
+                                        .with_send_keys(["sharesJson"]),
+                                ),
+                            }],
+                        )],
+                        otherwise: vec![],
                     },
-                    UiItemMenuAction {
-                        label: "Delete".into(),
-                        icon: Some("delete".into()),
-                        destructive: true,
-                        action: UiActionSpec::remote("delete_nfs")
-                            .with_from_row("path", "path")
-                            .with_confirm(UiConfirmSpec {
-                                title: "Delete NFS export?".into(),
-                                message: "Removes this ServerBox-managed NFS export and runs exportfs -ra. Files on disk are not deleted.".into(),
-                                confirm_label: Some("Delete".into()),
+                    UiNode::SearchBar {
+                        id: "nfs_search".into(),
+                        bind: "query".into(),
+                        placeholder: Some("Filter NFS exports by path or client...".into()),
+                    },
+                    UiNode::SectionHeader {
+                        label: "NFS Exports".into(),
+                        count_key: Some("filteredNfsCount".into()),
+                    },
+                    UiNode::ItemList {
+                        id: "nfs_list".into(),
+                        items_key: "filteredNfs".into(),
+                        item_key: "path".into(),
+                        title_field: "path".into(),
+                        subtitle_field: Some("subtitle".into()),
+                        subtitle_prefix: None,
+                        subtitle_monospace: true,
+                        badge_field: Some("badge".into()),
+                        tag_field: Some("tag".into()),
+                        meta_field: Some("meta".into()),
+                        enabled_field: None,
+                        toggle_action: None,
+                        row_action: Some(
+                            UiActionSpec::remote("open_nfs_editor")
+                                .with_arg("isNew", false)
+                                .with_from_row("path", "path")
+                                .with_send_keys(["sharesJson"]),
+                        ),
+                        menu_actions: vec![
+                            UiItemMenuAction {
+                                label: "Edit / Inspect".into(),
+                                icon: Some("edit".into()),
+                                destructive: false,
+                                action: UiActionSpec::remote("open_nfs_editor")
+                                    .with_arg("isNew", false)
+                                    .with_from_row("path", "path")
+                                    .with_send_keys(["sharesJson"]),
+                            },
+                            UiItemMenuAction {
+                                label: "Delete".into(),
+                                icon: Some("delete".into()),
                                 destructive: true,
-                            }),
+                                action: UiActionSpec::remote("delete_nfs")
+                                    .with_from_row("path", "path")
+                                    .with_confirm(UiConfirmSpec {
+                                        title: "Delete NFS export?".into(),
+                                        message: "Removes this ServerBox-managed NFS export and runs exportfs -ra. Files on disk are not deleted.".into(),
+                                        confirm_label: Some("Delete".into()),
+                                        destructive: true,
+                                    }),
+                            },
+                        ],
+                        empty_text: Some("No NFS exports configured".into()),
+                        empty_icon: Some("folder".into()),
                     },
                 ],
-                empty_text: Some("No NFS exports configured".into()),
-                empty_icon: Some("folder".into()),
             },
         ],
     );
@@ -331,15 +341,12 @@ pub fn build_spec() -> UiSpec {
                 key: "unsupportedText".into(),
                 equals: None,
                 truthy: Some(true),
-                then: vec![UiNode::Banner {
-                    icon: Some("info".into()),
-                    label: "UNAVAILABLE".into(),
-                    title: String::new(),
-                    title_key: Some("unsupportedText".into()),
-                    trailing: None,
-                    trailing_key: None,
-                    monospace: false,
-                    tone: Some(UiTone::Warning),
+                then: vec![UiNode::Empty {
+                    title: "Unavailable".into(),
+                    subtitle: None,
+                    subtitle_key: Some("unsupportedText".into()),
+                    icon: Some("folder".into()),
+                    action_label: None,
                     action: None,
                 }],
                 otherwise: vec![
@@ -656,8 +663,8 @@ pub fn build_spec() -> UiSpec {
         .state("tab", json!("smb"))
         .state("query", json!(""))
         .state("unsupportedText", json!(""))
-        .state("hasSmb", json!(false))
-        .state("hasNfs", json!(false))
+        .state("hasSmb", json!("loading"))
+        .state("hasNfs", json!("loading"))
         .state("smbCountText", json!("0"))
         .state("smbStatusText", json!(""))
         .state("nfsCountText", json!("0"))
@@ -812,10 +819,27 @@ pub fn build_shares_patch(shares: &Shares) -> UiActionResult {
     };
     let shares_json = serde_json::to_string(shares).unwrap_or_default();
 
+    let has_smb_tool = shares.has_tool("smbd") || shares.has_tool("testparm");
+    let has_nfs_tool = shares.has_tool("exportfs");
+    let smb_mode = if has_smb_tool {
+        "ready"
+    } else if shares.smb.is_empty() {
+        "missing"
+    } else {
+        "readonly"
+    };
+    let nfs_mode = if has_nfs_tool {
+        "ready"
+    } else if shares.nfs.is_empty() {
+        "missing"
+    } else {
+        "readonly"
+    };
+
     patch_from(json!({
         "unsupportedText": "",
-        "hasSmb": shares.has_tool("smbd") || shares.has_tool("testparm"),
-        "hasNfs": shares.has_tool("exportfs"),
+        "hasSmb": smb_mode,
+        "hasNfs": nfs_mode,
         "smbCountText": shares.smb.len().to_string(),
         "smbStatusText": if shares.smb_active { "Running" } else { "Stopped" },
         "nfsCountText": shares.nfs.len().to_string(),

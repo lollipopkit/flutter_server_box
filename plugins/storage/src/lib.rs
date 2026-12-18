@@ -144,68 +144,73 @@ pub fn build_spec() -> UiSpec {
         vec![
             UiNode::Cond {
                 key: "hasMdadm".into(),
-                equals: None,
-                truthy: Some(true),
-                then: vec![UiNode::row(
-                    8.0,
-                    vec![UiNode::Button {
-                        id: "create_raid_btn".into(),
-                        label: "Create RAID array".into(),
-                        icon: Some("add".into()),
-                        primary: true,
-                        destructive: false,
-                        disabled: false,
-                        disabled_key: Some("cannotCreateRaid".into()),
-                        action: Some(
-                            UiActionSpec::remote("open_create_raid")
-                                .with_send_keys(["viewJson"]),
-                        ),
-                    }],
-                )],
-                otherwise: vec![UiNode::Banner {
-                    icon: Some("info".into()),
-                    label: "MDADM".into(),
-                    title: "mdadm is not installed on this host".into(),
-                    title_key: None,
-                    trailing: None,
-                    trailing_key: None,
-                    monospace: false,
-                    tone: Some(UiTone::Neutral),
+                equals: Some(json!("missing")),
+                truthy: None,
+                then: vec![UiNode::Empty {
+                    title: "mdadm not installed".into(),
+                    subtitle: Some("mdadm is not installed on this host.".into()),
+                    subtitle_key: None,
+                    icon: Some("layers".into()),
+                    action_label: None,
                     action: None,
                 }],
-            },
-            UiNode::SectionHeader {
-                label: "Software RAID Arrays".into(),
-                count_key: Some("raidCount".into()),
-            },
-            UiNode::ItemList {
-                id: "raid_list".into(),
-                items_key: "raidArrays".into(),
-                item_key: "name".into(),
-                title_field: "title".into(),
-                subtitle_field: Some("subtitle".into()),
-                subtitle_prefix: None,
-                subtitle_monospace: true,
-                badge_field: Some("badge".into()),
-                tag_field: Some("level".into()),
-                meta_field: Some("meta".into()),
-                enabled_field: None,
-                toggle_action: None,
-                row_action: Some(
-                    UiActionSpec::remote("open_raid")
-                        .with_from_row("name", "name")
-                        .with_send_keys(["viewJson"]),
-                ),
-                menu_actions: vec![UiItemMenuAction {
-                    label: "Manage".into(),
-                    icon: Some("tune".into()),
-                    destructive: false,
-                    action: UiActionSpec::remote("open_raid")
-                        .with_from_row("name", "name")
-                        .with_send_keys(["viewJson"]),
-                }],
-                empty_text: Some("No software RAID arrays".into()),
-                empty_icon: Some("layers".into()),
+                otherwise: vec![
+                    UiNode::Cond {
+                        key: "hasMdadm".into(),
+                        equals: Some(json!("ready")),
+                        truthy: None,
+                        then: vec![UiNode::row(
+                            8.0,
+                            vec![UiNode::Button {
+                                id: "create_raid_btn".into(),
+                                label: "Create RAID array".into(),
+                                icon: Some("add".into()),
+                                primary: true,
+                                destructive: false,
+                                disabled: false,
+                                disabled_key: Some("cannotCreateRaid".into()),
+                                action: Some(
+                                    UiActionSpec::remote("open_create_raid")
+                                        .with_send_keys(["viewJson"]),
+                                ),
+                            }],
+                        )],
+                        otherwise: vec![],
+                    },
+                    UiNode::SectionHeader {
+                        label: "Software RAID Arrays".into(),
+                        count_key: Some("raidCount".into()),
+                    },
+                    UiNode::ItemList {
+                        id: "raid_list".into(),
+                        items_key: "raidArrays".into(),
+                        item_key: "name".into(),
+                        title_field: "title".into(),
+                        subtitle_field: Some("subtitle".into()),
+                        subtitle_prefix: None,
+                        subtitle_monospace: true,
+                        badge_field: Some("badge".into()),
+                        tag_field: Some("level".into()),
+                        meta_field: Some("meta".into()),
+                        enabled_field: None,
+                        toggle_action: None,
+                        row_action: Some(
+                            UiActionSpec::remote("open_raid")
+                                .with_from_row("name", "name")
+                                .with_send_keys(["viewJson"]),
+                        ),
+                        menu_actions: vec![UiItemMenuAction {
+                            label: "Manage".into(),
+                            icon: Some("tune".into()),
+                            destructive: false,
+                            action: UiActionSpec::remote("open_raid")
+                                .with_from_row("name", "name")
+                                .with_send_keys(["viewJson"]),
+                        }],
+                        empty_text: Some("No software RAID arrays".into()),
+                        empty_icon: Some("layers".into()),
+                    },
+                ],
             },
         ],
     );
@@ -215,77 +220,82 @@ pub fn build_spec() -> UiSpec {
         vec![
             UiNode::Cond {
                 key: "hasZpool".into(),
-                equals: None,
-                truthy: Some(true),
-                then: vec![UiNode::row(
-                    8.0,
-                    vec![UiNode::Button {
-                        id: "create_pool_btn".into(),
-                        label: "Create ZFS pool".into(),
-                        icon: Some("add".into()),
-                        primary: true,
-                        destructive: false,
-                        disabled: false,
-                        disabled_key: Some("noFreeDevices".into()),
-                        action: Some(
-                            UiActionSpec::remote("open_pool_form")
-                                .with_arg("mode", "create")
-                                .with_send_keys(["viewJson"]),
-                        ),
-                    }],
-                )],
-                otherwise: vec![UiNode::Banner {
-                    icon: Some("info".into()),
-                    label: "ZFS".into(),
-                    title: "zpool is not installed on this host".into(),
-                    title_key: None,
-                    trailing: None,
-                    trailing_key: None,
-                    monospace: false,
-                    tone: Some(UiTone::Neutral),
+                equals: Some(json!("missing")),
+                truthy: None,
+                then: vec![UiNode::Empty {
+                    title: "zpool not installed".into(),
+                    subtitle: Some("zpool is not installed on this host.".into()),
+                    subtitle_key: None,
+                    icon: Some("layers".into()),
+                    action_label: None,
                     action: None,
                 }],
-            },
-            UiNode::SectionHeader {
-                label: "ZFS Pools".into(),
-                count_key: Some("poolCount".into()),
-            },
-            UiNode::ItemList {
-                id: "pool_list".into(),
-                items_key: "zfsPools".into(),
-                item_key: "name".into(),
-                title_field: "title".into(),
-                subtitle_field: Some("subtitle".into()),
-                subtitle_prefix: None,
-                subtitle_monospace: true,
-                badge_field: Some("badge".into()),
-                tag_field: Some("tag".into()),
-                meta_field: Some("meta".into()),
-                enabled_field: None,
-                toggle_action: None,
-                row_action: Some(
-                    UiActionSpec::remote("open_pool")
-                        .with_from_row("name", "name")
-                        .with_send_keys(["viewJson"]),
-                ),
-                menu_actions: vec![
-                    UiItemMenuAction {
-                        label: "Manage".into(),
-                        icon: Some("tune".into()),
-                        destructive: false,
-                        action: UiActionSpec::remote("open_pool")
-                            .with_from_row("name", "name")
-                            .with_send_keys(["viewJson"]),
+                otherwise: vec![
+                    UiNode::Cond {
+                        key: "hasZpool".into(),
+                        equals: Some(json!("ready")),
+                        truthy: None,
+                        then: vec![UiNode::row(
+                            8.0,
+                            vec![UiNode::Button {
+                                id: "create_pool_btn".into(),
+                                label: "Create ZFS pool".into(),
+                                icon: Some("add".into()),
+                                primary: true,
+                                destructive: false,
+                                disabled: false,
+                                disabled_key: Some("noFreeDevices".into()),
+                                action: Some(
+                                    UiActionSpec::remote("open_pool_form")
+                                        .with_arg("mode", "create")
+                                        .with_send_keys(["viewJson"]),
+                                ),
+                            }],
+                        )],
+                        otherwise: vec![],
                     },
-                    UiItemMenuAction {
-                        label: "Scrub".into(),
-                        icon: Some("play_arrow".into()),
-                        destructive: false,
-                        action: UiActionSpec::remote("scrub_pool").with_from_row("name", "name"),
+                    UiNode::SectionHeader {
+                        label: "ZFS Pools".into(),
+                        count_key: Some("poolCount".into()),
+                    },
+                    UiNode::ItemList {
+                        id: "pool_list".into(),
+                        items_key: "zfsPools".into(),
+                        item_key: "name".into(),
+                        title_field: "title".into(),
+                        subtitle_field: Some("subtitle".into()),
+                        subtitle_prefix: None,
+                        subtitle_monospace: true,
+                        badge_field: Some("badge".into()),
+                        tag_field: Some("tag".into()),
+                        meta_field: Some("meta".into()),
+                        enabled_field: None,
+                        toggle_action: None,
+                        row_action: Some(
+                            UiActionSpec::remote("open_pool")
+                                .with_from_row("name", "name")
+                                .with_send_keys(["viewJson"]),
+                        ),
+                        menu_actions: vec![
+                            UiItemMenuAction {
+                                label: "Manage".into(),
+                                icon: Some("tune".into()),
+                                destructive: false,
+                                action: UiActionSpec::remote("open_pool")
+                                    .with_from_row("name", "name")
+                                    .with_send_keys(["viewJson"]),
+                            },
+                            UiItemMenuAction {
+                                label: "Scrub".into(),
+                                icon: Some("play_arrow".into()),
+                                destructive: false,
+                                action: UiActionSpec::remote("scrub_pool").with_from_row("name", "name"),
+                            },
+                        ],
+                        empty_text: Some("No ZFS pools".into()),
+                        empty_icon: Some("layers".into()),
                     },
                 ],
-                empty_text: Some("No ZFS pools".into()),
-                empty_icon: Some("layers".into()),
             },
         ],
     );
@@ -411,15 +421,12 @@ pub fn build_spec() -> UiSpec {
                 key: "unsupportedText".into(),
                 equals: None,
                 truthy: Some(true),
-                then: vec![UiNode::Banner {
-                    icon: Some("info".into()),
-                    label: "UNAVAILABLE".into(),
-                    title: String::new(),
-                    title_key: Some("unsupportedText".into()),
-                    trailing: None,
-                    trailing_key: None,
-                    monospace: false,
-                    tone: Some(UiTone::Warning),
+                then: vec![UiNode::Empty {
+                    title: "Unavailable".into(),
+                    subtitle: None,
+                    subtitle_key: Some("unsupportedText".into()),
+                    icon: Some("storage".into()),
+                    action_label: None,
                     action: None,
                 }],
                 otherwise: vec![
@@ -1603,8 +1610,8 @@ pub fn build_spec() -> UiSpec {
         .state("freeCountText", json!(""))
         .state("arraysPoolsText", json!("0"))
         .state("healthDeltaText", json!(""))
-        .state("hasMdadm", json!(false))
-        .state("hasZpool", json!(false))
+        .state("hasMdadm", json!("loading"))
+        .state("hasZpool", json!("loading"))
         .state("hasCryptsetup", json!(false))
         .state("noFreeDevices", json!(true))
         .state("cannotCreateRaid", json!(true))
@@ -2021,6 +2028,21 @@ pub fn build_view_patch(
     let view_json = serde_json::to_string(view).unwrap_or_default();
     let health_json = serde_json::to_string(&health.disks).unwrap_or_default();
 
+    let mdadm_mode = if view.has_tool("mdadm") {
+        "ready"
+    } else if view.arrays.is_empty() {
+        "missing"
+    } else {
+        "readonly"
+    };
+    let zpool_mode = if view.has_tool("zpool") {
+        "ready"
+    } else if view.pools.is_empty() {
+        "missing"
+    } else {
+        "readonly"
+    };
+
     patch_from(json!({
         "unsupportedText": "",
         "smartLocked": health.locked,
@@ -2031,8 +2053,8 @@ pub fn build_view_patch(
         "freeCountText": format!("{} free", view.free.len()),
         "arraysPoolsText": (view.arrays.len() + view.pools.len()).to_string(),
         "healthDeltaText": health_delta,
-        "hasMdadm": view.has_tool("mdadm"),
-        "hasZpool": view.has_tool("zpool"),
+        "hasMdadm": mdadm_mode,
+        "hasZpool": zpool_mode,
         "hasCryptsetup": view.has_tool("cryptsetup"),
         "noFreeDevices": view.free.is_empty(),
         "cannotCreateRaid": view.free.len() < 2,

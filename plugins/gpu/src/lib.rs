@@ -188,8 +188,6 @@ pub fn build_spec() -> UiSpec {
     spec.initial_state.insert("query".into(), json!(""));
     spec.initial_state.insert("vendorFilter".into(), json!("all"));
     spec.initial_state.insert("rows".into(), json!([]));
-    spec.initial_state.insert("filteredRows".into(), json!([]));
-    spec.initial_state.insert("filteredCount".into(), json!("0"));
     spec.initial_state.insert("rawGpusJson".into(), json!("[]"));
     spec.initial_state.insert("sheetTitle".into(), json!(""));
     spec.initial_state.insert("sheetFacts".into(), json!([]));

@@ -87,7 +87,6 @@ pub fn build_spec() -> UiSpec {
         action: UiActionSpec::remote("refresh"),
     }];
     spec.initial_state.insert("rows".into(), json!([]));
-    spec.initial_state.insert("rowCount".into(), json!("0"));
     spec.derived = vec![UiDerived {
         id: "rowCount".into(),
         source: "rows".into(),

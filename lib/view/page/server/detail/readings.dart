@@ -161,20 +161,10 @@ extension on _ServerDetailPageState {
                 ? '${(freqMhz / 1000).toStringAsFixed(2)} GHz'
                 : '${freqMhz.round()} MHz')
           : srv.status.cpu.brandLabel;
-      final scheme = Theme.of(context).colorScheme;
       final card = CardX(
         radius: BorderRadius.circular(14),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: scheme.outlineVariant.withValues(alpha: 0.28),
-              width: 0.9,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -254,8 +244,7 @@ extension on _ServerDetailPageState {
               ],
             ),
           ),
-        ),
-      );
+        );
       if (!inHeroSide && cores != null) {
         return KeyedSubtree(key: _coresCardKey, child: card);
       }
@@ -664,7 +653,6 @@ extension on _ServerDetailPageState {
     List<ffi.PluginInfo> inlinePlugins = const [],
   }) {
     if (srv.status.topProcs.isEmpty) return null;
-    final scheme = Theme.of(context).colorScheme;
     final hasShell = ServerCapabilities.ofSpi(
       srv.spi,
       granted: srv.agentAccess,
@@ -678,19 +666,10 @@ extension on _ServerDetailPageState {
         : inlinePlugins;
     return CardX(
       radius: BorderRadius.circular(14),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.28),
-            width: 0.9,
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
             Padding(
               padding: EdgeInsets.fromLTRB(
                 16,
@@ -712,8 +691,7 @@ extension on _ServerDetailPageState {
               ),
           ],
         ),
-      ),
-    );
+      );
   }
 
   Widget _buildMatrixHeader(
@@ -723,64 +701,32 @@ extension on _ServerDetailPageState {
     if (widget.barHostsControls) {
       return UIs.placeholder;
     }
-    final isCrisp = style == StatusLayoutStyle.crisp;
     return LayoutBuilder(
       builder: (context, cons) {
         final wideChips = cons.maxWidth >= 460;
-        final row = Row(
-          children: [
-            Expanded(
-              child: Text(
-                '2×2',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: isCrisp
-                    ? TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.7,
-                        color: Theme.of(context).colorScheme.outline,
-                      )
-                    : const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
+          child: Row(
+            children: [
+              DetailChartModeToggle(
+                mode: DetailChartMode.matrix,
+                style: style,
+                onChanged: (m) => ref
+                    .read(detailChartModeProvider(srv.spi.id).notifier)
+                    .setMode(m),
               ),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              flex: 4,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                reverse: true,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DetailChartModeToggle(
-                      mode: DetailChartMode.matrix,
-                      style: style,
-                      onChanged: (m) => ref
-                          .read(detailChartModeProvider(srv.spi.id).notifier)
-                          .setMode(m),
-                    ),
-                    const SizedBox(width: 7),
-                    _buildRangeChips(srv, wide: wideChips, style: style),
-                  ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    reverse: true,
+                    child: _buildRangeChips(srv, wide: wideChips, style: style),
+                  ),
                 ),
               ),
-            ),
-          ],
-        );
-        if (isCrisp) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
-            child: row,
-          );
-        }
-        return CardX(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-            child: row,
+            ],
           ),
         );
       },
@@ -1032,17 +978,8 @@ extension on _ServerDetailPageState {
       key: _focusCardKey,
       child: CardX(
         radius: BorderRadius.circular(14),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: scheme.outlineVariant.withValues(alpha: 0.28),
-              width: 0.9,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             child: LayoutBuilder(
               builder: (_, box) {
                 final wideChips = wide && box.maxWidth >= 460;
@@ -1285,8 +1222,7 @@ extension on _ServerDetailPageState {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _buildCompactModeBtn({

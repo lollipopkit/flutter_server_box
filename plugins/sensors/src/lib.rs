@@ -19,6 +19,8 @@ use serde_json::{Value, json};
 
 #[cfg(target_arch = "wasm32")]
 const MAX_METRIC_SENSORS: usize = 32;
+#[cfg(target_arch = "wasm32")]
+const SENSORS_PROBE_VER: f64 = 2.0;
 
 fn patch_from(obj: Value) -> UiActionResult {
     UiActionResult::from_object(obj)
@@ -82,7 +84,7 @@ pub fn build_spec() -> UiSpec {
                 toggle_action: None,
                 row_action: None,
                 menu_actions: Vec::new(),
-                empty_text: Some("No hardware sensors detected (install lm-sensors on Linux)".into()),
+                empty_text: Some("No hardware sensors detected".into()),
                 empty_icon: Some("thermostat".into()),
             },
         ],
@@ -100,8 +102,6 @@ pub fn build_spec() -> UiSpec {
     spec.initial_state.insert("query".into(), json!(""));
     spec.initial_state.insert("kindFilter".into(), json!("all"));
     spec.initial_state.insert("rows".into(), json!([]));
-    spec.initial_state.insert("filteredRows".into(), json!([]));
-    spec.initial_state.insert("filteredCount".into(), json!("0"));
 
     spec.derived = vec![
         UiDerived {
@@ -274,6 +274,13 @@ mod guest {
             ts_ms: 0,
             unit: None,
         });
+        samples.push(metrics::MetricSample {
+            key: "plugin.lk.sensors.probe_ver".into(),
+            labels: Vec::new(),
+            value: metrics::MetricValue::Gauge(SENSORS_PROBE_VER),
+            ts_ms: 0,
+            unit: None,
+        });
         if let Some(mt) = max_temp {
             samples.push(metrics::MetricSample {
                 key: "plugin.lk.sensors.max_temp".into(),
@@ -350,53 +357,71 @@ mod guest {
                 });
                 if let Some((chip_count, batch_ts)) = chip_count_sample {
                     if chip_count == 0 {
-                        let node = UiNode::Hidden;
+                        // Only honor a cached 0 when it was written by the current probe
+                        // version (which includes sysfs fallback), avoiding stale 0.2.0
+                        // caches without repeatedly re-probing hosts that truly lack sensors.
+                        let has_current_ver = samples.iter().any(|s| {
+                            s.key == "plugin.lk.sensors.probe_ver"
+                                && s.ts_ms >= batch_ts
+                                && matches!(
+                                    s.value,
+                                    metrics::MetricValue::Gauge(v) if v >= SENSORS_PROBE_VER
+                                )
+                        });
+                        if has_current_ver {
+                            let node = UiNode::Hidden;
+                            return serde_json::to_string(&node)
+                                .map_err(|e| Error::Internal(e.to_string()));
+                        }
+                    } else {
+                        let mut max_temp: Option<f64> = None;
+                        let mut hottest_label: Option<String> = None;
+                        let mut hottest_temp = f64::NEG_INFINITY;
+                        for s in &samples {
+                            if s.ts_ms < batch_ts {
+                                continue;
+                            }
+                            let val = match s.value {
+                                metrics::MetricValue::Gauge(v) => v,
+                                _ => continue,
+                            };
+                            match s.key.as_str() {
+                                "plugin.lk.sensors.max_temp" if val.is_finite() => {
+                                    max_temp = Some(val);
+                                }
+                                "plugin.lk.sensors.temp" if val.is_finite() && val > hottest_temp => {
+                                    hottest_temp = val;
+                                    let chip = s
+                                        .labels
+                                        .iter()
+                                        .find(|(k, _)| k == "chip")
+                                        .map(|(_, v)| v.as_str())
+                                        .unwrap_or("");
+                                    let sensor = s
+                                        .labels
+                                        .iter()
+                                        .find(|(k, _)| k == "sensor")
+                                        .map(|(_, v)| v.as_str())
+                                        .unwrap_or("");
+                                    if !chip.is_empty() && !sensor.is_empty() {
+                                        hottest_label = Some(format!("{chip} · {sensor}"));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        let node = build_card_node(chip_count, max_temp, hottest_label.as_deref());
                         return serde_json::to_string(&node)
                             .map_err(|e| Error::Internal(e.to_string()));
                     }
-                    let mut max_temp: Option<f64> = None;
-                    let mut hottest_label: Option<String> = None;
-                    let mut hottest_temp = f64::NEG_INFINITY;
-                    for s in &samples {
-                        if s.ts_ms < batch_ts {
-                            continue;
-                        }
-                        let val = match s.value {
-                            metrics::MetricValue::Gauge(v) => v,
-                            _ => continue,
-                        };
-                        match s.key.as_str() {
-                            "plugin.lk.sensors.max_temp" if val.is_finite() => {
-                                max_temp = Some(val);
-                            }
-                            "plugin.lk.sensors.temp" if val.is_finite() && val > hottest_temp => {
-                                hottest_temp = val;
-                                let chip = s
-                                    .labels
-                                    .iter()
-                                    .find(|(k, _)| k == "chip")
-                                    .map(|(_, v)| v.as_str())
-                                    .unwrap_or("");
-                                let sensor = s
-                                    .labels
-                                    .iter()
-                                    .find(|(k, _)| k == "sensor")
-                                    .map(|(_, v)| v.as_str())
-                                    .unwrap_or("");
-                                if !chip.is_empty() && !sensor.is_empty() {
-                                    hottest_label = Some(format!("{chip} · {sensor}"));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    let node = build_card_node(chip_count, max_temp, hottest_label.as_deref());
-                    return serde_json::to_string(&node)
-                        .map_err(|e| Error::Internal(e.to_string()));
                 }
             }
 
-            let chips = probe_live_chips().unwrap_or_default();
+            let Ok(chips) = probe_live_chips() else {
+                // Do not cache transient SSH/exec errors as chip_count = 0.
+                return serde_json::to_string(&UiNode::Hidden)
+                    .map_err(|e| Error::Internal(e.to_string()));
+            };
             let _ = publish_chips(&chips);
             let (chip_count, _, max_temp, hottest_label) = summarize(&chips);
             let node = build_card_node(chip_count, max_temp, hottest_label.as_deref());

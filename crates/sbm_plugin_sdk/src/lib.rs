@@ -756,7 +756,15 @@ pub enum UiNode {
     Empty {
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtitle_key: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         icon: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action_label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<UiActionSpec>,
     },
 }
 
@@ -1092,6 +1100,17 @@ impl UiNode {
             disabled: false,
             disabled_key: None,
             action: Some(action),
+        }
+    }
+
+    pub fn empty(title: impl Into<String>, icon: Option<impl Into<String>>) -> Self {
+        Self::Empty {
+            title: title.into(),
+            subtitle: None,
+            subtitle_key: None,
+            icon: icon.map(Into::into),
+            action_label: None,
+            action: None,
         }
     }
 

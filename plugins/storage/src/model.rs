@@ -42,7 +42,8 @@ pub const SMART_PROBE_DARWIN_COMMAND: &str = r####"SMARTCTL=$(PATH="$PATH:/opt/h
 /// Full non-root storage probe script (`os`, `lsblk`, `mdstat`, `zpool`, `zstatus`, `tools`, `user`).
 pub fn probe_script() -> String {
     format!(
-        "echo '### os'; uname -s 2>/dev/null\n\
+        "PATH=\"$PATH:/usr/sbin:/sbin\"; export PATH\n\
+         echo '### os'; uname -s 2>/dev/null\n\
          echo '### user'; id -un 2>/dev/null\n\
          echo '### lsblk'; {LSBLK_COMMAND} 2>/dev/null\n\
          echo '### mdstat'; cat /proc/mdstat 2>/dev/null\n\

@@ -412,44 +412,27 @@ class BentoKpiStrip extends StatelessWidget {
       final lineColor = _sparkColor(m, scheme, staleAt, primarySeries?.color);
       final sub = _kpiSubtitle(m, staleClock);
 
-      return Semantics(
-        button: true,
-        selected: active,
-        label: '${m.label} ${m.value}',
-        child: CardX(
-          radius: BorderRadius.circular(14),
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: active
-                    ? scheme.primary
-                    : scheme.outlineVariant.withValues(alpha: 0.28),
-                width: active ? 1.4 : 0.9,
+      final inkChild = InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => onSelect(m.kind),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _kpiLabel(m),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  height: 1.25,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                  color: scheme.outline,
+                ),
               ),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => onSelect(m.kind),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _kpiLabel(m),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        height: 1.25,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.5,
-                        color: scheme.outline,
-                      ),
-                    ),
                     const SizedBox(height: 5),
                     Text(
                       m.value,
@@ -509,7 +492,22 @@ class BentoKpiStrip extends StatelessWidget {
                   ],
                 ),
               ),
-            ),
+      );
+      return Semantics(
+        button: true,
+        selected: active,
+        label: '${m.label} ${m.value}',
+        child: CardX(
+          radius: BorderRadius.circular(14),
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: active
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: scheme.primary, width: 1.4),
+                  )
+                : const BoxDecoration(),
+            child: inkChild,
           ),
         ),
       );
@@ -968,19 +966,9 @@ class DetailMatrixCharts extends StatelessWidget {
 
       return CardX(
         radius: BorderRadius.circular(14),
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: scheme.outlineVariant.withValues(alpha: 0.28),
-              width: 0.9,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 10, 13, 8),
-            child: inner,
-          ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(13, 10, 13, 8),
+          child: inner,
         ),
       );
     }

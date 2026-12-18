@@ -144,7 +144,7 @@ pub fn build_spec() -> UiSpec {
                         text: String::new(),
                         text_key: Some("managerLabel".into()),
                         icon: Some("settings_applications".into()),
-                        tone: None,
+                        tone: Some(UiTone::Primary),
                     },
                     UiNode::Text {
                         text: String::new(),
@@ -155,20 +155,16 @@ pub fn build_spec() -> UiSpec {
                     },
                 ],
             ),
-            UiNode::Divider,
             UiNode::Cond {
                 key: "unsupportedText".into(),
                 equals: None,
                 truthy: Some(true),
-                then: vec![UiNode::Banner {
-                    icon: Some("warning".into()),
-                    label: "Service manager unsupported".into(),
-                    title: String::new(),
-                    title_key: Some("unsupportedText".into()),
-                    trailing: None,
-                    trailing_key: None,
-                    monospace: false,
-                    tone: Some(UiTone::Warning),
+                then: vec![UiNode::Empty {
+                    title: "Service manager unsupported".into(),
+                    subtitle: None,
+                    subtitle_key: Some("unsupportedText".into()),
+                    icon: Some("settings_applications".into()),
+                    action_label: None,
                     action: None,
                 }],
                 otherwise: vec![
@@ -225,10 +221,10 @@ pub fn build_spec() -> UiSpec {
                         key: "visibleCount".into(),
                         equals: None,
                         truthy: Some(false),
-                        then: vec![UiNode::Empty {
-                            title: "No matching services".into(),
-                            icon: Some("settings_applications".into()),
-                        }],
+                        then: vec![UiNode::empty(
+                            "No matching services",
+                            Some("settings_applications"),
+                        )],
                         otherwise: Vec::new(),
                     },
                     UiNode::Cond {
@@ -522,10 +518,10 @@ pub fn build_spec() -> UiSpec {
                                 key: "detailLogEmpty".into(),
                                 equals: Some(json!(true)),
                                 truthy: None,
-                                then: vec![UiNode::Empty {
-                                    title: "No recent log entries".into(),
-                                    icon: Some("notes".into()),
-                                }],
+                                then: vec![UiNode::empty(
+                                    "No recent log entries",
+                                    Some("notes"),
+                                )],
                                 otherwise: Vec::new(),
                             }],
                         },

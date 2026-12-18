@@ -1,8 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
-import 'package:server_box/view/widget/group_title.dart';
 import 'package:server_box/view/widget/plugin_charts.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 
@@ -59,17 +60,472 @@ final class PluginSafeMarkdown extends StatelessWidget {
   }
 }
 
-/// Resolves a semantic [PluginUiTone] to the active Material color scheme.
+/// Bento card corner radius shared with `ServerDetailPage` (`ServerDetailInfoCard`,
+/// `ServerDetailReadoutCard`, `DetailKpiGrid`).
+const kPluginBentoRadius = 14.0;
+
+/// Maximum centered workspace width matching `ServerDetailPage`.
+const kPluginWorkspaceMaxWidth = 1120.0;
+
+/// Resolves a semantic [PluginUiTone] to ServerBox's refined Bento palette.
 Color resolvePluginUiTone(BuildContext context, PluginUiTone? tone) {
-  final cs = Theme.of(context).colorScheme;
+  final theme = Theme.of(context);
+  final cs = theme.colorScheme;
+  final isDark = theme.brightness == Brightness.dark;
   return switch (tone) {
     PluginUiTone.primary => cs.primary,
-    PluginUiTone.success => Colors.green,
-    PluginUiTone.warning => Colors.orange,
+    PluginUiTone.success => isDark
+        ? const Color(0xFF22C55E)
+        : const Color(0xFF15803D),
+    PluginUiTone.warning => isDark
+        ? const Color(0xFFF59E0B)
+        : const Color(0xFFB45309),
     PluginUiTone.danger => cs.error,
-    PluginUiTone.info => cs.tertiary,
+    PluginUiTone.info => isDark
+        ? const Color(0xFF38BDF8)
+        : const Color(0xFF0369A1),
     PluginUiTone.neutral || null => cs.onSurface,
   };
+}
+
+/// Borderless Bento card container matching `ServerDetailPage` (14px radius).
+class PluginBentoCard extends StatelessWidget {
+  final Widget child;
+  final Color? color;
+
+  const PluginBentoCard({
+    super.key,
+    required this.child,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return CardX(
+      radius: BorderRadius.circular(kPluginBentoRadius),
+      color: color,
+      child: child,
+    );
+  }
+}
+
+/// Sliver counterpart of [PluginBentoCard] for lazily virtualized [SliverList]
+/// and [SliverFixedExtentList] sections inside a full-page [CustomScrollView].
+class PluginBentoSliverCard extends StatelessWidget {
+  final Widget sliver;
+  final Color? color;
+
+  const PluginBentoSliverCard({
+    super.key,
+    required this.sliver,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final cardTheme = CardTheme.of(context);
+    final margin = cardTheme.margin ?? const EdgeInsets.all(4);
+    final fill = color ?? cardTheme.color ?? scheme.surfaceContainerLow;
+    final radius = BorderRadius.circular(kPluginBentoRadius);
+    final themedShape = cardTheme.shape;
+    final side = themedShape is OutlinedBorder
+        ? themedShape.side
+        : BorderSide.none;
+    final hasBorder = side != BorderSide.none;
+    return SliverPadding(
+      padding: margin,
+      sliver: DecoratedSliver(
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: radius,
+          border: hasBorder ? Border.fromBorderSide(side) : null,
+        ),
+        sliver: hasBorder
+            ? SliverPadding(
+                padding: EdgeInsets.all(side.width),
+                sliver: sliver,
+              )
+            : sliver,
+      ),
+    );
+  }
+}
+
+/// Compact 6px rounded status/tag chip matching `ServerDetailReadoutCard` verdicts
+/// and `DetailIfaceRow` link badges.
+class PluginBentoChip extends StatelessWidget {
+  final String text;
+  final IconData? icon;
+  final PluginUiTone? tone;
+  final bool monospace;
+  final bool compact;
+
+  const PluginBentoChip({
+    super.key,
+    required this.text,
+    this.icon,
+    this.tone,
+    this.monospace = false,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hasTone = tone != null && tone != PluginUiTone.neutral;
+    final accent = hasTone
+        ? resolvePluginUiTone(context, tone)
+        : scheme.onSurfaceVariant;
+    final bg = hasTone
+        ? accent.withValues(alpha: 0.14)
+        : scheme.onSurface.withValues(alpha: 0.06);
+    final border = hasTone
+        ? accent.withValues(alpha: 0.28)
+        : scheme.outlineVariant.withValues(alpha: 0.28);
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 6.5 : 7.5,
+        vertical: compact ? 2 : 2.5,
+      ),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: border, width: 0.7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: compact ? 12.5 : 13.5, color: accent),
+            if (text.isNotEmpty) const SizedBox(width: 4.5),
+          ],
+          if (text.isNotEmpty)
+            Flexible(
+              child: Text(
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: monospace ? 'monospace' : null,
+                  color: accent,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bento KPI stat tile matching `DetailKpiGrid`.
+class PluginBentoStatTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? delta;
+  final PluginUiTone? tone;
+
+  const PluginBentoStatTile({
+    super.key,
+    required this.label,
+    required this.value,
+    this.delta,
+    this.tone,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final valueColor = tone == null || tone == PluginUiTone.neutral
+        ? scheme.onSurface
+        : resolvePluginUiTone(context, tone);
+    return PluginBentoCard(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(13, 11, 13, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10,
+                height: 1.25,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.55,
+                color: scheme.outline,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              value.isEmpty ? '--' : value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 21,
+                height: 1.1,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
+                color: valueColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (delta != null && delta!.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                delta!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: UIs.text11Grey.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bento section header row matching `ServerDetailPage` card headers.
+class PluginBentoSectionHeader extends StatelessWidget {
+  final String label;
+  final String? meta;
+  final EdgeInsetsGeometry padding;
+
+  const PluginBentoSectionHeader({
+    super.key,
+    required this.label,
+    this.meta,
+    this.padding = const EdgeInsets.fromLTRB(3, 6, 3, 0),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: padding,
+      child: LayoutBuilder(
+        builder: (_, cons) {
+          final maxW = cons.maxWidth.isFinite ? cons.maxWidth : 360.0;
+          final metaMax = math.max(0.0, math.min(160.0, maxW * 0.42));
+          return Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (meta != null && meta!.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: metaMax),
+                  child: Text(
+                    meta!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: UIs.text11Grey.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Recessed monospace log box with hairline border.
+class PluginBentoLogBox extends StatelessWidget {
+  final String text;
+  final bool selectable;
+  final double? maxHeight;
+  final int? maxLines;
+
+  const PluginBentoLogBox({
+    super.key,
+    required this.text,
+    this.selectable = true,
+    this.maxHeight,
+    this.maxLines,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final style = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 11.5,
+      height: 1.45,
+      color: scheme.onSurfaceVariant,
+    );
+    final child = selectable
+        ? SelectableText(text, style: style)
+        : Text(
+            text,
+            maxLines: maxLines,
+            overflow: maxLines != null ? TextOverflow.ellipsis : null,
+            style: style,
+          );
+    return Container(
+      width: double.infinity,
+      constraints: maxHeight != null
+          ? BoxConstraints(maxHeight: maxHeight!)
+          : null,
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      decoration: BoxDecoration(
+        color: scheme.onSurface.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.26),
+          width: 0.8,
+        ),
+      ),
+      child: maxHeight != null
+          ? SingleChildScrollView(primary: false, child: child)
+          : child,
+    );
+  }
+}
+
+/// Bento banner matching `ServerDetailPage` notices & highlight cards.
+class PluginBentoBanner extends StatelessWidget {
+  final IconData? icon;
+  final String label;
+  final String title;
+  final String? trailing;
+  final bool monospace;
+  final PluginUiTone? tone;
+  final VoidCallback? onTap;
+  final bool compact;
+
+  const PluginBentoBanner({
+    super.key,
+    this.icon,
+    required this.label,
+    required this.title,
+    this.trailing,
+    this.monospace = false,
+    this.tone,
+    this.onTap,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final effectiveTone = tone ?? PluginUiTone.primary;
+    final accent = resolvePluginUiTone(context, effectiveTone);
+    final hasAccent = effectiveTone != PluginUiTone.neutral;
+    final inner = Padding(
+      padding: compact
+          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
+          : const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (icon != null) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Container(
+                width: compact ? 24 : 28,
+                height: compact ? 24 : 28,
+                decoration: BoxDecoration(
+                  color: hasAccent
+                      ? accent.withValues(alpha: 0.14)
+                      : scheme.onSurface.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  icon,
+                  size: compact ? 14 : 16,
+                  color: hasAccent ? accent : scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            SizedBox(width: compact ? 8 : 10),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.55,
+                    color: scheme.outline,
+                  ),
+                ),
+                if (title.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    title,
+                    maxLines: compact ? 2 : 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: monospace ? 'monospace' : null,
+                      fontSize: compact ? 12 : 12.5,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ],
+                if (trailing != null && trailing!.isNotEmpty) ...[
+                  SizedBox(height: compact ? 5 : 8),
+                  PluginBentoChip(
+                    text: trailing!,
+                    tone: effectiveTone,
+                    monospace: monospace,
+                    compact: compact,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (compact) {
+      return Material(
+        color: hasAccent
+            ? accent.withValues(alpha: 0.08)
+            : scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: onTap == null ? inner : InkWell(onTap: onTap, child: inner),
+      );
+    }
+
+    return PluginBentoCard(
+      child: onTap == null
+          ? inner
+          : InkWell(
+              borderRadius: BorderRadius.circular(kPluginBentoRadius),
+              onTap: onTap,
+              child: inner,
+            ),
+    );
+  }
 }
 
 /// Resolves a plugin semantic icon name to a Material [IconData].
@@ -319,7 +775,9 @@ class _PluginUiViewState extends State<PluginUiView> {
     ),
     PluginUiCard(:final title, :final subtitle, :final children) => () {
       final body = Padding(
-        padding: EdgeInsets.all(widget.compact ? 10 : 14),
+        padding: widget.compact
+            ? const EdgeInsets.all(10)
+            : const EdgeInsets.fromLTRB(16, 14, 16, 13),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -328,12 +786,10 @@ class _PluginUiViewState extends State<PluginUiView> {
             if (title != null && title.isNotEmpty)
               Text(
                 title,
-                style: widget.compact
-                    ? const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      )
-                    : Theme.of(context).textTheme.titleMedium,
+                style: TextStyle(
+                  fontSize: widget.compact ? 13 : 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             if (subtitle != null && subtitle.isNotEmpty)
               Text(subtitle, style: UIs.text12Grey),
@@ -352,9 +808,10 @@ class _PluginUiViewState extends State<PluginUiView> {
           child: body,
         );
       }
-      return CardX(child: body);
+      return PluginBentoCard(child: body);
     }(),
     PluginUiSettingsGroup(:final title, :final children) => () {
+      final hairline = Hairline.color(context);
       final list = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -364,7 +821,7 @@ class _PluginUiViewState extends State<PluginUiView> {
               Divider(
                 height: Hairline.thickness,
                 thickness: Hairline.thickness,
-                color: Hairline.color(context),
+                color: hairline,
               ),
             _buildNode(context, children[i]),
           ],
@@ -373,8 +830,10 @@ class _PluginUiViewState extends State<PluginUiView> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
+        spacing: title != null && title.isNotEmpty ? 6 : 0,
         children: [
-          if (title != null && title.isNotEmpty) GroupTitle(title),
+          if (title != null && title.isNotEmpty)
+            PluginBentoSectionHeader(label: title),
           if (widget.compact)
             Container(
               decoration: BoxDecoration(
@@ -386,7 +845,7 @@ class _PluginUiViewState extends State<PluginUiView> {
               child: list,
             )
           else
-            CardX(child: list),
+            PluginBentoCard(child: list),
         ],
       );
     }(),
@@ -408,7 +867,7 @@ class _PluginUiViewState extends State<PluginUiView> {
       ),
     PluginUiKvRow(:final label, :final value, :final monospace) => Padding(
       padding: EdgeInsets.symmetric(
-        vertical: 4,
+        vertical: widget.compact ? 4 : 6,
         horizontal: widget.compact ? 0 : 2,
       ),
       child: Row(
@@ -420,7 +879,7 @@ class _PluginUiViewState extends State<PluginUiView> {
               label,
               maxLines: widget.compact ? 1 : null,
               overflow: widget.compact ? TextOverflow.ellipsis : null,
-              style: widget.compact ? UIs.text12Grey : UIs.text13Grey,
+              style: UIs.text12Grey,
             ),
           ),
           const SizedBox(width: 12),
@@ -442,9 +901,13 @@ class _PluginUiViewState extends State<PluginUiView> {
                 : SelectableText(
                     value,
                     textAlign: TextAlign.end,
-                    style: monospace
-                        ? const TextStyle(fontFamily: 'monospace', fontSize: 13)
-                        : Theme.of(context).textTheme.bodyMedium,
+                    style: TextStyle(
+                      fontFamily: monospace ? 'monospace' : null,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.onSurface,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
           ),
         ],
@@ -492,73 +955,20 @@ class _PluginUiViewState extends State<PluginUiView> {
                 ],
               ),
             )
-          : CardX(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 2,
-                  children: [
-                    Text(label, style: UIs.text12Grey),
-                    Text(
-                      value,
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: _toneColor(context, tone),
-                      ),
-                    ),
-                    if (delta != null && delta.isNotEmpty)
-                      Text(delta, style: UIs.text12Grey),
-                  ],
-                ),
-              ),
+          : PluginBentoStatTile(
+              label: label,
+              value: value,
+              delta: delta,
+              tone: tone,
             ),
-    PluginUiBadge(:final text, :final icon, :final tone) => Container(
-      padding: widget.compact
-          ? EdgeInsets.fromLTRB(icon != null ? 7 : 8, 3, 9, 3)
-          : EdgeInsets.fromLTRB(icon != null ? 9 : 8, 4, 11, 4),
-      decoration: BoxDecoration(
-        color: tone == null
-            ? Theme.of(context).colorScheme.surfaceContainerHighest.withValues(
-                alpha: widget.compact ? 0.45 : 1.0,
-              )
-            : _toneColor(context, tone).withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(widget.compact ? 7 : 999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(
-              _resolveIcon(icon),
-              size: widget.compact ? 13 : 14,
-              color: tone == null
-                  ? Theme.of(context).colorScheme.onSurfaceVariant
-                  : _toneColor(context, tone),
-            ),
-            const SizedBox(width: 5),
-          ],
-          Flexible(
-            child: Text(
-              text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: widget.compact ? 11.5 : 12,
-                fontWeight: widget.compact || tone != null
-                    ? FontWeight.w600
-                    : FontWeight.normal,
-                color: tone == null
-                    ? Theme.of(context).colorScheme.onSurface
-                    : _toneColor(context, tone),
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-        ],
+    PluginUiBadge(:final text, :final icon, :final tone) => Align(
+      alignment: Alignment.centerLeft,
+      widthFactor: 1.0,
+      child: PluginBentoChip(
+        text: text,
+        icon: icon == null ? null : _resolveIcon(icon),
+        tone: tone,
+        compact: widget.compact,
       ),
     ),
     PluginUiText(:final text, :final style, :final monospace, :final tone) =>
@@ -577,24 +987,10 @@ class _PluginUiViewState extends State<PluginUiView> {
       data: data,
       selectable: !widget.compact,
     ),
-    PluginUiLogView(:final lines) => Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: widget.compact
-          ? Text(
-              lines.join('\n'),
-              maxLines: 6,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-            )
-          : SelectableText(
-              lines.join('\n'),
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-            ),
+    PluginUiLogView(:final lines) => PluginBentoLogBox(
+      text: lines.join('\n'),
+      selectable: !widget.compact,
+      maxLines: widget.compact ? 6 : null,
     ),
     PluginUiProgress(:final value, :final label) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -630,6 +1026,7 @@ class _PluginUiViewState extends State<PluginUiView> {
           label: label,
           hint: placeholder,
           obscureText: obscure,
+          noWrap: widget.compact,
           onSubmitted: (v) => _emit(id, {'value': v}),
         );
       }(),
@@ -720,6 +1117,7 @@ class _PluginUiViewState extends State<PluginUiView> {
         value: effective,
         items: [for (final o in unique) o.value],
         itemText: (v) => labelByValue[v] ?? v,
+        noWrap: widget.compact,
         onChanged: widget.busy
             ? null
             : (picked) {
@@ -741,22 +1139,42 @@ class _PluginUiViewState extends State<PluginUiView> {
         final current = multi
             ? filtered
             : (filtered.isNotEmpty ? [filtered.first] : const <String>[]);
-        final choice = ChoiceWidget<String>(
-          multi: multi,
-          clearable: multi,
-          items: [for (final o in unique) o.value],
-          selected: current,
-          display: (v) => labelByValue[v] ?? v,
-          onChanged: (next) {
-            if (widget.busy || !mounted) return;
-            if (multi) {
+        final Widget choice;
+        if (!multi) {
+          final selectedValue = current.isNotEmpty ? current.first : null;
+          choice = Align(
+            alignment: AlignmentDirectional.centerStart,
+            widthFactor: 1.0,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: SegmentedTabs<String?>(
+                selected: selectedValue,
+                segments: [
+                  for (final o in unique)
+                    SegmentedTab<String?>(value: o.value, label: o.label),
+                ],
+                onSelected: (next) {
+                  if (widget.busy || !mounted || next == null || next == selectedValue) {
+                    return;
+                  }
+                  _emit(id, {'value': next});
+                },
+              ),
+            ),
+          );
+        } else {
+          choice = ChoiceWidget<String>(
+            multi: true,
+            clearable: true,
+            items: [for (final o in unique) o.value],
+            selected: current,
+            display: (v) => labelByValue[v] ?? v,
+            onChanged: (next) {
+              if (widget.busy || !mounted) return;
               _emit(id, {'selected': next});
-            } else if (next.isNotEmpty &&
-                (current.isEmpty || next.first != current.first)) {
-              _emit(id, {'value': next.first});
-            }
-          },
-        );
+            },
+          );
+        }
         return widget.busy
             ? ExcludeSemantics(
                 child: Focus(
@@ -769,10 +1187,8 @@ class _PluginUiViewState extends State<PluginUiView> {
               )
             : choice;
       }(),
-    PluginUiSectionHeader(:final label) => GroupTitle(
-      label,
-      padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
-    ),
+    PluginUiSectionHeader(:final label) =>
+      PluginBentoSectionHeader(label: label),
     PluginUiBanner(
       :final icon,
       :final label,
@@ -781,90 +1197,25 @@ class _PluginUiViewState extends State<PluginUiView> {
       :final monospace,
       :final tone,
     ) =>
-      () {
-        final content = Padding(
-          padding: widget.compact
-              ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
-              : const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-          child: Row(
-            children: [
-              if (icon != null) ...[
-                Icon(
-                  _resolveIcon(icon),
-                  size: widget.compact ? 16 : 20,
-                  color: _toneColor(context, tone ?? PluginUiTone.primary),
-                ),
-                SizedBox(width: widget.compact ? 8 : 11),
-              ],
-              Expanded(
-                flex: 3,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: widget.compact ? UIs.text11Grey : UIs.text12Grey,
-                    ),
-                    if (title.isNotEmpty)
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: monospace ? 'monospace' : null,
-                          fontSize: widget.compact ? 12 : 13,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (trailing != null && trailing.isNotEmpty) ...[
-                const SizedBox(width: 9),
-                Flexible(
-                  flex: 2,
-                  child: Text(
-                    trailing,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: widget.compact ? 12 : 13,
-                      fontWeight: FontWeight.w500,
-                      color: _toneColor(context, tone ?? PluginUiTone.primary),
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        );
-        if (widget.compact) {
-          return Container(
-            decoration: BoxDecoration(
-              color: Theme.of(
-                context,
-              ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: content,
-          );
-        }
-        return CardX(
-          color: Theme.of(context).colorScheme.surfaceContainer,
-          child: content,
-        );
-      }(),
+      PluginBentoBanner(
+        icon: icon == null ? null : _resolveIcon(icon),
+        label: label,
+        title: title,
+        trailing: trailing,
+        monospace: monospace,
+        tone: tone,
+        compact: widget.compact,
+      ),
     PluginUiExpand(:final title, :final subtitle, :final icon, :final children) =>
       () {
         final tile = ExpandTile(
           leading: icon != null
               ? Icon(_resolveIcon(icon), size: 18, color: UIs.textGrey.color)
               : null,
-          title: Text(title, style: const TextStyle(fontSize: 14)),
+          title: Text(
+            title,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
           subtitle: subtitle != null
               ? Text(
                   subtitle,
@@ -873,7 +1224,7 @@ class _PluginUiViewState extends State<PluginUiView> {
                   style: UIs.text12Grey,
                 )
               : null,
-          childrenPadding: const EdgeInsets.fromLTRB(17, 0, 17, 13),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 13),
           children: [for (final c in children) _buildNode(context, c)],
         );
         if (widget.compact) {
@@ -887,7 +1238,7 @@ class _PluginUiViewState extends State<PluginUiView> {
             child: tile,
           );
         }
-        return CardX(child: tile);
+        return PluginBentoCard(child: tile);
       }(),
     PluginUiItemList() => const SizedBox.shrink(),
     final PluginUiSparkline n => PluginSparklineWidget(
@@ -914,36 +1265,62 @@ class _PluginUiViewState extends State<PluginUiView> {
     PluginUiDataTable() ||
     PluginUiCond() ||
     PluginUiHidden() => const SizedBox.shrink(),
-    PluginUiEmpty(:final title, :final icon) =>
-      widget.compact
-          ? Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                spacing: 6,
-                children: [
-                  Icon(
-                    _resolveIcon(icon ?? 'extension'),
-                    size: 15,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+    PluginUiEmpty(
+      :final title,
+      :final subtitle,
+      :final icon,
+      :final actionLabel,
+      :final action,
+    ) =>
+      () {
+        final sub = subtitle != null && subtitle.trim().isNotEmpty
+            ? subtitle.trim()
+            : null;
+        if (widget.compact) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              spacing: 6,
+              children: [
+                Icon(
+                  _resolveIcon(icon ?? 'extension'),
+                  size: 15,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                Expanded(
+                  child: Text(
+                    sub != null ? '$title · $sub' : title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: UIs.text12Grey,
                   ),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: UIs.text12Grey,
-                    ),
-                  ),
-                ],
-              ),
-            )
-          : Padding(
-              padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
-              child: EmptyMark(
-                icon: _resolveIcon(icon ?? 'extension'),
-                label: title,
-              ),
+                ),
+              ],
             ),
+          );
+        }
+        final remoteAction = action is PluginUiActionRemote ? action : null;
+        final cta =
+            remoteAction != null &&
+                actionLabel != null &&
+                actionLabel.isNotEmpty
+            ? FilledButton.tonal(
+                onPressed: widget.busy
+                    ? null
+                    : () => _emit(remoteAction.action, remoteAction.args),
+                child: Text(actionLabel),
+              )
+            : null;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+          child: EmptyMark(
+            icon: _resolveIcon(icon ?? 'extension'),
+            title: sub != null ? title : null,
+            label: sub ?? title,
+            action: cta,
+          ),
+        );
+      }(),
   };
 
   Widget _buildButton(

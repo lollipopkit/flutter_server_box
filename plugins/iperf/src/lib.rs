@@ -18,9 +18,10 @@ fn patch_from(obj: Value) -> UiActionResult {
 }
 
 pub fn build_spec() -> UiSpec {
-    let client_tab = UiNode::column(
-        10.0,
-        vec![
+    let client_tab = UiNode::Card {
+        title: Some("Client test".into()),
+        subtitle: None,
+        children: vec![
             UiNode::Input {
                 id: "iperf_host".into(),
                 label: Some("Target host".into()),
@@ -29,51 +30,57 @@ pub fn build_spec() -> UiSpec {
                 bind: Some("host".into()),
                 obscure: false,
             },
-            UiNode::Input {
-                id: "iperf_port".into(),
-                label: Some("Port".into()),
-                placeholder: Some("5201".into()),
-                value: "5201".into(),
-                bind: Some("port".into()),
-                obscure: false,
-            },
-            UiNode::Select {
-                id: "iperf_protocol".into(),
-                label: Some("Protocol".into()),
-                value: "tcp".into(),
-                bind: Some("protocol".into()),
-                options: vec![
-                    UiOption::new("tcp", "TCP"),
-                    UiOption::new("udp", "UDP"),
+            UiNode::Grid {
+                columns: 2,
+                spacing: Some(8.0),
+                children: vec![
+                    UiNode::Input {
+                        id: "iperf_port".into(),
+                        label: Some("Port".into()),
+                        placeholder: Some("5201".into()),
+                        value: "5201".into(),
+                        bind: Some("port".into()),
+                        obscure: false,
+                    },
+                    UiNode::Select {
+                        id: "iperf_protocol".into(),
+                        label: Some("Protocol".into()),
+                        value: "tcp".into(),
+                        bind: Some("protocol".into()),
+                        options: vec![
+                            UiOption::new("tcp", "TCP"),
+                            UiOption::new("udp", "UDP"),
+                        ],
+                        action: None,
+                    },
+                    UiNode::Select {
+                        id: "iperf_duration".into(),
+                        label: Some("Duration".into()),
+                        value: "10".into(),
+                        bind: Some("duration".into()),
+                        options: vec![
+                            UiOption::new("5", "5 seconds"),
+                            UiOption::new("10", "10 seconds"),
+                            UiOption::new("20", "20 seconds"),
+                            UiOption::new("30", "30 seconds"),
+                            UiOption::new("60", "60 seconds"),
+                        ],
+                        action: None,
+                    },
+                    UiNode::Select {
+                        id: "iperf_streams".into(),
+                        label: Some("Parallel streams (-P)".into()),
+                        value: "1".into(),
+                        bind: Some("streams".into()),
+                        options: vec![
+                            UiOption::new("1", "1 stream"),
+                            UiOption::new("2", "2 streams"),
+                            UiOption::new("4", "4 streams"),
+                            UiOption::new("8", "8 streams"),
+                        ],
+                        action: None,
+                    },
                 ],
-                action: None,
-            },
-            UiNode::Select {
-                id: "iperf_duration".into(),
-                label: Some("Duration".into()),
-                value: "10".into(),
-                bind: Some("duration".into()),
-                options: vec![
-                    UiOption::new("5", "5 seconds"),
-                    UiOption::new("10", "10 seconds"),
-                    UiOption::new("20", "20 seconds"),
-                    UiOption::new("30", "30 seconds"),
-                    UiOption::new("60", "60 seconds"),
-                ],
-                action: None,
-            },
-            UiNode::Select {
-                id: "iperf_streams".into(),
-                label: Some("Parallel streams (-P)".into()),
-                value: "1".into(),
-                bind: Some("streams".into()),
-                options: vec![
-                    UiOption::new("1", "1 stream"),
-                    UiOption::new("2", "2 streams"),
-                    UiOption::new("4", "4 streams"),
-                    UiOption::new("8", "8 streams"),
-                ],
-                action: None,
             },
             UiNode::Input {
                 id: "iperf_bitrate".into(),
@@ -110,26 +117,33 @@ pub fn build_spec() -> UiSpec {
                 ])),
             },
         ],
-    );
+    };
 
-    let server_tab = UiNode::column(
-        10.0,
-        vec![
-            UiNode::Input {
-                id: "iperf_srv_port".into(),
-                label: Some("Listen port".into()),
-                placeholder: Some("5201".into()),
-                value: "5201".into(),
-                bind: Some("serverPort".into()),
-                obscure: false,
-            },
-            UiNode::Input {
-                id: "iperf_srv_bind".into(),
-                label: Some("Bind address (optional)".into()),
-                placeholder: Some("All interfaces if blank".into()),
-                value: String::new(),
-                bind: Some("bindAddr".into()),
-                obscure: false,
+    let server_tab = UiNode::Card {
+        title: Some("Server listener".into()),
+        subtitle: None,
+        children: vec![
+            UiNode::Grid {
+                columns: 2,
+                spacing: Some(8.0),
+                children: vec![
+                    UiNode::Input {
+                        id: "iperf_srv_port".into(),
+                        label: Some("Listen port".into()),
+                        placeholder: Some("5201".into()),
+                        value: "5201".into(),
+                        bind: Some("serverPort".into()),
+                        obscure: false,
+                    },
+                    UiNode::Input {
+                        id: "iperf_srv_bind".into(),
+                        label: Some("Bind address (optional)".into()),
+                        placeholder: Some("All interfaces".into()),
+                        value: String::new(),
+                        bind: Some("bindAddr".into()),
+                        obscure: false,
+                    },
+                ],
             },
             UiNode::Switch {
                 id: "iperf_srv_oneoff".into(),
@@ -154,49 +168,54 @@ pub fn build_spec() -> UiSpec {
                 ])),
             },
         ],
-    );
+    };
 
     let root = UiNode::column(
-        12.0,
+        10.0,
         vec![
             UiNode::Cond {
                 key: "unavailable".into(),
                 equals: None,
                 truthy: Some(true),
-                then: vec![UiNode::Banner {
-                    icon: Some("warning".into()),
-                    label: "IPERF3".into(),
-                    title: "iperf3 is not installed on this host (install via apt/dnf/apk/brew)".into(),
-                    title_key: None,
-                    trailing: None,
-                    trailing_key: None,
-                    monospace: false,
-                    tone: Some(UiTone::Warning),
+                then: vec![UiNode::Empty {
+                    title: "iperf3 not installed".into(),
+                    subtitle: Some("Install iperf3 on this host via apt, dnf, apk, or brew.".into()),
+                    subtitle_key: None,
+                    icon: Some("speed".into()),
+                    action_label: None,
                     action: None,
                 }],
-                otherwise: vec![UiNode::KvRow {
-                    label: "Binary".into(),
-                    value: String::new(),
-                    value_key: Some("versionText".into()),
-                    monospace: true,
-                }],
-            },
-            UiNode::Tabs {
-                id: "iperf_mode_tabs".into(),
-                selected: "client".into(),
-                bind: Some("mode".into()),
-                options: vec![
-                    UiOption::new("client", "Client"),
-                    UiOption::new("server", "Server"),
+                otherwise: vec![
+                    UiNode::Cond {
+                        key: "versionText".into(),
+                        equals: None,
+                        truthy: Some(true),
+                        then: vec![UiNode::Badge {
+                            text: String::new(),
+                            text_key: Some("versionText".into()),
+                            icon: Some("speed".into()),
+                            tone: Some(UiTone::Success),
+                        }],
+                        otherwise: Vec::new(),
+                    },
+                    UiNode::Tabs {
+                        id: "iperf_mode_tabs".into(),
+                        selected: "client".into(),
+                        bind: Some("mode".into()),
+                        options: vec![
+                            UiOption::new("client", "Client"),
+                            UiOption::new("server", "Server"),
+                        ],
+                        action: None,
+                    },
+                    UiNode::Cond {
+                        key: "mode".into(),
+                        equals: Some(json!("client")),
+                        truthy: None,
+                        then: vec![client_tab],
+                        otherwise: vec![server_tab],
+                    },
                 ],
-                action: None,
-            },
-            UiNode::Cond {
-                key: "mode".into(),
-                equals: Some(json!("client")),
-                truthy: None,
-                then: vec![client_tab],
-                otherwise: vec![server_tab],
             },
         ],
     );

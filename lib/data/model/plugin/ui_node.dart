@@ -519,7 +519,13 @@ sealed class PluginUiNode {
       'hidden' => const PluginUiHidden(),
       'empty' => PluginUiEmpty(
         title: map['title'] as String? ?? '',
+        subtitle: map['subtitle'] as String?,
+        subtitleKey: map['subtitleKey'] as String?,
         icon: map['icon'] as String?,
+        actionLabel: map['actionLabel'] as String?,
+        action: map['action'] is Map<String, Object?>
+            ? PluginUiActionSpec.fromMap(map['action']! as Map<String, Object?>)
+            : null,
       ),
       _ => throw FormatException('Unsupported UI node type: $type'),
     };
@@ -1069,8 +1075,19 @@ final class PluginUiHidden extends PluginUiNode {
 
 final class PluginUiEmpty extends PluginUiNode {
   final String title;
+  final String? subtitle;
+  final String? subtitleKey;
   final String? icon;
-  const PluginUiEmpty({required this.title, this.icon});
+  final String? actionLabel;
+  final PluginUiActionSpec? action;
+  const PluginUiEmpty({
+    required this.title,
+    this.subtitle,
+    this.subtitleKey,
+    this.icon,
+    this.actionLabel,
+    this.action,
+  });
 }
 
 /// Pure host-evaluated pipeline step inside [PluginUiDerived].
