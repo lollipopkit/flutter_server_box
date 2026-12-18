@@ -652,7 +652,12 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
   ) {
     final catalogById = {for (final e in _catalogEntries) e.id: e};
     return ListView(
-      padding: const EdgeInsets.all(13),
+      padding: EdgeInsets.fromLTRB(
+        13,
+        13,
+        13,
+        13 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         if (inlineActions != null) ...[
           Row(

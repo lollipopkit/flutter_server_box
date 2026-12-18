@@ -1,10 +1,39 @@
+import 'dart:io';
+
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/store/migrations/all.dart';
+import 'package:server_box/data/store/migrations/m053_node_alias.dart';
 import 'package:server_box/data/store/migrations/m055_drop_benchmark_run.dart';
 import 'package:server_box/data/store/schema.dart';
+import 'package:server_box/data/store/stores.dart';
 
 import '../helpers/test_db.dart';
+
+void _resetToV53NodeSchema() {
+  final db = SqliteDb.instance;
+  db.execute('PRAGMA foreign_keys = OFF;');
+  db.execute('PRAGMA legacy_alter_table = ON;');
+  db.execute('DROP TABLE node;');
+  db.execute(File('test/fixtures/schema/node_v53.sql').readAsStringSync());
+  db.execute('DROP TABLE credential;');
+  db.execute(File('test/fixtures/schema/credential_v54.sql').readAsStringSync());
+  db.execute('PRAGMA legacy_alter_table = OFF;');
+  db.execute('PRAGMA foreign_keys = ON;');
+}
+
+void _assertCloudflareConstraintsActive() {
+  final db = SqliteDb.instance;
+  db.execute(
+    'INSERT INTO credential (id, kind, name, user, pwd) '
+    "VALUES ('c_cf', 'cloudflare', 'Corp CF', 'id', 'secret');",
+  );
+  db.execute(
+    'INSERT INTO node (id, kind, name, cf_hostname, credential_id, credential_kind) '
+    "VALUES ('n_cf', 'cloudflare', 'CF Node', 'ssh.example.com', 'c_cf', 'cloudflare');",
+  );
+  expect(db.select('PRAGMA foreign_key_check;'), isEmpty);
+}
 
 void main() {
   test('is registered once at v55', () {
@@ -96,13 +125,12 @@ CREATE TABLE benchmark_run (
     );
   });
 
-  test('adds missing node.alias column for pre-merge v54 dev installs', () async {
+  test('repairs missing node.alias and node.cf_hostname for pre-merge dev installs', () async {
     await openTestDb();
     addTearDown(closeTestDb);
 
     final db = SqliteDb.instance;
-    db.execute('DROP TABLE node;');
-    db.execute('CREATE TABLE node (id TEXT NOT NULL PRIMARY KEY, name TEXT);');
+    _resetToV53NodeSchema();
 
     await const DropBenchmarkRunMigration().apply();
     await const DropBenchmarkRunMigration().apply();
@@ -111,6 +139,49 @@ CREATE TABLE benchmark_run (
         .select('PRAGMA table_info(node);')
         .map((r) => r['name'] as String)
         .toSet();
-    expect(cols, contains('alias'));
+    expect(cols, containsAll(['alias', 'cf_hostname']));
+    _assertCloudflareConstraintsActive();
+  });
+
+  test('migrates pre-merge v54 dev install (missing alias and cf_hostname) cleanly via SchemaVersion.migrate', () async {
+    await openTestDb();
+    addTearDown(closeTestDb);
+
+    final db = SqliteDb.instance;
+    _resetToV53NodeSchema();
+    Stores.setting.set(
+      SchemaVersion.versionKey,
+      54,
+      updateLastUpdateTsOnSet: false,
+    );
+
+    await SchemaVersion.migrate(kSchemaMigrations);
+    expect(SchemaVersion.stored, SchemaVersion.current);
+
+    final cols = db
+        .select('PRAGMA table_info(node);')
+        .map((r) => r['name'] as String)
+        .toSet();
+    expect(cols, containsAll(['alias', 'cf_hostname']));
+    _assertCloudflareConstraintsActive();
+  });
+
+  test('repairSkippedNodeMigrations repairs v55/v56 dev installs missing cf_hostname', () async {
+    await openTestDb();
+    addTearDown(closeTestDb);
+
+    final db = SqliteDb.instance;
+    _resetToV53NodeSchema();
+    await const NodeAliasMigration().apply();
+
+    expect(await DropBenchmarkRunMigration.repairSkippedNodeMigrations(), isTrue);
+    expect(await DropBenchmarkRunMigration.repairSkippedNodeMigrations(), isFalse);
+
+    final cols = db
+        .select('PRAGMA table_info(node);')
+        .map((r) => r['name'] as String)
+        .toSet();
+    expect(cols, containsAll(['alias', 'cf_hostname']));
+    _assertCloudflareConstraintsActive();
   });
 }

@@ -204,6 +204,7 @@ abstract interface class PluginFfiAdapter {
   Future<void> remove(String id);
   Future<List<ffi.PluginInfo>> list(String locale);
   Future<bool> hasKnownId(String id);
+  Future<bool> hasLiveOrUnresolvedDev(String id);
   Future<String> invoke(
     ffi.PluginInvokeRequest req,
     FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
@@ -322,6 +323,10 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
 
   @override
   Future<bool> hasKnownId(String id) => ffi.pluginHasKnownId(id: id);
+
+  @override
+  Future<bool> hasLiveOrUnresolvedDev(String id) =>
+      ffi.pluginHasLiveOrUnresolvedDev(id: id);
 
   @override
   Future<String> invoke(
@@ -635,8 +640,9 @@ final class PluginService {
     for (final def in _bundledDefs) {
       final cur = byId[def.id];
       // Guard against clobbering an unresolved dev mount (e.g. unmounted volume)
-      // that does not appear in `list()`.
-      if (cur == null && await _ffi.hasKnownId(def.id)) {
+      // that does not appear in `list()`, while still allowing recovery of
+      // broken or WIT-incompatible installed `.fsba` records.
+      if (cur == null && await _ffi.hasLiveOrUnresolvedDev(def.id)) {
         continue;
       }
       // Allow signed installs through the pre-check only so we can inspect the
@@ -673,7 +679,7 @@ final class PluginService {
       final latestCur = (await _ffi.list(
         locale,
       )).where((p) => p.id == def.id).firstOrNull;
-      if (latestCur == null && await _ffi.hasKnownId(def.id)) {
+      if (latestCur == null && await _ffi.hasLiveOrUnresolvedDev(def.id)) {
         continue;
       }
       final installedSigner = latestCur?.signer;
@@ -698,13 +704,15 @@ final class PluginService {
         continue;
       }
       try {
-        // Only auto-approve on fresh bundled installations (`latestCur == null`).
-        // Existing installations (including upgrades from pre-ledger builds or
-        // unrecorded sideloads) keep `approvePermissions: false` so Rust
-        // preserves `prev_approved ∩ declared` without overwriting prior user
-        // revocations or approving non-bundled packages.
+        // Only auto-approve on genuinely fresh bundled installations: not
+        // currently loaded, not already tracked as an unresolved registry
+        // record (which may come from a pre-ledger install whose prior
+        // permission revocations must be preserved via `prev_approved ∩ declared`),
+        // and not already in the auto-grant ledger.
+        final hasExistingRecord =
+            latestCur != null || await _ffi.hasKnownId(def.id);
         final shouldAutoApprove =
-            latestCur == null && !latestAutoGranted.contains(def.id);
+            !hasExistingRecord && !latestAutoGranted.contains(def.id);
         await _ffi.installFsba(
           bytes,
           locale,
@@ -714,6 +722,11 @@ final class PluginService {
           latestAutoGranted.add(def.id);
           await tracker.markAutoGranted(def.id);
         }
+      } on ffi.PluginBridgeError catch (e) {
+        if (e is! ffi.PluginBridgeError_PublisherChanged) {
+          hadTransientFailure = true;
+        }
+        _log.warning('Failed to seed bundled plugin ${def.id}: $e');
       } catch (e) {
         hadTransientFailure = true;
         _log.warning('Failed to seed bundled plugin ${def.id}: $e');

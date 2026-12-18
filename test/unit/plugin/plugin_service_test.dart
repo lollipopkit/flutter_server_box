@@ -114,6 +114,9 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
   Future<bool> hasKnownId(String id) async => false;
 
   @override
+  Future<bool> hasLiveOrUnresolvedDev(String id) async => false;
+
+  @override
   Future<String> invoke(
     ffi.PluginInvokeRequest req,
     FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
@@ -1649,6 +1652,16 @@ void main() {
         version: '0.2.0',
         assetPath: 'assets/plugins/lk.users.fsba',
       );
+      const defUnresolvedInstalled = BundledPluginDef(
+        id: 'lk.process',
+        version: '0.2.0',
+        assetPath: 'assets/plugins/lk.process.fsba',
+      );
+      const defUnresolvedDev = BundledPluginDef(
+        id: 'lk.firewall',
+        version: '0.2.0',
+        assetPath: 'assets/plugins/lk.firewall.fsba',
+      );
 
       final installed = <String, ffi.PluginInfo>{
         // Pre-existing equal-version install with pending permission (could be
@@ -1672,6 +1685,12 @@ void main() {
 
       final fake = _SeedFfiAdapter(
         onList: (_) async => installed.values.toList(),
+        onHasKnownId: (id) async =>
+            installed.containsKey(id) ||
+            id == 'lk.process' ||
+            id == 'lk.firewall',
+        onHasLiveOrUnresolvedDev: (id) async =>
+            installed.containsKey(id) || id == 'lk.firewall',
         onInstallFsba: (bytes, locale, approvePermissions) async {
           final id = utf8.decode(bytes);
           installApprovals[id] = approvePermissions;
@@ -1693,7 +1712,13 @@ void main() {
 
       final svc = PluginService(
         ffiAdapter: fake,
-        bundledDefs: const [defFresh, defExistingSame, defExistingUpgrade],
+        bundledDefs: const [
+          defFresh,
+          defExistingSame,
+          defExistingUpgrade,
+          defUnresolvedInstalled,
+          defUnresolvedDev,
+        ],
         bundledLoader: (path) async {
           final id = path.split('/').last.replaceAll('.fsba', '');
           return Uint8List.fromList(utf8.encode(id));
@@ -1705,10 +1730,16 @@ void main() {
       expect(installApprovals['lk.benchmark'], isTrue);
       expect(installApprovals.containsKey('lk.cron'), isFalse);
       expect(installApprovals['lk.users'], isFalse);
+      // Pre-ledger unresolved installed record recovers without silent auto-approval.
+      expect(installApprovals['lk.process'], isFalse);
+      // Unresolved dev mount is never clobbered by bundled seeding.
+      expect(installApprovals.containsKey('lk.firewall'), isFalse);
       expect(approveCalls, 0);
       expect(installed['lk.benchmark']!.pendingPermissions, isEmpty);
       expect(installed['lk.cron']!.pendingPermissions, ['process']);
       expect(installed['lk.users']!.pendingPermissions, ['process']);
+      expect(installed['lk.process']!.pendingPermissions, ['process']);
+      expect(installed.containsKey('lk.firewall'), isFalse);
     });
 
     test('PluginStore ignores cyclic derived definitions without infinite recursion', () {
@@ -2037,6 +2068,8 @@ ffi.PluginInfo _stubPluginInfo({
 
 final class _SeedFfiAdapter extends _FakeFfiAdapter {
   final Future<List<ffi.PluginInfo>> Function(String locale) onList;
+  final Future<bool> Function(String id)? onHasKnownId;
+  final Future<bool> Function(String id)? onHasLiveOrUnresolvedDev;
   final Future<ffi.PluginInfo> Function(
     List<int> bytes,
     String locale,
@@ -2047,12 +2080,22 @@ final class _SeedFfiAdapter extends _FakeFfiAdapter {
 
   _SeedFfiAdapter({
     required this.onList,
+    this.onHasKnownId,
+    this.onHasLiveOrUnresolvedDev,
     required this.onInstallFsba,
     required this.onApprovePermissions,
   });
 
   @override
   Future<List<ffi.PluginInfo>> list(String locale) => onList(locale);
+
+  @override
+  Future<bool> hasKnownId(String id) =>
+      onHasKnownId?.call(id) ?? super.hasKnownId(id);
+
+  @override
+  Future<bool> hasLiveOrUnresolvedDev(String id) =>
+      onHasLiveOrUnresolvedDev?.call(id) ?? super.hasLiveOrUnresolvedDev(id);
 
   @override
   Future<ffi.PluginInfo> installFsba(

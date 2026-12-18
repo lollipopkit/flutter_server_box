@@ -25,6 +25,12 @@ class PluginGlyphBadge extends StatelessWidget {
     'network_check' || 'network' || 'lan' || 'iperf' => Icons.lan_outlined,
     'speed' || 'benchmark' => Icons.speed_rounded,
     'memory' || 'process' || 'activity' => Icons.memory_rounded,
+    'list' => Icons.format_list_bulleted_rounded,
+    'smart_toy' => Icons.smart_toy_outlined,
+    'neurology' => Icons.psychology_outlined,
+    'alt_route' => Icons.alt_route_rounded,
+    'hub' => Icons.hub_outlined,
+    'verified_user' => Icons.verified_user_outlined,
     'people' || 'group' || 'users' => Icons.group_outlined,
     'settings_applications' || 'services' =>
       Icons.settings_applications_outlined,

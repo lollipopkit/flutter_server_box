@@ -1760,3 +1760,182 @@ async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
     assert_eq!(del_res.patch["runsCountText"], json!("0"));
     assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
+
+#[test]
+fn unresolved_installed_allows_recovery_while_unresolved_dev_is_protected() {
+    const MINIMAL_COMPONENT_WASM: &[u8] = b"\x00asm\x0d\x00\x01\x00";
+    let td = tempdir().unwrap();
+    let packages_dir = td.path().join("packages");
+    std::fs::create_dir_all(&packages_dir).unwrap();
+
+    // Write a valid `.fsba` whose wasm is invalid/incompatible (simulating a
+    // pre-upgrade WIT component that passes archive validation but fails
+    // ComponentBackend::load_with_engine).
+    let old_manifest = serde_json::to_vec(&json!({
+        "publisher": "lk",
+        "name": "cron",
+        "version": "0.1.0",
+        "api": 2,
+        "kind": "wasm",
+        "title": "Cron",
+        "glyph": "clock",
+        "tone": "teal",
+        "permissions": ["process", "root"]
+    }))
+    .unwrap();
+    let old_fsba = make_fsba(&old_manifest, b"\x00asm\x01\x00\x00\x00");
+    let old_path = packages_dir.join("lk.cron-old-1.fsba");
+    std::fs::write(&old_path, &old_fsba).unwrap();
+
+    // Tampered on-disk package: valid minimal component, unsigned, claiming the
+    // id of a previously signed registry record.
+    let tampered_manifest = serde_json::to_vec(&json!({
+        "publisher": "lk",
+        "name": "tampered_signed",
+        "version": "0.1.0",
+        "api": 2,
+        "kind": "wasm",
+        "title": "Tampered",
+        "glyph": "clock",
+        "tone": "teal",
+        "permissions": ["process"]
+    }))
+    .unwrap();
+    let tampered_fsba = make_fsba(&tampered_manifest, MINIMAL_COMPONENT_WASM);
+    let tampered_path = packages_dir.join("lk.tampered_signed-1.fsba");
+    std::fs::write(&tampered_path, &tampered_fsba).unwrap();
+
+    let missing_dev = td.path().join("unmounted-dev-dir");
+    let registry = json!({
+        "plugins": [
+            {
+                "id": "lk.cron",
+                "source": { "kind": "installed", "file": old_path },
+                "enabled": false,
+                "approved_permissions": ["process", "root"]
+            },
+            {
+                "id": "lk.missing_legacy",
+                "source": { "kind": "installed", "file": packages_dir.join("missing-legacy.fsba") },
+                "enabled": false,
+                "approved_permissions": ["process"]
+            },
+            {
+                "id": "lk.dev_missing",
+                "source": { "kind": "devDir", "dir": missing_dev },
+                "enabled": true,
+                "approved_permissions": ["process"]
+            },
+            {
+                "id": "lk.signed_old",
+                "source": { "kind": "installed", "file": packages_dir.join("missing-signed.fsba") },
+                "enabled": true,
+                "approved_permissions": ["process"],
+                "signer": "ed25519:deadbeef"
+            },
+            {
+                "id": "lk.tampered_signed",
+                "source": { "kind": "installed", "file": tampered_path },
+                "enabled": true,
+                "approved_permissions": ["process"],
+                "signer": "ed25519:deadbeef"
+            }
+        ]
+    });
+    std::fs::write(
+        td.path().join("registry.json"),
+        serde_json::to_vec_pretty(&registry).unwrap(),
+    )
+    .unwrap();
+
+    let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
+    // The tampered unsigned package for `lk.tampered_signed` must NOT load live.
+    assert!(mgr.list("en").is_empty());
+
+    // All records remain tracked in the registry, but only the unresolved dev
+    // mount blocks bundled seeding.
+    assert!(mgr.has_known_id("lk.cron"));
+    assert!(!mgr.has_live_or_unresolved_dev("lk.cron"));
+    assert!(mgr.has_known_id("lk.dev_missing"));
+    assert!(mgr.has_live_or_unresolved_dev("lk.dev_missing"));
+    assert!(mgr.has_known_id("lk.tampered_signed"));
+    assert!(!mgr.has_live_or_unresolved_dev("lk.tampered_signed"));
+
+    // Replacing the verified unresolved installed plugin with a valid `.fsba`
+    // restores it, preserves `enabled` and `prev_approved ∩ declared`, and
+    // removes the stale archive from disk.
+    let new_cron_manifest = serde_json::to_vec(&json!({
+        "publisher": "lk",
+        "name": "cron",
+        "version": "0.1.0",
+        "api": 2,
+        "kind": "wasm",
+        "title": "Cron",
+        "glyph": "schedule",
+        "tone": "teal",
+        "permissions": ["process", "status"]
+    }))
+    .unwrap();
+    let new_cron_fsba = make_fsba(&new_cron_manifest, MINIMAL_COMPONENT_WASM);
+    let snap = mgr.install_fsba(&new_cron_fsba, "en", false).unwrap();
+    assert_eq!(snap.id, "lk.cron");
+    assert!(!snap.enabled, "prior enabled=false must be preserved across recovery");
+    assert_eq!(
+        snap.approved_permissions,
+        vec!["process".to_string()],
+        "approved_permissions must intersect prior approvals with new manifest"
+    );
+    assert_eq!(snap.pending_permissions, vec!["status".to_string()]);
+    assert!(!old_path.exists(), "stale unresolved .fsba archive must be removed");
+    assert!(mgr.has_live_or_unresolved_dev("lk.cron"));
+
+    // Replacing a legacy unresolved record whose archive is missing and which
+    // has no persisted signer (`signer_verified == false`) must NOT inherit
+    // `approved_permissions`, while preserving `enabled`.
+    let legacy_manifest = serde_json::to_vec(&json!({
+        "publisher": "lk",
+        "name": "missing_legacy",
+        "version": "0.1.0",
+        "api": 2,
+        "kind": "wasm",
+        "title": "Legacy",
+        "glyph": "clock",
+        "tone": "teal",
+        "permissions": ["process"]
+    }))
+    .unwrap();
+    let legacy_fsba = make_fsba(&legacy_manifest, MINIMAL_COMPONENT_WASM);
+    let legacy_snap = mgr.install_fsba(&legacy_fsba, "en", false).unwrap();
+    assert!(!legacy_snap.enabled);
+    assert!(
+        legacy_snap.approved_permissions.is_empty(),
+        "unverified unresolved record must not grant prior permissions"
+    );
+    assert_eq!(legacy_snap.pending_permissions, vec!["process".to_string()]);
+
+    // Attempting to replace a signed unresolved record with an unsigned package
+    // must still be rejected with PublisherChanged.
+    let unsigned_hijack_manifest = serde_json::to_vec(&json!({
+        "publisher": "lk",
+        "name": "signed_old",
+        "version": "0.1.0",
+        "api": 2,
+        "kind": "wasm",
+        "title": "Hijack",
+        "glyph": "clock",
+        "tone": "teal",
+        "permissions": ["process"]
+    }))
+    .unwrap();
+    let unsigned_hijack = make_fsba(&unsigned_hijack_manifest, MINIMAL_COMPONENT_WASM);
+    let err = mgr.install_fsba(&unsigned_hijack, "en", false).unwrap_err();
+    assert!(
+        matches!(err, ManagerError::PublisherChanged),
+        "expected PublisherChanged, got {err:?}"
+    );
+    let err2 = mgr.install_fsba(&tampered_fsba, "en", false).unwrap_err();
+    assert!(
+        matches!(err2, ManagerError::PublisherChanged),
+        "expected PublisherChanged for tampered signed record, got {err2:?}"
+    );
+}

@@ -111,6 +111,9 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
   Future<bool> hasKnownId(String id) async => false;
 
   @override
+  Future<bool> hasLiveOrUnresolvedDev(String id) async => false;
+
+  @override
   Future<String> invoke(
     ffi.PluginInvokeRequest req,
     FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,

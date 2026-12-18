@@ -916,12 +916,23 @@ pub async fn plugin_list(locale: String) -> Result<Vec<PluginInfo>, PluginBridge
     Ok(mgr.list(&locale).into_iter().map(Into::into).collect())
 }
 
-/// Returns true if [id] is loaded OR tracked as an unresolved registry record
-/// (e.g. a temporarily unmounted dev directory), preventing bundled seeders
-/// from clobbering user dev mounts.
+/// Returns true if [id] is loaded OR tracked as any unresolved registry record.
+///
+/// Used by bundled seeders to distinguish genuinely fresh installations from
+/// recoveries of existing pre-ledger records so prior permission revocations
+/// are never overwritten with silent auto-approval.
 pub async fn plugin_has_known_id(id: String) -> Result<bool, PluginBridgeError> {
     let mgr = get_manager().await?;
     Ok(mgr.has_known_id(&id))
+}
+
+/// Returns true if [id] is loaded OR tracked as an unresolved local dev mount
+/// (e.g. a temporarily unmounted dev directory), preventing bundled seeders
+/// from clobbering user dev mounts while still allowing recovery of broken or
+/// WIT-incompatible installed `.fsba` archives.
+pub async fn plugin_has_live_or_unresolved_dev(id: String) -> Result<bool, PluginBridgeError> {
+    let mgr = get_manager().await?;
+    Ok(mgr.has_live_or_unresolved_dev(&id))
 }
 
 async fn invoke_inner(

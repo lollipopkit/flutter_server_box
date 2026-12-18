@@ -82,6 +82,8 @@ struct RegistryRecord {
     enabled: bool,
     #[serde(default)]
     approved_permissions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signer: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -199,6 +201,7 @@ impl LivePlugin {
             source: self.source.clone(),
             enabled: self.enabled,
             approved_permissions: self.approved_permissions.clone(),
+            signer: self.signer.clone(),
         }
     }
 
@@ -254,12 +257,22 @@ impl LivePlugin {
     }
 }
 
+#[derive(Debug, Clone)]
+struct UnresolvedRecord {
+    record: RegistryRecord,
+    /// True when [record.signer] was verified from the package or persisted
+    /// metadata, allowing a same-publisher replacement to inherit prior
+    /// `approved_permissions`.
+    signer_verified: bool,
+}
+
 struct RegistryState {
     plugins: BTreeMap<String, LivePlugin>,
     /// Records from `registry.json` that could not be restored at startup
-    /// (e.g. dev dir on an unmounted volume). Preserved across subsequent
+    /// (e.g. dev dir on an unmounted volume, or an installed `.fsba` whose WIT
+    /// interface predates the current host). Preserved across subsequent
     /// registry writes until explicitly removed or replaced.
-    unresolved: BTreeMap<String, RegistryRecord>,
+    unresolved: BTreeMap<String, UnresolvedRecord>,
     next_reg_id: u64,
 }
 
@@ -279,7 +292,11 @@ impl RegistryState {
     }
 
     fn records(&self) -> Vec<RegistryRecord> {
-        let mut by_id: BTreeMap<String, RegistryRecord> = self.unresolved.clone();
+        let mut by_id: BTreeMap<String, RegistryRecord> = self
+            .unresolved
+            .iter()
+            .map(|(k, u)| (k.clone(), u.record.clone()))
+            .collect();
         for (id, p) in &self.plugins {
             by_id.insert(id.clone(), p.to_record());
         }
@@ -371,7 +388,7 @@ impl PluginManager {
     fn restore_from_disk(&self) {
         let Ok(raw) = std::fs::read(self.registry_path()) else { return };
         let Ok(disk) = serde_json::from_slice::<RegistryDisk>(&raw) else { return };
-        for rec in disk.plugins {
+        for mut rec in disk.plugins {
             let loaded = match &rec.source {
                 PluginSource::Installed { file } => std::fs::read(file)
                     .map_err(PackageError::Io)
@@ -381,11 +398,18 @@ impl PluginManager {
             let Ok(pkg) = loaded else {
                 // Keep unresolved record so toggling another plugin does not erase
                 // mounts on temporarily unavailable volumes.
+                let signer_verified = rec.signer.is_some();
                 self.state
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .unresolved
-                    .insert(rec.id.clone(), rec);
+                    .insert(
+                        rec.id.clone(),
+                        UnresolvedRecord {
+                            record: rec,
+                            signer_verified,
+                        },
+                    );
                 continue;
             };
             // Prevent manifest tampering on disk from hijacking another plugin's id.
@@ -394,8 +418,36 @@ impl PluginManager {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .unresolved
-                    .insert(rec.id.clone(), rec);
+                    .insert(
+                        rec.id.clone(),
+                        UnresolvedRecord {
+                            record: rec,
+                            signer_verified: false,
+                        },
+                    );
                 continue;
+            }
+            // Reject on-disk substitution of a previously signed package with an
+            // unsigned or differently-signed archive so it cannot inherit the
+            // persisted `approved_permissions`.
+            if let Some(expected) = rec.signer.as_deref()
+                && pkg.signer.as_deref() != Some(expected)
+            {
+                self.state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .unresolved
+                    .insert(
+                        rec.id.clone(),
+                        UnresolvedRecord {
+                            record: rec,
+                            signer_verified: false,
+                        },
+                    );
+                continue;
+            }
+            if rec.signer.is_none() {
+                rec.signer = pkg.signer.clone();
             }
             let Ok(backend) = ComponentBackend::load_with_engine(
                 self.engine.clone(),
@@ -407,7 +459,13 @@ impl PluginManager {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .unresolved
-                    .insert(rec.id.clone(), rec);
+                    .insert(
+                        rec.id.clone(),
+                        UnresolvedRecord {
+                            record: rec,
+                            signer_verified: true,
+                        },
+                    );
                 continue;
             };
             if !backend.missing_permissions(&pkg.manifest.permissions).is_empty() {
@@ -415,12 +473,19 @@ impl PluginManager {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .unresolved
-                    .insert(rec.id.clone(), rec);
+                    .insert(
+                        rec.id.clone(),
+                        UnresolvedRecord {
+                            record: rec,
+                            signer_verified: true,
+                        },
+                    );
                 continue;
             }
             let (tx, _) = watch::channel(false);
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let reg_id = st.alloc_reg_id();
+            st.unresolved.remove(&rec.id);
             st.plugins.insert(
                 rec.id,
                 LivePlugin {
@@ -456,12 +521,17 @@ impl PluginManager {
     }
 
     fn check_publisher_replacement(
-        prev: Option<&LivePlugin>,
+        st: &RegistryState,
+        id: &str,
         new_signer: &Option<String>,
     ) -> Result<(), ManagerError> {
-        if let Some(p) = prev
-            && p.signer.is_some()
-            && &p.signer != new_signer
+        let prev_signer = st
+            .plugins
+            .get(id)
+            .and_then(|p| p.signer.as_deref())
+            .or_else(|| st.unresolved.get(id).and_then(|u| u.record.signer.as_deref()));
+        if let Some(prev) = prev_signer
+            && new_signer.as_deref() != Some(prev)
         {
             return Err(ManagerError::PublisherChanged);
         }
@@ -516,7 +586,7 @@ impl PluginManager {
         // Fast pre-check before compiling Wasm.
         {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            Self::check_publisher_replacement(st.plugins.get(&id), &pkg.signer)?;
+            Self::check_publisher_replacement(&st, &id, &pkg.signer)?;
         }
         let backend = ComponentBackend::load_with_engine(
             self.engine.clone(),
@@ -582,7 +652,7 @@ impl PluginManager {
         // a signed first-party plugin and inherit its approved permissions.
         {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            Self::check_publisher_replacement(st.plugins.get(&id), &pkg.signer)?;
+            Self::check_publisher_replacement(&st, &id, &pkg.signer)?;
         }
         let backend = ComponentBackend::load_with_engine(
             self.engine.clone(),
@@ -766,10 +836,21 @@ impl PluginManager {
         let (records, generation, enabled, approved_permissions) = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let prev = st.plugins.get(&id);
-            Self::check_publisher_replacement(prev, &pkg.signer)?;
+            Self::check_publisher_replacement(&st, &id, &pkg.signer)?;
             let (generation, enabled, prev_approved) = match prev {
                 Some(p) => (p.generation + 1, p.enabled, p.approved_permissions.clone()),
-                None => (1, true, Vec::new()),
+                None => match st.unresolved.get(&id) {
+                    Some(u) => (
+                        1,
+                        u.record.enabled,
+                        if u.signer_verified {
+                            u.record.approved_permissions.clone()
+                        } else {
+                            Vec::new()
+                        },
+                    ),
+                    None => (1, true, Vec::new()),
+                },
             };
             let approved_permissions = if approve_permissions {
                 pkg.manifest.permissions.clone()
@@ -780,7 +861,11 @@ impl PluginManager {
                     .filter(|p| declared.contains(p.as_str()))
                     .collect()
             };
-            let mut by_id: BTreeMap<String, RegistryRecord> = st.unresolved.clone();
+            let mut by_id: BTreeMap<String, RegistryRecord> = st
+                .unresolved
+                .iter()
+                .map(|(k, u)| (k.clone(), u.record.clone()))
+                .collect();
             for (k, p) in &st.plugins {
                 by_id.insert(k.clone(), p.to_record());
             }
@@ -791,6 +876,7 @@ impl PluginManager {
                     source: source.clone(),
                     enabled,
                     approved_permissions: approved_permissions.clone(),
+                    signer: pkg.signer.clone(),
                 },
             );
             (by_id.into_values().collect(), generation, enabled, approved_permissions)
@@ -809,7 +895,7 @@ impl PluginManager {
 
         {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            st.unresolved.remove(&id);
+            let prev_unresolved = st.unresolved.remove(&id);
             let prev = st.plugins.remove(&id);
             was_existing = prev.is_some();
             let old_digest = match prev {
@@ -828,6 +914,16 @@ impl PluginManager {
                     Some(p.wasm_digest)
                 }
                 None => {
+                    if let Some(u) = prev_unresolved
+                        && let PluginSource::Installed { file } = u.record.source
+                        && Some(&file)
+                            != match &source {
+                                PluginSource::Installed { file: f } => Some(f),
+                                PluginSource::DevDir { .. } => None,
+                            }
+                    {
+                        stale_fsba = Some(file);
+                    }
                     old_cancel = None;
                     old_backend = None;
                     None
@@ -914,7 +1010,7 @@ impl PluginManager {
                 }
                 return Err(ManagerError::Superseded(id.to_string()));
             }
-            Self::check_publisher_replacement(Some(prev), &pkg.signer)?;
+            Self::check_publisher_replacement(&st, id, &pkg.signer)?;
 
             // Never silently escalate permissions during a reload.
             let declared: BTreeSet<&str> = pkg.manifest.permissions.iter().map(String::as_str).collect();
@@ -927,6 +1023,7 @@ impl PluginManager {
             let mut records = st.records();
             if let Some(rec) = records.iter_mut().find(|r| r.id == id) {
                 rec.approved_permissions = approved_permissions.clone();
+                rec.signer = pkg.signer.clone();
             }
             (records, approved_permissions)
         };
@@ -1056,8 +1153,8 @@ impl PluginManager {
             let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let unresolved = st.unresolved.remove(id);
             if !is_live {
-                if let Some(rec) = unresolved
-                    && let PluginSource::Installed { file } = rec.source
+                if let Some(u) = unresolved
+                    && let PluginSource::Installed { file } = u.record.source
                 {
                     let _ = std::fs::remove_file(file);
                 }
@@ -1108,10 +1205,25 @@ impl PluginManager {
     }
 
     /// Whether [id] is currently installed OR tracked as an unresolved record
-    /// (such as a temporarily unmounted dev directory) in the registry.
+    /// in the registry.
     pub fn has_known_id(&self, id: &str) -> bool {
         let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.plugins.contains_key(id) || st.unresolved.contains_key(id)
+    }
+
+    /// Whether [id] is currently loaded OR tracked as an unresolved local
+    /// development directory (e.g. a dev mount on an unmounted volume).
+    ///
+    /// Unlike [`Self::has_known_id`], this returns `false` for broken or
+    /// outdated `Installed` `.fsba` records so bundled plugin seeding can
+    /// recover them across host WIT upgrades.
+    pub fn has_live_or_unresolved_dev(&self, id: &str) -> bool {
+        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.plugins.contains_key(id)
+            || matches!(
+                st.unresolved.get(id),
+                Some(u) if matches!(u.record.source, PluginSource::DevDir { .. })
+            )
     }
 
     /// Returns whether [id] currently holds [permission] as an approved,

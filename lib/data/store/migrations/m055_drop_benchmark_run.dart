@@ -1,4 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
+import 'package:server_box/data/store/migrations/m053_node_alias.dart';
+import 'package:server_box/data/store/migrations/m054_cloudflare_node.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Drops `benchmark_run` and its retired sync/tombstone rows now that
@@ -11,19 +13,38 @@ class DropBenchmarkRunMigration extends SchemaMigration {
   @override
   int get from => 55;
 
-  @override
-  Future<void> apply() async {
+  /// Repairs `node` / `credential` schema on pre-merge `plugin-system` dev
+  /// builds whose version numbers overlapped with `m053` (`node.alias`) and
+  /// `m054` (`node.cf_hostname` / `cloudflare` CHECK constraints).
+  ///
+  /// TODO: drop once no pre-merge `plugin-system` dev builds remain.
+  static Future<bool> repairSkippedNodeMigrations() async {
     final db = SqliteDb.instance;
-    // TODO: drop this guard once no pre-merge `plugin-system` v54 dev builds
-    // remain. Those builds reached schema v54 via this migration before
-    // `origin/main` claimed v53 -> v54 for `node.alias`, so they skipped m053.
     final nodeCols = db
         .select('PRAGMA table_info(node);')
         .map((row) => row['name'] as String)
         .toSet();
-    if (nodeCols.isNotEmpty && !nodeCols.contains('alias')) {
-      db.execute('ALTER TABLE node ADD COLUMN alias TEXT;');
+    if (nodeCols.isEmpty) return false;
+
+    var repaired = false;
+    if (!nodeCols.contains('alias')) {
+      await const NodeAliasMigration().apply();
+      repaired = true;
     }
+    if (!nodeCols.contains('cf_hostname')) {
+      await const CloudflareNodeMigration().apply();
+      repaired = true;
+    }
+    if (repaired) {
+      SqliteStore.invalidateAllCaches();
+    }
+    return repaired;
+  }
+
+  @override
+  Future<void> apply() async {
+    await repairSkippedNodeMigrations();
+    final db = SqliteDb.instance;
     db.execute('DROP INDEX IF EXISTS idx_benchmark_run_server_started;');
     db.execute('DROP TABLE IF EXISTS benchmark_run;');
     db.execute("DELETE FROM tombstone WHERE tbl = 'benchmark_run';");

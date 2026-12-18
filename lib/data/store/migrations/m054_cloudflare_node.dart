@@ -1,5 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/store/db.dart';
+import 'package:server_box/data/store/migrations/m053_node_alias.dart';
 import 'package:server_box/data/store/schema.dart';
 
 /// Schema v54 -> v55: the native `cloudflare` hop kind (#2130): `node` gains
@@ -108,6 +109,13 @@ class CloudflareNodeMigration extends SchemaMigration {
         .map((row) => row['name'] as String)
         .toSet();
     if (columns.isEmpty || columns.contains('cf_hostname')) return;
+    // TODO: drop once no pre-merge `plugin-system` v54 dev builds remain.
+    // Those builds reached v54 via `DropBenchmarkRunMigration` before `m053`
+    // added `node.alias`, so migrating v54 -> v55 must add `alias` before
+    // copying `_copiedCols`.
+    if (!columns.contains('alias')) {
+      await const NodeAliasMigration().apply();
+    }
 
     db.execute('PRAGMA foreign_keys = OFF;');
     db.execute('PRAGMA legacy_alter_table = ON;');

@@ -100,11 +100,20 @@ Future<void> pluginRemove({required String id}) =>
 Future<List<PluginInfo>> pluginList({required String locale}) =>
     RustLib.instance.api.crateApiPluginPluginList(locale: locale);
 
-/// Returns true if [id] is loaded OR tracked as an unresolved registry record
-/// (e.g. a temporarily unmounted dev directory), preventing bundled seeders
-/// from clobbering user dev mounts.
+/// Returns true if [id] is loaded OR tracked as any unresolved registry record.
+///
+/// Used by bundled seeders to distinguish genuinely fresh installations from
+/// recoveries of existing pre-ledger records so prior permission revocations
+/// are never overwritten with silent auto-approval.
 Future<bool> pluginHasKnownId({required String id}) =>
     RustLib.instance.api.crateApiPluginPluginHasKnownId(id: id);
+
+/// Returns true if [id] is loaded OR tracked as an unresolved local dev mount
+/// (e.g. a temporarily unmounted dev directory), preventing bundled seeders
+/// from clobbering user dev mounts while still allowing recovery of broken or
+/// WIT-incompatible installed `.fsba` archives.
+Future<bool> pluginHasLiveOrUnresolvedDev({required String id}) =>
+    RustLib.instance.api.crateApiPluginPluginHasLiveOrUnresolvedDev(id: id);
 
 /// Invokes a plugin's exported `api`, `jobs`, or `ui` method and returns the
 /// JSON-encoded answer.
