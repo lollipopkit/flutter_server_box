@@ -208,6 +208,7 @@
 - Docker 与 Podman、进程、systemd 服务、用户与用户组、防火墙规则（`ufw`、`firewalld`）、存储管理（磁盘、RAID、ZFS）、网络共享（SMB、NFS）、定时任务、电源控制、端口转发和代码片段。
 - 管理 libvirt 和 Proxmox VE 上的虚拟机与容器（快照、硬件配置、备份、VNC 与串口控制台），以及通过 Redfish 管理服务器硬件（[BMC](https://serverbox.lollipopkit.com/docs/zh/advanced/bmc/)：传感器、电源、日志、磁盘、启动项与虚拟介质）。
 - 基准测试（YABS）和 `iperf`。
+- **统一插件系统（`.fsba`）：** 基于 WebAssembly Component Model 的跨端插件系统，可在 App（含 iOS，通过 Wasmtime Pulley64 字节码解释器运行）与 Monitor 中原生运行。默认内置 12 款官方插件（进程、系统服务、用户与组、防火墙、存储、传感器、GPU、电池、网络共享、定时任务、`iperf`、性能基准），支持将摘要直接融入服务器详情卡片，并提供显式权限审批、卡片位置控制、可搜索/排序的快捷插件面板与开发热重载（[插件系统](https://serverbox.lollipopkit.com/docs/zh/advanced/plugins/)）。
 - **Monitor 网页面板：** 桌面风格 Web 界面，内置常用服务器管理工具，支持 Docker Compose [Monitor 应用](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-apps/)、沙箱化的第三方[桌面应用](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-desk-apps/)（`.fsba`）、加密的 [Monitor 配置备份](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-backup/) 以及 [Monitor Agent 模式](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-agent-mode/)。
 
 **AI 与自动化**
@@ -225,7 +226,7 @@
 ## 帮助
 
 - [ServerBox Monitor](https://github.com/lollipopkit/ServerBox/tree/main/monitor) 是安装在你服务器上的服务端组件。不打开 ServerBox app 时仍需工作的功能都依赖它 —— **推送通知**、**桌面小部件** 和 **手表 app**；它同时也是添加服务器的第二种方式：app 可以经 HTTP 而不是 SSH 访问它，适用于不便暴露 SSH 端口的主机，并且图表在 app 首次连接前就已有历史数据。Monitor 还提供网页面板。
-- **Agent skills：** 本仓库包含四份供 AI agent 使用的 skill。使用下面的命令添加：
+- **Agent skills：** 本仓库包含五份供 AI agent 使用的 skill。使用下面的命令添加：
 
   ```sh
   npx skills add lollipopkit/ServerBox
@@ -233,6 +234,7 @@
 
   - [`serverbox-help`](.claude/skills/serverbox-help)：使用 App，以及部署和配置 Monitor，例如添加服务器、某台服务器缺少某个功能的原因、权限、告警、小部件和备份。App 内置的 Agent 自带这份 skill。
   - [`serverbox-onboarding`](.claude/skills/serverbox-onboarding)：参与开发，包括搭建 Flutter + Rust + Node 开发环境、构建与测试，以及项目的工作原理。
+  - [`serverbox-plugin`](.claude/skills/serverbox-plugin)：使用 `sbm:app@0.1.0` / `sbm:monitor@0.1.0` 与 `sbm_plugin_sdk` 制作、测试、热重载并打包 WebAssembly 插件（`.fsba`）。
   - [`serverbox-theme`](.claude/skills/serverbox-theme)：制作主题包（`.fsbt`），校验后发布到主题商店。
   - [`serverbox-webapp`](.claude/skills/serverbox-webapp)：将自托管 Web 服务适配为 Docker Compose Monitor 网页应用（`store/apps/`），校验后提交到应用目录。
 

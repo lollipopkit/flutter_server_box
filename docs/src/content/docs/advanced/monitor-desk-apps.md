@@ -6,7 +6,7 @@ description: Install third-party apps in the Monitor panel's desk
 The [Monitor](/docs/advanced/monitor-agent/)'s web panel is a desk with
 apps in windows. Besides its own apps, you can install third-party apps from `.fsba` packages. These are different from
 [Monitor Apps](/docs/advanced/monitor-apps/), which deploy Docker Compose
-services on the server.
+services on the server. For cross-platform WebAssembly plugins that run natively in both the Flutter App and Monitor, see [Plugins](/docs/advanced/plugins/).
 
 An installed app runs in a sandboxed frame of the panel. It has no network
 access and cannot use the Monitor's API. It reaches the desk only through what

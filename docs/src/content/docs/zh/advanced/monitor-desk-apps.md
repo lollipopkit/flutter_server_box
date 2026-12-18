@@ -6,7 +6,7 @@ description: 在 Monitor 面板的桌面中安装第三方应用
 [Monitor](/docs/zh/advanced/monitor-agent/) 的网页面板是一个桌面，应用在窗口中
 运行。除了面板自带的应用，还可以从 `.fsba` 包安装第三方应用。它们与
 [Monitor 应用](/docs/zh/advanced/monitor-apps/)不同：后者是在服务器上部署 Docker Compose
-服务。
+服务。如需了解同时支持 Flutter App 与 Monitor 原生运行的统一 WebAssembly 插件，请参阅[插件系统](/docs/zh/advanced/plugins/)。
 
 已安装的应用运行在面板的沙箱 frame 中，没有网络访问，也不能调用 Monitor 的 API。它只能
 通过权限允许的功能使用桌面：自己的窗口、通知和自己的存储。`wasm` 类型的应用还带有一个

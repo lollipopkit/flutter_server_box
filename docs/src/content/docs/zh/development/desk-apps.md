@@ -5,6 +5,7 @@ description: 使用 serverbox-desk 为 Monitor 面板的桌面开发第三方应
 
 桌面应用是一个静态网页包，由 Monitor 面板在窗口中的沙箱 frame 里运行。它打包为
 `.fsba` 文件，在面板中安装并批准（见 [桌面应用](/docs/zh/advanced/monitor-desk-apps/)）。
+如需编写在 Flutter App 与 Monitor 中均采用声明式原生 UI 运行的跨端 WebAssembly 插件，请参阅[插件开发指南](/docs/zh/development/plugins/)。
 完整约定（包括消息协议）见
 [桌面应用参考](/docs/zh/development/desk-app-reference/)。
 

@@ -6,6 +6,7 @@ description: Build third-party apps for the Monitor panel's desk with serverbox-
 A desk app is a static web bundle that the Monitor panel runs in a window,
 inside a sandboxed frame. It is packaged as a `.fsba` file, which the
 Monitor's owner installs and approves (see [Desk Apps](/docs/advanced/monitor-desk-apps/)).
+To build a cross-platform WebAssembly plugin with declarative native UI for both the Flutter App and Monitor, see [Developing Plugins](/docs/development/plugins/).
 The full contract, including the message protocol, is the
 [Desk App Reference](/docs/development/desk-app-reference/).
 

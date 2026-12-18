@@ -72,6 +72,7 @@ export default defineConfig({
 						'zh-CN': '进阶',
 					},
 					items: [
+						{ label: 'Plugins', translations: { 'zh-CN': '插件系统' }, slug: 'advanced/plugins' },
 						{ label: 'Monitor Agent', translations: { 'zh-CN': 'Monitor Agent' }, slug: 'advanced/monitor-agent' },
 						{ label: 'Monitor Apps', translations: { 'zh-CN': 'Monitor 应用' }, slug: 'advanced/monitor-apps' },
 						{ label: 'Monitor Agent Mode', translations: { 'zh-CN': 'Monitor Agent 模式' }, slug: 'advanced/monitor-agent-mode' },
@@ -110,6 +111,7 @@ export default defineConfig({
 						{ label: 'Testing', translations: { 'zh-CN': '测试' }, slug: 'development/testing' },
 						{ label: 'Themes', translations: { 'zh-CN': '主题' }, slug: 'development/themes' },
 						{ label: 'Theme Authoring', translations: { 'zh-CN': '主题包制作' }, slug: 'development/theme-authoring' },
+						{ label: 'Plugins', translations: { 'zh-CN': '插件开发' }, slug: 'development/plugins' },
 						{ label: 'Monitor Apps', translations: { 'zh-CN': 'Monitor 应用' }, slug: 'development/monitor-apps' },
 						{ label: 'Desk Apps', translations: { 'zh-CN': '桌面应用' }, slug: 'development/desk-apps' },
 						{ label: 'Desk App Reference', translations: { 'zh-CN': '桌面应用参考' }, slug: 'development/desk-app-reference' },
