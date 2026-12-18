@@ -2000,5 +2000,7 @@
   "pluginSmartOk": "SMART normal",
   "pluginSmartWarnCount": "{count} SMART xəbərdarlığı",
   "pluginSmartFailCount": "{count} SMART xətası",
-  "pluginLoadFmt": "yük {value}"
+  "pluginLoadFmt": "yük {value}",
+  "pluginSortFrequent": "Tez-tez",
+  "pluginSortInstalled": "Quraşdırma sırası"
 }

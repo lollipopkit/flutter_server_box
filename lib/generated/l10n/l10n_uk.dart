@@ -7177,4 +7177,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'навантаження $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Часті';
+
+  @override
+  String get pluginSortInstalled => 'За встановленням';
 }

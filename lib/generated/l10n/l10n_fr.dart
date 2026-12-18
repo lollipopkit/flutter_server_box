@@ -7233,4 +7233,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'charge $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Fréquents';
+
+  @override
+  String get pluginSortInstalled => 'Installés';
 }

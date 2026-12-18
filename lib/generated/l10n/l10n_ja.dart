@@ -6864,4 +6864,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return '負荷 $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'よく使う';
+
+  @override
+  String get pluginSortInstalled => 'インストール順';
 }

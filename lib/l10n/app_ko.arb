@@ -2000,5 +2000,7 @@
   "pluginSmartOk": "SMART 정상",
   "pluginSmartWarnCount": "SMART 경고 {count}건",
   "pluginSmartFailCount": "SMART 오류 {count}건",
-  "pluginLoadFmt": "부하 {value}"
+  "pluginLoadFmt": "부하 {value}",
+  "pluginSortFrequent": "자주 사용",
+  "pluginSortInstalled": "설치 순"
 }

@@ -2000,5 +2000,7 @@
   "pluginSmartOk": "SMART OK",
   "pluginSmartWarnCount": "{count, plural, =1{1 aviso SMART} other{{count} avisos SMART}}",
   "pluginSmartFailCount": "{count, plural, =1{1 falha SMART} other{{count} falhas SMART}}",
-  "pluginLoadFmt": "carga {value}"
+  "pluginLoadFmt": "carga {value}",
+  "pluginSortFrequent": "Frequentes",
+  "pluginSortInstalled": "Instalados"
 }

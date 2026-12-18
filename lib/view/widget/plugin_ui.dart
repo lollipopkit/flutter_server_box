@@ -1,11 +1,11 @@
-import 'dart:math' as math;
-
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/view/widget/plugin_charts.dart';
+import 'package:server_box/view/widget/plugin_glyph.dart';
 import 'package:server_box/view/widget/progress_line.dart';
+import 'package:server_box/view/widget/surface_widgets.dart';
 
 /// Deduplicates plugin-provided option lists by value (first wins) so widgets
 /// keyed by option value (`ChoiceWidget`, `SegmentedTabs`, `InputDropdown`)
@@ -60,473 +60,26 @@ final class PluginSafeMarkdown extends StatelessWidget {
   }
 }
 
-/// Bento card corner radius shared with `ServerDetailPage` (`ServerDetailInfoCard`,
-/// `ServerDetailReadoutCard`, `DetailKpiGrid`).
-const kPluginBentoRadius = 14.0;
-
 /// Maximum centered workspace width matching `ServerDetailPage`.
 const kPluginWorkspaceMaxWidth = 1120.0;
 
-/// Resolves a semantic [PluginUiTone] to ServerBox's refined Bento palette.
-Color resolvePluginUiTone(BuildContext context, PluginUiTone? tone) {
-  final theme = Theme.of(context);
-  final cs = theme.colorScheme;
-  final isDark = theme.brightness == Brightness.dark;
-  return switch (tone) {
-    PluginUiTone.primary => cs.primary,
-    PluginUiTone.success => isDark
-        ? const Color(0xFF22C55E)
-        : const Color(0xFF15803D),
-    PluginUiTone.warning => isDark
-        ? const Color(0xFFF59E0B)
-        : const Color(0xFFB45309),
-    PluginUiTone.danger => cs.error,
-    PluginUiTone.info => isDark
-        ? const Color(0xFF38BDF8)
-        : const Color(0xFF0369A1),
-    PluginUiTone.neutral || null => cs.onSurface,
-  };
-}
+/// Resolves a semantic [PluginUiTone] to a theme-aware foreground color.
+Color resolvePluginUiTone(BuildContext context, PluginUiTone? tone) =>
+    switch (tone) {
+      PluginUiTone.primary => Theme.of(context).colorScheme.primary,
+      PluginUiTone.success => PluginGlyphBadge.resolveTone(context, 'ok'),
+      PluginUiTone.warning => PluginGlyphBadge.resolveTone(context, 'warn'),
+      PluginUiTone.danger => PluginGlyphBadge.resolveTone(context, 'danger'),
+      PluginUiTone.info => PluginGlyphBadge.resolveTone(context, 'info'),
+      PluginUiTone.neutral || null => Theme.of(context).colorScheme.onSurface,
+    };
 
-/// Borderless Bento card container matching `ServerDetailPage` (14px radius).
-class PluginBentoCard extends StatelessWidget {
-  final Widget child;
-  final Color? color;
-
-  const PluginBentoCard({
-    super.key,
-    required this.child,
-    this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return CardX(
-      radius: BorderRadius.circular(kPluginBentoRadius),
-      color: color,
-      child: child,
-    );
-  }
-}
-
-/// Sliver counterpart of [PluginBentoCard] for lazily virtualized [SliverList]
-/// and [SliverFixedExtentList] sections inside a full-page [CustomScrollView].
-class PluginBentoSliverCard extends StatelessWidget {
-  final Widget sliver;
-  final Color? color;
-
-  const PluginBentoSliverCard({
-    super.key,
-    required this.sliver,
-    this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final cardTheme = CardTheme.of(context);
-    final margin = cardTheme.margin ?? const EdgeInsets.all(4);
-    final fill = color ?? cardTheme.color ?? scheme.surfaceContainerLow;
-    final radius = BorderRadius.circular(kPluginBentoRadius);
-    final themedShape = cardTheme.shape;
-    final side = themedShape is OutlinedBorder
-        ? themedShape.side
-        : BorderSide.none;
-    final hasBorder = side != BorderSide.none;
-    return SliverPadding(
-      padding: margin,
-      sliver: DecoratedSliver(
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: radius,
-          border: hasBorder ? Border.fromBorderSide(side) : null,
-        ),
-        sliver: hasBorder
-            ? SliverPadding(
-                padding: EdgeInsets.all(side.width),
-                sliver: sliver,
-              )
-            : sliver,
-      ),
-    );
-  }
-}
-
-/// Compact 6px rounded status/tag chip matching `ServerDetailReadoutCard` verdicts
-/// and `DetailIfaceRow` link badges.
-class PluginBentoChip extends StatelessWidget {
-  final String text;
-  final IconData? icon;
-  final PluginUiTone? tone;
-  final bool monospace;
-  final bool compact;
-
-  const PluginBentoChip({
-    super.key,
-    required this.text,
-    this.icon,
-    this.tone,
-    this.monospace = false,
-    this.compact = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final hasTone = tone != null && tone != PluginUiTone.neutral;
-    final accent = hasTone
-        ? resolvePluginUiTone(context, tone)
-        : scheme.onSurfaceVariant;
-    final bg = hasTone
-        ? accent.withValues(alpha: 0.14)
-        : scheme.onSurface.withValues(alpha: 0.06);
-    final border = hasTone
-        ? accent.withValues(alpha: 0.28)
-        : scheme.outlineVariant.withValues(alpha: 0.28);
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: compact ? 6.5 : 7.5,
-        vertical: compact ? 2 : 2.5,
-      ),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: border, width: 0.7),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: compact ? 12.5 : 13.5, color: accent),
-            if (text.isNotEmpty) const SizedBox(width: 4.5),
-          ],
-          if (text.isNotEmpty)
-            Flexible(
-              child: Text(
-                text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  fontFamily: monospace ? 'monospace' : null,
-                  color: accent,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Bento KPI stat tile matching `DetailKpiGrid`.
-class PluginBentoStatTile extends StatelessWidget {
-  final String label;
-  final String value;
-  final String? delta;
-  final PluginUiTone? tone;
-
-  const PluginBentoStatTile({
-    super.key,
-    required this.label,
-    required this.value,
-    this.delta,
-    this.tone,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final valueColor = tone == null || tone == PluginUiTone.neutral
-        ? scheme.onSurface
-        : resolvePluginUiTone(context, tone);
-    return PluginBentoCard(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(13, 11, 13, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label.toUpperCase(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10,
-                height: 1.25,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.55,
-                color: scheme.outline,
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              value.isEmpty ? '--' : value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 21,
-                height: 1.1,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.4,
-                color: valueColor,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            if (delta != null && delta!.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              Text(
-                delta!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: UIs.text11Grey.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Bento section header row matching `ServerDetailPage` card headers.
-class PluginBentoSectionHeader extends StatelessWidget {
-  final String label;
-  final String? meta;
-  final EdgeInsetsGeometry padding;
-
-  const PluginBentoSectionHeader({
-    super.key,
-    required this.label,
-    this.meta,
-    this.padding = const EdgeInsets.fromLTRB(3, 6, 3, 0),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: padding,
-      child: LayoutBuilder(
-        builder: (_, cons) {
-          final maxW = cons.maxWidth.isFinite ? cons.maxWidth : 360.0;
-          final metaMax = math.max(0.0, math.min(160.0, maxW * 0.42));
-          return Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              if (meta != null && meta!.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: metaMax),
-                  child: Text(
-                    meta!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: UIs.text11Grey.copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-/// Recessed monospace log box with hairline border.
-class PluginBentoLogBox extends StatelessWidget {
-  final String text;
-  final bool selectable;
-  final double? maxHeight;
-  final int? maxLines;
-
-  const PluginBentoLogBox({
-    super.key,
-    required this.text,
-    this.selectable = true,
-    this.maxHeight,
-    this.maxLines,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final style = TextStyle(
-      fontFamily: 'monospace',
-      fontSize: 11.5,
-      height: 1.45,
-      color: scheme.onSurfaceVariant,
-    );
-    final child = selectable
-        ? SelectableText(text, style: style)
-        : Text(
-            text,
-            maxLines: maxLines,
-            overflow: maxLines != null ? TextOverflow.ellipsis : null,
-            style: style,
-          );
-    return Container(
-      width: double.infinity,
-      constraints: maxHeight != null
-          ? BoxConstraints(maxHeight: maxHeight!)
-          : null,
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-      decoration: BoxDecoration(
-        color: scheme.onSurface.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.26),
-          width: 0.8,
-        ),
-      ),
-      child: maxHeight != null
-          ? SingleChildScrollView(primary: false, child: child)
-          : child,
-    );
-  }
-}
-
-/// Bento banner matching `ServerDetailPage` notices & highlight cards.
-class PluginBentoBanner extends StatelessWidget {
-  final IconData? icon;
-  final String label;
-  final String title;
-  final String? trailing;
-  final bool monospace;
-  final PluginUiTone? tone;
-  final VoidCallback? onTap;
-  final bool compact;
-
-  const PluginBentoBanner({
-    super.key,
-    this.icon,
-    required this.label,
-    required this.title,
-    this.trailing,
-    this.monospace = false,
-    this.tone,
-    this.onTap,
-    this.compact = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final effectiveTone = tone ?? PluginUiTone.primary;
-    final accent = resolvePluginUiTone(context, effectiveTone);
-    final hasAccent = effectiveTone != PluginUiTone.neutral;
-    final inner = Padding(
-      padding: compact
-          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 8)
-          : const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (icon != null) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Container(
-                width: compact ? 24 : 28,
-                height: compact ? 24 : 28,
-                decoration: BoxDecoration(
-                  color: hasAccent
-                      ? accent.withValues(alpha: 0.14)
-                      : scheme.onSurface.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  icon,
-                  size: compact ? 14 : 16,
-                  color: hasAccent ? accent : scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            SizedBox(width: compact ? 8 : 10),
-          ],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.55,
-                    color: scheme.outline,
-                  ),
-                ),
-                if (title.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    title,
-                    maxLines: compact ? 2 : 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: monospace ? 'monospace' : null,
-                      fontSize: compact ? 12 : 12.5,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                ],
-                if (trailing != null && trailing!.isNotEmpty) ...[
-                  SizedBox(height: compact ? 5 : 8),
-                  PluginBentoChip(
-                    text: trailing!,
-                    tone: effectiveTone,
-                    monospace: monospace,
-                    compact: compact,
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (compact) {
-      return Material(
-        color: hasAccent
-            ? accent.withValues(alpha: 0.08)
-            : scheme.surfaceContainerHighest.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(10),
-        clipBehavior: Clip.antiAlias,
-        child: onTap == null ? inner : InkWell(onTap: onTap, child: inner),
-      );
-    }
-
-    return PluginBentoCard(
-      child: onTap == null
-          ? inner
-          : InkWell(
-              borderRadius: BorderRadius.circular(kPluginBentoRadius),
-              onTap: onTap,
-              child: inner,
-            ),
-    );
-  }
-}
+/// Resolves a semantic [PluginUiTone] to an optional accent color, returning
+/// `null` for neutral/unset tones so shared widgets fall back to neutral style.
+Color? resolvePluginUiAccent(BuildContext context, PluginUiTone? tone) =>
+    tone == null || tone == PluginUiTone.neutral
+    ? null
+    : resolvePluginUiTone(context, tone);
 
 /// Resolves a plugin semantic icon name to a Material [IconData].
 IconData resolvePluginUiIcon(String name) => switch (name) {
@@ -808,7 +361,7 @@ class _PluginUiViewState extends State<PluginUiView> {
           child: body,
         );
       }
-      return PluginBentoCard(child: body);
+      return CardX(radius: kSurfaceCardRadius, child: body);
     }(),
     PluginUiSettingsGroup(:final title, :final children) => () {
       final hairline = Hairline.color(context);
@@ -833,7 +386,7 @@ class _PluginUiViewState extends State<PluginUiView> {
         spacing: title != null && title.isNotEmpty ? 6 : 0,
         children: [
           if (title != null && title.isNotEmpty)
-            PluginBentoSectionHeader(label: title),
+            SectionHeader(label: title),
           if (widget.compact)
             Container(
               decoration: BoxDecoration(
@@ -845,7 +398,7 @@ class _PluginUiViewState extends State<PluginUiView> {
               child: list,
             )
           else
-            PluginBentoCard(child: list),
+            CardX(radius: kSurfaceCardRadius, child: list),
         ],
       );
     }(),
@@ -955,19 +508,19 @@ class _PluginUiViewState extends State<PluginUiView> {
                 ],
               ),
             )
-          : PluginBentoStatTile(
+          : StatTile(
               label: label,
               value: value,
-              delta: delta,
-              tone: tone,
+              subtitle: delta,
+              valueColor: resolvePluginUiAccent(context, tone),
             ),
     PluginUiBadge(:final text, :final icon, :final tone) => Align(
       alignment: Alignment.centerLeft,
       widthFactor: 1.0,
-      child: PluginBentoChip(
+      child: StatusChip(
         text: text,
         icon: icon == null ? null : _resolveIcon(icon),
-        tone: tone,
+        color: resolvePluginUiAccent(context, tone),
         compact: widget.compact,
       ),
     ),
@@ -987,7 +540,7 @@ class _PluginUiViewState extends State<PluginUiView> {
       data: data,
       selectable: !widget.compact,
     ),
-    PluginUiLogView(:final lines) => PluginBentoLogBox(
+    PluginUiLogView(:final lines) => LogBox(
       text: lines.join('\n'),
       selectable: !widget.compact,
       maxLines: widget.compact ? 6 : null,
@@ -1187,8 +740,7 @@ class _PluginUiViewState extends State<PluginUiView> {
               )
             : choice;
       }(),
-    PluginUiSectionHeader(:final label) =>
-      PluginBentoSectionHeader(label: label),
+    PluginUiSectionHeader(:final label) => SectionHeader(label: label),
     PluginUiBanner(
       :final icon,
       :final label,
@@ -1197,13 +749,13 @@ class _PluginUiViewState extends State<PluginUiView> {
       :final monospace,
       :final tone,
     ) =>
-      PluginBentoBanner(
+      NoticeBanner(
         icon: icon == null ? null : _resolveIcon(icon),
         label: label,
         title: title,
         trailing: trailing,
         monospace: monospace,
-        tone: tone,
+        accent: resolvePluginUiAccent(context, tone ?? PluginUiTone.primary),
         compact: widget.compact,
       ),
     PluginUiExpand(:final title, :final subtitle, :final icon, :final children) =>
@@ -1238,7 +790,7 @@ class _PluginUiViewState extends State<PluginUiView> {
             child: tile,
           );
         }
-        return PluginBentoCard(child: tile);
+        return CardX(radius: kSurfaceCardRadius, child: tile);
       }(),
     PluginUiItemList() => const SizedBox.shrink(),
     final PluginUiSparkline n => PluginSparklineWidget(

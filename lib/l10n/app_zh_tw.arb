@@ -2000,5 +2000,7 @@
   "pluginSmartOk": "SMART 正常",
   "pluginSmartWarnCount": "{count} 個 SMART 警告",
   "pluginSmartFailCount": "{count} 個 SMART 故障",
-  "pluginLoadFmt": "負載 {value}"
+  "pluginLoadFmt": "負載 {value}",
+  "pluginSortFrequent": "常用",
+  "pluginSortInstalled": "安裝順序"
 }

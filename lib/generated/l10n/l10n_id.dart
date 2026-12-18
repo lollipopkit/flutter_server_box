@@ -7119,4 +7119,10 @@ class AppLocalizationsId extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'beban $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Sering dipakai';
+
+  @override
+  String get pluginSortInstalled => 'Urutan pasang';
 }

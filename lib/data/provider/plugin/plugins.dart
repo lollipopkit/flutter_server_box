@@ -4,14 +4,85 @@ import 'package:fl_lib/fl_lib.dart' show Loggers;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_dev_server.dart';
 import 'package:server_box/core/plugin/plugin_hooks.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/plugin/plugin_web_preview.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
+
+/// Increments the persisted open count for [pluginId] so the plugin picker
+/// sheet's "Frequent" sort adapts to actual usage.
+void recordPluginUsage(String pluginId) {
+  if (pluginId.isEmpty || !getIt.isRegistered<SettingStore>()) return;
+  try {
+    final prop = Stores.setting.pluginUsageCounts;
+    final next = Map<String, int>.from(prop.fetch());
+    next[pluginId] = (next[pluginId] ?? 0) + 1;
+    prop.put(next);
+  } catch (e, s) {
+    Loggers.app.warning('Record plugin usage failed', e, s);
+  }
+}
+
+/// Appends any unseen [pluginIds] to `pluginInstallOrder` while preserving the
+/// order of previously recorded IDs and deduplicating any legacy duplicates.
+void syncPluginInstallOrder(Iterable<String> pluginIds) {
+  if (!getIt.isRegistered<SettingStore>()) return;
+  try {
+    final prop = Stores.setting.pluginInstallOrder;
+    final current = prop.fetch();
+    final seen = <String>{};
+    final next = <String>[];
+    var changed = false;
+    for (final id in current) {
+      if (id.isNotEmpty && seen.add(id)) {
+        next.add(id);
+      } else {
+        changed = true;
+      }
+    }
+    for (final id in pluginIds) {
+      if (id.isNotEmpty && seen.add(id)) {
+        next.add(id);
+        changed = true;
+      }
+    }
+    if (changed) {
+      prop.put(next);
+    }
+  } catch (e, s) {
+    Loggers.app.warning('Sync plugin install order failed', e, s);
+  }
+}
+
+/// Removes persisted install-order and usage-count records for an uninstalled
+/// plugin.
+void clearPluginTracking(String pluginId) {
+  if (pluginId.isEmpty || !getIt.isRegistered<SettingStore>()) return;
+  try {
+    final orderProp = Stores.setting.pluginInstallOrder;
+    final order = orderProp.fetch();
+    if (order.contains(pluginId)) {
+      orderProp.put([
+        for (final id in order)
+          if (id != pluginId) id,
+      ]);
+    }
+    final usageProp = Stores.setting.pluginUsageCounts;
+    final usage = usageProp.fetch();
+    if (usage.containsKey(pluginId)) {
+      final next = Map<String, int>.from(usage)..remove(pluginId);
+      usageProp.put(next);
+    }
+  } catch (e, s) {
+    Loggers.app.warning('Clear plugin tracking failed', e, s);
+  }
+}
 
 /// Singleton [PluginService] exposed via Riverpod so tests can override it.
 final pluginServiceProvider = Provider<PluginService>((ref) {
@@ -429,6 +500,12 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
     _cursor = cursor;
     final initial = await svc.list(locale: _locale);
     if (!_disposed) {
+      final initialIds = {for (final p in initial) p.id};
+      syncPluginInstallOrder([
+        for (final b in kBundledPlugins)
+          if (initialIds.contains(b.id)) b.id,
+        for (final p in initial) p.id,
+      ]);
       ref.read(pluginMetricsRevisionsProvider.notifier).syncAllFromBackend();
       scheduleMicrotask(() => _listenEvents(svc, cursor));
     }
@@ -450,11 +527,21 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
             state = AsyncData(
               cur.copyWith(lastReloadPluginId: id, lastReloadError: reason),
             );
-          case ffi.PluginWatchEvent_Installed() ||
-              ffi.PluginWatchEvent_Reloaded() ||
+          case ffi.PluginWatchEvent_Removed(:final id):
+            clearPluginTracking(id);
+            ref
+                .read(pluginMetricsRevisionsProvider.notifier)
+                .syncAllFromBackend();
+            await _reloadList(svc, clearReloadError: true);
+          case ffi.PluginWatchEvent_Installed(:final id):
+            syncPluginInstallOrder([id]);
+            ref
+                .read(pluginMetricsRevisionsProvider.notifier)
+                .syncAllFromBackend();
+            await _reloadList(svc, clearReloadError: true);
+          case ffi.PluginWatchEvent_Reloaded() ||
               ffi.PluginWatchEvent_PermissionsChanged() ||
-              ffi.PluginWatchEvent_Toggled() ||
-              ffi.PluginWatchEvent_Removed():
+              ffi.PluginWatchEvent_Toggled():
             ref
                 .read(pluginMetricsRevisionsProvider.notifier)
                 .syncAllFromBackend();
@@ -473,6 +560,7 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
     final seq = ++_refreshSeq;
     final list = await svc.list(locale: _locale);
     if (_disposed || seq != _refreshSeq) return;
+    syncPluginInstallOrder(list.map((p) => p.id));
     final cur = state.asData?.value ?? const PluginsState();
     state = AsyncData(
       cur.copyWith(plugins: list, clearReloadError: clearReloadError),
@@ -511,6 +599,7 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
       approvePermissions: approvePermissions,
       reviewedPermissions: reviewedPermissions,
     );
+    syncPluginInstallOrder([info.id]);
     if (!_disposed) await _reloadList(svc, clearReloadError: true);
     return info;
   }
@@ -528,6 +617,7 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
       approvePermissions: approvePermissions,
       reviewedPermissions: reviewedPermissions,
     );
+    syncPluginInstallOrder([info.id]);
     if (!_disposed) await _reloadList(svc, clearReloadError: true);
     return info;
   }
@@ -565,6 +655,7 @@ class PluginsNotifier extends AsyncNotifier<PluginsState> {
   Future<void> remove(String id) async {
     final svc = ref.read(pluginServiceProvider);
     await svc.remove(id);
+    clearPluginTracking(id);
     ref.read(pluginMetricsRevisionsProvider.notifier).syncAllFromBackend();
     if (!_disposed) await _reloadList(svc);
   }

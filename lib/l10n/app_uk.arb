@@ -2000,5 +2000,7 @@
   "pluginSmartOk": "SMART у нормі",
   "pluginSmartWarnCount": "SMART попереджень: {count}",
   "pluginSmartFailCount": "SMART помилок: {count}",
-  "pluginLoadFmt": "навантаження {value}"
+  "pluginLoadFmt": "навантаження {value}",
+  "pluginSortFrequent": "Часті",
+  "pluginSortInstalled": "За встановленням"
 }

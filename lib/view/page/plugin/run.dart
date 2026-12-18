@@ -21,6 +21,7 @@ import 'package:server_box/view/widget/plugin_permission_sheet.dart';
 import 'package:server_box/view/widget/plugin_reactive_view.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 import 'package:server_box/view/widget/server_picker.dart';
+import 'package:server_box/view/widget/surface_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 final class PluginRunArgs {
@@ -77,6 +78,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
   String? _lastCallError;
   bool _calling = false;
   bool _openingWebUi = false;
+  String? _usageRecordedPluginId;
 
   @override
   void initState() {
@@ -801,6 +803,13 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     final choices = _targetChoices(serversState);
     _ensureTargetSelected(choices);
 
+    if (plugin != null && _usageRecordedPluginId != plugin.id) {
+      _usageRecordedPluginId = plugin.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) recordPluginUsage(plugin.id);
+      });
+    }
+
     if (plugin != null && plugin.hasNativeUi && plugin.enabled) {
       final desiredKey = _renderKeyFor(plugin, _serverId);
       if (_attemptedRenderKey != desiredKey) {
@@ -1001,7 +1010,8 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     final pagePadding = EdgeInsets.fromLTRB(hPad, 12, hPad, 24);
     final pendingPermsCard = plugin.pendingPermissions.isEmpty
         ? null
-        : PluginBentoCard(
+        : CardX(
+            radius: kSurfaceCardRadius,
             child: ListTile(
               leading: Icon(Icons.gpp_maybe_outlined, color: warnColor),
               title: Text(l10n.pluginPermissionsPending),
@@ -1019,7 +1029,8 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
           );
     final uiErrorCard = _uiError == null
         ? null
-        : PluginBentoCard(
+        : CardX(
+            radius: kSurfaceCardRadius,
             child: ListTile(
               leading: Icon(
                 Icons.error_outline,

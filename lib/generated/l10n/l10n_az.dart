@@ -7120,4 +7120,10 @@ class AppLocalizationsAz extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'yük $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Tez-tez';
+
+  @override
+  String get pluginSortInstalled => 'Quraşdırma sırası';
 }

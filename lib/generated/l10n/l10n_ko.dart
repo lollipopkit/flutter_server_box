@@ -6867,4 +6867,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return '부하 $value';
   }
+
+  @override
+  String get pluginSortFrequent => '자주 사용';
+
+  @override
+  String get pluginSortInstalled => '설치 순';
 }

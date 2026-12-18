@@ -12142,6 +12142,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'load {value}'**
   String pluginLoadFmt(String value);
+
+  /// No description provided for @pluginSortFrequent.
+  ///
+  /// In en, this message translates to:
+  /// **'Frequent'**
+  String get pluginSortFrequent;
+
+  /// No description provided for @pluginSortInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed'**
+  String get pluginSortInstalled;
 }
 
 class _AppLocalizationsDelegate

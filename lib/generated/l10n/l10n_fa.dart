@@ -7162,4 +7162,10 @@ class AppLocalizationsFa extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'بار $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'پرکاربرد';
+
+  @override
+  String get pluginSortInstalled => 'ترتیب نصب';
 }

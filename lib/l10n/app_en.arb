@@ -8481,5 +8481,7 @@
         "type": "String"
       }
     }
-  }
+  },
+  "pluginSortFrequent": "Frequent",
+  "pluginSortInstalled": "Installed"
 }

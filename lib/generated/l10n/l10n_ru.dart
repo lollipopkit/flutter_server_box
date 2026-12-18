@@ -7180,4 +7180,10 @@ class AppLocalizationsRu extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'нагрузка $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Частые';
+
+  @override
+  String get pluginSortInstalled => 'По установке';
 }

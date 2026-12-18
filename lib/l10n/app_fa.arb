@@ -2011,5 +2011,7 @@
   "pluginSmartOk": "SMART سالم",
   "pluginSmartWarnCount": "{count} هشدار SMART",
   "pluginSmartFailCount": "{count} خطای SMART",
-  "pluginLoadFmt": "بار {value}"
+  "pluginLoadFmt": "بار {value}",
+  "pluginSortFrequent": "پرکاربرد",
+  "pluginSortInstalled": "ترتیب نصب"
 }

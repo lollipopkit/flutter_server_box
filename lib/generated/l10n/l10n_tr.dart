@@ -7119,4 +7119,10 @@ class AppLocalizationsTr extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'yük $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Sık kullanılan';
+
+  @override
+  String get pluginSortInstalled => 'Kurulum sırası';
 }

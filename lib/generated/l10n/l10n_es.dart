@@ -7228,4 +7228,10 @@ class AppLocalizationsEs extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'carga $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Frecuentes';
+
+  @override
+  String get pluginSortInstalled => 'Instalados';
 }

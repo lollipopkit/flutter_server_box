@@ -1,3 +1,4 @@
+import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,8 @@ import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
+import 'package:server_box/view/widget/plugin_picker_sheet.dart';
+import 'package:server_box/view/widget/search_pill.dart';
 
 /// The function row is a list, not a picture of one.
 ///
@@ -245,6 +248,300 @@ void main() {
     expect(find.text('One'), findsOneWidget);
     expect(find.text('Two'), findsOneWidget);
     expect(find.text('Three'), findsOneWidget);
+  });
+
+  test('filterAndSortPlugins supports frequent, installed, name, direction, and search', () {
+    ffi.PluginInfo mk(String id, String title, {String? desc}) => ffi.PluginInfo(
+      id: id,
+      version: '1.0.0',
+      title: title,
+      description: desc,
+      glyph: 'cpu',
+      tone: 'info',
+      permissions: const [],
+      approvedPermissions: const [],
+      pendingPermissions: const [],
+      os: const [],
+      enabled: true,
+      isDev: false,
+      generation: BigInt.one,
+      wasmDigest: 'digest',
+      hasNativeUi: true,
+      hasServerCard: false,
+      hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
+      hasWebUi: false,
+      methods: const [],
+      sourcePath: '/tmp/$id.fsba',
+    );
+
+    final plugins = [
+      mk('lk.zeta', 'Zeta', desc: 'Network monitor'),
+      mk('lk.alpha', 'Alpha', desc: 'Disk SMART'),
+      mk('lk.mid', 'Middle', desc: 'CPU thermal'),
+    ];
+    final usage = {'lk.zeta': 2, 'lk.mid': 15};
+    final order = ['lk.alpha', 'lk.zeta', 'lk.mid'];
+
+    expect(
+      filterAndSortPlugins(
+        plugins: plugins,
+        query: '',
+        sort: PluginPickerSort.frequent,
+        descending: true,
+        usageCounts: usage,
+        installOrder: order,
+      ).map((p) => p.id),
+      ['lk.mid', 'lk.zeta', 'lk.alpha'],
+    );
+    expect(
+      filterAndSortPlugins(
+        plugins: plugins,
+        query: '',
+        sort: PluginPickerSort.installed,
+        descending: false,
+        usageCounts: usage,
+        installOrder: order,
+      ).map((p) => p.id),
+      ['lk.alpha', 'lk.zeta', 'lk.mid'],
+    );
+    expect(
+      filterAndSortPlugins(
+        plugins: plugins,
+        query: '',
+        sort: PluginPickerSort.installed,
+        descending: true,
+        usageCounts: usage,
+        installOrder: order,
+      ).map((p) => p.id),
+      ['lk.mid', 'lk.zeta', 'lk.alpha'],
+    );
+    expect(
+      filterAndSortPlugins(
+        plugins: plugins,
+        query: '',
+        sort: PluginPickerSort.name,
+        descending: false,
+        usageCounts: usage,
+        installOrder: order,
+      ).map((p) => p.id),
+      ['lk.alpha', 'lk.mid', 'lk.zeta'],
+    );
+    expect(
+      filterAndSortPlugins(
+        plugins: plugins,
+        query: 'smart',
+        sort: PluginPickerSort.name,
+        descending: false,
+        usageCounts: usage,
+        installOrder: order,
+      ).map((p) => p.id),
+      ['lk.alpha'],
+    );
+  });
+
+  testWidgets('floating dock renders detached plugins orb and searchable sortable sheet', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    ffi.PluginInfo mkPlugin(String id, String title) => ffi.PluginInfo(
+      id: id,
+      version: '1.0.0',
+      title: title,
+      description: null,
+      glyph: 'cpu',
+      tone: 'info',
+      permissions: const [],
+      approvedPermissions: const [],
+      pendingPermissions: const [],
+      os: const [],
+      enabled: true,
+      isDev: false,
+      generation: BigInt.one,
+      wasmDigest: 'digest',
+      hasNativeUi: true,
+      hasServerCard: false,
+      hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
+      hasWebUi: false,
+      methods: const [],
+      sourcePath: '/tmp/$id.fsba',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pluginsProvider.overrideWith(
+            () => _FixedPluginsNotifier([
+              mkPlugin('lk.zebra', 'Zebra'),
+              mkPlugin('lk.alpha', 'Alpha'),
+              mkPlugin('lk.mid', 'Middle'),
+            ]),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: const [...appLocalizationsDelegates],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: ServerFuncBar(spi: spi, btns: entries(all)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Split frosted dock renders 2 frosted surfaces: main capsule + detached plugins orb.
+    expect(find.byType(Frosted), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('plugin_func_group')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('plugin_func_group')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SearchPill), findsOneWidget);
+    expect(find.byKey(const ValueKey('plugin_picker_sort_btn')), findsOneWidget);
+
+    // Open sort menu and switch to Name sort -> Alpha appears above Zebra.
+    await tester.tap(find.byKey(const ValueKey('plugin_picker_sort_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(libL10n.name));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('Alpha')).dy,
+      lessThan(tester.getTopLeft(find.text('Zebra')).dy),
+    );
+
+    // Re-open sort menu and tap active Name item to flip direction -> Zebra above Alpha.
+    await tester.tap(find.byKey(const ValueKey('plugin_picker_sort_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(libL10n.name).last);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('Zebra')).dy,
+      lessThan(tester.getTopLeft(find.text('Alpha')).dy),
+    );
+
+    // Filter via SearchPill.
+    await tester.enterText(find.byType(TextField), 'mid');
+    await tester.pumpAndSettle();
+    expect(find.text('Middle'), findsOneWidget);
+    expect(find.text('Alpha'), findsNothing);
+    expect(find.text('Zebra'), findsNothing);
+
+    // Non-matching query renders EmptyMark.
+    await tester.enterText(find.byType(TextField), 'does-not-exist');
+    await tester.pumpAndSettle();
+    expect(find.byType(EmptyMark), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('floating dock falls back to single capsule when btns is empty and handles 320px RTL 2x text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    ffi.PluginInfo mkPlugin(String id, String title) => ffi.PluginInfo(
+      id: id,
+      version: '1.0.0',
+      title: title,
+      description: null,
+      glyph: 'cpu',
+      tone: 'info',
+      permissions: const [],
+      approvedPermissions: const [],
+      pendingPermissions: const [],
+      os: const [],
+      enabled: true,
+      isDev: false,
+      generation: BigInt.one,
+      wasmDigest: 'digest',
+      hasNativeUi: true,
+      hasServerCard: false,
+      hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
+      hasWebUi: false,
+      methods: const [],
+      sourcePath: '/tmp/$id.fsba',
+    );
+
+    final threePlugins = [
+      mkPlugin('lk.a', 'Alpha'),
+      mkPlugin('lk.b', 'Beta'),
+      mkPlugin('lk.c', 'Gamma'),
+    ];
+
+    // Empty btns + >2 plugins -> single capsule with inline Plugins button (no lone circle).
+    await tester.pumpWidget(
+      ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          pluginsProvider.overrideWith(
+            () => _FixedPluginsNotifier(threePlugins),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: const [...appLocalizationsDelegates],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Directionality(
+              textDirection: TextDirection.rtl,
+              child: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ServerFuncBar(spi: spi, btns: const []),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Frosted), findsOneWidget);
+    expect(find.byKey(const ValueKey('plugin_func_group')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 320px + 2.0x text + RTL with core btns + >2 plugins renders cleanly without overflow.
+    await tester.pumpWidget(
+      ProviderScope(
+        key: UniqueKey(),
+        overrides: [
+          pluginsProvider.overrideWith(
+            () => _FixedPluginsNotifier(threePlugins),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: const [...appLocalizationsDelegates],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Directionality(
+              textDirection: TextDirection.rtl,
+              child: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ServerFuncBar(spi: spi, btns: entries(all)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Frosted), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
   });
 }
 

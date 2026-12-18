@@ -26,6 +26,7 @@ import 'package:server_box/view/widget/plugin_server_card.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 import 'package:server_box/view/widget/search_pill.dart';
+import 'package:server_box/view/widget/surface_widgets.dart';
 
 import '../helpers/route_fixture.dart';
 import '../helpers/test_db.dart';
@@ -1441,7 +1442,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(PluginBentoSectionHeader), findsOneWidget);
+    expect(find.byType(SectionHeader), findsOneWidget);
     expect(find.byType(PluginSafeMarkdown), findsOneWidget);
     expect(find.byType(InputDropdown<String>), findsOneWidget);
     expect(find.byType(SegmentedTabs<String?>), findsOneWidget);
@@ -2223,26 +2224,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // KPI tiles render uppercase labels + tabular figures inside Bento cards.
-      expect(find.byType(PluginBentoStatTile), findsNWidgets(2));
+      // KPI tiles render uppercase labels + tabular figures inside cards.
+      expect(find.byType(StatTile), findsNWidgets(2));
       expect(find.text('PROCESSES'), findsOneWidget);
       expect(find.text('304'), findsOneWidget);
 
-      // Chart is framed in a Bento card with live latest reading.
+      // Chart is framed in a card with live latest reading.
       expect(find.text('Peak Temp'), findsOneWidget);
       expect(find.text('52°C'), findsWidgets);
 
       // Section header displays right-aligned count meta.
-      expect(find.byType(PluginBentoSectionHeader), findsOneWidget);
+      expect(find.byType(SectionHeader), findsOneWidget);
       expect(find.text('3'), findsOneWidget);
 
-      // All 3 ItemList rows share ONE unified PluginBentoCard (4 total Bento cards:
+      // All 3 ItemList rows share ONE unified CardX (4 total cards:
       // 2 KPI tiles + 1 chart + 1 unified ItemList card, NOT 6 separate cards).
-      expect(find.byType(PluginBentoCard), findsNWidgets(4));
+      expect(find.byType(CardX), findsNWidgets(4));
       expect(find.text('pveproxy.service'), findsOneWidget);
       expect(find.text('nginx.service'), findsOneWidget);
       expect(find.text('smbd.service'), findsOneWidget);
-      expect(find.byType(PluginBentoChip), findsNWidgets(3));
+      expect(find.byType(StatusChip), findsNWidgets(3));
       expect(tester.takeException(), isNull);
     },
   );
@@ -2333,7 +2334,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.byType(PluginBentoBanner), findsOneWidget);
+      expect(find.byType(NoticeBanner), findsOneWidget);
       expect(find.text('service-0.service'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -2418,7 +2419,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(SegmentedTabs<String?>), findsOneWidget);
-      expect(find.byType(PluginBentoSliverCard), findsOneWidget);
+      expect(find.byType(SliverCard), findsOneWidget);
       expect(find.byType(ListView), findsNothing);
       expect(find.text('unit-0.service'), findsOneWidget);
       expect(find.text('unit-199.service'), findsNothing);
@@ -2557,7 +2558,7 @@ void main() {
       expect(find.text('HEADER_BANNER'), findsOneWidget);
       expect(find.byType(RefreshIndicator), findsOneWidget);
       expect(find.byType(SegmentedTabs<String?>), findsOneWidget);
-      expect(find.byType(PluginBentoSliverCard), findsNWidgets(2));
+      expect(find.byType(SliverCard), findsNWidgets(2));
       expect(tester.takeException(), isNull);
 
       // Re-test right at the 680px wide-row breakpoint.

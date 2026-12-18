@@ -2000,5 +2000,7 @@
   "pluginSmartOk": "SMART normal",
   "pluginSmartWarnCount": "{count} SMART uyarısı",
   "pluginSmartFailCount": "{count} SMART hatası",
-  "pluginLoadFmt": "yük {value}"
+  "pluginLoadFmt": "yük {value}",
+  "pluginSortFrequent": "Sık kullanılan",
+  "pluginSortInstalled": "Kurulum sırası"
 }

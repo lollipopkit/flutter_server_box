@@ -7190,4 +7190,10 @@ class AppLocalizationsNl extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'belasting $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Vaak gebruikt';
+
+  @override
+  String get pluginSortInstalled => 'Geïnstalleerd';
 }

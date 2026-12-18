@@ -17,8 +17,9 @@ import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart';
-import 'package:server_box/view/widget/plugin_ui.dart'
-    show PluginBentoCard, resolvePluginUiTone;
+import 'package:server_box/view/widget/plugin_ui.dart' show resolvePluginUiTone;
+import 'package:server_box/view/widget/surface_widgets.dart'
+    show kSurfaceCardRadius;
 
 const _kMaxChartPoints = 300;
 const _kMaxHeatCells = 256;
@@ -699,7 +700,8 @@ class _PluginTimeSeriesChartWidgetState
         }
         final content = widget.compact
             ? inner
-            : PluginBentoCard(
+            : CardX(
+                radius: kSurfaceCardRadius,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 13, 16, 12),
                   child: inner,
@@ -815,7 +817,8 @@ class PluginHeatGridWidget extends ConsumerWidget {
       );
     }
     if (compact) return inner;
-    return PluginBentoCard(
+    return CardX(
+      radius: kSurfaceCardRadius,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
         child: inner,

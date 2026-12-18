@@ -15,6 +15,7 @@ import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
+import 'package:server_box/view/widget/surface_widgets.dart';
 
 /// How [PluginServerCard] frames a plugin's `ui.card` output.
 enum PluginCardPresentation {
@@ -403,10 +404,10 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
     }
 
     return CardX(
-      radius: BorderRadius.circular(14),
+      radius: kSurfaceCardRadius,
       child: InkWell(
         onTap: _openPlugin,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: kSurfaceCardRadius,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           child: inner,
@@ -461,7 +462,6 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       );
     } else if (summary != null && !summary.isEmpty) {
       final hasBadge = summary.badgeText != null;
-      final toneColor = _resolveUiToneColor(context, summary.badgeTone);
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -474,26 +474,15 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
               children: [
                 if (hasBadge)
                   Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: toneColor.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(7),
-                      ),
-                      child: Text(
-                        summary.badgeText!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          fontFamily: 'monospace',
-                          color: toneColor,
-                        ),
-                      ),
+                    child: StatusChip(
+                      text: summary.badgeText!,
+                      color:
+                          resolvePluginUiAccent(context, summary.badgeTone) ??
+                          scheme.onSurfaceVariant,
+                      monospace: true,
+                      compact: true,
+                      bordered: false,
+                      borderRadius: 7,
                     ),
                   ),
                 if (summary.detailText case final detail?
@@ -610,17 +599,6 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       },
     );
   }
-
-  static Color _resolveUiToneColor(BuildContext context, PluginUiTone? tone) =>
-      switch (tone) {
-        PluginUiTone.primary => Theme.of(context).colorScheme.primary,
-        PluginUiTone.success => PluginGlyphBadge.resolveTone(context, 'ok'),
-        PluginUiTone.warning => PluginGlyphBadge.resolveTone(context, 'warn'),
-        PluginUiTone.danger => PluginGlyphBadge.resolveTone(context, 'danger'),
-        PluginUiTone.info => PluginGlyphBadge.resolveTone(context, 'info'),
-        PluginUiTone.neutral || null =>
-          Theme.of(context).colorScheme.onSurfaceVariant,
-      };
 
   static bool _hasRichInlineNodes(PluginUiNode node) => switch (node) {
     PluginUiProgress() ||

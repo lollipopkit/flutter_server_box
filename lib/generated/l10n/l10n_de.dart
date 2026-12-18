@@ -7220,4 +7220,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'Last $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Häufig';
+
+  @override
+  String get pluginSortInstalled => 'Installiert';
 }

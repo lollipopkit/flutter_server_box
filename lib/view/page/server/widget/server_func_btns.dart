@@ -29,23 +29,34 @@ import 'package:server_box/view/page/server/widget/server_power.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
+import 'package:server_box/view/widget/plugin_picker_sheet.dart';
 
 /// One entry of the function row, and whether this connection can serve it.
 /// [reason] says why it is not [available], in the words a tap and a hover
 /// show; null when it is.
 typedef ServerFuncEntry = ({ServerFuncBtn btn, bool available, String? reason});
 
-/// Left over on either side of the bar, so the page it floats above is still
-/// visible past it and it never reads as a second edge to the window.
-const kFuncBarSideRoom = 100.0;
+/// Maximum width of the floating bottom dock so standalone wide windows keep a
+/// compact centered capsule instead of a full-width band.
+const kFuncBarMaxWidth = 560.0;
 
-/// One row of buttons with their labels: a 17pt icon over a line of 11pt text,
-/// plus the buttons' own inset and the row's, and a little over.
-const kFuncBarHeight = 56.0;
+/// Horizontal screen clearance on each side of the floating bottom dock.
+const kFuncBarSideMargin = 14.0;
+
+/// Single-row floating dock height: concentric 36pt pills inside a 46pt
+/// frosted stadium capsule, slim enough to stay distinct from the bottom nav.
+const kFuncBarHeight = 46.0;
 
 /// Height of the pinned horizontal quick-action strip used below the wide
 /// detail top bar.
 const kTopFuncStripHeight = 46.0;
+
+/// Actual rendered height of [ServerFuncBar] in either floating dock or
+/// `topStrip` mode, scaled with the active text scale so scroll content and
+/// touch targets never clip.
+double funcBarHeightOf(BuildContext context) =>
+    kFuncBarHeight +
+    math.max(0.0, (MediaQuery.textScalerOf(context).scale(12) - 12) * 1.4);
 
 /// Actual rendered height of [ServerFuncBar] when `topStrip` is true, scaled
 /// with the active text scale so scroll content and progress indicators never
@@ -56,7 +67,7 @@ double topFuncStripHeightOf(BuildContext context) =>
 
 /// What a page keeps clear below its last card, so the bar is never over
 /// something that cannot be scrolled out from under it.
-const kFuncBarInset = kFuncBarHeight + 26;
+const kFuncBarInset = kFuncBarHeight + 24;
 
 /// The row of things that can be done to a server, either as a floating bottom
 /// pill (narrow/standalone routes) or a pinned horizontal pill strip (wide
@@ -123,50 +134,29 @@ class ServerFuncBar extends StatelessWidget {
     }
 
     return LayoutBuilder(
-      builder: (_, cons) => Center(
-        child: Padding(
-          // Just above the home indicator where the page runs under it: its
-          // inset already has room around the indicator, and 13 more on top
-          // left the row floating a band above the foot of the window.
-          padding: EdgeInsets.only(
-            bottom: math.max(13.0, MediaQuery.paddingOf(context).bottom),
-          ),
-          child: ConstrainedBox(
-            // The row takes the width it needs up to this; beyond it, it
-            // scrolls. Stretched across a desktop window it would stop being a
-            // group of buttons and become a band across the page.
-            constraints: BoxConstraints(
-              maxWidth: (cons.maxWidth - kFuncBarSideRoom).clamp(
-                0.0,
-                double.infinity,
-              ),
+      builder: (_, cons) {
+        final available = (cons.maxWidth - kFuncBarSideMargin * 2).clamp(
+          0.0,
+          kFuncBarMaxWidth,
+        );
+        return Center(
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: math.max(12.0, MediaQuery.paddingOf(context).bottom),
             ),
-            child: Material(
-              // Raised off the page, because it is the one thing here that is
-              // not part of what the page is showing.
-              elevation: 3,
-              shadowColor: Colors.black26,
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(19),
-              clipBehavior: Clip.antiAlias,
-              child: SizedBox(
-                height:
-                    kFuncBarHeight +
-                    math.max(
-                      0.0,
-                      (MediaQuery.textScalerOf(context).scale(11) - 11) * 1.6,
-                    ),
-                child: ServerFuncBtns(
-                  spi: spi,
-                  btns: btns,
-                  targetOs: targetOs,
-                  hasShellAccess: hasShellAccess,
-                ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: available),
+              child: ServerFuncBtns(
+                spi: spi,
+                btns: btns,
+                floatingDock: true,
+                targetOs: targetOs,
+                hasShellAccess: hasShellAccess,
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -187,6 +177,7 @@ class ServerFuncBtns extends StatefulWidget {
     required this.spi,
     required this.btns,
     this.topStrip = false,
+    this.floatingDock = false,
     this.targetOs,
     this.hasShellAccess = true,
   });
@@ -202,9 +193,13 @@ class ServerFuncBtns extends StatefulWidget {
   /// disagree.
   final List<ServerFuncEntry> btns;
 
-  /// Renders horizontal bordered pills (`[icon label]`) instead of stacked
-  /// icon-over-label tiles.
+  /// Renders horizontal bordered pills (`[icon label]`) pinned below the wide
+  /// detail top bar.
   final bool topStrip;
+
+  /// Renders the mobile floating frosted stadium dock with a detached circular
+  /// plugins trigger when plugins are grouped.
+  final bool floatingDock;
 
   /// Canonical target OS (`linux`, `macos`, `freebsd`, `windows`, `bsd`) used
   /// to filter OS-scoped plugin shortcuts. Null skips OS filtering.
@@ -366,11 +361,9 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
     // Faded at whichever end it is scrolling past, the way the settings tabs
     // are: a button cut in half by the bar's edge reads as the last one, and
     // this row is the only way to reach half of what a server can do.
-    final primaryBtn = widget.topStrip
-        ? _slots
-              .firstWhereOrNull((s) => !s.leaving && s.entry.available)
-              ?.btn
-        : null;
+    final primaryBtn = _slots
+        .firstWhereOrNull((s) => !s.leaving && s.entry.available)
+        ?.btn;
     final gap = widget.topStrip ? 7.0 : _kGap;
 
     return Consumer(
@@ -387,61 +380,184 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
         if (_slots.isEmpty && filteredPlugins.isEmpty) {
           return UIs.placeholder;
         }
-        return EdgeFadeScroll(
-          builder: (context, controller) => ListView(
-            controller: controller,
-            scrollDirection: Axis.horizontal,
-            shrinkWrap: !widget.topStrip,
-            // Each slot carries the gap after it, so the gap closes with the slot
-            // rather than being left behind as a hole. That is one gap too many at
-            // the end, taken back off the right inset.
-            padding: widget.topStrip
-                ? const EdgeInsets.symmetric(vertical: 7)
-                : const EdgeInsets.fromLTRB(
-                    _kPad,
-                    _kVPadTop,
-                    _kPad - _kGap,
-                    _kVPadBottom,
-                  ),
-            children: [
-              for (final slot in _slots)
-                SizeTransition(
-                  key: ValueKey(slot.btn),
-                  axis: Axis.horizontal,
-                  // From its leading edge: a place opening from its middle pushes
-                  // the row both ways at once.
-                  alignment: Alignment.centerLeft,
-                  sizeFactor: slot.curve,
-                  child: FadeTransition(
-                    opacity: slot.curve,
-                    child: Padding(
-                      padding: EdgeInsets.only(right: gap),
-                      child: widget._buildItem(
-                        context,
-                        slot.entry,
-                        ref,
-                        emphasized: slot.btn == primaryBtn,
+        final hasLiveSlots = _slots.any((s) => !s.leaving);
+        final groupedPlugins = filteredPlugins.length > _kMaxDirectPluginBtns;
+        final barHeight = widget.floatingDock ? funcBarHeightOf(context) : 0.0;
+
+        Widget buildList({required bool detachPluginTrigger}) {
+          final inlinePlugins =
+              !detachPluginTrigger && filteredPlugins.isNotEmpty;
+          final showPluginDivider =
+              !widget.topStrip && hasLiveSlots && inlinePlugins;
+          return EdgeFadeScroll(
+            builder: (context, controller) => ListView(
+              controller: controller,
+              scrollDirection: Axis.horizontal,
+              shrinkWrap: !widget.topStrip,
+              // Each slot carries the gap after it, so the gap closes with the
+              // slot rather than being left behind as a hole. That is one gap
+              // too many at the end, taken back off the trailing inset.
+              padding: widget.topStrip
+                  ? const EdgeInsets.symmetric(vertical: 7)
+                  : const EdgeInsetsDirectional.fromSTEB(
+                      _kPad,
+                      _kVPad,
+                      _kPad - _kGap,
+                      _kVPad,
+                    ),
+              children: [
+                for (final slot in _slots)
+                  SizeTransition(
+                    key: ValueKey(slot.btn),
+                    axis: Axis.horizontal,
+                    // From its leading edge: a place opening from its middle
+                    // pushes the row both ways at once.
+                    alignment: AlignmentDirectional.centerStart,
+                    sizeFactor: slot.curve,
+                    child: FadeTransition(
+                      opacity: slot.curve,
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.only(end: gap),
+                        child: widget._buildItem(
+                          context,
+                          slot.entry,
+                          ref,
+                          emphasized: slot.btn == primaryBtn,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              if (filteredPlugins.length <= _kMaxDirectPluginBtns)
-                for (final plugin in filteredPlugins)
+                if (showPluginDivider)
                   Padding(
-                    key: ValueKey('plugin_func_${plugin.id}'),
-                    padding: EdgeInsets.only(right: gap),
-                    child: widget._buildPluginItem(context, plugin),
-                  )
-              else
-                Padding(
+                    padding: EdgeInsetsDirectional.only(end: gap),
+                    child: Center(
+                      child: SizedBox(
+                        width: Hairline.thickness,
+                        height: 18,
+                        child: ColoredBox(color: Hairline.color(context)),
+                      ),
+                    ),
+                  ),
+                if (inlinePlugins && !groupedPlugins)
+                  for (final plugin in filteredPlugins)
+                    Padding(
+                      key: ValueKey('plugin_func_${plugin.id}'),
+                      padding: EdgeInsetsDirectional.only(end: gap),
+                      child: widget._buildPluginItem(context, plugin),
+                    )
+                else if (inlinePlugins)
+                  Padding(
+                    key: const ValueKey('plugin_func_group'),
+                    padding: EdgeInsetsDirectional.only(end: gap),
+                    child: widget._buildPluginGroupItem(
+                      context,
+                      filteredPlugins,
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }
+
+        if (!widget.floatingDock) {
+          return buildList(detachPluginTrigger: false);
+        }
+
+        final wantsDetached = hasLiveSlots && groupedPlugins;
+        if (!wantsDetached) {
+          return _FrostedDockSurface(
+            height: barHeight,
+            child: buildList(detachPluginTrigger: false),
+          );
+        }
+
+        return LayoutBuilder(
+          builder: (_, cons) {
+            final canDetach =
+                !cons.maxWidth.isFinite || cons.maxWidth >= barHeight * 2 + 8;
+            final mainCapsule = _FrostedDockSurface(
+              height: barHeight,
+              child: buildList(detachPluginTrigger: canDetach),
+            );
+            if (!canDetach) return mainCapsule;
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: mainCapsule),
+                const SizedBox(width: 8),
+                _FrostedDockSurface(
                   key: const ValueKey('plugin_func_group'),
-                  padding: EdgeInsets.only(right: gap),
-                  child: widget._buildPluginGroupItem(context, filteredPlugins),
+                  height: barHeight,
+                  width: barHeight,
+                  circular: true,
+                  child: widget._buildDetachedPluginButton(
+                    context,
+                    filteredPlugins,
+                  ),
                 ),
-            ],
-          ),
+              ],
+            );
+          },
         );
       },
+    );
+  }
+}
+
+/// Translucent frosted capsule/circle container used by the mobile floating
+/// server action dock.
+class _FrostedDockSurface extends StatelessWidget {
+  const _FrostedDockSurface({
+    super.key,
+    required this.height,
+    this.width,
+    this.circular = false,
+    required this.child,
+  });
+
+  final double height;
+  final double? width;
+  final bool circular;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = context.isDark;
+    final tint = dark
+        ? scheme.surfaceContainerHigh.withValues(alpha: 0.80)
+        : scheme.surfaceContainerLowest.withValues(alpha: 0.88);
+    final border = BorderSide(
+      color: scheme.outlineVariant.withValues(alpha: dark ? 0.36 : 0.45),
+      width: 0.8,
+    );
+    final ShapeBorder baseShape = circular
+        ? const CircleBorder()
+        : const StadiumBorder();
+    final ShapeBorder borderedShape = circular
+        ? CircleBorder(side: border)
+        : StadiumBorder(side: border);
+    final shadow = BoxShadow(
+      color: Colors.black.withValues(alpha: dark ? 0.32 : 0.11),
+      blurRadius: dark ? 18 : 14,
+      offset: Offset(0, dark ? 6 : 4),
+    );
+    return DecoratedBox(
+      decoration: ShapeDecoration(shape: baseShape, shadows: [shadow]),
+      child: SizedBox(
+        height: height,
+        width: width,
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: ShapeDecoration(shape: borderedShape),
+          child: Frosted(
+            shape: baseShape,
+            sigma: 20,
+            color: tint,
+            child: child,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -450,23 +566,13 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
 /// so the floating bar and top strip stay scannable.
 const _kMaxDirectPluginBtns = 2;
 
-/// Between two buttons.
-const _kGap = 7.0;
+/// Between two buttons in the floating dock.
+const _kGap = 4.0;
 
-/// Between the buttons and the ends of the row.
-///
-/// The buttons carry a little of their own, so this is what is left to make
-/// the row read as a group with a border around it rather than as buttons that
-/// happen to be near an edge.
-const _kPad = 8.0;
-
-/// Above the icons. The buttons bring their own tap target, which is most of
-/// the row's height; this is only what keeps them off the border.
-const _kVPadTop = 5.0;
-
-/// Below the labels, and less than [_kVPadTop]: a line of text carries its own
-/// space under it, so matching the two reads as more room below than above.
-const _kVPadBottom = 1.0;
+/// Concentric inset inside the 46pt floating stadium capsule (`5pt` around
+/// `36pt` inner pills).
+const _kPad = 5.0;
+const _kVPad = 5.0;
 
 extension ServerFuncBtnsBuild on ServerFuncBtns {
   Widget _buildButtonTile(
@@ -478,8 +584,8 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
     bool emphasized = false,
     String? reason,
   }) {
+    final scheme = Theme.of(context).colorScheme;
     if (topStrip) {
-      final scheme = Theme.of(context).colorScheme;
       final radius = BorderRadius.circular(8);
       final bg = emphasized
           ? scheme.primary.withValues(alpha: context.isDark ? 0.18 : 0.10)
@@ -539,43 +645,83 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
       return reason == null ? pill : Tooltip(message: reason, child: pill);
     }
 
-    // The label is part of the button, not a caption under one. An
-    // `IconButton` with a `Text` beneath it left the word inert, so half of
-    // what looks like a target did nothing when tapped.
-    final item = InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      // Animated, because an entry that keeps its place and only changes what
-      // it can do is the one case where nothing about the row moves: without
-      // this the single thing that did change is the one thing that jumped.
-      child: AnimatedOpacity(
-        opacity: available ? 1 : 0.4,
-        duration: _kSlotDuration,
-        curve: Curves.easeOutCubic,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 17),
-              const SizedBox(height: 4),
-              // One line whatever it is given. A place in this row closes by
-              // being clipped to nothing, and a label that answered a narrow
-              // box by wrapping instead would make the bar taller on the way
-              // — which is the one measurement of it that has to hold.
-              Text(
-                label,
-                style: UIs.text11Grey,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.fade,
+    final dark = context.isDark;
+    final fg = emphasized ? scheme.primary : scheme.onSurface;
+    final iconColor = emphasized
+        ? scheme.primary
+        : scheme.onSurface.withValues(alpha: 0.84);
+    final fillColor = emphasized
+        ? scheme.primary.withValues(alpha: dark ? 0.20 : 0.13)
+        : Colors.transparent;
+
+    final item = AnimatedOpacity(
+      opacity: available ? 1 : 0.38,
+      duration: _kSlotDuration,
+      curve: Curves.easeOutCubic,
+      child: Material(
+        color: fillColor,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: emphasized ? 12 : 10,
+            ),
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15.5, color: iconColor),
+                  const SizedBox(width: 5.5),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.15,
+                      fontWeight: emphasized
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: fg,
+                    ),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
     return reason == null ? item : Tooltip(message: reason, child: item);
+  }
+
+  Widget _buildDetachedPluginButton(
+    BuildContext context,
+    List<ffi.PluginInfo> plugins,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: l10n.plugins,
+      child: Semantics(
+        button: true,
+        label: l10n.plugins,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => unawaited(_showPluginsSheet(context, plugins)),
+          child: Center(
+            child: Icon(
+              Icons.extension_outlined,
+              size: 19,
+              color: scheme.onSurface.withValues(alpha: 0.9),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildItem(
@@ -637,24 +783,7 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
     BuildContext context,
     List<ffi.PluginInfo> plugins,
   ) async {
-    final picked = await showRowsSheet<ffi.PluginInfo>(
-      context,
-      title: l10n.plugins,
-      rows: (sheetCtx) => [
-        for (final plugin in plugins)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-            leading: PluginGlyphBadge(
-              glyph: plugin.glyph,
-              tone: plugin.tone,
-              size: 28,
-            ),
-            title: Text(plugin.title),
-            trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-            onTap: () => Navigator.of(sheetCtx).pop(plugin),
-          ),
-      ],
-    );
+    final picked = await showPluginPickerSheet(context, plugins: plugins);
     if (picked == null || !context.mounted) return;
     unawaited(
       PluginRunPage.route.go(

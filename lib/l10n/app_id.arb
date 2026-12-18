@@ -2000,5 +2000,7 @@
   "pluginSmartOk": "SMART normal",
   "pluginSmartWarnCount": "{count} peringatan SMART",
   "pluginSmartFailCount": "{count} kegagalan SMART",
-  "pluginLoadFmt": "beban {value}"
+  "pluginLoadFmt": "beban {value}",
+  "pluginSortFrequent": "Sering dipakai",
+  "pluginSortInstalled": "Urutan pasang"
 }

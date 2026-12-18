@@ -7209,4 +7209,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return 'carico $value';
   }
+
+  @override
+  String get pluginSortFrequent => 'Frequenti';
+
+  @override
+  String get pluginSortInstalled => 'Installati';
 }

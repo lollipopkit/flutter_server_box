@@ -659,6 +659,9 @@ class SettingStore extends SqliteStore with ThemeSettings {
     'paneListCollapsed',
     'fullScreen',
     'rightHanded',
+    // Local plugin usage frequencies and installation order on this device.
+    'pluginUsageCounts',
+    'pluginInstallOrder',
   };
 
   /// [deviceLocalKeys]: neither stamped nor counted — a change to one is not
@@ -999,6 +1002,62 @@ class SettingStore extends SqliteStore with ThemeSettings {
       }
       return <String, String>{};
     },
+  );
+
+  /// Open count per plugin ID used by the plugin picker sheet's "Frequent" sort.
+  late final pluginUsageCounts = propertyDefault<Map<String, int>>(
+    'pluginUsageCounts',
+    const {},
+    fromObj: (raw) {
+      if (raw is Map) {
+        final out = <String, int>{};
+        for (final entry in raw.entries) {
+          final key = entry.key.toString().trim();
+          if (key.isEmpty) continue;
+          final v = entry.value;
+          final n = v is num
+              ? (v.isFinite ? v.toInt() : null)
+              : int.tryParse(v?.toString() ?? '');
+          if (n != null && n > 0) {
+            out[key] = n;
+          }
+        }
+        return out;
+      }
+      return <String, int>{};
+    },
+  );
+
+  /// Ordered list of plugin IDs capturing installation order for the plugin
+  /// picker sheet's "Installed" sort.
+  late final pluginInstallOrder = propertyDefault<List<String>>(
+    'pluginInstallOrder',
+    const [],
+    fromObj: (raw) {
+      final seen = <String>{};
+      return [
+        for (final id in stringList(raw))
+          if (seen.add(id)) id,
+      ];
+    },
+  );
+
+  /// Active sort mode for the plugin picker sheet (`frequent`, `installed`,
+  /// or `name`).
+  late final pluginSheetSort = propertyDefault<String>(
+    'pluginSheetSort',
+    'frequent',
+    fromObj: (raw) {
+      const valid = {'frequent', 'installed', 'name'};
+      final s = raw?.toString().trim();
+      return valid.contains(s) ? s! : 'frequent';
+    },
+  );
+
+  /// Whether the plugin picker sheet's current sort direction is descending.
+  late final pluginSheetSortDesc = propertyDefault<bool>(
+    'pluginSheetSortDesc',
+    true,
   );
 
   /// Where the small mark beside a server's name is fetched from.

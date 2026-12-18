@@ -21,6 +21,7 @@ import 'package:server_box/view/page/server/detail/info_card.dart';
 import 'package:server_box/view/page/server/detail/metric_model.dart';
 import 'package:server_box/view/widget/built_from.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
+import 'package:server_box/view/widget/surface_widgets.dart';
 
 /// Whether the detail telemetry area draws one large focused chart or a 2×2
 /// multi-chart comparison matrix.
@@ -311,8 +312,6 @@ class BentoKpiStrip extends StatelessWidget {
     return out.take(4).toList();
   }
 
-  String _kpiLabel(DetailMetric m) => m.label.toUpperCase();
-
   String _kpiSubtitle(DetailMetric m, String? staleClock) {
     if (m.error != null) return m.note;
     if (staleClock != null) return staleClock;
@@ -412,104 +411,51 @@ class BentoKpiStrip extends StatelessWidget {
       final lineColor = _sparkColor(m, scheme, staleAt, primarySeries?.color);
       final sub = _kpiSubtitle(m, staleClock);
 
-      final inkChild = InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => onSelect(m.kind),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _kpiLabel(m),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  height: 1.25,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                  color: scheme.outline,
-                ),
-              ),
-                    const SizedBox(height: 5),
-                    Text(
-                      m.value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 24,
-                        height: 1.08,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                        color: m.error != null
-                            ? scheme.error
-                            : staleAt != null
-                            ? UIs.textGrey.color
-                            : scheme.onSurface,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      sub.isEmpty ? ' ' : sub,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: m.error != null
-                          ? UIs.text11Grey.copyWith(color: scheme.error)
-                          : UIs.text11Grey.copyWith(
-                              fontFeatures: kTabularFigures,
-                            ),
-                    ),
-                    const SizedBox(height: 7),
-                    if (hasSpark)
-                      SizedBox(
-                        height: 28,
-                        child: MiniSparkline(
-                          samples: samples,
-                          color: lineColor,
-                          strokeWidth: 1.75,
-                          fill: true,
-                          showEndDot: false,
-                          maxSamples: 24,
-                          ceiling: m.format == ReadingFmt.pct ? 100.0 : null,
-                        ),
-                      )
-                    else if (m.percent case final p?)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: MiniProgressBar(
-                          value: p,
-                          height: 4,
-                          over: p * 100 >= kServerAlertPercent,
-                          stale: staleAt != null,
-                          color: lineColor,
-                        ),
-                      )
-                    else
-                      const SizedBox(height: 28),
-                  ],
-                ),
-              ),
-      );
-      return Semantics(
-        button: true,
-        selected: active,
-        label: '${m.label} ${m.value}',
-        child: CardX(
-          radius: BorderRadius.circular(14),
-          child: DecoratedBox(
-            position: DecorationPosition.foreground,
-            decoration: active
-                ? BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: scheme.primary, width: 1.4),
-                  )
-                : const BoxDecoration(),
-            child: inkChild,
+      final Widget footer;
+      if (hasSpark) {
+        footer = SizedBox(
+          height: 28,
+          child: MiniSparkline(
+            samples: samples,
+            color: lineColor,
+            strokeWidth: 1.75,
+            fill: true,
+            showEndDot: false,
+            maxSamples: 24,
+            ceiling: m.format == ReadingFmt.pct ? 100.0 : null,
           ),
-        ),
+        );
+      } else if (m.percent case final p?) {
+        footer = Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: MiniProgressBar(
+            value: p,
+            height: 4,
+            over: p * 100 >= kServerAlertPercent,
+            stale: staleAt != null,
+            color: lineColor,
+          ),
+        );
+      } else {
+        footer = const SizedBox(height: 28);
+      }
+
+      return StatTile(
+        label: m.label,
+        value: m.value,
+        subtitle: sub.isEmpty ? ' ' : sub,
+        valueColor: m.error != null
+            ? scheme.error
+            : staleAt != null
+            ? UIs.textGrey.color
+            : null,
+        subtitleColor: m.error != null ? scheme.error : null,
+        footer: footer,
+        onTap: () => onSelect(m.kind),
+        selected: active,
+        labelFontSize: 10.5,
+        valueFontSize: 24,
+        padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
       );
     }
 

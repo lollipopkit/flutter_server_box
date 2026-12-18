@@ -12,6 +12,7 @@ import 'package:server_box/view/widget/plugin_charts.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 import 'package:server_box/view/widget/search_pill.dart';
+import 'package:server_box/view/widget/surface_widgets.dart';
 
 /// Invokes a plugin's remote `ui.action` handler and returns a validated
 /// sparse state patch + host side effects. [isPoll] lets the host suppress
@@ -802,7 +803,7 @@ final class _PluginTargetScope extends InheritedWidget {
 }
 
 /// Signals that descendant form controls (`Input`, `InputDropdown`) already sit
-/// inside a [PluginBentoCard] so they use `noWrap: true` instead of nesting a
+/// inside a [CardX] so they use `noWrap: true` instead of nesting a
 /// second `CardX`.
 final class _PluginCardScope extends InheritedWidget {
   const _PluginCardScope({required super.child});
@@ -932,8 +933,8 @@ final class _ReactiveNode extends StatelessWidget {
           );
         },
       ),
-    PluginUiCard(:final title, :final subtitle, :final children) =>
-      PluginBentoCard(
+    PluginUiCard(:final title, :final subtitle, :final children) => CardX(
+        radius: kSurfaceCardRadius,
         child: _PluginCardScope(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
@@ -972,8 +973,9 @@ final class _ReactiveNode extends StatelessWidget {
         spacing: title != null && title.isNotEmpty ? 6 : 0,
         children: [
           if (title != null && title.isNotEmpty)
-            PluginBentoSectionHeader(label: title),
-          PluginBentoCard(
+            SectionHeader(label: title),
+          CardX(
+            radius: kSurfaceCardRadius,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -1046,8 +1048,9 @@ final class _ReactiveNode extends StatelessWidget {
     ),
     PluginUiTable(:final columns, :final rows) => columns.isEmpty
         ? const SizedBox.shrink()
-        : PluginBentoCard(
-      child: SingleChildScrollView(
+        : CardX(
+            radius: kSurfaceCardRadius,
+            child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: DataTable(
           headingRowHeight: 34,
@@ -1412,11 +1415,11 @@ final class _BoundStat extends ConsumerWidget {
                   ?.toString() ??
               node.delta)
         : node.delta;
-    return PluginBentoStatTile(
+    return StatTile(
       label: node.label,
       value: val,
-      delta: delta,
-      tone: node.tone,
+      subtitle: delta,
+      valueColor: resolvePluginUiAccent(context, node.tone),
     );
   }
 }
@@ -1437,10 +1440,10 @@ final class _BoundBadge extends ConsumerWidget {
     return Align(
       alignment: Alignment.centerLeft,
       widthFactor: 1.0,
-      child: PluginBentoChip(
+      child: StatusChip(
         text: text,
         icon: node.icon == null ? null : resolvePluginUiIcon(node.icon!),
-        tone: node.tone,
+        color: resolvePluginUiAccent(context, node.tone),
       ),
     );
   }
@@ -1494,7 +1497,7 @@ final class _BoundLogView extends ConsumerWidget {
         lines = [for (final e in raw) e?.toString() ?? ''];
       }
     }
-    return PluginBentoLogBox(
+    return LogBox(
       text: lines.join('\n'),
       maxHeight: 220,
     );
@@ -2175,8 +2178,8 @@ final class _BoundDataTable extends ConsumerWidget {
           builder: (ctx, constraints) {
             final cols = resolveCols(constraints.crossAxisExtent);
             final hairline = Hairline.color(ctx);
-            const innerR = Radius.circular(kPluginBentoRadius);
-            return PluginBentoSliverCard(
+            final innerR = kSurfaceCardRadius.bottomLeft;
+            return SliverCard(
               sliver: SliverMainAxisGroup(
                 slivers: [
                   SliverToBoxAdapter(child: buildHeader(ctx, cols, hairline)),
@@ -2203,7 +2206,7 @@ final class _BoundDataTable extends ConsumerWidget {
                         Theme.of(itemCtx).colorScheme,
                         Hairline.color(itemCtx),
                         borderRadius: index == rows.length - 1
-                            ? const BorderRadius.vertical(bottom: innerR)
+                            ? BorderRadius.vertical(bottom: innerR)
                             : null,
                       ),
                     ),
@@ -2223,7 +2226,8 @@ final class _BoundDataTable extends ConsumerWidget {
             ? 0.0
             : math.min(rows.length * rowHeight, _maxViewportHeight);
         final hairline = Hairline.color(ctx);
-        return PluginBentoCard(
+        return CardX(
+          radius: kSurfaceCardRadius,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -2343,9 +2347,9 @@ final class _BoundDataTable extends ConsumerWidget {
     if (col.badge && text.isNotEmpty) {
       return Align(
         alignment: col.numeric ? Alignment.centerRight : Alignment.centerLeft,
-        child: PluginBentoChip(
+        child: StatusChip(
           text: text,
-          tone: _inferBadgeTone(text),
+          color: resolvePluginUiAccent(context, _inferBadgeTone(text)),
           monospace: col.monospace || col.numeric,
           compact: true,
         ),
@@ -2376,7 +2380,7 @@ final class _BoundSectionHeader extends ConsumerWidget {
     final count = node.countKey != null
         ? ref.watch(pluginValueProvider((sessionId, node.countKey!))).value
         : null;
-    return PluginBentoSectionHeader(
+    return SectionHeader(
       label: node.label,
       meta: count?.toString(),
     );
@@ -2406,13 +2410,13 @@ final class _BoundBanner extends ConsumerWidget {
                   ?.toString() ??
               node.trailing)
         : node.trailing;
-    return PluginBentoBanner(
+    return NoticeBanner(
       icon: node.icon == null ? null : resolvePluginUiIcon(node.icon!),
       label: node.label,
       title: title,
       trailing: trailing,
       monospace: node.monospace,
-      tone: node.tone ?? PluginUiTone.primary,
+      accent: resolvePluginUiAccent(context, node.tone ?? PluginUiTone.primary),
       onTap: node.action == null
           ? null
           : () => unawaited(dispatch(node.action!)),
@@ -2440,7 +2444,8 @@ final class _BoundExpand extends ConsumerWidget {
                   ?.toString() ??
               node.subtitle)
         : node.subtitle;
-    return PluginBentoCard(
+    return CardX(
+      radius: kSurfaceCardRadius,
       child: ExpandTile(
         leading: node.icon != null
             ? Icon(
@@ -2564,7 +2569,7 @@ final class _BoundItemList extends ConsumerWidget {
     final hairline = Hairline.color(context);
 
     if (asSliver) {
-      const innerR = Radius.circular(kPluginBentoRadius);
+      final innerR = kSurfaceCardRadius.topLeft;
       return _sliverWithBottomGap(
         SliverLayoutBuilder(
           builder: (_, cons) {
@@ -2572,7 +2577,7 @@ final class _BoundItemList extends ConsumerWidget {
                 ? cons.crossAxisExtent
                 : 360.0;
             final wide = rowMaxW >= 680;
-            return PluginBentoSliverCard(
+            return SliverCard(
               sliver: userBusy.listenVal(
                 (busy) => SliverList.separated(
                   itemCount: rows.length,
@@ -2584,11 +2589,11 @@ final class _BoundItemList extends ConsumerWidget {
                   itemBuilder: (itemCtx, i) {
                     final BorderRadius? radius;
                     if (rows.length == 1) {
-                      radius = const BorderRadius.all(innerR);
+                      radius = kSurfaceCardRadius;
                     } else if (i == 0) {
-                      radius = const BorderRadius.vertical(top: innerR);
+                      radius = BorderRadius.vertical(top: innerR);
                     } else if (i == rows.length - 1) {
-                      radius = const BorderRadius.vertical(bottom: innerR);
+                      radius = BorderRadius.vertical(bottom: innerR);
                     } else {
                       radius = null;
                     }
@@ -2615,7 +2620,8 @@ final class _BoundItemList extends ConsumerWidget {
       builder: (_, cons) {
         final rowMaxW = cons.maxWidth.isFinite ? cons.maxWidth : 360.0;
         final wide = rowMaxW >= 680;
-        return PluginBentoCard(
+        return CardX(
+          radius: kSurfaceCardRadius,
           child: userBusy.listenVal((busy) {
             // Bounded fallback only when embedded inside a non-sliver container.
             if (rows.length > 50) {
@@ -3037,9 +3043,11 @@ final class _BoundItemList extends ConsumerWidget {
   }
 
   Widget _buildExprChip(BuildContext context, String text, bool enabled) {
-    return PluginBentoChip(
+    return StatusChip(
       text: text,
-      tone: enabled ? _inferBadgeTone(text) : PluginUiTone.neutral,
+      color: enabled
+          ? resolvePluginUiAccent(context, _inferBadgeTone(text))
+          : null,
       monospace: true,
       compact: true,
     );

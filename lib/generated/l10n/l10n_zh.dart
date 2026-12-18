@@ -6760,6 +6760,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String pluginLoadFmt(String value) {
     return '负载 $value';
   }
+
+  @override
+  String get pluginSortFrequent => '常用';
+
+  @override
+  String get pluginSortInstalled => '安装顺序';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -13523,4 +13529,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String pluginLoadFmt(String value) {
     return '負載 $value';
   }
+
+  @override
+  String get pluginSortFrequent => '常用';
+
+  @override
+  String get pluginSortInstalled => '安裝順序';
 }
