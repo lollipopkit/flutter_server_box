@@ -7150,4 +7150,31 @@ class AppLocalizationsUk extends AppLocalizations {
   String pluginErrIo(String detail) {
     return 'Помилка вводу-виводу: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => 'Вбудовано';
+
+  @override
+  String get pluginPlacementCard => 'Картка';
+
+  @override
+  String get pluginPlacementHidden => 'Приховати';
+
+  @override
+  String get pluginSmartOk => 'SMART у нормі';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return 'SMART попереджень: $count';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return 'SMART помилок: $count';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'навантаження $value';
+  }
 }

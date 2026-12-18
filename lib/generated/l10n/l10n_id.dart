@@ -7092,4 +7092,31 @@ class AppLocalizationsId extends AppLocalizations {
   String pluginErrIo(String detail) {
     return 'Kesalahan I/O: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => 'Sebaris';
+
+  @override
+  String get pluginPlacementCard => 'Kartu';
+
+  @override
+  String get pluginPlacementHidden => 'Sembunyikan';
+
+  @override
+  String get pluginSmartOk => 'SMART normal';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count peringatan SMART';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count kegagalan SMART';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'beban $value';
+  }
 }

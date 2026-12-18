@@ -1264,11 +1264,8 @@ mod guest {
         fn card() -> Result<String, Error> {
             let (_, loaded) = load_supported()?;
             let Some((_, listing)) = loaded else {
-                let node = UiNode::Empty {
-                    title: "Unsupported service manager".into(),
-                    icon: Some("settings_applications".into()),
-                };
-                return serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()));
+                return serde_json::to_string(&UiNode::Hidden)
+                    .map_err(|e| Error::Internal(e.to_string()));
             };
             let running = listing.units.iter().filter(|u| u.state == ServiceState::Running).count();
             let failed_units: Vec<&ServiceUnit> = listing

@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "Arborescence d’interface invalide : {detail}",
   "pluginErrPermissionsChanged": "Les autorisations du greffon ont changé pendant la vérification ; veuillez revérifier",
   "pluginErrSuperseded": "Mise à jour remplacée par un changement plus récent : {id}",
-  "pluginErrIo": "Erreur d’E/S : {detail}"
+  "pluginErrIo": "Erreur d’E/S : {detail}",
+  "pluginPlacementInline": "Intégré",
+  "pluginPlacementCard": "Carte",
+  "pluginPlacementHidden": "Masquer",
+  "pluginSmartOk": "SMART OK",
+  "pluginSmartWarnCount": "{count, plural, =1{1 alerte SMART} other{{count} alertes SMART}}",
+  "pluginSmartFailCount": "{count, plural, =1{1 erreur SMART} other{{count} erreurs SMART}}",
+  "pluginLoadFmt": "charge {value}"
 }

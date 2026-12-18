@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "sensors",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,22 @@
   },
   "glyph": "thermostat",
   "tone": "amber",
-  "permissions": ["process", "metrics"],
-  "keywords": ["sensors", "lm-sensors", "temperature", "fan", "voltage", "power", "hwmon"],
-  "os": ["linux", "windows"]
+  "permissions": [
+    "process",
+    "metrics"
+  ],
+  "keywords": [
+    "sensors",
+    "lm-sensors",
+    "temperature",
+    "fan",
+    "voltage",
+    "power",
+    "hwmon"
+  ],
+  "os": [
+    "linux",
+    "windows"
+  ],
+  "cardSlot": "hardware"
 }

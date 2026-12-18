@@ -7170,4 +7170,43 @@ class AppLocalizationsIt extends AppLocalizations {
   String pluginErrIo(String detail) {
     return 'Errore I/O: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => 'Integrato';
+
+  @override
+  String get pluginPlacementCard => 'Scheda';
+
+  @override
+  String get pluginPlacementHidden => 'Nascondi';
+
+  @override
+  String get pluginSmartOk => 'SMART OK';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count avvisi SMART',
+      one: '1 avviso SMART',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count errori SMART',
+      one: '1 errore SMART',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'carico $value';
+  }
 }

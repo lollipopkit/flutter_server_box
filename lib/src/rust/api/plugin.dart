@@ -480,6 +480,7 @@ class PluginInfo {
   final String tone;
   final List<String> permissions;
   final List<String> os;
+  final String? cardSlot;
   final List<String> approvedPermissions;
   final List<String> pendingPermissions;
   final String? signer;
@@ -505,6 +506,7 @@ class PluginInfo {
     required this.tone,
     required this.permissions,
     required this.os,
+    this.cardSlot,
     required this.approvedPermissions,
     required this.pendingPermissions,
     this.signer,
@@ -532,6 +534,7 @@ class PluginInfo {
       tone.hashCode ^
       permissions.hashCode ^
       os.hashCode ^
+      cardSlot.hashCode ^
       approvedPermissions.hashCode ^
       pendingPermissions.hashCode ^
       signer.hashCode ^
@@ -561,6 +564,7 @@ class PluginInfo {
           tone == other.tone &&
           permissions == other.permissions &&
           os == other.os &&
+          cardSlot == other.cardSlot &&
           approvedPermissions == other.approvedPermissions &&
           pendingPermissions == other.pendingPermissions &&
           signer == other.signer &&
@@ -709,6 +713,7 @@ class PluginPreview {
   final String tone;
   final List<String> permissions;
   final List<String> os;
+  final String? cardSlot;
   final String? signer;
   final bool hasWebUi;
 
@@ -721,6 +726,7 @@ class PluginPreview {
     required this.tone,
     required this.permissions,
     required this.os,
+    this.cardSlot,
     this.signer,
     required this.hasWebUi,
   });
@@ -735,6 +741,7 @@ class PluginPreview {
       tone.hashCode ^
       permissions.hashCode ^
       os.hashCode ^
+      cardSlot.hashCode ^
       signer.hashCode ^
       hasWebUi.hashCode;
 
@@ -751,6 +758,7 @@ class PluginPreview {
           tone == other.tone &&
           permissions == other.permissions &&
           os == other.os &&
+          cardSlot == other.cardSlot &&
           signer == other.signer &&
           hasWebUi == other.hasWebUi;
 }

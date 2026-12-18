@@ -7151,4 +7151,43 @@ class AppLocalizationsNl extends AppLocalizations {
   String pluginErrIo(String detail) {
     return 'I/O-fout: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => 'Ingebed';
+
+  @override
+  String get pluginPlacementCard => 'Kaart';
+
+  @override
+  String get pluginPlacementHidden => 'Verbergen';
+
+  @override
+  String get pluginSmartOk => 'SMART OK';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count SMART-waarschuwingen',
+      one: '1 SMART-waarschuwing',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count SMART-fouten',
+      one: '1 SMART-fout',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'belasting $value';
+  }
 }

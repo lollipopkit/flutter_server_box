@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "users",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,20 @@
   },
   "glyph": "group",
   "tone": "sky",
-  "permissions": ["process", "root"],
-  "keywords": ["users", "groups", "passwd", "shadow", "sudo", "account"],
-  "os": ["linux"]
+  "permissions": [
+    "process",
+    "root"
+  ],
+  "keywords": [
+    "users",
+    "groups",
+    "passwd",
+    "shadow",
+    "sudo",
+    "account"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cardSlot": "system"
 }

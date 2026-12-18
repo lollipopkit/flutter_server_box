@@ -114,6 +114,10 @@ pub struct Manifest {
     /// on its own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub os: Vec<String>,
+    /// Optional server-detail host card slot (`card`, `compute`, `storage`,
+    /// `network`, `hardware`, `system`) used by the App to blend `ui.card`.
+    #[serde(default, rename = "cardSlot", skip_serializing_if = "Option::is_none")]
+    pub card_slot: Option<String>,
 }
 
 impl Manifest {
@@ -244,6 +248,10 @@ pub fn check_manifest(m: &Manifest, first_party: bool) -> Result<(), Refusal> {
     }
     if m.os.len() > 16 || !m.os.iter().all(|o| (1..=32).contains(&o.len()) && o.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))) {
         return Err(refused("invalidOs"));
+    }
+    const CARD_SLOTS: &[&str] = &["card", "compute", "storage", "network", "hardware", "system"];
+    if m.card_slot.as_deref().is_some_and(|s| !CARD_SLOTS.contains(&s)) {
+        return Err(refused("invalidCardSlot"));
     }
     Ok(())
 }
@@ -1164,6 +1172,7 @@ mod tests {
             opens: Some(Opens { dirs: false, ext: vec!["md".into(), "txt".into()] }),
             keywords: vec![],
             os: Vec::new(),
+            card_slot: None,
         }
     }
 

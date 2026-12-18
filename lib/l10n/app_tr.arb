@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "Geçersiz arayüz ağacı: {detail}",
   "pluginErrPermissionsChanged": "İnceleme sırasında eklenti izinleri değişti; lütfen tekrar inceleyin",
   "pluginErrSuperseded": "Eklenti güncellemesi daha yeni bir değişiklikle geçersiz kılındı: {id}",
-  "pluginErrIo": "G/Ç hatası: {detail}"
+  "pluginErrIo": "G/Ç hatası: {detail}",
+  "pluginPlacementInline": "Satır içi",
+  "pluginPlacementCard": "Kart",
+  "pluginPlacementHidden": "Gizle",
+  "pluginSmartOk": "SMART normal",
+  "pluginSmartWarnCount": "{count} SMART uyarısı",
+  "pluginSmartFailCount": "{count} SMART hatası",
+  "pluginLoadFmt": "yük {value}"
 }

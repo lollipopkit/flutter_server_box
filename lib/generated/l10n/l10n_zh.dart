@@ -6733,6 +6733,33 @@ class AppLocalizationsZh extends AppLocalizations {
   String pluginErrIo(String detail) {
     return '读写错误：$detail';
   }
+
+  @override
+  String get pluginPlacementInline => '内嵌';
+
+  @override
+  String get pluginPlacementCard => '卡片';
+
+  @override
+  String get pluginPlacementHidden => '隐藏';
+
+  @override
+  String get pluginSmartOk => 'SMART 正常';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count 个 SMART 警告';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count 个 SMART 故障';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return '负载 $value';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -13468,5 +13495,32 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   @override
   String pluginErrIo(String detail) {
     return 'I/O 錯誤：$detail';
+  }
+
+  @override
+  String get pluginPlacementInline => '內嵌';
+
+  @override
+  String get pluginPlacementCard => '卡片';
+
+  @override
+  String get pluginPlacementHidden => '隱藏';
+
+  @override
+  String get pluginSmartOk => 'SMART 正常';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count 個 SMART 警告';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count 個 SMART 故障';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return '負載 $value';
   }
 }

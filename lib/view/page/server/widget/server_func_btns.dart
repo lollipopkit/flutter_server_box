@@ -425,11 +425,18 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
                     ),
                   ),
                 ),
-              for (final plugin in filteredPlugins)
+              if (filteredPlugins.length <= _kMaxDirectPluginBtns)
+                for (final plugin in filteredPlugins)
+                  Padding(
+                    key: ValueKey('plugin_func_${plugin.id}'),
+                    padding: EdgeInsets.only(right: gap),
+                    child: widget._buildPluginItem(context, plugin),
+                  )
+              else
                 Padding(
-                  key: ValueKey('plugin_func_${plugin.id}'),
+                  key: const ValueKey('plugin_func_group'),
                   padding: EdgeInsets.only(right: gap),
-                  child: widget._buildPluginItem(context, plugin),
+                  child: widget._buildPluginGroupItem(context, filteredPlugins),
                 ),
             ],
           ),
@@ -438,6 +445,10 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
     );
   }
 }
+
+/// Above this count, runnable plugins fold into a single Plugins sheet trigger
+/// so the floating bar and top strip stay scannable.
+const _kMaxDirectPluginBtns = 2;
 
 /// Between two buttons.
 const _kGap = 7.0;
@@ -606,6 +617,49 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
       onTap: () => PluginRunPage.route.go(
         context,
         args: PluginRunArgs(plugin.id, initialServerId: spi.id),
+      ),
+    );
+  }
+
+  Widget _buildPluginGroupItem(
+    BuildContext context,
+    List<ffi.PluginInfo> plugins,
+  ) {
+    return _buildButtonTile(
+      context,
+      icon: Icons.extension_outlined,
+      label: l10n.plugins,
+      onTap: () => unawaited(_showPluginsSheet(context, plugins)),
+    );
+  }
+
+  Future<void> _showPluginsSheet(
+    BuildContext context,
+    List<ffi.PluginInfo> plugins,
+  ) async {
+    final picked = await showRowsSheet<ffi.PluginInfo>(
+      context,
+      title: l10n.plugins,
+      rows: (sheetCtx) => [
+        for (final plugin in plugins)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+            leading: PluginGlyphBadge(
+              glyph: plugin.glyph,
+              tone: plugin.tone,
+              size: 28,
+            ),
+            title: Text(plugin.title),
+            trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+            onTap: () => Navigator.of(sheetCtx).pop(plugin),
+          ),
+      ],
+    );
+    if (picked == null || !context.mounted) return;
+    unawaited(
+      PluginRunPage.route.go(
+        context,
+        args: PluginRunArgs(picked.id, initialServerId: spi.id),
       ),
     );
   }

@@ -22187,8 +22187,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PluginInfo dco_decode_plugin_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 23)
-      throw Exception('unexpected arr length: expect 23 but see ${arr.length}');
+    if (arr.length != 24)
+      throw Exception('unexpected arr length: expect 24 but see ${arr.length}');
     return PluginInfo(
       id: dco_decode_String(arr[0]),
       version: dco_decode_String(arr[1]),
@@ -22198,21 +22198,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       tone: dco_decode_String(arr[5]),
       permissions: dco_decode_list_String(arr[6]),
       os: dco_decode_list_String(arr[7]),
-      approvedPermissions: dco_decode_list_String(arr[8]),
-      pendingPermissions: dco_decode_list_String(arr[9]),
-      signer: dco_decode_opt_String(arr[10]),
-      wasmDigest: dco_decode_String(arr[11]),
-      generation: dco_decode_u_64(arr[12]),
-      enabled: dco_decode_bool(arr[13]),
-      isDev: dco_decode_bool(arr[14]),
-      hasNativeUi: dco_decode_bool(arr[15]),
-      hasServerCard: dco_decode_bool(arr[16]),
-      hasProbes: dco_decode_bool(arr[17]),
-      hasHooks: dco_decode_bool(arr[18]),
-      subscribedHooks: dco_decode_list_plugin_hook_kind(arr[19]),
-      hasWebUi: dco_decode_bool(arr[20]),
-      methods: dco_decode_list_plugin_method_info(arr[21]),
-      sourcePath: dco_decode_String(arr[22]),
+      cardSlot: dco_decode_opt_String(arr[8]),
+      approvedPermissions: dco_decode_list_String(arr[9]),
+      pendingPermissions: dco_decode_list_String(arr[10]),
+      signer: dco_decode_opt_String(arr[11]),
+      wasmDigest: dco_decode_String(arr[12]),
+      generation: dco_decode_u_64(arr[13]),
+      enabled: dco_decode_bool(arr[14]),
+      isDev: dco_decode_bool(arr[15]),
+      hasNativeUi: dco_decode_bool(arr[16]),
+      hasServerCard: dco_decode_bool(arr[17]),
+      hasProbes: dco_decode_bool(arr[18]),
+      hasHooks: dco_decode_bool(arr[19]),
+      subscribedHooks: dco_decode_list_plugin_hook_kind(arr[20]),
+      hasWebUi: dco_decode_bool(arr[21]),
+      methods: dco_decode_list_plugin_method_info(arr[22]),
+      sourcePath: dco_decode_String(arr[23]),
     );
   }
 
@@ -22289,8 +22290,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PluginPreview dco_decode_plugin_preview(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return PluginPreview(
       id: dco_decode_String(arr[0]),
       version: dco_decode_String(arr[1]),
@@ -22300,8 +22301,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       tone: dco_decode_String(arr[5]),
       permissions: dco_decode_list_String(arr[6]),
       os: dco_decode_list_String(arr[7]),
-      signer: dco_decode_opt_String(arr[8]),
-      hasWebUi: dco_decode_bool(arr[9]),
+      cardSlot: dco_decode_opt_String(arr[8]),
+      signer: dco_decode_opt_String(arr[9]),
+      hasWebUi: dco_decode_bool(arr[10]),
     );
   }
 
@@ -30563,6 +30565,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_tone = sse_decode_String(deserializer);
     var var_permissions = sse_decode_list_String(deserializer);
     var var_os = sse_decode_list_String(deserializer);
+    var var_cardSlot = sse_decode_opt_String(deserializer);
     var var_approvedPermissions = sse_decode_list_String(deserializer);
     var var_pendingPermissions = sse_decode_list_String(deserializer);
     var var_signer = sse_decode_opt_String(deserializer);
@@ -30587,6 +30590,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       tone: var_tone,
       permissions: var_permissions,
       os: var_os,
+      cardSlot: var_cardSlot,
       approvedPermissions: var_approvedPermissions,
       pendingPermissions: var_pendingPermissions,
       signer: var_signer,
@@ -30700,6 +30704,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_tone = sse_decode_String(deserializer);
     var var_permissions = sse_decode_list_String(deserializer);
     var var_os = sse_decode_list_String(deserializer);
+    var var_cardSlot = sse_decode_opt_String(deserializer);
     var var_signer = sse_decode_opt_String(deserializer);
     var var_hasWebUi = sse_decode_bool(deserializer);
     return PluginPreview(
@@ -30711,6 +30716,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       tone: var_tone,
       permissions: var_permissions,
       os: var_os,
+      cardSlot: var_cardSlot,
       signer: var_signer,
       hasWebUi: var_hasWebUi,
     );
@@ -38962,6 +38968,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.tone, serializer);
     sse_encode_list_String(self.permissions, serializer);
     sse_encode_list_String(self.os, serializer);
+    sse_encode_opt_String(self.cardSlot, serializer);
     sse_encode_list_String(self.approvedPermissions, serializer);
     sse_encode_list_String(self.pendingPermissions, serializer);
     sse_encode_opt_String(self.signer, serializer);
@@ -39062,6 +39069,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.tone, serializer);
     sse_encode_list_String(self.permissions, serializer);
     sse_encode_list_String(self.os, serializer);
+    sse_encode_opt_String(self.cardSlot, serializer);
     sse_encode_opt_String(self.signer, serializer);
     sse_encode_bool(self.hasWebUi, serializer);
   }

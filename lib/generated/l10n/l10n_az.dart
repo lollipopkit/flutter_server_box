@@ -7093,4 +7093,31 @@ class AppLocalizationsAz extends AppLocalizations {
   String pluginErrIo(String detail) {
     return 'Giriş/çıxış xətası: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => 'Daxili';
+
+  @override
+  String get pluginPlacementCard => 'Kart';
+
+  @override
+  String get pluginPlacementHidden => 'Gizlət';
+
+  @override
+  String get pluginSmartOk => 'SMART normal';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count SMART xəbərdarlığı';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count SMART xətası';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'yük $value';
+  }
 }

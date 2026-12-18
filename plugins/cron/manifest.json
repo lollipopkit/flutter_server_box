@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "cron",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,18 @@
   },
   "glyph": "schedule",
   "tone": "teal",
-  "permissions": ["process"],
-  "keywords": ["cron", "crontab", "schedule", "timer"],
-  "os": ["linux", "macos"]
+  "permissions": [
+    "process"
+  ],
+  "keywords": [
+    "cron",
+    "crontab",
+    "schedule",
+    "timer"
+  ],
+  "os": [
+    "linux",
+    "macos"
+  ],
+  "cardSlot": "system"
 }

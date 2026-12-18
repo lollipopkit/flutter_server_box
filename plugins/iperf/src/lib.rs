@@ -409,21 +409,18 @@ mod wasm_entry {
 
         fn card() -> Result<String, Error> {
             let probe = probe_live()?;
+            let Some(binary) = probe.binary else {
+                return serde_json::to_string(&UiNode::Hidden)
+                    .map_err(|e| Error::Internal(e.to_string()));
+            };
             let node = UiNode::row(
                 8.0,
                 vec![
                     UiNode::Badge {
-                        text: probe
-                            .binary
-                            .clone()
-                            .unwrap_or_else(|| "Not installed".into()),
+                        text: binary,
                         text_key: None,
                         icon: Some("network".into()),
-                        tone: Some(if probe.binary.is_some() {
-                            UiTone::Success
-                        } else {
-                            UiTone::Neutral
-                        }),
+                        tone: Some(UiTone::Success),
                     },
                     UiNode::Text {
                         text: probe.version.unwrap_or_default(),

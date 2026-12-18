@@ -1320,39 +1320,37 @@ mod wasm_entry {
 
         fn card() -> Result<String, Error> {
             let node = match probe_live()? {
-                ProbeOutcome::Ready(s) => UiNode::row(
-                    8.0,
-                    vec![
-                        UiNode::Badge {
-                            text: format!("{} SMB · {} NFS", s.smb.len(), s.nfs.len()),
-                            text_key: None,
-                            icon: Some("folder".into()),
-                            tone: Some(if s.smb_active || s.nfs_active {
-                                UiTone::Success
-                            } else {
-                                UiTone::Neutral
-                            }),
-                        },
-                        UiNode::Text {
-                            text: format!(
-                                "SMB {} · NFS {}",
-                                if s.smb_active { "active" } else { "off" },
-                                if s.nfs_active { "active" } else { "off" }
-                            ),
-                            text_key: None,
-                            style: Some("caption".into()),
-                            monospace: false,
-                            tone: None,
-                        },
-                    ],
-                ),
-                ProbeOutcome::UnsupportedOs(os) => UiNode::Text {
-                    text: format!("Linux only ({os})"),
-                    text_key: None,
-                    style: Some("caption".into()),
-                    monospace: false,
-                    tone: None,
-                },
+                ProbeOutcome::Ready(s)
+                    if !s.smb.is_empty() || !s.nfs.is_empty() || s.smb_active || s.nfs_active =>
+                {
+                    UiNode::row(
+                        8.0,
+                        vec![
+                            UiNode::Badge {
+                                text: format!("{} SMB · {} NFS", s.smb.len(), s.nfs.len()),
+                                text_key: None,
+                                icon: Some("folder".into()),
+                                tone: Some(if s.smb_active || s.nfs_active {
+                                    UiTone::Success
+                                } else {
+                                    UiTone::Neutral
+                                }),
+                            },
+                            UiNode::Text {
+                                text: format!(
+                                    "SMB {} · NFS {}",
+                                    if s.smb_active { "active" } else { "off" },
+                                    if s.nfs_active { "active" } else { "off" }
+                                ),
+                                text_key: None,
+                                style: Some("caption".into()),
+                                monospace: false,
+                                tone: None,
+                            },
+                        ],
+                    )
+                }
+                ProbeOutcome::Ready(_) | ProbeOutcome::UnsupportedOs(_) => UiNode::Hidden,
             };
             serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()))
         }

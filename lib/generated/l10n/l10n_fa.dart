@@ -7135,4 +7135,31 @@ class AppLocalizationsFa extends AppLocalizations {
   String pluginErrIo(String detail) {
     return 'خطای ورودی/خروجی: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => 'درون‌خطی';
+
+  @override
+  String get pluginPlacementCard => 'کارت';
+
+  @override
+  String get pluginPlacementHidden => 'پنهان';
+
+  @override
+  String get pluginSmartOk => 'SMART سالم';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count هشدار SMART';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count خطای SMART';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'بار $value';
+  }
 }

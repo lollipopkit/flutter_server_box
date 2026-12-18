@@ -69,6 +69,7 @@ class ServerDetailReadoutCard extends StatelessWidget {
     this.rows = const [],
     this.extra = const [],
     this.footer = '',
+    this.inlineFooter,
     this.onTap,
     this.expanded = false,
     this.onToggle,
@@ -114,6 +115,10 @@ class ServerDetailReadoutCard extends StatelessWidget {
 
   /// The last line, saying what is not on screen.
   final String footer;
+
+  /// Optional persistent footer rendered below the collapsible body (e.g.
+  /// blended inline plugin slots) so collapsing the card never unmounts it.
+  final Widget? inlineFooter;
 
   /// Where the card leads, for one that leaves for a page of its own.
   final VoidCallback? onTap;
@@ -406,6 +411,7 @@ class ServerDetailReadoutCard extends StatelessWidget {
             ),
             child: Text(footer, style: UIs.text11Grey),
           ),
+        ?inlineFooter,
       ],
     );
 
@@ -433,7 +439,9 @@ class ServerDetailReadoutCard extends StatelessWidget {
           ),
         ),
         child: Padding(
-          padding: EdgeInsets.only(bottom: footer.isEmpty && open ? 8 : 0),
+          padding: EdgeInsets.only(
+            bottom: footer.isEmpty && inlineFooter == null && open ? 8 : 0,
+          ),
           child: content,
         ),
       ),

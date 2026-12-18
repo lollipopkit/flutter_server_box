@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "iperf",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,22 @@
   },
   "glyph": "network",
   "tone": "teal",
-  "permissions": ["process"],
-  "os": ["linux", "macos"],
-  "keywords": ["iperf", "iperf3", "bandwidth", "network", "speed", "throughput", "udp", "tcp"]
+  "permissions": [
+    "process"
+  ],
+  "os": [
+    "linux",
+    "macos"
+  ],
+  "keywords": [
+    "iperf",
+    "iperf3",
+    "bandwidth",
+    "network",
+    "speed",
+    "throughput",
+    "udp",
+    "tcp"
+  ],
+  "cardSlot": "network"
 }

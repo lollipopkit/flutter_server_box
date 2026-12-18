@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "Struktur antarmuka tidak valid: {detail}",
   "pluginErrPermissionsChanged": "Izin plugin berubah saat peninjauan; tinjau kembali",
   "pluginErrSuperseded": "Pembaruan plugin tergantikan oleh perubahan yang lebih baru: {id}",
-  "pluginErrIo": "Kesalahan I/O: {detail}"
+  "pluginErrIo": "Kesalahan I/O: {detail}",
+  "pluginPlacementInline": "Sebaris",
+  "pluginPlacementCard": "Kartu",
+  "pluginPlacementHidden": "Sembunyikan",
+  "pluginSmartOk": "SMART normal",
+  "pluginSmartWarnCount": "{count} peringatan SMART",
+  "pluginSmartFailCount": "{count} kegagalan SMART",
+  "pluginLoadFmt": "beban {value}"
 }

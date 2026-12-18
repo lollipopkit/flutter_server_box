@@ -1922,6 +1922,212 @@ void main() {
     expect(find.byType(CardX), findsNothing);
     expect(tester.getSize(find.byType(PluginServerCard)), Size.zero);
   });
+
+  testWidgets(
+    'PluginServerCard inline mode renders compact summary, alert banners, and rich progress without outer CardX',
+    (tester) async {
+      final summaryAdapter = _CardFfiAdapter(
+        cardResponse: jsonEncode({
+          'type': 'column',
+          'children': [
+            {
+              'type': 'row',
+              'children': [
+                {'type': 'stat', 'label': 'Running', 'value': '145'},
+                {
+                  'type': 'stat',
+                  'label': 'Failed',
+                  'value': '2',
+                  'tone': 'danger',
+                },
+              ],
+            },
+            {
+              'type': 'banner',
+              'label': 'Alert',
+              'title': 'nginx.service failed',
+              'tone': 'danger',
+            },
+          ],
+        }),
+      );
+      final svc = PluginService(ffiAdapter: summaryAdapter);
+      addTearDown(svc.dispose);
+
+      final servicesPlugin = ffi.PluginInfo(
+        id: 'lk.services',
+        version: '1.0.0',
+        title: 'Services',
+        description: 'System services',
+        glyph: 'layers',
+        tone: 'ok',
+        cardSlot: 'system',
+        permissions: const ['process'],
+        approvedPermissions: const ['process'],
+        pendingPermissions: const [],
+        os: const ['linux'],
+        enabled: true,
+        isDev: false,
+        generation: BigInt.one,
+        wasmDigest: 'digest',
+        hasNativeUi: true,
+        hasServerCard: true,
+        hasProbes: false,
+        hasHooks: false,
+        subscribedHooks: const [],
+        hasWebUi: false,
+        methods: const [
+          ffi.PluginMethodInfo(
+            kind: ffi.PluginExportKind.ui,
+            name: 'card',
+            params: [],
+          ),
+        ],
+        sourcePath: '/tmp/lk.services.fsba',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pluginServiceProvider.overrideWithValue(svc),
+            serversProvider.overrideWith(() => _EmptyServersNotifier()),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: PluginInlineSlotGroup(
+                plugins: [servicesPlugin],
+                serverId: 'srv-1',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CardX), findsNothing);
+      expect(find.text('Services'), findsOneWidget);
+      expect(find.text('2 failed'), findsOneWidget);
+      expect(find.text('145 running'), findsOneWidget);
+      expect(find.text('nginx.service failed'), findsOneWidget);
+
+      // Rich node (Progress) renders borderless inline with progress bar.
+      final richAdapter = _CardFfiAdapter(
+        cardResponse: jsonEncode({
+          'type': 'column',
+          'children': [
+            {
+              'type': 'progress',
+              'label': 'RTX 4090',
+              'value': 0.62,
+              'detail': '62%',
+            },
+          ],
+        }),
+      );
+      final richSvc = PluginService(ffiAdapter: richAdapter);
+      addTearDown(richSvc.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pluginServiceProvider.overrideWithValue(richSvc),
+            serversProvider.overrideWith(() => _EmptyServersNotifier()),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: PluginServerCard(
+                plugin: servicesPlugin,
+                serverId: 'srv-1',
+                presentation: PluginCardPresentation.inline,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CardX), findsNothing);
+      expect(find.text('RTX 4090'), findsOneWidget);
+      expect(find.byType(ProgressLine), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'readStorageSmartSummary and readProcessSummary project MetricStore samples',
+    (tester) async {
+      final metrics = _FakePluginMetricsBackend();
+      metrics.latest['srv-1'] = [
+        ffi.PluginMetricSample(
+          key: 'plugin.lk.storage.smart_healthy',
+          labels: const [],
+          value: const ffi.PluginMetricValue.gauge(value: 2),
+          tsMs: BigInt.from(1000),
+        ),
+        ffi.PluginMetricSample(
+          key: 'plugin.lk.storage.smart_warning',
+          labels: const [],
+          value: const ffi.PluginMetricValue.gauge(value: 1),
+          tsMs: BigInt.from(1000),
+        ),
+        ffi.PluginMetricSample(
+          key: 'plugin.lk.storage.smart_max_temp',
+          labels: const [],
+          value: const ffi.PluginMetricValue.gauge(value: 44.6),
+          tsMs: BigInt.from(1000),
+        ),
+        ffi.PluginMetricSample(
+          key: 'plugin.lk.process.tasks_total',
+          labels: const [],
+          value: const ffi.PluginMetricValue.gauge(value: 304),
+          tsMs: BigInt.from(1000),
+        ),
+        ffi.PluginMetricSample(
+          key: 'plugin.lk.process.load_1m',
+          labels: const [],
+          value: const ffi.PluginMetricValue.gauge(value: 6.77),
+          tsMs: BigInt.from(1000),
+        ),
+      ];
+
+      PluginStorageSmartSummary? smart;
+      PluginProcessSummary? proc;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [pluginMetricsBackendProvider.overrideWithValue(metrics)],
+          child: Consumer(
+            builder: (context, ref, _) {
+              smart = readStorageSmartSummary(ref, 'srv-1');
+              proc = readProcessSummary(ref, 'srv-1');
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+
+      expect(smart, isNotNull);
+      expect(smart!.total, 3);
+      expect(smart!.hasIssues, isTrue);
+      expect(smart!.badgeText(AppLocalizationsEn()), '1 SMART warning · 45°C');
+
+      expect(proc, isNotNull);
+      expect(proc!.totalTasks, 304);
+      expect(
+        proc!.badgeText(AppLocalizationsEn()),
+        '304 processes · load 6.77',
+      );
+      expect(
+        const PluginProcessSummary(
+          totalTasks: 1,
+        ).badgeText(AppLocalizationsEn()),
+        '1 process',
+      );
+    },
+  );
 }
 
 final class _FakePluginMetricsBackend implements PluginMetricsBackend {

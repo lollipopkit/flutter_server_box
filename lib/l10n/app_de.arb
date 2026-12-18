@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "Ungültige Oberflächenstruktur: {detail}",
   "pluginErrPermissionsChanged": "Plugin-Berechtigungen wurden während der Prüfung geändert; bitte erneut prüfen",
   "pluginErrSuperseded": "Plugin-Aktualisierung wurde durch neuere Änderung ersetzt: {id}",
-  "pluginErrIo": "E/A-Fehler: {detail}"
+  "pluginErrIo": "E/A-Fehler: {detail}",
+  "pluginPlacementInline": "Eingebettet",
+  "pluginPlacementCard": "Karte",
+  "pluginPlacementHidden": "Ausblenden",
+  "pluginSmartOk": "SMART OK",
+  "pluginSmartWarnCount": "{count, plural, =1{1 SMART-Warnung} other{{count} SMART-Warnungen}}",
+  "pluginSmartFailCount": "{count, plural, =1{1 SMART-Fehler} other{{count} SMART-Fehler}}",
+  "pluginLoadFmt": "Last {value}"
 }

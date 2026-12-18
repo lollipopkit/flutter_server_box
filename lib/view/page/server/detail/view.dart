@@ -44,6 +44,7 @@ import 'package:server_box/data/res/url.dart';
 import 'package:server_box/data/store/node.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/bmc.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/panel.dart';
 import 'package:server_box/view/page/plugin/run.dart';
@@ -525,6 +526,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
         (s) => s.asData?.value.serverCards ?? const ServerCardPlugins(),
       ),
     );
+    final cardPlacements = ref.watch(pluginCardPlacementsProvider);
     final hasUiPlugins = ref.watch(
       pluginsProvider.select(
         (s) =>
@@ -542,6 +544,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
       serverState,
       style,
       cardPlugins,
+      cardPlacements,
       hasUiPlugins,
       targetOs: targetOs,
       hasShellAccess: hasShellAccess,
@@ -585,22 +588,21 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     _ => CrispSubsystemTab.hardware,
   };
 
-  static CrispSubsystemTab _categoryOfPlugin(String pluginId) =>
-      switch (pluginId) {
-        'lk.storage' || 'lk.shares' => CrispSubsystemTab.storage,
-        'lk.iperf' || 'lk.firewall' => CrispSubsystemTab.network,
-        'lk.process' ||
-        'lk.services' ||
-        'lk.cron' ||
-        'lk.benchmark' ||
-        'lk.users' => CrispSubsystemTab.compute,
-        _ => CrispSubsystemTab.hardware,
+  static CrispSubsystemTab _categoryOfPlugin(ffi.PluginInfo plugin) =>
+      switch (plugin.declaredHostSlot) {
+        PluginHostSlot.storage => CrispSubsystemTab.storage,
+        PluginHostSlot.network => CrispSubsystemTab.network,
+        PluginHostSlot.compute => CrispSubsystemTab.compute,
+        PluginHostSlot.system ||
+        PluginHostSlot.hardware ||
+        null => CrispSubsystemTab.hardware,
       };
 
   Widget _buildMainPage(
     ServerState srv,
     StatusLayoutStyle style,
     ServerCardPlugins cardPlugins,
+    Map<String, String> cardPlacements,
     bool hasUiPlugins, {
     required String? targetOs,
     required bool hasShellAccess,
@@ -613,24 +615,74 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
       hasShellAccess: hasShellAccess,
     );
 
-    // Pair cards in balanced 2-column order matching the Bento/Crisp layout:
-    // Top Processes (Bento standalone card), Filesystems, Network & TCP,
-    // Temperature (+ Detected Services), Linked BMC / PVE / System, and
-    // enabled plugin server cards.
+    final inlineBySlot = <PluginHostSlot, List<ffi.PluginInfo>>{
+      for (final slot in PluginHostSlot.values) slot: <ffi.PluginInfo>[],
+    };
+    final standalonePlugins = <ffi.PluginInfo>[];
+    for (final plugin in filteredCardPlugins) {
+      switch (plugin.effectiveCardPlacement(cardPlacements)) {
+        case PluginCardPlacement.hidden:
+          break;
+        case PluginCardPlacement.inline:
+          final slot = plugin.declaredHostSlot;
+          if (slot != null) {
+            inlineBySlot[slot]!.add(plugin);
+          } else {
+            standalonePlugins.add(plugin);
+          }
+        case PluginCardPlacement.card:
+          standalonePlugins.add(plugin);
+      }
+    }
+
+    // Pair cards in balanced 2-column order matching the Bento/Crisp layout.
+    // Inline plugins blend into their declared native host card; when a host
+    // card has no native data on this server (or is switched off), its inline
+    // plugins automatically fall back to standalone cards so nothing is lost.
+    final fallbackStandalone = <ffi.PluginInfo>[];
+    final computeInline = inlineBySlot[PluginHostSlot.compute]!;
+    final storageInline = inlineBySlot[PluginHostSlot.storage]!;
+    final networkInline = inlineBySlot[PluginHostSlot.network]!;
+    final hardwareInline = inlineBySlot[PluginHostSlot.hardware]!;
+    final systemInline = inlineBySlot[PluginHostSlot.system]!;
+
+    final topProcsCard = style == StatusLayoutStyle.bento
+        ? _buildBentoTopProcsCard(srv, inlinePlugins: computeInline)
+        : null;
+    // Both Bento (_buildBentoTopProcsCard) and Crisp (_buildCrispComputeSection)
+    // host compute inline slots whenever live topProcs exist; only fall back to
+    // standalone cards when the host has no topProcs.
+    if (srv.status.topProcs.isEmpty) fallbackStandalone.addAll(computeInline);
+
+    final storageCard = _buildStorageCard(srv, inlinePlugins: storageInline);
+    if (storageCard == null) fallbackStandalone.addAll(storageInline);
+
+    final netCard = _buildNetInterfaces(srv, inlinePlugins: networkInline);
+    if (netCard == null) fallbackStandalone.addAll(networkInline);
+
     final sensorsResult = !_cardsOff.contains(ServerDetailCards.sensor.name)
         ? _buildSensorsWithServices(
             srv,
             withWebApps: style == StatusLayoutStyle.bento,
+            inlinePlugins: hardwareInline,
           )
         : null;
+    if (sensorsResult == null) fallbackStandalone.addAll(hardwareInline);
     final inlinedWebApps = sensorsResult?.inlinedWebApps ?? false;
+
+    final infoCards = _buildInfoCards(
+      srv,
+      style: style,
+      inlinePlugins: systemInline,
+    );
+    if (infoCards.isEmpty) fallbackStandalone.addAll(systemInline);
+
     final taggedCards = <({CrispSubsystemTab tab, Widget card})>[
-      if (style == StatusLayoutStyle.bento)
-        if (_buildBentoTopProcsCard(srv) case final card?)
-          (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
-      if (_buildStorageCard(srv) case final card?)
+      if (topProcsCard case final card?)
+        (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
+      if (storageCard case final card?)
         (tab: CrispSubsystemTab.storage, card: RepaintBoundary(child: card)),
-      if (_buildNetInterfaces(srv) case final card?)
+      if (netCard case final card?)
         (tab: CrispSubsystemTab.network, card: RepaintBoundary(child: card)),
       if (sensorsResult case final sr?)
         (
@@ -643,7 +695,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
       if (!_cardsOff.contains(ServerDetailCards.pve.name))
         if (_buildPve(srv) case final card?)
           (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
-      for (final infoCard in _buildInfoCards(srv, style: style))
+      for (final infoCard in infoCards)
         (tab: CrispSubsystemTab.hardware, card: infoCard),
       for (final key in [
         if (!inlinedWebApps) ServerDetailCards.webApps,
@@ -652,9 +704,9 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
         if (!_cardsOff.contains(key.name))
           if (_cardBuildMap[key]?.call(srv) case final card?)
             (tab: _categoryOf(key), card: RepaintBoundary(child: card)),
-      for (final plugin in filteredCardPlugins)
+      for (final plugin in [...fallbackStandalone, ...standalonePlugins])
         (
-          tab: _categoryOfPlugin(plugin.id),
+          tab: _categoryOfPlugin(plugin),
           card: RepaintBoundary(
             child: PluginServerCard(
               key: ValueKey('plugin_card_${plugin.id}'),
@@ -689,6 +741,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
               srv,
               logo: logo,
               taggedCards: taggedCards,
+              computeInlinePlugins: computeInline,
               topInset: topStripH,
               bottomInset: !widget.bare && showFuncBar ? _kFuncBarInset : 0,
               wide: cons.maxWidth >= ServerCardSizes.columnsWidth,
@@ -816,6 +869,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     ServerState srv, {
     required Widget? logo,
     required List<({CrispSubsystemTab tab, Widget card})> taggedCards,
+    List<ffi.PluginInfo> computeInlinePlugins = const [],
     required double topInset,
     required double bottomInset,
     required bool wide,
@@ -882,7 +936,11 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (show(CrispSubsystemTab.compute)) ...[
-                _buildCrispComputeSection(srv, wide: wide),
+                _buildCrispComputeSection(
+                  srv,
+                  wide: wide,
+                  inlinePlugins: computeInlinePlugins,
+                ),
                 if (computeCards.isNotEmpty) ...[
                   UIs.height13,
                   ServerDetailCardGrid(cards: computeCards),
@@ -973,6 +1031,7 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   List<Widget> _buildInfoCards(
     ServerState srv, {
     required StatusLayoutStyle style,
+    List<ffi.PluginInfo> inlinePlugins = const [],
   }) {
     final showAbout = !_cardsOff.contains(ServerDetailCards.about.name);
     final combined = ServerDetailInfoCard.combinedRows(
@@ -999,6 +1058,16 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
         title: title,
         rows: combined,
         style: style,
+        footer: inlinePlugins.isEmpty
+            ? null
+            : PluginInlineSlotGroup(
+                plugins: inlinePlugins,
+                serverId: srv.spi.id,
+                style: style,
+              ),
+        footerDeps: inlinePlugins.isEmpty
+            ? const []
+            : [srv.spi.id, ServerCardPlugins(inlinePlugins)],
       ),
     ];
   }

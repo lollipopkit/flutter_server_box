@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "battery",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,21 @@
   },
   "glyph": "battery_full",
   "tone": "leaf",
-  "permissions": ["process", "metrics"],
-  "keywords": ["battery", "power", "charge", "ups", "laptop"],
-  "os": ["linux", "macos", "windows"]
+  "permissions": [
+    "process",
+    "metrics"
+  ],
+  "keywords": [
+    "battery",
+    "power",
+    "charge",
+    "ups",
+    "laptop"
+  ],
+  "os": [
+    "linux",
+    "macos",
+    "windows"
+  ],
+  "cardSlot": "hardware"
 }

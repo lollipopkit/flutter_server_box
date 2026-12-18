@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "benchmark",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,22 @@
   },
   "glyph": "speed",
   "tone": "amber",
-  "permissions": ["process"],
-  "os": ["linux", "macos"],
-  "keywords": ["benchmark", "yabs", "fio", "geekbench", "iperf", "disk", "cpu", "performance"]
+  "permissions": [
+    "process"
+  ],
+  "os": [
+    "linux",
+    "macos"
+  ],
+  "keywords": [
+    "benchmark",
+    "yabs",
+    "fio",
+    "geekbench",
+    "iperf",
+    "disk",
+    "cpu",
+    "performance"
+  ],
+  "cardSlot": "system"
 }

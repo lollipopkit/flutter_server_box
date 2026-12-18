@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "無效的介面樹：{detail}",
   "pluginErrPermissionsChanged": "審核期間外掛權限已變更，請重新確認",
   "pluginErrSuperseded": "外掛更新已被較新的變更取代：{id}",
-  "pluginErrIo": "I/O 錯誤：{detail}"
+  "pluginErrIo": "I/O 錯誤：{detail}",
+  "pluginPlacementInline": "內嵌",
+  "pluginPlacementCard": "卡片",
+  "pluginPlacementHidden": "隱藏",
+  "pluginSmartOk": "SMART 正常",
+  "pluginSmartWarnCount": "{count} 個 SMART 警告",
+  "pluginSmartFailCount": "{count} 個 SMART 故障",
+  "pluginLoadFmt": "負載 {value}"
 }

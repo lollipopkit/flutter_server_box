@@ -25,6 +25,8 @@ class ServerDetailInfoCard extends StatelessWidget {
     required this.rows,
     this.meta,
     this.style = StatusLayoutStyle.bento,
+    this.footer,
+    this.footerDeps = const [],
   });
 
   final IconData icon;
@@ -32,6 +34,8 @@ class ServerDetailInfoCard extends StatelessWidget {
   final List<ServerInfoRow> rows;
   final String? meta;
   final StatusLayoutStyle style;
+  final Widget? footer;
+  final List<Object?> footerDeps;
 
   /// The About card's rows: how the app reaches the machine, what the machine
   /// says of itself, and its public address.
@@ -158,11 +162,68 @@ class ServerDetailInfoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: BuiltFrom([icon, title, meta, style, ...rows], builder: _card),
+      child: BuiltFrom(
+        [icon, title, meta, style, ...rows, footer != null, ...footerDeps],
+        builder: _card,
+      ),
     );
   }
 
   Widget _card(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    final hairline = scheme.outlineVariant.withValues(
+      alpha: isCrisp ? 0.48 : 0.22,
+    );
+    final inner = _buildInner(context);
+
+    if (isCrisp) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: hairline, width: 1)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 11, 4, 4),
+              child: inner,
+            ),
+            ?footer,
+          ],
+        ),
+      );
+    }
+
+    return CardX(
+      radius: BorderRadius.circular(14),
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(alpha: 0.28),
+            width: 0.9,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, footer != null ? 10 : 12),
+              child: inner,
+            ),
+            ?footer,
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInner(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final isCrisp = style == StatusLayoutStyle.crisp;
     final hairline = scheme.outlineVariant.withValues(
@@ -211,7 +272,7 @@ class ServerDetailInfoCard extends StatelessWidget {
       ),
     );
 
-    final inner = LayoutBuilder(
+    return LayoutBuilder(
       builder: (_, cons) {
         final minTwoColWidth = 460.0 * scale.clamp(1.0, 1.45);
         final twoCols = cons.maxWidth >= minTwoColWidth && rows.length >= 4;
@@ -281,35 +342,6 @@ class ServerDetailInfoCard extends StatelessWidget {
           ],
         );
       },
-    );
-
-    if (isCrisp) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 14),
-        padding: const EdgeInsets.fromLTRB(4, 11, 4, 4),
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: hairline, width: 1)),
-        ),
-        child: inner,
-      );
-    }
-
-    return CardX(
-      radius: BorderRadius.circular(14),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.28),
-            width: 0.9,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-          child: inner,
-        ),
-      ),
     );
   }
 }

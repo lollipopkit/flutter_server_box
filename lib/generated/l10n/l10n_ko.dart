@@ -6840,4 +6840,31 @@ class AppLocalizationsKo extends AppLocalizations {
   String pluginErrIo(String detail) {
     return '입출력 오류: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => '인라인';
+
+  @override
+  String get pluginPlacementCard => '카드';
+
+  @override
+  String get pluginPlacementHidden => '숨김';
+
+  @override
+  String get pluginSmartOk => 'SMART 정상';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return 'SMART 경고 $count건';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return 'SMART 오류 $count건';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return '부하 $value';
+  }
 }

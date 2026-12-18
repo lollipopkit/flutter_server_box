@@ -8453,5 +8453,33 @@
         "type": "String"
       }
     }
+  },
+  "pluginPlacementInline": "Inline",
+  "pluginPlacementCard": "Card",
+  "pluginPlacementHidden": "Hide",
+  "pluginSmartOk": "SMART OK",
+  "pluginSmartWarnCount": "{count, plural, =1{1 SMART warning} other{{count} SMART warnings}}",
+  "pluginSmartFailCount": "{count, plural, =1{1 SMART failure} other{{count} SMART failures}}",
+  "pluginLoadFmt": "load {value}",
+  "@pluginSmartWarnCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@pluginSmartFailCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@pluginLoadFmt": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
   }
 }

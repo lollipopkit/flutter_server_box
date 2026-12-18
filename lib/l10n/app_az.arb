@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "Yanlış interfeys ağacı: {detail}",
   "pluginErrPermissionsChanged": "Yoxlama zamanı plagin icazələri dəyişdi; yenidən yoxlayın",
   "pluginErrSuperseded": "Plagin yeniləməsi daha yeni dəyişikliklə əvəz olundu: {id}",
-  "pluginErrIo": "Giriş/çıxış xətası: {detail}"
+  "pluginErrIo": "Giriş/çıxış xətası: {detail}",
+  "pluginPlacementInline": "Daxili",
+  "pluginPlacementCard": "Kart",
+  "pluginPlacementHidden": "Gizlət",
+  "pluginSmartOk": "SMART normal",
+  "pluginSmartWarnCount": "{count} SMART xəbərdarlığı",
+  "pluginSmartFailCount": "{count} SMART xətası",
+  "pluginLoadFmt": "yük {value}"
 }

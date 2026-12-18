@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "界面描述无效：{detail}",
   "pluginErrPermissionsChanged": "审核期间插件权限已变更，请重新确认",
   "pluginErrSuperseded": "插件更新已被更新的变更覆盖：{id}",
-  "pluginErrIo": "读写错误：{detail}"
+  "pluginErrIo": "读写错误：{detail}",
+  "pluginPlacementInline": "内嵌",
+  "pluginPlacementCard": "卡片",
+  "pluginPlacementHidden": "隐藏",
+  "pluginSmartOk": "SMART 正常",
+  "pluginSmartWarnCount": "{count} 个 SMART 警告",
+  "pluginSmartFailCount": "{count} 个 SMART 故障",
+  "pluginLoadFmt": "负载 {value}"
 }

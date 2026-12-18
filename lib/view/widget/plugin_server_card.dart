@@ -13,7 +13,17 @@ import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/server/card/style.dart';
+import 'package:server_box/view/widget/plugin_glyph.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
+
+/// How [PluginServerCard] frames a plugin's `ui.card` output.
+enum PluginCardPresentation {
+  /// Full standalone detail card with its own card container.
+  standalone,
+
+  /// Borderless inline row or sub-section blended inside a host detail card.
+  inline,
+}
 
 /// Native server-detail card slot rendered for any enabled plugin exporting `ui.card`.
 ///
@@ -25,16 +35,51 @@ class PluginServerCard extends ConsumerStatefulWidget {
   final ffi.PluginInfo plugin;
   final String serverId;
   final StatusLayoutStyle style;
+  final PluginCardPresentation presentation;
 
   const PluginServerCard({
     super.key,
     required this.plugin,
     required this.serverId,
     this.style = StatusLayoutStyle.bento,
+    this.presentation = PluginCardPresentation.standalone,
   });
 
   @override
   ConsumerState<PluginServerCard> createState() => _PluginServerCardState();
+}
+
+/// Group of inline plugin slots embedded inside a native host detail card.
+class PluginInlineSlotGroup extends StatelessWidget {
+  final List<ffi.PluginInfo> plugins;
+  final String serverId;
+  final StatusLayoutStyle style;
+
+  const PluginInlineSlotGroup({
+    super.key,
+    required this.plugins,
+    required this.serverId,
+    this.style = StatusLayoutStyle.bento,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (plugins.isEmpty) return const SizedBox.shrink();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final plugin in plugins)
+          PluginServerCard(
+            key: ValueKey('plugin_inline_${plugin.id}'),
+            plugin: plugin,
+            serverId: serverId,
+            style: style,
+            presentation: PluginCardPresentation.inline,
+          ),
+      ],
+    );
+  }
 }
 
 class _PluginServerCardState extends ConsumerState<PluginServerCard> {
@@ -246,6 +291,9 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
     if (_node is PluginUiHidden && _error == null) {
       return const SizedBox.shrink();
     }
+    if (widget.presentation == PluginCardPresentation.inline) {
+      return _buildInlineSlot(context);
+    }
     final scheme = Theme.of(context).colorScheme;
     final isCrisp = widget.style == StatusLayoutStyle.crisp;
     final hairline = scheme.outlineVariant.withValues(
@@ -373,4 +421,377 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
       ),
     );
   }
+
+  Widget _buildInlineSlot(BuildContext context) {
+    // Keep inline slots silent during initial cold load so empty/hidden plugins
+    // never flash skeleton boxes inside native cards.
+    if (_node == null && _error == null) {
+      return const SizedBox.shrink();
+    }
+    final scheme = Theme.of(context).colorScheme;
+    final isCrisp = widget.style == StatusLayoutStyle.crisp;
+    final hairline = scheme.outlineVariant.withValues(
+      alpha: isCrisp ? 0.34 : 0.24,
+    );
+    final hPad = isCrisp ? 4.0 : 16.0;
+    final node = _node;
+    final rich = node != null && _hasRichInlineNodes(node);
+    final summary = node != null && !rich ? _extractInlineSummary(node) : null;
+
+    Widget content;
+    if (_error case final err?) {
+      content = _buildInlineHeaderRow(
+        context,
+        trailing: Text(
+          err,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.end,
+          style: TextStyle(fontSize: 11.5, color: scheme.error),
+        ),
+      );
+    } else if (rich) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildInlineHeaderRow(context),
+          const SizedBox(height: 6),
+          PluginUiView(
+            root: node,
+            busy: _loading,
+            compact: true,
+            serverId: widget.serverId,
+            onAction: _onAction,
+          ),
+        ],
+      );
+    } else if (summary != null && !summary.isEmpty) {
+      final hasBadge = summary.badgeText != null;
+      final toneColor = _resolveUiToneColor(context, summary.badgeTone);
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildInlineHeaderRow(
+            context,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                if (hasBadge)
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: toneColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Text(
+                        summary.badgeText!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: 'monospace',
+                          color: toneColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                if (summary.detailText case final detail?
+                    when detail.isNotEmpty) ...[
+                  if (hasBadge) const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontFamily: summary.detailMono ? 'monospace' : null,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          for (final banner in summary.banners) ...[
+            const SizedBox(height: 6),
+            PluginUiView(
+              root: banner,
+              busy: _loading,
+              compact: true,
+              serverId: widget.serverId,
+              onAction: _onAction,
+            ),
+          ],
+        ],
+      );
+    } else {
+      return const SizedBox.shrink();
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: hPad),
+          child: Divider(height: 1, thickness: 0.7, color: hairline),
+        ),
+        Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: _openPlugin,
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 9),
+              child: content,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInlineHeaderRow(BuildContext context, {Widget? trailing}) {
+    final scheme = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, cons) {
+        final maxTitleWidth = cons.maxWidth.isFinite
+            ? (cons.maxWidth * 0.36).clamp(72.0, 140.0)
+            : 140.0;
+        return Row(
+          children: [
+            PluginGlyphBadge(
+              glyph: widget.plugin.glyph,
+              tone: widget.plugin.tone,
+              size: 24,
+            ),
+            const SizedBox(width: 9),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxTitleWidth),
+              child: Text(
+                widget.plugin.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (trailing != null)
+              Expanded(
+                child: Align(alignment: Alignment.centerRight, child: trailing),
+              )
+            else
+              const Spacer(),
+            if (_loading && _node != null)
+              const Padding(
+                padding: EdgeInsets.only(left: 6),
+                child: SizedLoading(
+                  12,
+                  padding: 0,
+                  builder: SizedLoading.circularBuilder,
+                ),
+              ),
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 16,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  static Color _resolveUiToneColor(BuildContext context, PluginUiTone? tone) =>
+      switch (tone) {
+        PluginUiTone.primary => Theme.of(context).colorScheme.primary,
+        PluginUiTone.success => PluginGlyphBadge.resolveTone(context, 'ok'),
+        PluginUiTone.warning => PluginGlyphBadge.resolveTone(context, 'warn'),
+        PluginUiTone.danger => PluginGlyphBadge.resolveTone(context, 'danger'),
+        PluginUiTone.info => PluginGlyphBadge.resolveTone(context, 'info'),
+        PluginUiTone.neutral || null =>
+          Theme.of(context).colorScheme.onSurfaceVariant,
+      };
+
+  static bool _hasRichInlineNodes(PluginUiNode node) => switch (node) {
+    PluginUiProgress() ||
+    PluginUiSparkline() ||
+    PluginUiTimeSeriesChart() ||
+    PluginUiHeatGrid() ||
+    PluginUiTable() ||
+    PluginUiDataTable() ||
+    PluginUiTabs() ||
+    PluginUiItemList() ||
+    PluginUiButton() ||
+    PluginUiInput() ||
+    PluginUiSwitch() ||
+    PluginUiSelect() ||
+    PluginUiChipGroup() ||
+    PluginUiSearchBar() ||
+    PluginUiLogView() ||
+    PluginUiMarkdown() ||
+    PluginUiCond() => true,
+    PluginUiListTile(:final action, :final actionId) =>
+      action != null || actionId != null,
+    PluginUiColumn(:final children) ||
+    PluginUiRow(:final children) ||
+    PluginUiGrid(:final children) ||
+    PluginUiCard(:final children) ||
+    PluginUiSettingsGroup(:final children) ||
+    PluginUiExpand(:final children) => children.any(_hasRichInlineNodes),
+    _ => false,
+  };
+
+  static _InlineSummary _extractInlineSummary(PluginUiNode root) {
+    String? badgeText;
+    PluginUiTone? badgeTone;
+    final statParts = <String>[];
+    final textParts = <String>[];
+    var detailMono = false;
+    final banners = <PluginUiBanner>[];
+
+    void walk(PluginUiNode n) {
+      switch (n) {
+        case PluginUiBadge(:final text, :final tone):
+          final cleaned = text.trim();
+          if (cleaned.isEmpty) return;
+          if (badgeText == null) {
+            badgeText = cleaned;
+            badgeTone = tone;
+          } else {
+            textParts.add(cleaned);
+          }
+        case PluginUiStat(:final label, :final value, :final tone):
+          final v = value.trim();
+          final l = label.trim();
+          if (v.isEmpty) return;
+          final part = l.isEmpty ? v : '$v ${l.toLowerCase()}';
+          // Promote non-neutral warning/danger stats (e.g. failed services)
+          // into the lead badge so alerts stand out immediately.
+          if (badgeText == null &&
+              (tone == PluginUiTone.danger || tone == PluginUiTone.warning) &&
+              v != '0') {
+            badgeText = part;
+            badgeTone = tone;
+          } else {
+            statParts.add(part);
+          }
+        case PluginUiText(:final text, :final monospace):
+          final cleaned = text.trim();
+          if (cleaned.isEmpty) return;
+          if (textParts.isEmpty) detailMono = monospace;
+          textParts.add(cleaned);
+        case PluginUiKvRow(:final label, :final value, :final monospace):
+          final v = value.trim();
+          if (v.isEmpty) return;
+          if (textParts.isEmpty) detailMono = monospace;
+          textParts.add(label.trim().isEmpty ? v : '${label.trim()} $v');
+        case PluginUiListTile(:final title, :final subtitle, :final trailingText):
+          final parts = [
+            title.trim(),
+            if (subtitle != null && subtitle.trim().isNotEmpty) subtitle.trim(),
+            if (trailingText != null && trailingText.trim().isNotEmpty)
+              trailingText.trim(),
+          ];
+          if (parts.isNotEmpty) textParts.add(parts.join(' · '));
+        case PluginUiBanner():
+          final hasAlertTone =
+              n.tone == PluginUiTone.danger || n.tone == PluginUiTone.warning;
+          if (hasAlertTone) {
+            banners.add(n);
+          } else {
+            final parts = [
+              if (n.label.trim().isNotEmpty) n.label.trim(),
+              if (n.trailing != null && n.trailing!.trim().isNotEmpty)
+                n.trailing!.trim()
+              else if (n.title.trim().isNotEmpty)
+                n.title.trim(),
+            ];
+            if (parts.isNotEmpty) textParts.add(parts.join(' · '));
+          }
+        case PluginUiEmpty(:final title):
+          if (title.trim().isNotEmpty) textParts.add(title.trim());
+        case PluginUiColumn(:final children) ||
+            PluginUiRow(:final children) ||
+            PluginUiGrid(:final children) ||
+            PluginUiCard(:final children) ||
+            PluginUiSettingsGroup(:final children) ||
+            PluginUiExpand(:final children):
+          for (final c in children) {
+            walk(c);
+          }
+        default:
+          break;
+      }
+    }
+
+    walk(root);
+
+    String? detail;
+    if (statParts.isNotEmpty) {
+      if (badgeText == null) {
+        badgeText = statParts.first;
+        badgeTone = PluginUiTone.neutral;
+        final parts = [
+          ...statParts.skip(1).take(2),
+          if (textParts.isNotEmpty) textParts.first,
+        ];
+        detail = parts.isEmpty ? null : parts.join(' · ');
+      } else {
+        final parts = [
+          ...statParts.take(2),
+          if (textParts.isNotEmpty) textParts.first,
+        ];
+        detail = parts.join(' · ');
+      }
+      detailMono = true;
+    } else if (textParts.isNotEmpty) {
+      detail = textParts.take(2).join(' · ');
+    }
+
+    return _InlineSummary(
+      badgeText: badgeText,
+      badgeTone: badgeTone,
+      detailText: detail,
+      detailMono: detailMono,
+      banners: banners,
+    );
+  }
+}
+
+final class _InlineSummary {
+  final String? badgeText;
+  final PluginUiTone? badgeTone;
+  final String? detailText;
+  final bool detailMono;
+  final List<PluginUiBanner> banners;
+
+  const _InlineSummary({
+    required this.badgeText,
+    required this.badgeTone,
+    required this.detailText,
+    required this.detailMono,
+    required this.banners,
+  });
+
+  bool get isEmpty =>
+      badgeText == null &&
+      (detailText == null || detailText!.isEmpty) &&
+      banners.isEmpty;
 }

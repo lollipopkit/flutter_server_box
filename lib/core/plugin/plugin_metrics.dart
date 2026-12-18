@@ -2,11 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 import 'package:logging/logging.dart';
+import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/src/rust/frb_generated.dart' show RustLib;
 
@@ -473,4 +476,183 @@ void publishCoreServerMetrics(
   } catch (e, s) {
     _log.warning('Failed to publish core metrics for $serverId: $e', e, s);
   }
+}
+
+/// Compact SMART health summary published by storage plugins into [MetricStore].
+final class PluginStorageSmartSummary {
+  final int healthy;
+  final int warning;
+  final int failed;
+  final double? maxTempC;
+
+  const PluginStorageSmartSummary({
+    required this.healthy,
+    required this.warning,
+    required this.failed,
+    this.maxTempC,
+  });
+
+  int get total => healthy + warning + failed;
+
+  bool get hasIssues => failed > 0 || warning > 0;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginStorageSmartSummary &&
+          healthy == other.healthy &&
+          warning == other.warning &&
+          failed == other.failed &&
+          maxTempC == other.maxTempC;
+
+  @override
+  int get hashCode => Object.hash(healthy, warning, failed, maxTempC);
+
+  String badgeText([AppLocalizations? strings]) {
+    final s = strings ?? l10n;
+    final status = failed > 0
+        ? s.pluginSmartFailCount(failed)
+        : warning > 0
+        ? s.pluginSmartWarnCount(warning)
+        : s.pluginSmartOk;
+    final temp = maxTempC;
+    if (temp != null && temp.isFinite && temp > 0) {
+      return '$status · ${temp.round()}°C';
+    }
+    return status;
+  }
+}
+
+/// Value-equal projection of `plugin.lk.storage.smart_*` for [serverId].
+///
+/// Watching this provider only notifies dependents when the SMART summary
+/// itself changes, avoiding detail-page rebuilds on unrelated metric ticks.
+final pluginStorageSmartSummaryProvider =
+    Provider.family<PluginStorageSmartSummary?, String>((ref, serverId) {
+      if (serverId.isEmpty) return null;
+      ref.watch(pluginMetricsRevisionProvider(serverId));
+      final samples = ref
+          .read(pluginMetricsBackendProvider)
+          .queryLatest(serverId, 'plugin.lk.storage.smart_');
+      if (samples.isEmpty) return null;
+
+      var healthy = 0;
+      var warning = 0;
+      var failed = 0;
+      BigInt batchTs = BigInt.zero;
+      double? maxTempC;
+      BigInt maxTempTs = BigInt.zero;
+      for (final s in samples) {
+        final val = s.value.whenOrNull(gauge: (v) => v);
+        if (val == null || !val.isFinite) continue;
+        switch (s.key) {
+          case 'plugin.lk.storage.smart_healthy':
+            healthy = val.max0Round();
+            if (s.tsMs > batchTs) batchTs = s.tsMs;
+          case 'plugin.lk.storage.smart_warning':
+            warning = val.max0Round();
+            if (s.tsMs > batchTs) batchTs = s.tsMs;
+          case 'plugin.lk.storage.smart_failed':
+            failed = val.max0Round();
+            if (s.tsMs > batchTs) batchTs = s.tsMs;
+          case 'plugin.lk.storage.smart_max_temp':
+            maxTempC = val;
+            maxTempTs = s.tsMs;
+        }
+      }
+      if (healthy + warning + failed == 0) return null;
+      final freshTemp = maxTempC != null && maxTempTs >= batchTs
+          ? maxTempC
+          : null;
+      return PluginStorageSmartSummary(
+        healthy: healthy,
+        warning: warning,
+        failed: failed,
+        maxTempC: freshTemp,
+      );
+    });
+
+/// Reads the latest `plugin.lk.storage.smart_*` summary for [serverId].
+PluginStorageSmartSummary? readStorageSmartSummary(
+  WidgetRef ref,
+  String serverId,
+) => ref.watch(pluginStorageSmartSummaryProvider(serverId));
+
+/// Compact process/load summary published into [MetricStore].
+final class PluginProcessSummary {
+  final int totalTasks;
+  final int? runningTasks;
+  final double? load1m;
+
+  const PluginProcessSummary({
+    required this.totalTasks,
+    this.runningTasks,
+    this.load1m,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginProcessSummary &&
+          totalTasks == other.totalTasks &&
+          runningTasks == other.runningTasks &&
+          load1m == other.load1m;
+
+  @override
+  int get hashCode => Object.hash(totalTasks, runningTasks, load1m);
+
+  String badgeText([AppLocalizations? strings]) {
+    final s = strings ?? l10n;
+    final countLabel = s.processCount(totalTasks);
+    final load = load1m;
+    if (load != null && load.isFinite) {
+      final fmt = NumberFormat.decimalPatternDigits(
+        locale: s.localeName,
+        decimalDigits: 2,
+      ).format(load);
+      return '$countLabel · ${s.pluginLoadFmt(fmt)}';
+    }
+    return countLabel;
+  }
+}
+
+/// Value-equal projection of `plugin.lk.process.*` for [serverId].
+final pluginProcessSummaryProvider =
+    Provider.family<PluginProcessSummary?, String>((ref, serverId) {
+      if (serverId.isEmpty) return null;
+      ref.watch(pluginMetricsRevisionProvider(serverId));
+      final samples = ref
+          .read(pluginMetricsBackendProvider)
+          .queryLatest(serverId, 'plugin.lk.process.');
+      if (samples.isEmpty) return null;
+
+      int? total;
+      int? running;
+      double? load1m;
+      for (final s in samples) {
+        final val = s.value.whenOrNull(gauge: (v) => v);
+        if (val == null || !val.isFinite) continue;
+        switch (s.key) {
+          case 'plugin.lk.process.tasks_total':
+            total = val.max0Round();
+          case 'plugin.lk.process.tasks_running':
+            running = val.max0Round();
+          case 'plugin.lk.process.load_1m':
+            load1m = val;
+        }
+      }
+      if (total == null || total <= 0) return null;
+      return PluginProcessSummary(
+        totalTasks: total,
+        runningTasks: running,
+        load1m: load1m,
+      );
+    });
+
+/// Reads the latest `plugin.lk.process.*` summary for [serverId].
+PluginProcessSummary? readProcessSummary(WidgetRef ref, String serverId) =>
+    ref.watch(pluginProcessSummaryProvider(serverId));
+
+extension on double {
+  int max0Round() => this <= 0 ? 0 : round();
 }

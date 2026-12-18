@@ -2411,18 +2411,12 @@ mod guest {
             // Non-root probe only so server detail cards never trigger a sudo prompt.
             let probe = probe_firewall()?;
             if !probe.is_linux() {
-                let node = UiNode::Empty {
-                    title: "Linux only".into(),
-                    icon: Some("shield".into()),
-                };
-                return serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()));
+                return serde_json::to_string(&UiNode::Hidden)
+                    .map_err(|e| Error::Internal(e.to_string()));
             }
             let Some(kind) = probe.preferred() else {
-                let node = UiNode::Empty {
-                    title: "No firewall detected".into(),
-                    icon: Some("shield".into()),
-                };
-                return serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()));
+                return serde_json::to_string(&UiNode::Hidden)
+                    .map_err(|e| Error::Internal(e.to_string()));
             };
             let active = match kind {
                 FirewallKind::Ufw => probe.ufw == Some(true),

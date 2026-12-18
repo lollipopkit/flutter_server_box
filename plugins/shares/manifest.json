@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "shares",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,22 @@
   },
   "glyph": "folder",
   "tone": "leaf",
-  "permissions": ["process", "root"],
-  "keywords": ["shares", "sharing", "smb", "samba", "nfs", "exports", "nas", "timemachine"],
-  "os": ["linux"]
+  "permissions": [
+    "process",
+    "root"
+  ],
+  "keywords": [
+    "shares",
+    "sharing",
+    "smb",
+    "samba",
+    "nfs",
+    "exports",
+    "nas",
+    "timemachine"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cardSlot": "storage"
 }

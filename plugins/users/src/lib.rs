@@ -1695,13 +1695,7 @@ mod guest {
                         }],
                     )
                 }
-                Ok(CatalogRead::UnsupportedOs) => UiNode::Text {
-                    text: "Linux only".into(),
-                    text_key: None,
-                    style: Some("caption".into()),
-                    monospace: false,
-                    tone: Some(UiTone::Neutral),
-                },
+                Ok(CatalogRead::UnsupportedOs) => UiNode::Hidden,
                 Err(e) => return Err(e),
             };
             serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()))

@@ -14,6 +14,7 @@ import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/temp.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 
 final class _InMemoryMetricsBackend implements PluginMetricsBackend {
@@ -369,5 +370,75 @@ void main() {
 
     expect(ffiStub.hookTargets, ['srv-99']);
     expect(container.read(pluginMetricsRevisionProvider('srv-99')), 11);
+  });
+
+  test('PluginInfoX cardSlot parsing and effectiveCardPlacement overrides', () {
+    ffi.PluginInfo mk(String id, {String? cardSlot}) => ffi.PluginInfo(
+      id: id,
+      version: '1.0.0',
+      title: id,
+      description: '',
+      glyph: 'layers',
+      tone: 'ok',
+      cardSlot: cardSlot,
+      permissions: const [],
+      approvedPermissions: const [],
+      pendingPermissions: const [],
+      os: const [],
+      enabled: true,
+      isDev: false,
+      generation: BigInt.one,
+      wasmDigest: 'digest',
+      hasNativeUi: true,
+      hasServerCard: true,
+      hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
+      hasWebUi: false,
+      methods: const [],
+      sourcePath: '/tmp/$id.fsba',
+    );
+
+    final sys = mk('lk.services', cardSlot: 'system');
+    final standalone = mk('acme.custom', cardSlot: 'card');
+    final none = mk('acme.legacy');
+
+    expect(sys.declaredHostSlot, PluginHostSlot.system);
+    expect(standalone.declaredHostSlot, isNull);
+    expect(none.declaredHostSlot, isNull);
+
+    // Defaults follow manifest cardSlot.
+    expect(sys.effectiveCardPlacement(const {}), PluginCardPlacement.inline);
+    expect(standalone.effectiveCardPlacement(const {}), PluginCardPlacement.card);
+    expect(none.effectiveCardPlacement(const {}), PluginCardPlacement.card);
+
+    // User overrides take precedence, except `inline` degrades to `card` when no host slot is declared.
+    expect(
+      sys.effectiveCardPlacement(const {'lk.services': 'card'}),
+      PluginCardPlacement.card,
+    );
+    expect(
+      sys.effectiveCardPlacement(const {'lk.services': 'hidden'}),
+      PluginCardPlacement.hidden,
+    );
+    expect(
+      standalone.effectiveCardPlacement(const {'acme.custom': 'inline'}),
+      PluginCardPlacement.card,
+    );
+    expect(
+      none.effectiveCardPlacement(const {'acme.legacy': 'hidden'}),
+      PluginCardPlacement.hidden,
+    );
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(pluginCardPlacementsProvider.notifier);
+    notifier.setPlacement('lk.services', PluginCardPlacement.card);
+    expect(
+      container.read(pluginCardPlacementsProvider),
+      const {'lk.services': 'card'},
+    );
+    notifier.setPlacement('lk.services', null);
+    expect(container.read(pluginCardPlacementsProvider), isEmpty);
   });
 }

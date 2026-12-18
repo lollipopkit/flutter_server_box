@@ -2852,6 +2852,7 @@ class DetailTopProcsTable extends StatelessWidget {
     required this.procs,
     this.onOpen,
     this.standalone = false,
+    this.meta,
   });
 
   final List<TopProcessEntry> procs;
@@ -2859,6 +2860,9 @@ class DetailTopProcsTable extends StatelessWidget {
 
   /// When true, renders a card-level title row even if [onOpen] is null.
   final bool standalone;
+
+  /// Optional right-aligned summary metadata (e.g. task count and load).
+  final String? meta;
 
   @override
   Widget build(BuildContext context) {
@@ -2899,8 +2903,24 @@ class DetailTopProcsTable extends StatelessWidget {
                 style: titleStyle,
               ),
             ),
-            if (onOpen != null)
+            if (meta case final metaText? when metaText.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  metaText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: UIs.text11Grey.copyWith(
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ),
+            ],
+            if (onOpen != null) ...[
+              const SizedBox(width: 4),
               Icon(Icons.chevron_right, size: 16, color: scheme.outline),
+            ],
           ],
         ),
       );

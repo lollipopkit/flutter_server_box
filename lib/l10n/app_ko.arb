@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "잘못된 화면 구조: {detail}",
   "pluginErrPermissionsChanged": "검토 중 권한이 변경되었습니다. 다시 확인해 주세요",
   "pluginErrSuperseded": "더 최신 변경 사항으로 업데이트가 대체되었습니다: {id}",
-  "pluginErrIo": "입출력 오류: {detail}"
+  "pluginErrIo": "입출력 오류: {detail}",
+  "pluginPlacementInline": "인라인",
+  "pluginPlacementCard": "카드",
+  "pluginPlacementHidden": "숨김",
+  "pluginSmartOk": "SMART 정상",
+  "pluginSmartWarnCount": "SMART 경고 {count}건",
+  "pluginSmartFailCount": "SMART 오류 {count}건",
+  "pluginLoadFmt": "부하 {value}"
 }

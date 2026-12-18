@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "Некоректна структура інтерфейсу: {detail}",
   "pluginErrPermissionsChanged": "Дозволи плагіна змінилися під час перевірки; перевірте знову",
   "pluginErrSuperseded": "Оновлення плагіна замінено новішою зміною: {id}",
-  "pluginErrIo": "Помилка вводу-виводу: {detail}"
+  "pluginErrIo": "Помилка вводу-виводу: {detail}",
+  "pluginPlacementInline": "Вбудовано",
+  "pluginPlacementCard": "Картка",
+  "pluginPlacementHidden": "Приховати",
+  "pluginSmartOk": "SMART у нормі",
+  "pluginSmartWarnCount": "SMART попереджень: {count}",
+  "pluginSmartFailCount": "SMART помилок: {count}",
+  "pluginLoadFmt": "навантаження {value}"
 }

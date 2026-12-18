@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "process",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,28 @@
   },
   "glyph": "list",
   "tone": "sky",
-  "permissions": ["process", "root", "status", "metrics"],
-  "os": ["linux", "macos", "freebsd", "bsd"],
-  "keywords": ["process", "processes", "ps", "top", "kill", "signal", "pid", "cpu", "memory"]
+  "permissions": [
+    "process",
+    "root",
+    "status",
+    "metrics"
+  ],
+  "os": [
+    "linux",
+    "macos",
+    "freebsd",
+    "bsd"
+  ],
+  "keywords": [
+    "process",
+    "processes",
+    "ps",
+    "top",
+    "kill",
+    "signal",
+    "pid",
+    "cpu",
+    "memory"
+  ],
+  "cardSlot": "compute"
 }

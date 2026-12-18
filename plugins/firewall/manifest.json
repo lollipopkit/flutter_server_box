@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "firewall",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,22 @@
   },
   "glyph": "shield",
   "tone": "amber",
-  "permissions": ["process", "root"],
-  "keywords": ["firewall", "ufw", "firewalld", "iptables", "nftables", "ports", "zones", "rules"],
-  "os": ["linux"]
+  "permissions": [
+    "process",
+    "root"
+  ],
+  "keywords": [
+    "firewall",
+    "ufw",
+    "firewalld",
+    "iptables",
+    "nftables",
+    "ports",
+    "zones",
+    "rules"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cardSlot": "network"
 }

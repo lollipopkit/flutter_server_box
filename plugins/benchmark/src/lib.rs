@@ -996,11 +996,8 @@ mod wasm {
                     format!("Latest: {}", r.summary_line()),
                 )
             } else {
-                (
-                    "Ready".to_string(),
-                    UiTone::Neutral,
-                    "No benchmark runs yet".to_string(),
-                )
+                return serde_json::to_string(&UiNode::Hidden)
+                    .map_err(|e| Error::Internal(e.to_string()));
             };
 
             let node = UiNode::column(

@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "無効な画面構成: {detail}",
   "pluginErrPermissionsChanged": "確認中に権限が変更されました。もう一度確認してください",
   "pluginErrSuperseded": "より新しい変更により更新が上書きされました: {id}",
-  "pluginErrIo": "入出力エラー: {detail}"
+  "pluginErrIo": "入出力エラー: {detail}",
+  "pluginPlacementInline": "インライン",
+  "pluginPlacementCard": "カード",
+  "pluginPlacementHidden": "非表示",
+  "pluginSmartOk": "SMART 正常",
+  "pluginSmartWarnCount": "SMART 警告 {count} 件",
+  "pluginSmartFailCount": "SMART 障害 {count} 件",
+  "pluginLoadFmt": "負荷 {value}"
 }

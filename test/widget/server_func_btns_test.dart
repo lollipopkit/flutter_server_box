@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
 /// The function row is a list, not a picture of one.
@@ -167,4 +169,89 @@ void main() {
       expect(slot(tester, ServerFuncBtn.files), at);
     }
   });
+
+  testWidgets('folds runnable plugins into a single sheet trigger above two', (
+    tester,
+  ) async {
+    ffi.PluginInfo mkPlugin(String id, String title) => ffi.PluginInfo(
+      id: id,
+      version: '1.0.0',
+      title: title,
+      description: '',
+      glyph: 'cpu',
+      tone: 'info',
+      permissions: const [],
+      approvedPermissions: const [],
+      pendingPermissions: const [],
+      os: const [],
+      enabled: true,
+      isDev: false,
+      generation: BigInt.one,
+      wasmDigest: 'digest',
+      hasNativeUi: true,
+      hasServerCard: false,
+      hasProbes: false,
+      hasHooks: false,
+      subscribedHooks: const [],
+      hasWebUi: false,
+      methods: const [],
+      sourcePath: '/tmp/$id.fsba',
+    );
+
+    Future<void> pumpWithPlugins(List<ffi.PluginInfo> plugins) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            pluginsProvider.overrideWith(() => _FixedPluginsNotifier(plugins)),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: const [...appLocalizationsDelegates],
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 600,
+                  height: kFuncBarHeight,
+                  child: ServerFuncBtns(spi: spi, btns: entries(all)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pumpWithPlugins([
+      mkPlugin('lk.one', 'One'),
+      mkPlugin('lk.two', 'Two'),
+    ]);
+    expect(find.byKey(const ValueKey('plugin_func_lk.one')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plugin_func_lk.two')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plugin_func_group')), findsNothing);
+
+    await pumpWithPlugins([
+      mkPlugin('lk.one', 'One'),
+      mkPlugin('lk.two', 'Two'),
+      mkPlugin('lk.three', 'Three'),
+    ]);
+    expect(find.byKey(const ValueKey('plugin_func_lk.one')), findsNothing);
+    expect(find.byKey(const ValueKey('plugin_func_group')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('plugin_func_group')));
+    await tester.pumpAndSettle();
+    expect(find.text('One'), findsOneWidget);
+    expect(find.text('Two'), findsOneWidget);
+    expect(find.text('Three'), findsOneWidget);
+  });
+}
+
+final class _FixedPluginsNotifier extends PluginsNotifier {
+  final List<ffi.PluginInfo> _items;
+  _FixedPluginsNotifier(this._items);
+
+  @override
+  Future<PluginsState> build() async => PluginsState(plugins: _items);
 }

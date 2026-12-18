@@ -12100,6 +12100,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'I/O error: {detail}'**
   String pluginErrIo(String detail);
+
+  /// No description provided for @pluginPlacementInline.
+  ///
+  /// In en, this message translates to:
+  /// **'Inline'**
+  String get pluginPlacementInline;
+
+  /// No description provided for @pluginPlacementCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Card'**
+  String get pluginPlacementCard;
+
+  /// No description provided for @pluginPlacementHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get pluginPlacementHidden;
+
+  /// No description provided for @pluginSmartOk.
+  ///
+  /// In en, this message translates to:
+  /// **'SMART OK'**
+  String get pluginSmartOk;
+
+  /// No description provided for @pluginSmartWarnCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 SMART warning} other{{count} SMART warnings}}'**
+  String pluginSmartWarnCount(int count);
+
+  /// No description provided for @pluginSmartFailCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 SMART failure} other{{count} SMART failures}}'**
+  String pluginSmartFailCount(int count);
+
+  /// No description provided for @pluginLoadFmt.
+  ///
+  /// In en, this message translates to:
+  /// **'load {value}'**
+  String pluginLoadFmt(String value);
 }
 
 class _AppLocalizationsDelegate

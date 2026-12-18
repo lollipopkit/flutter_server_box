@@ -31,6 +31,20 @@ pub const KNOWN_PERMISSIONS: &[&str] = &[
     "metrics",
 ];
 
+/// Allowlisted host card slots a plugin's `ui.card` can blend into.
+///
+/// `"card"` (or omitted) renders a standalone server-detail card; the named
+/// host slots (`compute`, `storage`, `network`, `hardware`, `system`) embed the
+/// plugin directly inside the corresponding native detail card.
+pub const KNOWN_CARD_SLOTS: &[&str] = &[
+    "card",
+    "compute",
+    "storage",
+    "network",
+    "hardware",
+    "system",
+];
+
 /// Supported package manifest compatible with Monitor's `.fsba` format.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -52,6 +66,8 @@ pub struct Manifest {
     pub keywords: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub os: Vec<String>,
+    #[serde(default, rename = "cardSlot", skip_serializing_if = "Option::is_none")]
+    pub card_slot: Option<String>,
 }
 
 impl Manifest {
@@ -118,6 +134,11 @@ impl Manifest {
             })
         {
             return Err(PackageError::InvalidManifest("invalid os".into()));
+        }
+        if let Some(slot) = self.card_slot.as_deref()
+            && !KNOWN_CARD_SLOTS.contains(&slot)
+        {
+            return Err(PackageError::InvalidManifest("invalid cardSlot".into()));
         }
         let mut seen = BTreeSet::new();
         for perm in &self.permissions {
@@ -424,5 +445,24 @@ mod tests {
         let bad_perm = br#"{"publisher":"acme","name":"demo","version":"1.0.0","api":2,"kind":"wasm","title":"Demo","permissions":["godmode"]}"#;
         let pkg2 = make_fsba(&[("manifest.json", bad_perm), ("backend.wasm", b"\0asm\x01\0\0\0")]);
         assert!(matches!(load_fsba(&pkg2), Err(PackageError::InvalidManifest(_))));
+    }
+
+    #[test]
+    fn validates_known_and_unknown_card_slots() {
+        for slot in KNOWN_CARD_SLOTS {
+            let manifest = format!(
+                r#"{{"publisher":"acme","name":"demo","version":"1.0.0","api":2,"kind":"wasm","title":"Demo","cardSlot":"{slot}"}}"#
+            );
+            let pkg = make_fsba(&[
+                ("manifest.json", manifest.as_bytes()),
+                ("backend.wasm", b"\0asm\x01\0\0\0"),
+            ]);
+            let loaded = load_fsba(&pkg).unwrap();
+            assert_eq!(loaded.manifest.card_slot.as_deref(), Some(*slot));
+        }
+
+        let bad_slot = br#"{"publisher":"acme","name":"demo","version":"1.0.0","api":2,"kind":"wasm","title":"Demo","cardSlot":"sidebar"}"#;
+        let pkg = make_fsba(&[("manifest.json", bad_slot), ("backend.wasm", b"\0asm\x01\0\0\0")]);
+        assert!(matches!(load_fsba(&pkg), Err(PackageError::InvalidManifest(_))));
     }
 }

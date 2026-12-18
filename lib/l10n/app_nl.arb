@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "Ongeldige gebruikersinterface: {detail}",
   "pluginErrPermissionsChanged": "Pluginrechten zijn tijdens het controleren gewijzigd; controleer opnieuw",
   "pluginErrSuperseded": "Plugin-update is ingehaald door een nieuwere wijziging: {id}",
-  "pluginErrIo": "I/O-fout: {detail}"
+  "pluginErrIo": "I/O-fout: {detail}",
+  "pluginPlacementInline": "Ingebed",
+  "pluginPlacementCard": "Kaart",
+  "pluginPlacementHidden": "Verbergen",
+  "pluginSmartOk": "SMART OK",
+  "pluginSmartWarnCount": "{count, plural, =1{1 SMART-waarschuwing} other{{count} SMART-waarschuwingen}}",
+  "pluginSmartFailCount": "{count, plural, =1{1 SMART-fout} other{{count} SMART-fouten}}",
+  "pluginLoadFmt": "belasting {value}"
 }

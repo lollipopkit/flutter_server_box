@@ -6837,4 +6837,31 @@ class AppLocalizationsJa extends AppLocalizations {
   String pluginErrIo(String detail) {
     return '入出力エラー: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => 'インライン';
+
+  @override
+  String get pluginPlacementCard => 'カード';
+
+  @override
+  String get pluginPlacementHidden => '非表示';
+
+  @override
+  String get pluginSmartOk => 'SMART 正常';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return 'SMART 警告 $count 件';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return 'SMART 障害 $count 件';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return '負荷 $value';
+  }
 }

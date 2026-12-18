@@ -104,6 +104,7 @@ pub struct PackagePreview {
     pub permissions: Vec<String>,
     /// Target OS families declared by the manifest (empty = all OSes).
     pub os: Vec<String>,
+    pub card_slot: Option<String>,
     pub signer: Option<String>,
     pub has_web_ui: bool,
 }
@@ -121,6 +122,9 @@ pub struct PluginSnapshot {
     pub permissions: Vec<String>,
     /// Target OS families declared by the manifest (empty = all OSes).
     pub os: Vec<String>,
+    /// Optional host card slot declared by the manifest (`compute`, `storage`,
+    /// `network`, `hardware`, `system`, or `card`).
+    pub card_slot: Option<String>,
     /// Subset of [permissions] explicitly approved by the user and granted at runtime.
     pub approved_permissions: Vec<String>,
     /// Newly requested permissions waiting for user approval after an upgrade or reload.
@@ -238,6 +242,7 @@ impl LivePlugin {
             tone: self.manifest.tone.clone(),
             permissions: self.manifest.permissions.clone(),
             os: self.manifest.os.clone(),
+            card_slot: self.manifest.card_slot.clone(),
             approved_permissions: self.effective_permissions(),
             pending_permissions: self.pending_permissions(),
             signer: self.signer.clone(),
@@ -1699,6 +1704,7 @@ fn preview_of(pkg: &LoadedPackage, locale: &str) -> PackagePreview {
         tone: pkg.manifest.tone.clone(),
         permissions: pkg.manifest.permissions.clone(),
         os: pkg.manifest.os.clone(),
+        card_slot: pkg.manifest.card_slot.clone(),
         signer: pkg.signer.clone(),
         has_web_ui: pkg.has_web_ui,
     }

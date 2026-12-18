@@ -208,6 +208,7 @@ pub struct PluginPreview {
     pub tone: String,
     pub permissions: Vec<String>,
     pub os: Vec<String>,
+    pub card_slot: Option<String>,
     pub signer: Option<String>,
     pub has_web_ui: bool,
 }
@@ -223,6 +224,7 @@ impl From<PackagePreview> for PluginPreview {
             tone: p.tone,
             permissions: p.permissions,
             os: p.os,
+            card_slot: p.card_slot,
             signer: p.signer,
             has_web_ui: p.has_web_ui,
         }
@@ -288,6 +290,7 @@ pub struct PluginInfo {
     pub tone: String,
     pub permissions: Vec<String>,
     pub os: Vec<String>,
+    pub card_slot: Option<String>,
     pub approved_permissions: Vec<String>,
     pub pending_permissions: Vec<String>,
     pub signer: Option<String>,
@@ -316,6 +319,7 @@ impl From<PluginSnapshot> for PluginInfo {
             tone: s.tone,
             permissions: s.permissions,
             os: s.os,
+            card_slot: s.card_slot,
             approved_permissions: s.approved_permissions,
             pending_permissions: s.pending_permissions,
             signer: s.signer,

@@ -10,6 +10,7 @@ import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/plugin/plugin_web_preview.dart';
 import 'package:server_box/data/provider/server/all.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 
 /// Singleton [PluginService] exposed via Riverpod so tests can override it.
@@ -59,10 +60,28 @@ bool _pluginInfoListEquals(List<ffi.PluginInfo> a, List<ffi.PluginInfo> b) {
         x.hasProbes != y.hasProbes ||
         x.hasHooks != y.hasHooks ||
         x.hasWebUi != y.hasWebUi ||
+        x.cardSlot != y.cardSlot ||
         !listEquals(x.os, y.os) ||
         !listEquals(x.subscribedHooks, y.subscribedHooks) ||
         !listEquals(x.approvedPermissions, y.approvedPermissions) ||
-        !listEquals(x.pendingPermissions, y.pendingPermissions)) {
+        !listEquals(x.pendingPermissions, y.pendingPermissions) ||
+        !_pluginMethodsEquals(x.methods, y.methods)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _pluginMethodsEquals(
+  List<ffi.PluginMethodInfo> a,
+  List<ffi.PluginMethodInfo> b,
+) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].kind != b[i].kind ||
+        a[i].name != b[i].name ||
+        !listEquals(a[i].params, b[i].params)) {
       return false;
     }
   }
@@ -85,10 +104,14 @@ int _pluginInfoListHash(List<ffi.PluginInfo> list) => Object.hashAll(
       p.hasProbes,
       p.hasHooks,
       p.hasWebUi,
+      p.cardSlot,
       Object.hashAll(p.os),
       Object.hashAll(p.subscribedHooks),
       Object.hashAll(p.approvedPermissions),
       Object.hashAll(p.pendingPermissions),
+      Object.hashAll(
+        p.methods.map((m) => Object.hash(m.kind, m.name, Object.hashAll(m.params))),
+      ),
     ),
   ),
 );
@@ -114,7 +137,118 @@ bool pluginOsMatches(List<String> declared, String targetOs) {
   return families.contains(_targetOsFamily(targetOs));
 }
 
+/// Named host detail-card slots a plugin's `ui.card` can blend into.
+enum PluginHostSlot {
+  compute,
+  storage,
+  network,
+  hardware,
+  system;
+
+  static PluginHostSlot? tryParse(String? raw) => switch (raw?.trim()) {
+    'compute' => PluginHostSlot.compute,
+    'storage' => PluginHostSlot.storage,
+    'network' => PluginHostSlot.network,
+    'hardware' => PluginHostSlot.hardware,
+    'system' => PluginHostSlot.system,
+    _ => null,
+  };
+}
+
+/// How a plugin's `ui.card` is rendered on the server detail page.
+enum PluginCardPlacement {
+  /// Embedded inside the declared host card without an outer card border.
+  inline,
+
+  /// Rendered as a standalone server-detail card.
+  card,
+
+  /// Omitted from the server detail page (still reachable from tools/plugins).
+  hidden;
+
+  static PluginCardPlacement? tryParse(String? raw) => switch (raw?.trim()) {
+    'inline' => PluginCardPlacement.inline,
+    'card' => PluginCardPlacement.card,
+    'hidden' => PluginCardPlacement.hidden,
+    _ => null,
+  };
+}
+
+/// Persisted per-plugin card placement overrides (`pluginId -> placement`).
+class PluginCardPlacementsNotifier extends Notifier<Map<String, String>> {
+  bool _writing = false;
+
+  static Map<String, String> _read() {
+    try {
+      return Map<String, String>.unmodifiable(
+        Stores.setting.pluginCardPlacements.fetch(),
+      );
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  @override
+  Map<String, String> build() {
+    try {
+      final listenable = Stores.setting.pluginCardPlacements.listenable();
+      void onChanged() {
+        if (_writing || !ref.mounted) return;
+        state = _read();
+      }
+
+      listenable.addListener(onChanged);
+      ref.onDispose(() => listenable.removeListener(onChanged));
+    } catch (_) {
+      // Tests without an initialized SettingStore keep in-memory state only.
+    }
+    return _read();
+  }
+
+  void setPlacement(String pluginId, PluginCardPlacement? placement) {
+    final next = Map<String, String>.from(state);
+    if (placement == null) {
+      next.remove(pluginId);
+    } else {
+      next[pluginId] = placement.name;
+    }
+    state = Map<String, String>.unmodifiable(next);
+    _writing = true;
+    try {
+      Stores.setting.pluginCardPlacements.put(next);
+    } catch (_) {
+      // Tests without an initialized SettingStore keep in-memory state only.
+    } finally {
+      _writing = false;
+    }
+  }
+}
+
+final pluginCardPlacementsProvider =
+    NotifierProvider<PluginCardPlacementsNotifier, Map<String, String>>(
+      PluginCardPlacementsNotifier.new,
+    );
+
 extension PluginInfoX on ffi.PluginInfo {
+  /// Host detail card slot declared by this plugin's manifest, or `null` when
+  /// it defaults to a standalone card.
+  PluginHostSlot? get declaredHostSlot => PluginHostSlot.tryParse(cardSlot);
+
+  /// Effective detail-page placement combining user [overrides] with manifest
+  /// `cardSlot`.
+  PluginCardPlacement effectiveCardPlacement(Map<String, String> overrides) {
+    final override = PluginCardPlacement.tryParse(overrides[id]);
+    if (override != null) {
+      if (override == PluginCardPlacement.inline && declaredHostSlot == null) {
+        return PluginCardPlacement.card;
+      }
+      return override;
+    }
+    return declaredHostSlot != null
+        ? PluginCardPlacement.inline
+        : PluginCardPlacement.card;
+  }
+
   /// Whether this plugin supports [targetOs] (when declared in manifest `os`)
   /// and the server's shell capability (when it requires `process` or `root`).
   bool supportsServer({

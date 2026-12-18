@@ -18,6 +18,7 @@ extension on _ServerDetailPageState {
     List<Widget> rows = const [],
     List<Widget> extra = const [],
     String footer = '',
+    Widget? inlineFooter,
     VoidCallback? onTap,
     bool? initiallyExpanded,
   }) {
@@ -33,6 +34,7 @@ extension on _ServerDetailPageState {
       rows: rows,
       extra: extra,
       footer: footer,
+      inlineFooter: inlineFooter,
       onTap: onTap,
       expanded:
           ServerDetailReadoutCard.expandable(
@@ -86,7 +88,10 @@ extension on _ServerDetailPageState {
 
   /// Filesystems and block devices card combining per-mount usage/IO bars with
   /// the block device drawer.
-  Widget? _buildStorageCard(ServerState srv) {
+  Widget? _buildStorageCard(
+    ServerState srv, {
+    List<ffi.PluginInfo> inlinePlugins = const [],
+  }) {
     final ss = srv.status;
     final flat = ss.disk.isEmpty ? const <({Disk disk, int depth})>[] : _flattenDisks(ss.disk);
     final blocks = ss.blockDevices;
@@ -100,6 +105,20 @@ extension on _ServerDetailPageState {
       if (flat.isNotEmpty) '${flat.length} mounts',
       if (blocks.isNotEmpty) '${blocks.length} drives',
     ].join(' · ');
+    final hasStorageInline = inlinePlugins.any((p) => p.id == 'lk.storage');
+    final smart = hasStorageInline
+        ? readStorageSmartSummary(ref, srv.spi.id)
+        : null;
+    final smartVerdict = smart == null
+        ? null
+        : (
+            text: smart.badgeText(context.l10n),
+            tone: smart.failed > 0
+                ? ReadoutVerdict.bad
+                : smart.warning > 0
+                ? ReadoutVerdict.warn
+                : ReadoutVerdict.ok,
+          );
 
     void openBlockDevicesSheet() => _showClosableDetailDialog(
       title: l10n.blockDevices,
@@ -122,6 +141,7 @@ extension on _ServerDetailPageState {
       icon: Icons.storage_outlined,
       title: title,
       meta: meta,
+      verdict: smartVerdict,
       rows: [
         for (final entry in flat)
           DetailMountRow(
@@ -139,6 +159,13 @@ extension on _ServerDetailPageState {
             onTap: openBlockDevicesSheet,
           ),
       ],
+      inlineFooter: inlinePlugins.isEmpty
+          ? null
+          : PluginInlineSlotGroup(
+              plugins: inlinePlugins,
+              serverId: srv.spi.id,
+              style: _layoutStyle,
+            ),
       initiallyExpanded: _getInitExpand(flat.length, 6),
     );
   }
@@ -192,7 +219,10 @@ extension on _ServerDetailPageState {
   }
 
   /// Per-interface network rates, cumulative traffic, and TCP status pills.
-  Widget? _buildNetInterfaces(ServerState srv) {
+  Widget? _buildNetInterfaces(
+    ServerState srv, {
+    List<ffi.PluginInfo> inlinePlugins = const [],
+  }) {
     final ss = srv.status;
     final ns = ss.netSpeed;
     if (ns.ifaces.isEmpty) return null;
@@ -261,6 +291,13 @@ extension on _ServerDetailPageState {
             style: _layoutStyle,
           ),
       ],
+      inlineFooter: inlinePlugins.isEmpty
+          ? null
+          : PluginInlineSlotGroup(
+              plugins: inlinePlugins,
+              serverId: srv.spi.id,
+              style: _layoutStyle,
+            ),
       initiallyExpanded: _getInitExpand(ifaces.length, 6),
     );
   }
@@ -273,6 +310,7 @@ extension on _ServerDetailPageState {
   ({Widget card, bool inlinedWebApps})? _buildSensorsWithServices(
     ServerState srv, {
     required bool withWebApps,
+    List<ffi.PluginInfo> inlinePlugins = const [],
   }) {
     final ss = srv.status;
     final hasTemps = ss.temps.devices.isNotEmpty;
@@ -386,6 +424,13 @@ extension on _ServerDetailPageState {
               ),
             ),
         ],
+        inlineFooter: inlinePlugins.isEmpty
+            ? null
+            : PluginInlineSlotGroup(
+                plugins: inlinePlugins,
+                serverId: srv.spi.id,
+                style: _layoutStyle,
+              ),
         initiallyExpanded: inlineApps ? true : _getInitExpand(count, 6),
       ),
       inlinedWebApps: inlineApps,

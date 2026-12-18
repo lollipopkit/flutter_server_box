@@ -2004,5 +2004,12 @@
   "pluginErrInvalidUiTree": "ساختار رابط نامعتبر: {detail}",
   "pluginErrPermissionsChanged": "مجوزهای افزونه هنگام بررسی تغییر کرد؛ لطفاً دوباره بررسی کنید",
   "pluginErrSuperseded": "به‌روزرسانی افزونه با تغییر جدیدتری جایگزین شد: {id}",
-  "pluginErrIo": "خطای ورودی/خروجی: {detail}"
+  "pluginErrIo": "خطای ورودی/خروجی: {detail}",
+  "pluginPlacementInline": "درون‌خطی",
+  "pluginPlacementCard": "کارت",
+  "pluginPlacementHidden": "پنهان",
+  "pluginSmartOk": "SMART سالم",
+  "pluginSmartWarnCount": "{count} هشدار SMART",
+  "pluginSmartFailCount": "{count} خطای SMART",
+  "pluginLoadFmt": "بار {value}"
 }

@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "Struttura interfaccia non valida: {detail}",
   "pluginErrPermissionsChanged": "I permessi del plugin sono cambiati durante la verifica; ricontrolla",
   "pluginErrSuperseded": "Aggiornamento superato da una modifica più recente: {id}",
-  "pluginErrIo": "Errore I/O: {detail}"
+  "pluginErrIo": "Errore I/O: {detail}",
+  "pluginPlacementInline": "Integrato",
+  "pluginPlacementCard": "Scheda",
+  "pluginPlacementHidden": "Nascondi",
+  "pluginSmartOk": "SMART OK",
+  "pluginSmartWarnCount": "{count, plural, =1{1 avviso SMART} other{{count} avvisi SMART}}",
+  "pluginSmartFailCount": "{count, plural, =1{1 errore SMART} other{{count} errori SMART}}",
+  "pluginLoadFmt": "carico {value}"
 }

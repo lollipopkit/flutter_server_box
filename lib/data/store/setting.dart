@@ -981,6 +981,26 @@ class SettingStore extends SqliteStore with ThemeSettings {
     },
   );
 
+  /// Per-plugin server-detail card placement overrides, keyed by plugin ID
+  /// (`'inline'`, `'card'`, or `'hidden'`). Absent entries follow the plugin
+  /// manifest's declared `cardSlot` (`inline` when a host slot is declared,
+  /// otherwise `card`).
+  late final pluginCardPlacements = propertyDefault<Map<String, String>>(
+    'pluginCardPlacements',
+    const {},
+    fromObj: (raw) {
+      if (raw is Map) {
+        const valid = {'inline', 'card', 'hidden'};
+        return <String, String>{
+          for (final entry in raw.entries)
+            if (valid.contains(entry.value?.toString().trim()))
+              entry.key.toString(): entry.value.toString().trim(),
+        };
+      }
+      return <String, String>{};
+    },
+  );
+
   /// Where the small mark beside a server's name is fetched from.
   ///
   /// Separate from [serverLogoUrl], which is the large image on a server's own

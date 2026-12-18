@@ -489,6 +489,7 @@ extension on _ServerDetailPageState {
   Widget _buildCrispComputeSection(
     ServerState srv, {
     required bool wide,
+    List<ffi.PluginInfo> inlinePlugins = const [],
   }) {
     final window = _window(srv);
     final views = serverDetailMetrics(
@@ -591,7 +592,11 @@ extension on _ServerDetailPageState {
             ],
             if (srv.status.topProcs.isNotEmpty) ...[
               UIs.height13,
-              _topProcsTable(srv),
+              ..._buildComputeProcsAndSlots(
+                srv,
+                inlinePlugins: inlinePlugins,
+                standalone: false,
+              ),
             ],
             ],
           ),
@@ -600,23 +605,77 @@ extension on _ServerDetailPageState {
     );
   }
 
-  Widget _topProcsTable(ServerState srv, {bool standalone = false}) =>
-      DetailTopProcsTable(
-        procs: srv.status.topProcs,
-        standalone: standalone,
-        onOpen: ServerCapabilities.ofSpi(srv.spi, granted: srv.agentAccess).shell
-            ? () => unawaited(
-                PluginRunPage.route.go(
-                  context,
-                  args: PluginRunArgs('lk.process', initialServerId: srv.spi.id),
-                ),
-              )
-            : null,
-      );
+  Widget _topProcsTable(
+    ServerState srv, {
+    bool standalone = false,
+    String? meta,
+  }) => DetailTopProcsTable(
+    procs: srv.status.topProcs,
+    standalone: standalone,
+    meta: meta,
+    onOpen: ServerCapabilities.ofSpi(srv.spi, granted: srv.agentAccess).shell
+        ? () => unawaited(
+            PluginRunPage.route.go(
+              context,
+              args: PluginRunArgs('lk.process', initialServerId: srv.spi.id),
+            ),
+          )
+        : null,
+  );
 
-  Widget? _buildBentoTopProcsCard(ServerState srv) {
+  List<Widget> _buildComputeProcsAndSlots(
+    ServerState srv, {
+    required List<ffi.PluginInfo> inlinePlugins,
+    required bool standalone,
+  }) {
+    final hasShell = ServerCapabilities.ofSpi(
+      srv.spi,
+      granted: srv.agentAccess,
+    ).shell;
+    final hasProcessInline = inlinePlugins.any((p) => p.id == 'lk.process');
+    final procSummary = hasProcessInline
+        ? readProcessSummary(ref, srv.spi.id)
+        : null;
+    // When `lk.process` is placed inline on a host with shell access, the
+    // native Process header already displays its MetricStore summary and taps
+    // directly into `lk.process` — omit the duplicate inline row consistently
+    // across cold start and non-Linux hosts while keeping other compute-slot
+    // plugins visible.
+    final remainingInline = hasShell
+        ? inlinePlugins.where((p) => p.id != 'lk.process').toList()
+        : inlinePlugins;
+    return [
+      _topProcsTable(
+        srv,
+        standalone: standalone,
+        meta: procSummary?.badgeText(context.l10n),
+      ),
+      if (remainingInline.isNotEmpty)
+        PluginInlineSlotGroup(
+          plugins: remainingInline,
+          serverId: srv.spi.id,
+          style: _layoutStyle,
+        ),
+    ];
+  }
+
+  Widget? _buildBentoTopProcsCard(
+    ServerState srv, {
+    List<ffi.PluginInfo> inlinePlugins = const [],
+  }) {
     if (srv.status.topProcs.isEmpty) return null;
     final scheme = Theme.of(context).colorScheme;
+    final hasShell = ServerCapabilities.ofSpi(
+      srv.spi,
+      granted: srv.agentAccess,
+    ).shell;
+    final hasProcessInline = inlinePlugins.any((p) => p.id == 'lk.process');
+    final procSummary = hasProcessInline
+        ? readProcessSummary(ref, srv.spi.id)
+        : null;
+    final remainingInline = hasShell
+        ? inlinePlugins.where((p) => p.id != 'lk.process').toList()
+        : inlinePlugins;
     return CardX(
       radius: BorderRadius.circular(14),
       child: DecoratedBox(
@@ -628,9 +687,30 @@ extension on _ServerDetailPageState {
             width: 0.9,
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
-          child: _topProcsTable(srv, standalone: true),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                14,
+                16,
+                remainingInline.isNotEmpty ? 10 : 13,
+              ),
+              child: _topProcsTable(
+                srv,
+                standalone: true,
+                meta: procSummary?.badgeText(context.l10n),
+              ),
+            ),
+            if (remainingInline.isNotEmpty)
+              PluginInlineSlotGroup(
+                plugins: remainingInline,
+                serverId: srv.spi.id,
+                style: _layoutStyle,
+              ),
+          ],
         ),
       ),
     );

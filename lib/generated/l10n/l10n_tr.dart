@@ -7092,4 +7092,31 @@ class AppLocalizationsTr extends AppLocalizations {
   String pluginErrIo(String detail) {
     return 'G/Ç hatası: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => 'Satır içi';
+
+  @override
+  String get pluginPlacementCard => 'Kart';
+
+  @override
+  String get pluginPlacementHidden => 'Gizle';
+
+  @override
+  String get pluginSmartOk => 'SMART normal';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count SMART uyarısı';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count SMART hatası';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'yük $value';
+  }
 }

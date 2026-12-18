@@ -1,7 +1,7 @@
 {
   "publisher": "lk",
   "name": "services",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 2,
   "kind": "wasm",
   "title": {
@@ -14,7 +14,21 @@
   },
   "glyph": "settings_applications",
   "tone": "violet",
-  "permissions": ["process", "root"],
-  "keywords": ["services", "systemd", "systemctl", "openrc", "procd", "daemon", "journalctl"],
-  "os": ["linux"]
+  "permissions": [
+    "process",
+    "root"
+  ],
+  "keywords": [
+    "services",
+    "systemd",
+    "systemctl",
+    "openrc",
+    "procd",
+    "daemon",
+    "journalctl"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cardSlot": "system"
 }

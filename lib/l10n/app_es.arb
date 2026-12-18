@@ -1993,5 +1993,12 @@
   "pluginErrInvalidUiTree": "Árbol de interfaz inválido: {detail}",
   "pluginErrPermissionsChanged": "Los permisos cambiaron durante la revisión; vuelve a revisarlos",
   "pluginErrSuperseded": "La actualización fue reemplazada por un cambio más reciente: {id}",
-  "pluginErrIo": "Error de E/S: {detail}"
+  "pluginErrIo": "Error de E/S: {detail}",
+  "pluginPlacementInline": "Integrado",
+  "pluginPlacementCard": "Tarjeta",
+  "pluginPlacementHidden": "Ocultar",
+  "pluginSmartOk": "SMART correcto",
+  "pluginSmartWarnCount": "{count, plural, =1{1 aviso SMART} other{{count} avisos SMART}}",
+  "pluginSmartFailCount": "{count, plural, =1{1 fallo SMART} other{{count} fallos SMART}}",
+  "pluginLoadFmt": "carga {value}"
 }

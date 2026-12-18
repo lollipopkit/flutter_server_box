@@ -7153,4 +7153,31 @@ class AppLocalizationsRu extends AppLocalizations {
   String pluginErrIo(String detail) {
     return 'Ошибка ввода-вывода: $detail';
   }
+
+  @override
+  String get pluginPlacementInline => 'Встроенно';
+
+  @override
+  String get pluginPlacementCard => 'Карточка';
+
+  @override
+  String get pluginPlacementHidden => 'Скрыть';
+
+  @override
+  String get pluginSmartOk => 'SMART в норме';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return 'SMART предупреждений: $count';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return 'SMART ошибок: $count';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'нагрузка $value';
+  }
 }
