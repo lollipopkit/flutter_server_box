@@ -310,6 +310,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get viewError => 'エラーを見る';
 
   @override
+  String get copyConnectionTrace => '接続トレースをコピー';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'HTTP 以外で通信自体が暗号化される信頼できるプライベートネットワークでのみ。たとえば Tailscale';
 

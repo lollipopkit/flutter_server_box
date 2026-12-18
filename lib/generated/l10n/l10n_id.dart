@@ -324,6 +324,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get viewError => 'Lihat kesalahan';
 
   @override
+  String get copyConnectionTrace => 'Salin jejak koneksi';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'Hanya di jaringan privat tepercaya yang mengenkripsi transportnya sendiri, misalnya Tailscale';
 

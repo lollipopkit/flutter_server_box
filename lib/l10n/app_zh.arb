@@ -662,6 +662,7 @@
   "plainHttpTip": "连接密码及所有传输数据均以明文发送。在你确认允许前，不会发送任何请求。",
   "allowForThisServer": "仅允许此服务器",
   "viewError": "查看错误",
+  "copyConnectionTrace": "复制诊断信息",
   "fan": "风扇",
   "clockSpeed": "频率",
   "vendor": "厂商",

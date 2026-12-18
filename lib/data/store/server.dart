@@ -1,6 +1,7 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:server_box/core/route/dial_trace.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/data/model/route/credential.dart' as route;
@@ -1661,6 +1662,7 @@ class ServerStore extends EntityStore<Spi> {
     _scheduleDropMonitorDevices(monitorNodesAfterTx);
     _scheduleForgetHostKeys(sshNodeIdsToForget);
     ConnectionStatsStore.invalidateCache();
+    DialTraceBuffer.shared.removeServer(id);
     if (!notify) return affectedServerIds;
     _nodes?.invalidate();
     _credentials?.invalidate();
@@ -1919,6 +1921,7 @@ class ServerStore extends EntityStore<Spi> {
         if (insideTransaction) {
           afterStoreCommit(() {
             ConnectionStatsStore.invalidateCache();
+            DialTraceBuffer.shared.removeServer(old.id);
             if (portForwardIds.isNotEmpty) _portForwards?.invalidate();
             if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();
             if (snippetIds.isNotEmpty) _snippets?.invalidate();
@@ -1938,6 +1941,7 @@ class ServerStore extends EntityStore<Spi> {
       _nodes?.invalidate();
       _credentials?.invalidate();
       ConnectionStatsStore.invalidateCache();
+      DialTraceBuffer.shared.removeServer(old.id);
       invalidate();
       if (portForwardIds.isNotEmpty) _portForwards?.invalidate();
       if (remoteDesktopIds.isNotEmpty) _remoteDesktops?.invalidate();

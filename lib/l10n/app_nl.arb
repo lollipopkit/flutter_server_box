@@ -635,6 +635,7 @@
   "plainHttpTip": "Wachtwoorden en alle door de app opgevraagde gegevens worden onversleuteld verzonden. Er wordt niets verzonden voordat je de verbinding toestaat.",
   "allowForThisServer": "Toestaan voor deze server",
   "viewError": "Fout bekijken",
+  "copyConnectionTrace": "Trace kopiëren",
   "fan": "Ventilator",
   "clockSpeed": "Klok",
   "vendor": "Fabrikant",

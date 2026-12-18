@@ -635,6 +635,7 @@
   "plainHttpTip": "Parolalar ve uygulamanın istediği tüm veriler şifrelenmeden gönderilir. Bağlantıya izin verene kadar hiçbir veri gönderilmez.",
   "allowForThisServer": "Bu sunucu için izin ver",
   "viewError": "Hatayı gör",
+  "copyConnectionTrace": "Bağlantı izini kopyala",
   "fan": "Fan",
   "clockSpeed": "Saat hızı",
   "vendor": "Üretici",

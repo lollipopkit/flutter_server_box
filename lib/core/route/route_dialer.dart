@@ -1,16 +1,20 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dartssh2/dartssh2.dart' show SSHAuthError;
 import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/dial_trace.dart';
+import 'package:server_box/core/route/dial_trace_exporter.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/node_dialers.dart';
 import 'package:server_box/core/ssh/noninteractive.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/route_graph.dart';
 import 'package:server_box/data/model/route/server_route.dart';
+import 'package:server_box/data/res/build_data.dart';
 
 /// Custom destination verification/authentication hooks for unit testing race
 /// semantics cleanly without requiring live SSH/HTTP daemons.
@@ -93,170 +97,284 @@ final class RouteDialer {
     required RouteDialContext context,
     DialMode mode = DialMode.sequential,
     DialCancel? cancel,
+    DialTraceBuffer? traceBuffer,
   }) async {
-    if (candidates.isEmpty) {
-      throw RouteDialException(const []);
-    }
     final rootCancel = cancel ?? DialCancel();
+    // Do not pollute the ring buffer when the caller cancelled before dialing.
     rootCancel.throwIfCancelled();
 
-    final failures = <RouteAttemptFailure>[];
-    final excludedNodes = <String>{};
-    final excludedCredentials = <String>{};
+    final targetBuffer = traceBuffer ?? DialTraceBuffer.shared;
+    final startServerGen = targetBuffer.generationOf(context.spi.id);
+    final startGlobalGen = targetBuffer.globalGeneration;
+    final dialStarted = DateTime.now().toUtc();
+    final dialStopwatch = Stopwatch()..start();
+    final probeEpoch = DialNetworkProbe.epoch;
+    List<DialNetworkKind>? resolvedNetworks;
+    unawaited(
+      DialNetworkProbe.detect().then(
+        (v) {
+          if (DialNetworkProbe.epoch == probeEpoch) {
+            resolvedNetworks = v;
+          }
+        },
+        onError: (Object _) {},
+      ),
+    );
+    final attemptTraces = <DialAttemptTrace>[];
+    final routeIndexOf = <RouteCandidate, int>{
+      for (var i = 0; i < candidates.length; i++) candidates[i]: i,
+    };
 
-    final sshSiblingIds = sshSiblingIdsOf(candidates);
-
-    // Partition into consecutive same-protocol runs (#2107 Strategy).
-    final runs = _partitionProtocolRuns(candidates);
-    // The pending candidate dialing stopped at, reported after any recovery.
-    RouteCandidate? stoppedAt;
-
-    for (var runIdx = 0; runIdx < runs.length; runIdx++) {
-      final run = runs[runIdx];
-      final isLastRun = runIdx == runs.length - 1;
-      rootCancel.throwIfCancelled();
-
-      // A pending/invalid candidate fails closed when dialing reaches it
-      // (#2107 Failures): the routes before it are tried, none after it.
-      final pendingIdx = run.indexWhere((c) => c.isPending);
-      final reachable = pendingIdx < 0 ? run : run.sublist(0, pendingIdx);
-
-      final eligible = _filterEligible(
-        reachable,
-        excludedNodes: excludedNodes,
-        excludedCredentials: excludedCredentials,
+    Future<void> emitTrace({required bool succeeded}) async {
+      dialStopwatch.stop();
+      if (resolvedNetworks == null && DialNetworkProbe.epoch == probeEpoch) {
+        await Future<void>.microtask(() {});
+      }
+      final networks = DialNetworkProbe.epoch != probeEpoch
+          ? DialNetworkProbe.cachedOrUnknown
+          : (resolvedNetworks ?? DialNetworkProbe.cachedOrUnknown);
+      final rawTrace = DialTrace(
+        serverId: context.spi.id,
+        timestamp: dialStarted,
+        mode: mode,
+        totalDurationMs: dialStopwatch.elapsedMilliseconds,
+        succeeded: succeeded,
+        networks: networks,
+        appVersion: '1.0.${BuildData.build}',
+        platform: Platform.operatingSystem,
+        osVersion: Platform.operatingSystemVersion,
+        attempts: List.unmodifiable(attemptTraces),
       );
-      if (eligible.isEmpty) {
+      final redacted = DialTraceExporter.redactTraceForContext(
+        rawTrace,
+        spi: context.spi,
+        nodes: context.nodesById.values,
+        credentials: context.credentialsById.values,
+        tailscaleAccounts: context.tailscaleAccountsById.values,
+        privateKeyPems: context.privateKeysByKeyId?.values ?? const [],
+        cloudflareTokensByHost: context.cloudflareTokens,
+      );
+      targetBuffer.record(
+        redacted,
+        expectedGeneration: startServerGen,
+        expectedGlobalGeneration: startGlobalGen,
+      );
+    }
+
+    var succeeded = false;
+    try {
+      if (candidates.isEmpty) {
+        final err = RouteConfigurationException(
+          'No enabled routes for server ${context.spi.name}',
+        );
+        attemptTraces.add(
+          DialAttemptTrace(
+            routeIndex: 0,
+            hops: const [],
+            durationMs: 0,
+            succeeded: false,
+            failureClass: DialFailureClass.configuration,
+            failingStage: DialStage.config,
+            error: err.toString(),
+          ),
+        );
+        throw RouteDialException(const []);
+      }
+
+      final failures = <RouteAttemptFailure>[];
+      final excludedNodes = <String>{};
+      final excludedCredentials = <String>{};
+
+      final sshSiblingIds = sshSiblingIdsOf(candidates);
+
+      // Partition into consecutive same-protocol runs (#2107 Strategy).
+      final runs = _partitionProtocolRuns(candidates);
+      // The pending candidate dialing stopped at, reported after any recovery.
+      RouteCandidate? stoppedAt;
+
+      for (var runIdx = 0; runIdx < runs.length; runIdx++) {
+        final run = runs[runIdx];
+        final isLastRun = runIdx == runs.length - 1;
+        rootCancel.throwIfCancelled();
+
+        // A pending/invalid candidate fails closed when dialing reaches it
+        // (#2107 Failures): the routes before it are tried, none after it.
+        final pendingIdx = run.indexWhere((c) => c.isPending);
+        final reachable = pendingIdx < 0 ? run : run.sublist(0, pendingIdx);
+
+        final eligible = _filterEligible(
+          reachable,
+          excludedNodes: excludedNodes,
+          excludedCredentials: excludedCredentials,
+        );
+        if (eligible.isEmpty) {
+          if (pendingIdx >= 0) {
+            stoppedAt = run[pendingIdx];
+            break;
+          }
+          continue;
+        }
+
+        final Connection? winner;
+        if (mode == DialMode.race &&
+            eligible.length > 1 &&
+            eligible.first.destination is! LocalNode) {
+          winner = await _dialRunRace(
+            eligible,
+            context: context,
+            sshSiblingIds: sshSiblingIds,
+            excludedNodes: excludedNodes,
+            excludedCredentials: excludedCredentials,
+            failures: failures,
+            parentCancel: rootCancel,
+            routeIndexOf: routeIndexOf,
+            attemptTraces: attemptTraces,
+            allowImmediateMismatchPrompt: isLastRun,
+          );
+        } else {
+          winner = await _dialRunSequential(
+            eligible,
+            context: context,
+            sshSiblingIds: sshSiblingIds,
+            excludedNodes: excludedNodes,
+            excludedCredentials: excludedCredentials,
+            failures: failures,
+            parentCancel: rootCancel,
+            routeIndexOf: routeIndexOf,
+            attemptTraces: attemptTraces,
+            allowImmediateMismatchPrompt: isLastRun,
+          );
+        }
+
+        if (winner != null) {
+          succeeded = true;
+          return RouteDialResult(
+            connection: winner,
+            priorFailures: List.unmodifiable(failures),
+          );
+        }
         if (pendingIdx >= 0) {
           stoppedAt = run[pendingIdx];
           break;
         }
-        continue;
       }
 
-      final Connection? winner;
-      if (mode == DialMode.race &&
-          eligible.length > 1 &&
-          eligible.first.destination is! LocalNode) {
-        winner = await _dialRunRace(
-          eligible,
-          context: context,
-          sshSiblingIds: sshSiblingIds,
-          excludedNodes: excludedNodes,
-          excludedCredentials: excludedCredentials,
-          failures: failures,
-          parentCancel: rootCancel,
-          allowImmediateMismatchPrompt: isLastRun,
-        );
-      } else {
-        winner = await _dialRunSequential(
-          eligible,
-          context: context,
-          sshSiblingIds: sshSiblingIds,
-          excludedNodes: excludedNodes,
-          excludedCredentials: excludedCredentials,
-          failures: failures,
-          parentCancel: rootCancel,
-          allowImmediateMismatchPrompt: isLastRun,
-        );
-      }
+      rootCancel.throwIfCancelled();
 
-      if (winner != null) {
-        return RouteDialResult(
-          connection: winner,
-          priorFailures: List.unmodifiable(failures),
-        );
-      }
-      if (pendingIdx >= 0) {
-        stoppedAt = run[pendingIdx];
-        break;
-      }
-    }
-
-    rootCancel.throwIfCancelled();
-
-    // Interactive recovery when every route failed and at least one SSH node
-    // (destination or upstream bastion hop) hit a host-key mismatch (e.g.
-    // reinstalled server/bastion): prompt once to confirm key replacement
-    // instead of stranding the user, while skipping any candidate whose chain
-    // references a credential already excluded after an auth failure.
-    if (context.unattended == null && context.returnHostKeyMismatchDirectly) {
-      RouteCandidate? retryCandidate;
-      for (final failure in failures) {
-        if (failure.failureClass != DialFailureClass.verificationMismatch) {
-          continue;
-        }
-        final failingNodeId = failure.failingNodeId;
-        final match = candidates.where((c) {
-          if (c.isPending || c.route.nodeId != failure.route.nodeId) {
-            return false;
+      // Interactive recovery when every route failed and at least one SSH node
+      // (destination or upstream bastion hop) hit a host-key mismatch (e.g.
+      // reinstalled server/bastion): prompt once to confirm key replacement
+      // instead of stranding the user, while skipping any candidate whose chain
+      // references a credential already excluded after an auth failure.
+      if (context.unattended == null && context.returnHostKeyMismatchDirectly) {
+        RouteCandidate? retryCandidate;
+        for (final failure in failures) {
+          if (failure.failureClass != DialFailureClass.verificationMismatch) {
+            continue;
           }
-          final hasMismatchedSshNode = c.chain.any(
-            (n) =>
-                n is SshNode &&
-                (failingNodeId == null || n.id == failingNodeId),
+          final failingNodeId = failure.failingNodeId;
+          final match = candidates.where((c) {
+            if (c.isPending || c.route.nodeId != failure.route.nodeId) {
+              return false;
+            }
+            final hasMismatchedSshNode = c.chain.any(
+              (n) =>
+                  n is SshNode &&
+                  (failingNodeId == null || n.id == failingNodeId),
+            );
+            if (!hasMismatchedSshNode) return false;
+            // Only the mismatched node's own exclusion is lifted.
+            return !c.chain.any(
+              (n) =>
+                  (n.id != failingNodeId && excludedNodes.contains(n.id)) ||
+                  (n.credentialId != null &&
+                      excludedCredentials.contains(n.credentialId!)),
+            );
+          }).firstOrNull;
+          if (match != null) {
+            retryCandidate = match;
+            break;
+          }
+        }
+        if (retryCandidate != null) {
+          final attemptCancel = DialCancel.child(rootCancel);
+          var tracker = CandidateTraceTracker(
+            routeIndex: routeIndexOf[retryCandidate] ?? 0,
+            candidate: retryCandidate,
           );
-          if (!hasMismatchedSshNode) return false;
-          // Only the mismatched node's own exclusion is lifted.
-          return !c.chain.any(
-            (n) =>
-                (n.id != failingNodeId && excludedNodes.contains(n.id)) ||
-                (n.credentialId != null &&
-                    excludedCredentials.contains(n.credentialId!)),
-          );
-        }).firstOrNull;
-        if (match != null) {
-          retryCandidate = match;
-          break;
+          try {
+            final conn = await _dialSingleCandidate(
+              retryCandidate,
+              context: context.withMismatchPrompt(),
+              sshSiblingIds: sshSiblingIds,
+              cancel: attemptCancel,
+              trace: tracker,
+              attemptTraces: attemptTraces,
+              onTrackerReplaced: (next) => tracker = next,
+            );
+            attemptTraces.add(tracker.finishSuccess());
+            succeeded = true;
+            return RouteDialResult(
+              connection: conn,
+              priorFailures: List.unmodifiable(failures),
+            );
+          } catch (e, s) {
+            attemptCancel.cancel();
+            _recordAndApplyFailure(
+              retryCandidate,
+              e,
+              s,
+              excludedNodes: excludedNodes,
+              excludedCredentials: excludedCredentials,
+              failures: failures,
+              tracker: tracker,
+              attemptTraces: attemptTraces,
+            );
+          } finally {
+            attemptCancel.detach();
+          }
         }
       }
-      if (retryCandidate != null) {
-        final attemptCancel = DialCancel.child(rootCancel);
-        try {
-          final conn = await _dialSingleCandidate(
-            retryCandidate,
-            context: context.withMismatchPrompt(),
-            sshSiblingIds: sshSiblingIds,
-            cancel: attemptCancel,
-          );
-          return RouteDialResult(
-            connection: conn,
-            priorFailures: List.unmodifiable(failures),
-          );
-        } catch (e, s) {
-          attemptCancel.cancel();
-          _recordAndApplyFailure(
-            retryCandidate,
-            e,
-            s,
-            excludedNodes: excludedNodes,
-            excludedCredentials: excludedCredentials,
-            failures: failures,
-          );
-        } finally {
-          attemptCancel.detach();
-        }
-      }
-    }
 
-    if (stoppedAt != null) _recordPending(stoppedAt, failures);
-    throw RouteDialException(failures);
+      if (stoppedAt != null) {
+        _recordPending(
+          stoppedAt,
+          failures,
+          routeIndex: routeIndexOf[stoppedAt] ?? 0,
+          attemptTraces: attemptTraces,
+        );
+      }
+      throw RouteDialException(failures);
+    } finally {
+      await emitTrace(succeeded: succeeded);
+    }
   }
 
   static void _recordPending(
     RouteCandidate c,
-    List<RouteAttemptFailure> failures,
-  ) {
+    List<RouteAttemptFailure> failures, {
+    required int routeIndex,
+    required List<DialAttemptTrace> attemptTraces,
+  }) {
+    final err = RouteConfigurationException(
+      'Route ${c.route.nodeId} has unresolved reference ${c.pendingRefNodeId}',
+      nodeId: c.pendingRefNodeId,
+    );
     failures.add(
       RouteAttemptFailure(
         route: c.route,
         failingNodeId: c.pendingRefNodeId,
         failureClass: DialFailureClass.configuration,
-        error: RouteConfigurationException(
-          'Route ${c.route.nodeId} has unresolved reference ${c.pendingRefNodeId}',
-          nodeId: c.pendingRefNodeId,
-        ),
+        error: err,
         stackTrace: StackTrace.current,
+      ),
+    );
+    attemptTraces.add(
+      CandidateTraceTracker(routeIndex: routeIndex, candidate: c).finishFailure(
+        failingNodeId: c.pendingRefNodeId,
+        failureClass: DialFailureClass.configuration,
+        error: err,
+        stage: DialStage.config,
       ),
     );
   }
@@ -374,6 +492,8 @@ final class RouteDialer {
     required Set<String> excludedCredentials,
     required List<RouteAttemptFailure> failures,
     required DialCancel parentCancel,
+    required Map<RouteCandidate, int> routeIndexOf,
+    required List<DialAttemptTrace> attemptTraces,
     bool allowImmediateMismatchPrompt = false,
   }) async {
     final totalEligible = _filterEligible(
@@ -391,6 +511,10 @@ final class RouteDialer {
         continue;
       }
       final attemptCancel = DialCancel.child(parentCancel);
+      var tracker = CandidateTraceTracker(
+        routeIndex: routeIndexOf[candidate] ?? 0,
+        candidate: candidate,
+      );
       // Single-candidate interactive dial with no remaining runs/candidates
       // can prompt immediately on host key mismatch (on the destination or any
       // SSH bastion hop) since there is no other candidate to fail over to.
@@ -407,7 +531,11 @@ final class RouteDialer {
           context: attemptContext,
           sshSiblingIds: sshSiblingIds,
           cancel: attemptCancel,
+          trace: tracker,
+          attemptTraces: attemptTraces,
+          onTrackerReplaced: (next) => tracker = next,
         );
+        attemptTraces.add(tracker.finishSuccess());
         return conn;
       } catch (e, s) {
         attemptCancel.cancel();
@@ -418,6 +546,8 @@ final class RouteDialer {
           excludedNodes: excludedNodes,
           excludedCredentials: excludedCredentials,
           failures: failures,
+          tracker: tracker,
+          attemptTraces: attemptTraces,
         );
         if (shouldStop) {
           throw RouteDialException(failures);
@@ -437,6 +567,8 @@ final class RouteDialer {
     required Set<String> excludedCredentials,
     required List<RouteAttemptFailure> failures,
     required DialCancel parentCancel,
+    required Map<RouteCandidate, int> routeIndexOf,
+    required List<DialAttemptTrace> attemptTraces,
     bool allowImmediateMismatchPrompt = false,
   }) async {
     final raceableRaw = <RouteCandidate>[];
@@ -484,6 +616,8 @@ final class RouteDialer {
         excludedCredentials: excludedCredentials,
         failures: failures,
         parentCancel: parentCancel,
+        routeIndexOf: routeIndexOf,
+        attemptTraces: attemptTraces,
         allowImmediateMismatchPrompt:
             allowImmediateMismatchPrompt && deferredSeq.isEmpty,
       );
@@ -534,6 +668,8 @@ final class RouteDialer {
         excludedCredentials: excludedCredentials,
         failures: failures,
         parentCancel: parentCancel,
+        routeIndexOf: routeIndexOf,
+        attemptTraces: attemptTraces,
         allowImmediateMismatchPrompt: allowImmediateMismatchPrompt,
       );
     }
@@ -549,6 +685,8 @@ final class RouteDialer {
     required Set<String> excludedCredentials,
     required List<RouteAttemptFailure> failures,
     required DialCancel parentCancel,
+    required Map<RouteCandidate, int> routeIndexOf,
+    required List<DialAttemptTrace> attemptTraces,
     bool allowImmediateMismatchPrompt = false,
   }) async {
     // Remaining pool we may still attempt if the first verified winner fails
@@ -571,6 +709,8 @@ final class RouteDialer {
           excludedCredentials: excludedCredentials,
           failures: failures,
           parentCancel: parentCancel,
+          routeIndexOf: routeIndexOf,
+          attemptTraces: attemptTraces,
           allowImmediateMismatchPrompt: allowImmediateMismatchPrompt,
         );
       }
@@ -584,6 +724,8 @@ final class RouteDialer {
         excludedCredentials: excludedCredentials,
         failures: failures,
         parentCancel: parentCancel,
+        routeIndexOf: routeIndexOf,
+        attemptTraces: attemptTraces,
       );
       if (waveResult.stopError) {
         throw RouteDialException(failures);
@@ -601,7 +743,11 @@ final class RouteDialer {
           context: context,
           sshSiblingIds: sshSiblingIds,
           cancel: authCancel,
+          attemptTraces: attemptTraces,
         );
+        if (winner.trace case final tracker?) {
+          attemptTraces.add(tracker.finishSuccess());
+        }
         return conn;
       } catch (e, s) {
         authCancel.cancel();
@@ -613,6 +759,8 @@ final class RouteDialer {
           excludedNodes: excludedNodes,
           excludedCredentials: excludedCredentials,
           failures: failures,
+          tracker: winner.trace,
+          attemptTraces: attemptTraces,
         );
         if (shouldStop) {
           throw RouteDialException(failures);
@@ -648,9 +796,12 @@ final class RouteDialer {
     required Set<String> excludedCredentials,
     required List<RouteAttemptFailure> failures,
     required DialCancel parentCancel,
+    required Map<RouteCandidate, int> routeIndexOf,
+    required List<DialAttemptTrace> attemptTraces,
   }) async {
     final raceCancel = DialCancel.child(parentCancel);
     final childCancels = <RouteCandidate, DialCancel>{};
+    final activeTrackers = <RouteCandidate, CandidateTraceTracker>{};
     final failedCandidates = <RouteCandidate>{};
     final doneCompleter =
         Completer<
@@ -749,6 +900,12 @@ final class RouteDialer {
     }) {
       if (settled) return;
       settled = true;
+      for (final entry in activeTrackers.entries) {
+        if (entry.key != winner?.candidate) {
+          attemptTraces.add(entry.value.finishCancelled());
+        }
+      }
+      activeTrackers.clear();
       cancelAllOthers(winner?.candidate);
       raceCancel.detach();
       if (!doneCompleter.isCompleted) {
@@ -812,6 +969,12 @@ final class RouteDialer {
         childCancel.throwIfCancelled();
       }
 
+      final tracker = CandidateTraceTracker(
+        routeIndex: routeIndexOf[candidate] ?? 0,
+        candidate: candidate,
+      );
+      activeTrackers[candidate] = tracker;
+
       unawaited(() async {
         try {
           final verified = await _verifyCandidate(
@@ -820,6 +983,7 @@ final class RouteDialer {
             sshSiblingIds: sshSiblingIds,
             cancel: childCancel,
             beforeFirstContactPrompt: firstContactGate,
+            trace: tracker,
           );
           if (settled || childCancel.isCancelled) {
             verified.destroy();
@@ -835,6 +999,8 @@ final class RouteDialer {
             excludedNodes: excludedNodes,
             excludedCredentials: excludedCredentials,
           )) {
+            activeTrackers.remove(candidate);
+            attemptTraces.add(tracker.finishCancelled());
             verified.destroy();
             childCancel.cancel();
             activeCount--;
@@ -853,11 +1019,13 @@ final class RouteDialer {
             }
             return;
           }
+          activeTrackers.remove(candidate);
           // Cancel every other branch immediately so their hops/sockets release.
           finish(winner: verified);
         } catch (e, s) {
           childCancel.cancel();
           if (settled) return;
+          activeTrackers.remove(candidate);
           activeCount--;
           failedCandidates.add(candidate);
           if (isRecorded && !demotedToFirstContact.contains(candidate)) {
@@ -874,6 +1042,8 @@ final class RouteDialer {
             excludedNodes: excludedNodes,
             excludedCredentials: excludedCredentials,
             failures: failures,
+            tracker: tracker,
+            attemptTraces: attemptTraces,
           );
           if (shouldStop) {
             finish(stopError: true);
@@ -929,12 +1099,16 @@ final class RouteDialer {
     required RouteDialContext context,
     required Set<String> sshSiblingIds,
     required DialCancel cancel,
+    required CandidateTraceTracker trace,
+    List<DialAttemptTrace>? attemptTraces,
+    void Function(CandidateTraceTracker)? onTrackerReplaced,
   }) async {
     final verified = await _verifyCandidate(
       candidate,
       context: context,
       sshSiblingIds: sshSiblingIds,
       cancel: cancel,
+      trace: trace,
     );
     try {
       return await _authenticateVerified(
@@ -942,6 +1116,8 @@ final class RouteDialer {
         context: context,
         sshSiblingIds: sshSiblingIds,
         cancel: cancel,
+        attemptTraces: attemptTraces,
+        onTrackerReplaced: onTrackerReplaced,
       );
     } catch (_) {
       verified.destroy();
@@ -955,54 +1131,202 @@ final class RouteDialer {
     required Set<String> sshSiblingIds,
     required DialCancel cancel,
     Future<void> Function()? beforeFirstContactPrompt,
+    CandidateTraceTracker? trace,
   }) async {
     cancel.throwIfCancelled();
     final dest = candidate.destination;
     switch (dest) {
       case LocalNode():
-        return _VerifiedLocal(candidate, dest);
+        trace?.recordStage(
+          nodeId: dest.id,
+          kind: dest.kind,
+          stage: DialStage.verify,
+          durationMs: 0,
+          succeeded: true,
+        );
+        return _VerifiedLocal(candidate, dest, trace: trace);
       case SshNode():
         if (verifySsh case final customVerify?) {
-          final handle = await customVerify(
-            candidate,
-            context: context,
-            siblingNodeIds: sshSiblingIds,
-            cancel: cancel,
-            beforeFirstContactPrompt: beforeFirstContactPrompt,
-          );
-          return _VerifiedSsh(candidate, dest, handle);
+          final sw = Stopwatch()..start();
+          try {
+            final handle = await customVerify(
+              candidate,
+              context: context,
+              siblingNodeIds: sshSiblingIds,
+              cancel: cancel,
+              beforeFirstContactPrompt: beforeFirstContactPrompt,
+            );
+            sw.stop();
+            trace?.recordStage(
+              nodeId: dest.id,
+              kind: dest.kind,
+              stage: DialStage.verify,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: true,
+            );
+            return _VerifiedSsh(candidate, dest, handle, trace: trace);
+          } catch (e) {
+            sw.stop();
+            trace?.recordStage(
+              nodeId: e is NodeDialFailure ? e.nodeId : dest.id,
+              kind: dest.kind,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.verify)
+                  : DialStage.verify,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: false,
+              failureClass: e is NodeDialFailure
+                  ? e.failureClass
+                  : classifyDialFailure(e),
+              error: e is NodeDialFailure ? e.error : e,
+            );
+            rethrow;
+          }
         }
         final transport = await openTransportChainForNode(
           dest,
           context: context,
           cancel: cancel,
+          onHopTrace: trace?.recordStage,
         );
-        final handle = await verifySshOverTransport(
-          dest,
-          transport: transport,
-          context: context,
-          siblingNodeIds: sshSiblingIds,
-          cancel: cancel,
-          beforeFirstContactPrompt: beforeFirstContactPrompt,
-          // A race asks for no passphrase before it has a winner.
-          interactiveUnlock: beforeFirstContactPrompt == null,
-        );
-        return _VerifiedSsh(candidate, dest, handle);
+        final sw = Stopwatch()..start();
+        try {
+          final handle = await verifySshOverTransport(
+            dest,
+            transport: transport,
+            context: context,
+            siblingNodeIds: sshSiblingIds,
+            cancel: cancel,
+            beforeFirstContactPrompt: beforeFirstContactPrompt,
+            // A race asks for no passphrase before it has a winner.
+            interactiveUnlock: beforeFirstContactPrompt == null,
+          );
+          sw.stop();
+          trace?.recordStage(
+            nodeId: dest.id,
+            kind: dest.kind,
+            stage: DialStage.verify,
+            durationMs: sw.elapsedMilliseconds,
+            succeeded: true,
+          );
+          return _VerifiedSsh(candidate, dest, handle, trace: trace);
+        } catch (e) {
+          sw.stop();
+          trace?.recordStage(
+            nodeId: e is NodeDialFailure ? e.nodeId : dest.id,
+            kind: dest.kind,
+            stage: e is NodeDialFailure
+                ? (e.stage ?? DialStage.verify)
+                : DialStage.verify,
+            durationMs: sw.elapsedMilliseconds,
+            succeeded: false,
+            failureClass: e is NodeDialFailure
+                ? e.failureClass
+                : classifyDialFailure(e),
+            error: e is NodeDialFailure ? e.error : e,
+          );
+          rethrow;
+        }
       case MonitorNode():
         if (verifyMonitor case final customVerify?) {
-          final client = await customVerify(candidate, cancel: cancel);
-          return _VerifiedMonitor(candidate, dest, client);
+          final sw = Stopwatch()..start();
+          try {
+            final client = await customVerify(candidate, cancel: cancel);
+            sw.stop();
+            trace?.recordStage(
+              nodeId: dest.id,
+              kind: dest.kind,
+              stage: DialStage.verify,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: true,
+            );
+            return _VerifiedMonitor(candidate, dest, client, trace: trace);
+          } catch (e) {
+            sw.stop();
+            trace?.recordStage(
+              nodeId: e is NodeDialFailure ? e.nodeId : dest.id,
+              kind: dest.kind,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.verify)
+                  : DialStage.verify,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: false,
+              failureClass: e is NodeDialFailure
+                  ? e.failureClass
+                  : classifyDialFailure(e),
+              error: e is NodeDialFailure ? e.error : e,
+            );
+            rethrow;
+          }
         }
-        final client = buildMonitorClientForNode(dest, context: context);
+        HopTraceCallback? activeHopTrace = trace?.recordStage;
+        final client = buildMonitorClientForNode(
+          dest,
+          context: context,
+          onHopTrace:
+              ({
+                required nodeId,
+                required kind,
+                required stage,
+                required durationMs,
+                required succeeded,
+                failureClass,
+                error,
+              }) => activeHopTrace?.call(
+                nodeId: nodeId,
+                kind: kind,
+                stage: stage,
+                durationMs: durationMs,
+                succeeded: succeeded,
+                failureClass: failureClass,
+                error: error,
+              ),
+        );
+        final sw = Stopwatch()..start();
         try {
           await client.probeHealth(cancel: cancel);
-          return _VerifiedMonitor(candidate, dest, client);
+          sw.stop();
+          trace?.recordStage(
+            nodeId: dest.id,
+            kind: dest.kind,
+            stage: DialStage.verify,
+            durationMs: sw.elapsedMilliseconds,
+            succeeded: true,
+          );
+          return _VerifiedMonitor(
+            candidate,
+            dest,
+            client,
+            trace: trace,
+            detachHopTrace: () => activeHopTrace = null,
+          );
         } catch (e, s) {
+          sw.stop();
+          activeHopTrace = null;
           client.dispose();
+          final failureClass = e is NodeDialFailure
+              ? e.failureClass
+              : classifyDialFailure(e);
+          final failingNodeId = e is NodeDialFailure ? e.nodeId : dest.id;
+          // Upstream or destination transport failures were already recorded by
+          // `openTransportChainForNode`; avoid overwriting them with `verify`.
+          if (failingNodeId == dest.id && !(trace?.hasFailed(dest.id) ?? false)) {
+            trace?.recordStage(
+              nodeId: dest.id,
+              kind: dest.kind,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.verify)
+                  : DialStage.verify,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: false,
+              failureClass: failureClass,
+              error: e is NodeDialFailure ? e.error : e,
+            );
+          }
           if (e is NodeDialFailure) rethrow;
           throw NodeDialFailure(
             nodeId: dest.id,
-            failureClass: classifyDialFailure(e),
+            failureClass: failureClass,
             error: e,
             stackTrace: s,
             credentialId: dest.credentialId,
@@ -1021,6 +1345,8 @@ final class RouteDialer {
     required RouteDialContext context,
     required Set<String> sshSiblingIds,
     required DialCancel cancel,
+    List<DialAttemptTrace>? attemptTraces,
+    void Function(CandidateTraceTracker)? onTrackerReplaced,
   }) async {
     cancel.throwIfCancelled();
     final disposeLink = switch (verified.verifyCancel) {
@@ -1033,6 +1359,8 @@ final class RouteDialer {
         context: context,
         sshSiblingIds: sshSiblingIds,
         cancel: cancel,
+        attemptTraces: attemptTraces,
+        onTrackerReplaced: onTrackerReplaced,
       );
     } finally {
       disposeLink?.call();
@@ -1044,28 +1372,75 @@ final class RouteDialer {
     required RouteDialContext context,
     required Set<String> sshSiblingIds,
     required DialCancel cancel,
+    List<DialAttemptTrace>? attemptTraces,
+    void Function(CandidateTraceTracker)? onTrackerReplaced,
   }) async {
     switch (verified) {
       case _VerifiedLocal(:final candidate, :final node):
         return LocalConnection(route: candidate.route, destination: node);
       case _VerifiedSsh(:final candidate, :final node, :final handle):
         if (handle.needsUnlock) {
-          // Won without its locked keys: dial it again, asking for them now.
+          // Won without its locked keys: save the verification-only first pass
+          // and dial again with a fresh tracker after unlocking.
           verified.destroy();
+          if (verified.trace case final firstTracker?) {
+            attemptTraces?.add(firstTracker.finishVerifiedOnly());
+          }
+          final retryTracker = CandidateTraceTracker(
+            routeIndex: verified.trace?.routeIndex ?? 0,
+            candidate: candidate,
+          );
+          verified.trace = retryTracker;
+          onTrackerReplaced?.call(retryTracker);
           return _dialSingleCandidate(
             candidate,
             context: context,
             sshSiblingIds: sshSiblingIds,
             cancel: cancel,
+            trace: retryTracker,
+            attemptTraces: attemptTraces,
+            onTrackerReplaced: (next) {
+              verified.trace = next;
+              onTrackerReplaced?.call(next);
+            },
           );
         }
         if (authenticateSsh case final customAuth?) {
-          return customAuth(candidate, handle, cancel: cancel);
+          final sw = Stopwatch()..start();
+          try {
+            final conn = await customAuth(candidate, handle, cancel: cancel);
+            sw.stop();
+            verified.trace?.recordStage(
+              nodeId: node.id,
+              kind: node.kind,
+              stage: DialStage.auth,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: true,
+            );
+            return conn;
+          } catch (e) {
+            sw.stop();
+            verified.trace?.recordStage(
+              nodeId: e is NodeDialFailure ? e.nodeId : node.id,
+              kind: node.kind,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.auth)
+                  : DialStage.auth,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: false,
+              failureClass: e is NodeDialFailure
+                  ? e.failureClass
+                  : classifyDialFailure(e),
+              error: e is NodeDialFailure ? e.error : e,
+            );
+            rethrow;
+          }
         }
         final disposeCancel = cancel.listen(() {
           handle.client.close();
           handle.transport.destroy();
         });
+        final sw = Stopwatch()..start();
         try {
           if (!handle.alreadyAuthenticated) {
             handle.client.authenticate();
@@ -1078,6 +1453,14 @@ final class RouteDialer {
             cancel.throwIfCancelled();
             context.unattended?.settle();
           }
+          sw.stop();
+          verified.trace?.recordStage(
+            nodeId: node.id,
+            kind: node.kind,
+            stage: DialStage.auth,
+            durationMs: sw.elapsedMilliseconds,
+            succeeded: true,
+          );
           return SshConnection(
             route: candidate.route,
             destination: node,
@@ -1086,24 +1469,49 @@ final class RouteDialer {
             onRelease: handle.transport.destroy,
           );
         } catch (e, s) {
+          sw.stop();
           handle.client.close();
           handle.transport.destroy();
           if (cancel.isCancelled) {
             throw const DialCancelledException();
           }
           if (handle.deferredIdentity && e is SSHAuthError) {
+            final interactionErr = SshInteractionRequired();
+            verified.trace?.recordStage(
+              nodeId: node.id,
+              kind: node.kind,
+              stage: DialStage.auth,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: false,
+              failureClass: DialFailureClass.userDecision,
+              error: interactionErr,
+            );
             throw NodeDialFailure(
               nodeId: node.id,
               failureClass: DialFailureClass.userDecision,
-              error: SshInteractionRequired(),
+              error: interactionErr,
               stackTrace: s,
               credentialId: node.credentialId,
             );
           }
+          final failureClass = e is NodeDialFailure
+              ? e.failureClass
+              : classifyDialFailure(e);
+          verified.trace?.recordStage(
+            nodeId: e is NodeDialFailure ? e.nodeId : node.id,
+            kind: node.kind,
+            stage: e is NodeDialFailure
+                ? (e.stage ?? DialStage.auth)
+                : DialStage.auth,
+            durationMs: sw.elapsedMilliseconds,
+            succeeded: false,
+            failureClass: failureClass,
+            error: e is NodeDialFailure ? e.error : e,
+          );
           if (e is NodeDialFailure) rethrow;
           throw NodeDialFailure(
             nodeId: node.id,
-            failureClass: classifyDialFailure(e),
+            failureClass: failureClass,
             error: e,
             stackTrace: s,
             credentialId: node.credentialId,
@@ -1111,11 +1519,51 @@ final class RouteDialer {
         } finally {
           disposeCancel();
         }
-      case _VerifiedMonitor(:final candidate, :final node, :final client):
+      case _VerifiedMonitor(
+        :final candidate,
+        :final node,
+        :final client,
+        :final detachHopTrace,
+      ):
         if (authenticateMonitor case final customAuth?) {
-          return customAuth(candidate, client, cancel: cancel);
+          final sw = Stopwatch()..start();
+          try {
+            final conn = await customAuth(candidate, client, cancel: cancel);
+            sw.stop();
+            verified.trace?.recordStage(
+              nodeId: node.id,
+              kind: node.kind,
+              stage: DialStage.auth,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: true,
+            );
+            return conn;
+          } catch (e) {
+            sw.stop();
+            final failingNodeId = e is NodeDialFailure ? e.nodeId : node.id;
+            if (failingNodeId == node.id &&
+                !(verified.trace?.hasFailed(node.id) ?? false)) {
+              verified.trace?.recordStage(
+                nodeId: node.id,
+                kind: node.kind,
+                stage: e is NodeDialFailure
+                    ? (e.stage ?? DialStage.auth)
+                    : DialStage.auth,
+                durationMs: sw.elapsedMilliseconds,
+                succeeded: false,
+                failureClass: e is NodeDialFailure
+                    ? e.failureClass
+                    : classifyDialFailure(e),
+                error: e is NodeDialFailure ? e.error : e,
+              );
+            }
+            rethrow;
+          } finally {
+            detachHopTrace?.call();
+          }
         }
         final disposeCancel = cancel.listen(client.dispose);
+        final sw = Stopwatch()..start();
         try {
           await Future.any<void>([
             client.authenticate(),
@@ -1124,6 +1572,14 @@ final class RouteDialer {
             }),
           ]);
           cancel.throwIfCancelled();
+          sw.stop();
+          verified.trace?.recordStage(
+            nodeId: node.id,
+            kind: node.kind,
+            stage: DialStage.auth,
+            durationMs: sw.elapsedMilliseconds,
+            succeeded: true,
+          );
           return MonitorConnection(
             route: candidate.route,
             destination: node,
@@ -1131,19 +1587,43 @@ final class RouteDialer {
             onRelease: client.dispose,
           );
         } catch (e, s) {
+          sw.stop();
           client.dispose();
           if (cancel.isCancelled) {
             throw const DialCancelledException();
           }
+          final failureClass = e is NodeDialFailure
+              ? e.failureClass
+              : classifyDialFailure(e);
+          final failingNodeId = e is NodeDialFailure ? e.nodeId : node.id;
+          // Preserve transport/upstream hop failures recorded while `/login`
+          // opened a fresh connection rather than overwriting them with `auth`.
+          if (failingNodeId == node.id &&
+              !(verified.trace?.hasFailed(node.id) ?? false)) {
+            verified.trace?.recordStage(
+              nodeId: node.id,
+              kind: node.kind,
+              stage: e is NodeDialFailure
+                  ? (e.stage ?? DialStage.auth)
+                  : DialStage.auth,
+              durationMs: sw.elapsedMilliseconds,
+              succeeded: false,
+              failureClass: failureClass,
+              error: e is NodeDialFailure ? e.error : e,
+            );
+          }
           if (e is NodeDialFailure) rethrow;
           throw NodeDialFailure(
             nodeId: node.id,
-            failureClass: classifyDialFailure(e),
+            failureClass: failureClass,
             error: e,
             stackTrace: s,
             credentialId: node.credentialId,
           );
         } finally {
+          // Detach before the client enters the shared Monitor pool (or after
+          // auth failure) so `transportOpener` never retains this tracker.
+          detachHopTrace?.call();
           disposeCancel();
         }
     }
@@ -1159,6 +1639,8 @@ final class RouteDialer {
     required Set<String> excludedNodes,
     required Set<String> excludedCredentials,
     required List<RouteAttemptFailure> failures,
+    CandidateTraceTracker? tracker,
+    List<DialAttemptTrace>? attemptTraces,
   }) {
     final String? failingNodeId;
     final DialFailureClass failureClass;
@@ -1193,6 +1675,16 @@ final class RouteDialer {
         stackTrace: innerStack,
       ),
     );
+    if (tracker != null && attemptTraces != null) {
+      attemptTraces.add(
+        tracker.finishFailure(
+          failingNodeId: failingNodeId,
+          failureClass: failureClass,
+          error: innerError,
+          stage: error is NodeDialFailure ? error.stage : null,
+        ),
+      );
+    }
 
     if (excludeFailingNode == true) {
       excludedNodes.add(failingNodeId);
@@ -1223,9 +1715,10 @@ final class RouteDialer {
 }
 
 sealed class _VerifiedCandidate {
-  _VerifiedCandidate(this.candidate);
+  _VerifiedCandidate(this.candidate, {this.trace});
 
   final RouteCandidate candidate;
+  CandidateTraceTracker? trace;
 
   /// The cancel it was verified under, when that is not the one it is
   /// authenticated under (a race's branch): cancelled with the latter.
@@ -1235,7 +1728,7 @@ sealed class _VerifiedCandidate {
 }
 
 final class _VerifiedLocal extends _VerifiedCandidate {
-  _VerifiedLocal(super.candidate, this.node);
+  _VerifiedLocal(super.candidate, this.node, {super.trace});
 
   final LocalNode node;
 
@@ -1244,7 +1737,7 @@ final class _VerifiedLocal extends _VerifiedCandidate {
 }
 
 final class _VerifiedSsh extends _VerifiedCandidate {
-  _VerifiedSsh(super.candidate, this.node, this.handle);
+  _VerifiedSsh(super.candidate, this.node, this.handle, {super.trace});
 
   final SshNode node;
   final VerifiedSshHandle handle;
@@ -1257,13 +1750,21 @@ final class _VerifiedSsh extends _VerifiedCandidate {
 }
 
 final class _VerifiedMonitor extends _VerifiedCandidate {
-  _VerifiedMonitor(super.candidate, this.node, this.client);
+  _VerifiedMonitor(
+    super.candidate,
+    this.node,
+    this.client, {
+    super.trace,
+    this.detachHopTrace,
+  });
 
   final MonitorNode node;
   final MonitorHttpClient client;
+  final void Function()? detachHopTrace;
 
   @override
   void destroy() {
+    detachHopTrace?.call();
     client.dispose();
   }
 }

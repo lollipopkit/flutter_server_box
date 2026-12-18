@@ -324,6 +324,9 @@ class AppLocalizationsTr extends AppLocalizations {
   String get viewError => 'Hatayı gör';
 
   @override
+  String get copyConnectionTrace => 'Bağlantı izini kopyala';
+
+  @override
   String get monitorAllowInsecureHttpTip =>
       'Yalnızca taşımayı kendisi şifreleyen güvenilir özel ağlarda, örneğin Tailscale';
 

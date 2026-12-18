@@ -9,6 +9,7 @@ import 'package:server_box/core/diag.dart';
 import 'package:server_box/core/monitor/http.dart';
 import 'package:server_box/core/route/connection.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
+import 'package:server_box/core/route/dial_trace.dart';
 import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/core/route/hop_pool.dart';
 import 'package:server_box/core/route/loopback_bridge.dart';
@@ -232,6 +233,7 @@ abstract final class RouteDialService {
 
   static Future<void> resetPoolsForTesting() {
     _monitorRefused.clear();
+    DialTraceBuffer.shared.clear();
     return Future.wait([
       _sharedRouteMonitorPool.closeAll(),
       sharedSshHopPool.closeAll(),
@@ -1418,16 +1420,26 @@ abstract final class RouteDialService {
       returnHostKeyMismatchDirectly: returnHostKeyMismatchDirectly,
     );
     if (candidates.isEmpty) {
-      throw RouteDialException([
-        RouteAttemptFailure(
-          route: const ServerRoute(nodeId: ''),
-          failureClass: DialFailureClass.configuration,
-          error: RouteConfigurationException(
-            'No enabled routes for server ${spi.name}',
+      final err = RouteConfigurationException(
+        'No enabled routes for server ${spi.name}',
+      );
+      try {
+        await dialer.dial(
+          const [],
+          context: context,
+          mode: resolveDialMode(mode, context.spi.dialMode),
+          cancel: cancel,
+        );
+      } on RouteDialException {
+        throw RouteDialException([
+          RouteAttemptFailure(
+            route: const ServerRoute(nodeId: ''),
+            failureClass: DialFailureClass.configuration,
+            error: err,
+            stackTrace: StackTrace.current,
           ),
-          stackTrace: StackTrace.current,
-        ),
-      ]);
+        ]);
+      }
     }
     return dialer.dial(
       candidates,
