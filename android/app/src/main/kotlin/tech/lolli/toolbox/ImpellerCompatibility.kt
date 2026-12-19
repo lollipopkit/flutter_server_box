@@ -272,7 +272,7 @@ internal object ImpellerCompatibility {
                 0,
             )
             if (onscreenContext == EGL14.EGL_NO_CONTEXT) {
-                return@probe inconclusive("Impeller onscreen EGL context creation failed")
+                return@probe ProbeOutcome(incompatible("Impeller onscreen EGL context creation failed"))
             }
 
             offscreenContext = EGL14.eglCreateContext(
@@ -283,7 +283,7 @@ internal object ImpellerCompatibility {
                 0,
             )
             if (offscreenContext == EGL14.EGL_NO_CONTEXT) {
-                return@probe inconclusive("Impeller offscreen EGL context creation failed")
+                return@probe ProbeOutcome(incompatible("Impeller offscreen EGL context creation failed"))
             }
 
             offscreenSurface = EGL14.eglCreatePbufferSurface(
@@ -299,7 +299,7 @@ internal object ImpellerCompatibility {
                 0,
             )
             if (offscreenSurface == EGL14.EGL_NO_SURFACE) {
-                return@probe inconclusive("Impeller PBuffer surface creation failed")
+                return@probe ProbeOutcome(incompatible("Impeller PBuffer surface creation failed"))
             }
             if (!EGL14.eglMakeCurrent(
                     display,
@@ -307,7 +307,7 @@ internal object ImpellerCompatibility {
                     offscreenSurface,
                     offscreenContext,
                 )) {
-                return@probe inconclusive("Impeller offscreen EGL context cannot be made current")
+                return@probe ProbeOutcome(incompatible("Impeller offscreen EGL context cannot be made current"))
             }
 
             val renderer = GLES20.glGetString(GLES20.GL_RENDERER)?.trim()
