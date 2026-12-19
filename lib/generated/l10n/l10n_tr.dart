@@ -8538,4 +8538,111 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Algıla';
+
+  @override
+  String get viewConnectionTrace => 'İzi görüntüle';
+
+  @override
+  String get traceTopology => 'Rota yolu';
+
+  @override
+  String get traceTimeline => 'Aşama süreleri';
+
+  @override
+  String get traceThisDevice => 'Cihaz';
+
+  @override
+  String get traceNotReached => 'Ulaşılamadı';
+
+  @override
+  String get traceCancelled => 'İptal edildi';
+
+  @override
+  String get traceEmpty => 'Bellekte iz yok';
+
+  @override
+  String get traceStageTransport => 'bağlantı';
+
+  @override
+  String get traceStageVerify => 'doğrulama';
+
+  @override
+  String get traceStageAuth => 'kimlik';
+
+  @override
+  String get traceStageConfig => 'yapılandırma';
+
+  @override
+  String get traceModeRace => 'Paralel';
+
+  @override
+  String get traceModeSequential => 'Sıralı';
+
+  @override
+  String traceHops(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count atlama',
+      one: '1 atlama',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get traceOutcomeOk => 'OK';
+
+  @override
+  String get traceOutcomeSkip => 'Atla';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => 'Hücresel';
+
+  @override
+  String get traceNetEthernet => 'Ethernet';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => 'Bluetooth';
+
+  @override
+  String get traceNetSatellite => 'Uydu';
+
+  @override
+  String get traceNetOther => 'Diğer';
+
+  @override
+  String get traceNetNone => 'Çevrimdışı';
+
+  @override
+  String get traceNetUnknown => 'Bilinmiyor';
+
+  @override
+  String get traceFailUnreachable => 'Ulaşılamıyor';
+
+  @override
+  String get traceFailVerifyMismatch => 'Anahtar uyuşmuyor';
+
+  @override
+  String get traceFailFirstContact => 'Doğrulanmadı';
+
+  @override
+  String get traceFailAuth => 'Kimlik doğrulama hatası';
+
+  @override
+  String get traceFailProxyDenial => 'Proxy reddetti';
+
+  @override
+  String get traceFailUserDecision => 'İptal edildi';
+
+  @override
+  String get traceFailConfig => 'Yapılandırma hatası';
+
+  @override
+  String get traceNodeLocal => 'Yerel';
 }

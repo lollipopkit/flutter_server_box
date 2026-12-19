@@ -8604,4 +8604,113 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Перевірити';
+
+  @override
+  String get viewConnectionTrace => 'Показати трасування';
+
+  @override
+  String get traceTopology => 'Маршрут';
+
+  @override
+  String get traceTimeline => 'Час етапів';
+
+  @override
+  String get traceThisDevice => 'Пристрій';
+
+  @override
+  String get traceNotReached => 'Не досягнуто';
+
+  @override
+  String get traceCancelled => 'Скасовано';
+
+  @override
+  String get traceEmpty => 'Немає трасування в пам\'яті';
+
+  @override
+  String get traceStageTransport => 'транспорт';
+
+  @override
+  String get traceStageVerify => 'перевірка';
+
+  @override
+  String get traceStageAuth => 'автентифікація';
+
+  @override
+  String get traceStageConfig => 'конфіг';
+
+  @override
+  String get traceModeRace => 'Паралельно';
+
+  @override
+  String get traceModeSequential => 'Послідовно';
+
+  @override
+  String traceHops(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count переходу',
+      many: '$count переходів',
+      few: '$count переходи',
+      one: '$count перехід',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get traceOutcomeOk => 'ОК';
+
+  @override
+  String get traceOutcomeSkip => 'Проп.';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => 'Мобільна';
+
+  @override
+  String get traceNetEthernet => 'Ethernet';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => 'Bluetooth';
+
+  @override
+  String get traceNetSatellite => 'Супутник';
+
+  @override
+  String get traceNetOther => 'Інша';
+
+  @override
+  String get traceNetNone => 'Немає мережі';
+
+  @override
+  String get traceNetUnknown => 'Невідомо';
+
+  @override
+  String get traceFailUnreachable => 'Недоступно';
+
+  @override
+  String get traceFailVerifyMismatch => 'Ключ не збігся';
+
+  @override
+  String get traceFailFirstContact => 'Не перевірено';
+
+  @override
+  String get traceFailAuth => 'Помилка входу';
+
+  @override
+  String get traceFailProxyDenial => 'Відмова проксі';
+
+  @override
+  String get traceFailUserDecision => 'Скасовано';
+
+  @override
+  String get traceFailConfig => 'Помилка конф.';
+
+  @override
+  String get traceNodeLocal => 'Локальний';
 }

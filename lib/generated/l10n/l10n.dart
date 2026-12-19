@@ -14590,6 +14590,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Probe'**
   String get hostHintProbeCloudflare;
+
+  /// Action label to open the graphical connection trace sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'View trace'**
+  String get viewConnectionTrace;
+
+  /// Section title for the route attempt topology graph.
+  ///
+  /// In en, this message translates to:
+  /// **'Route path'**
+  String get traceTopology;
+
+  /// Section title for the per-hop stage timing waterfall.
+  ///
+  /// In en, this message translates to:
+  /// **'Stage timing'**
+  String get traceTimeline;
+
+  /// Label for the local device origin node in the route trace graph.
+  ///
+  /// In en, this message translates to:
+  /// **'Device'**
+  String get traceThisDevice;
+
+  /// Status label for a hop that was never reached.
+  ///
+  /// In en, this message translates to:
+  /// **'Not reached'**
+  String get traceNotReached;
+
+  /// Status label for a cancelled hop or route attempt.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get traceCancelled;
+
+  /// Shown when no in-memory DialTrace is available for a server.
+  ///
+  /// In en, this message translates to:
+  /// **'No in-memory trace'**
+  String get traceEmpty;
+
+  /// Label for the transport dial stage.
+  ///
+  /// In en, this message translates to:
+  /// **'transport'**
+  String get traceStageTransport;
+
+  /// Label for the host key or certificate verification stage.
+  ///
+  /// In en, this message translates to:
+  /// **'verify'**
+  String get traceStageVerify;
+
+  /// Label for the authentication dial stage.
+  ///
+  /// In en, this message translates to:
+  /// **'auth'**
+  String get traceStageAuth;
+
+  /// Label for the route configuration stage.
+  ///
+  /// In en, this message translates to:
+  /// **'config'**
+  String get traceStageConfig;
+
+  /// Badge label for parallel race dial mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Race'**
+  String get traceModeRace;
+
+  /// Badge label for sequential fallback dial mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Sequential'**
+  String get traceModeSequential;
+
+  /// Compact hop count badge in overview event rows.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 hop} other{{count} hops}}'**
+  String traceHops(int count);
+
+  /// Short label for a succeeded hop outcome.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get traceOutcomeOk;
+
+  /// Short legend label for skipped or unreached hops.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get traceOutcomeSkip;
+
+  /// Label for Wi-Fi network kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi'**
+  String get traceNetWifi;
+
+  /// Label for cellular network kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Cellular'**
+  String get traceNetCellular;
+
+  /// Label for ethernet network kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Ethernet'**
+  String get traceNetEthernet;
+
+  /// Label for VPN network kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'VPN'**
+  String get traceNetVpn;
+
+  /// Label for Bluetooth network kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Bluetooth'**
+  String get traceNetBluetooth;
+
+  /// Label for satellite network kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Satellite'**
+  String get traceNetSatellite;
+
+  /// Label for other network kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get traceNetOther;
+
+  /// Label for no network connectivity in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get traceNetNone;
+
+  /// Label for unknown network kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown'**
+  String get traceNetUnknown;
+
+  /// Label for unreachable dial failure class.
+  ///
+  /// In en, this message translates to:
+  /// **'Unreachable'**
+  String get traceFailUnreachable;
+
+  /// Label for host key or certificate mismatch failure class.
+  ///
+  /// In en, this message translates to:
+  /// **'Key mismatch'**
+  String get traceFailVerifyMismatch;
+
+  /// Label for first-contact host key or certificate confirmation failure class.
+  ///
+  /// In en, this message translates to:
+  /// **'Unverified'**
+  String get traceFailFirstContact;
+
+  /// Label for authentication failure class.
+  ///
+  /// In en, this message translates to:
+  /// **'Auth failed'**
+  String get traceFailAuth;
+
+  /// Label for proxy denial failure class.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy denied'**
+  String get traceFailProxyDenial;
+
+  /// Label for user-cancelled or rejected dial failure class.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelled'**
+  String get traceFailUserDecision;
+
+  /// Label for route configuration failure class.
+  ///
+  /// In en, this message translates to:
+  /// **'Config error'**
+  String get traceFailConfig;
+
+  /// Label for local node kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Local'**
+  String get traceNodeLocal;
 }
 
 class _AppLocalizationsDelegate
