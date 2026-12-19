@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use crate::storage;
 use crate::types::*;
 
 /// cpu lines of /proc/stat (Dart `SingleCpuCore.parse`):
@@ -182,6 +181,29 @@ fn lsblk_json(raw: &str) -> Option<serde_json::Value> {
     serde_json::from_str(lsblk).ok()
 }
 
+/// A filesystem signature that makes a device part of a stacked container
+/// (LVM, md RAID, LUKS, ZFS, Ceph, bcache, drbd) rather than a directly
+/// mountable filesystem.
+fn is_member_fs(fs_type: &str) -> bool {
+    matches!(
+        fs_type,
+        "LVM2_member"
+            | "linux_raid_member"
+            | "crypto_LUKS"
+            | "zfs_member"
+            | "ceph_bluestore"
+            | "bcache"
+            | "drbd"
+    )
+}
+
+fn lsblk_str(v: &serde_json::Value) -> Option<String> {
+    match v {
+        serde_json::Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        _ => None,
+    }
+}
+
 /// Every block device in [`parse_disk`]'s input, as `lsblk` nests them —
 /// those nothing is mounted from and those with no filesystem included (#1829).
 ///
@@ -192,34 +214,43 @@ fn lsblk_json(raw: &str) -> Option<serde_json::Value> {
 /// `_tdata`, an md array on each member) is listed by `lsblk` under each of
 /// them; here only under the first, so every device appears once.
 pub fn parse_block_devices(raw: &str) -> Vec<BlockDevice> {
-    fn device(d: &storage::BlockDevice, top: bool, seen: &mut HashSet<String>) -> Option<BlockDevice> {
-        if d.kind.is_empty() || matches!(d.kind.as_str(), "loop" | "ram") || !seen.insert(d.path.clone()) {
+    fn device(v: &serde_json::Value, top: bool, seen: &mut HashSet<String>) -> Option<BlockDevice> {
+        let name = lsblk_str(&v["name"])?;
+        let kind = lsblk_str(&v["type"]).unwrap_or_default();
+        let path = lsblk_str(&v["path"]).unwrap_or_else(|| format!("/dev/{name}"));
+        if kind.is_empty() || matches!(kind.as_str(), "loop" | "ram") || !seen.insert(path.clone()) {
             return None;
         }
-        let mount = d.mountpoints.first().cloned();
+        let mount = match &v["mountpoints"] {
+            serde_json::Value::Array(items) => items.iter().find_map(lsblk_str),
+            _ => lsblk_str(&v["mountpoint"]),
+        };
+        let fs_type = lsblk_str(&v["fstype"]);
+        let raw_children = v["children"].as_array().map(Vec::as_slice).unwrap_or(&[]);
         // `lsblk`'s own children, a repeat dropped below included.
-        let in_use = !d.children.is_empty()
+        let in_use = !raw_children.is_empty()
             || mount.is_some()
-            || d.fstype.as_deref().is_some_and(storage::is_member_fs);
+            || fs_type.as_deref().is_some_and(is_member_fs);
         Some(BlockDevice {
-            name: d.name.clone(),
-            path: d.path.clone(),
-            kind: d.kind.clone(),
-            model: d.model.clone(),
-            size: d.size,
+            name,
+            path,
+            kind,
+            model: lsblk_str(&v["model"]),
+            size: lsblk_u64(v, "size"),
             // Newer `lsblk` repeats the disk's on each partition.
-            tran: d.transport.clone().filter(|_| top),
-            fs_type: d.fstype.clone(),
+            tran: lsblk_str(&v["tran"]).filter(|_| top),
+            fs_type,
             mount,
             in_use,
-            children: list(&d.children, false, seen),
+            children: list(raw_children, false, seen),
         })
     }
-    fn list(devices: &[storage::BlockDevice], top: bool, seen: &mut HashSet<String>) -> Vec<BlockDevice> {
+    fn list(devices: &[serde_json::Value], top: bool, seen: &mut HashSet<String>) -> Vec<BlockDevice> {
         devices.iter().filter_map(|d| device(d, top, seen)).collect()
     }
     lsblk_json(raw).map_or_else(Vec::new, |json| {
-        list(&storage::block_devices(&json), true, &mut HashSet::new())
+        let top = json["blockdevices"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        list(top, true, &mut HashSet::new())
     })
 }
 
@@ -578,98 +609,6 @@ pub fn parse_diskio(raw: &str) -> Vec<DiskIoPiece> {
                 sectors_read: fields[5].parse().ok()?,
                 sectors_write: fields[9].parse().ok()?,
             })
-        })
-        .collect()
-}
-
-/// Multi-block power_supply uevent output (Dart `Batteries.parse`): blocks separated
-/// by blank lines, each block a KEY=VALUE list
-pub fn parse_batteries(raw: &str, only_li_poly: bool) -> Vec<Battery> {
-    let mut batteries = Vec::new();
-    let mut block: Vec<&str> = Vec::new();
-    for line in raw.lines() {
-        if !line.is_empty() {
-            block.push(line);
-            continue;
-        }
-        if let Some(battery) = parse_battery_block(&block)
-            && (!only_li_poly || battery.is_li_poly())
-        {
-            batteries.push(battery);
-        }
-        block.clear();
-    }
-    if let Some(battery) = parse_battery_block(&block)
-        && (!only_li_poly || battery.is_li_poly())
-    {
-        batteries.push(battery);
-    }
-    batteries
-}
-
-fn parse_battery_block(lines: &[&str]) -> Option<Battery> {
-    if lines.is_empty() {
-        return None;
-    }
-    let mut map = std::collections::HashMap::new();
-    for line in lines {
-        let parts: Vec<&str> = line.split('=').collect();
-        if parts.len() == 2 {
-            map.insert(parts[0], parts[1]);
-        }
-    }
-    Some(Battery {
-        percent: map.get("POWER_SUPPLY_CAPACITY").and_then(|v| v.parse().ok()),
-        status: BatteryStatus::parse(map.get("POWER_SUPPLY_STATUS").copied()),
-        name: map
-            .get("POWER_SUPPLY_MODEL_NAME")
-            .or_else(|| map.get("POWER_SUPPLY_NAME"))
-            .map(|s| s.to_string()),
-        cycle: map.get("POWER_SUPPLY_CYCLE_COUNT").and_then(|v| v.parse().ok()),
-        tech: map.get("POWER_SUPPLY_TECHNOLOGY").map(|s| s.to_string()),
-    })
-}
-
-/// `sensors` output (Dart `SensorItem.parse`): blocks separated by blank lines,
-/// each block at least 3 lines [device, adapter, detail...]
-pub fn parse_sensors(raw: &str) -> Vec<SensorItem> {
-    let mut groups: Vec<Vec<&str>> = Vec::new();
-    let mut current: Vec<&str> = Vec::new();
-    for line in raw.lines() {
-        if line.is_empty() {
-            groups.push(std::mem::take(&mut current));
-        } else {
-            current.push(line);
-        }
-    }
-    if !current.is_empty() {
-        groups.push(current);
-    }
-
-    groups
-        .into_iter()
-        // A chip is its name, then `Adapter: …`, then its readings. The
-        // script carries `sensors`' stderr too, and a host without chips
-        // prints three lines there ("No sensors found!" and two hints):
-        // not a device.
-        .filter(|lines| lines.len() >= 3 && lines[1].trim_start().starts_with("Adapter:"))
-        .map(|lines| {
-            let adapter = lines[1].split(':').next_back().unwrap_or("").trim().to_string();
-            let details = lines[2..]
-                .iter()
-                .filter_map(|line| {
-                    let parts: Vec<&str> = line.split(':').collect();
-                    if parts.len() < 2 {
-                        return None;
-                    }
-                    Some((parts[0].trim().to_string(), parts[1].trim().to_string()))
-                })
-                .collect();
-            SensorItem {
-                device: lines[0].to_string(),
-                adapter,
-                details,
-            }
         })
         .collect()
 }

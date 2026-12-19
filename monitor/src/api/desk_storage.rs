@@ -49,7 +49,7 @@ fn checked_key(key: &str) -> Result<(), HttpResponse> {
 }
 
 /// Every key and value [user] keeps for [app].
-pub(crate) async fn items(
+async fn items(
     db: &sqlx::SqlitePool,
     user: i64,
     app: &str,
@@ -69,7 +69,7 @@ pub(crate) async fn items(
     Ok(items)
 }
 
-pub(crate) async fn remove_key(db: &sqlx::SqlitePool, user: i64, app: &str, key: &str) -> Result<(), sqlx::Error> {
+async fn remove_key(db: &sqlx::SqlitePool, user: i64, app: &str, key: &str) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM desk_app_storage WHERE user_id = ? AND app_id = ? AND key = ?")
         .bind(user)
         .bind(app)
@@ -77,10 +77,6 @@ pub(crate) async fn remove_key(db: &sqlx::SqlitePool, user: i64, app: &str, key:
         .execute(db)
         .await
         .map(|_| ())
-}
-
-pub(crate) fn key_ok(key: &str) -> bool {
-    valid_key(key)
 }
 
 pub async fn list(
@@ -132,7 +128,7 @@ pub async fn remove(
 /// Writes [value] at [key] unless the app's rows would then pass
 /// [`MAX_APP_BYTES`]; false when refused. The sum and the write share one
 /// transaction, so two writes racing cannot both slip under the bound.
-pub(crate) async fn store(db: &sqlx::SqlitePool, user: i64, app: &str, key: &str, value: &str) -> Result<bool, sqlx::Error> {
+async fn store(db: &sqlx::SqlitePool, user: i64, app: &str, key: &str, value: &str) -> Result<bool, sqlx::Error> {
     let mut tx = db.begin().await?;
     // A write first, so SQLite's write lock is held while the sum is read.
     sqlx::query(

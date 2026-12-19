@@ -94,16 +94,6 @@ fn sample_backend(#[allow(unused_variables)] state: &mut NativeState, system: Sy
     }
 }
 
-/// Processes using the GPU under WSL2 (`linux::dxg_processes`); none
-/// elsewhere, where the GPU's own tool lists them.
-pub fn wsl_gpu_processes() -> Vec<sbm_parser::types::GpuMemProcess> {
-    #[cfg(target_os = "linux")]
-    if linux::wsl() {
-        return linux::dxg_processes();
-    }
-    Vec::new()
-}
-
 /// Reads the block devices again: which there are, how they nest, their
 /// filesystem types and UUIDs, and those nothing is mounted from — what `df`
 /// cannot say (#1669). Each [`sample`] merges it with a fresh `df`, which has
@@ -143,6 +133,18 @@ pub fn total_memory() -> Option<u64> {
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
         None
+    }
+}
+
+/// Whether this host is running Linux under WSL2.
+pub fn wsl() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        linux::wsl()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
     }
 }
 

@@ -52,6 +52,7 @@ async fn call(
 ) -> (u16, serde_json::Value) {
     let req = srv
         .request(method, srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .timeout(std::time::Duration::from_secs(30))
         .header(
             "Authorization",
@@ -346,6 +347,7 @@ async fn a_rename_with_no_replace_keeps_what_is_there() {
         async move {
             let resp = srv
                 .request(Method::POST, srv.url("/api/v1/fs/rename"))
+                .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
                 .header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()))
                 .header("content-type", "application/json")
                 .send_body(body.into_bytes())

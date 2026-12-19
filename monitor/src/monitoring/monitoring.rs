@@ -4,12 +4,12 @@ use crate::{
     core::config::Config,
     utils::error::{MonitorError, Result},
 };
+use sbm_app_runtime::metrics::{MAX_LABEL_LEN, MetricSample, MetricStore, MetricValue};
 use sbm_parser::types::CpuCore;
 use sbm_parser::{ServerStatus, SystemType};
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::process::Command as TokioCommand;
 use tokio::time::{Duration, sleep};
 use tracing::{error, info};
 use super::{adapt::*, metrics::*, script::*};
@@ -94,6 +94,9 @@ pub async fn run_monitoring_loop(app_state: Arc<AppState>) -> Result<()> {
                     error!("Failed to store metrics: {}", e);
                 }
 
+                // Publish core telemetry into the shared plugin MetricStore.
+                publish_core_metrics(&app_state.apps.metrics, &metrics, prev_metrics.as_ref());
+
                 // Update the bounded in-memory velocity history used by the
                 // rules engine and velocity API.
                 app_state
@@ -127,8 +130,12 @@ pub async fn run_monitoring_loop(app_state: Arc<AppState>) -> Result<()> {
                     Err(e) => error!("Failed to check enhanced rules: {}", e),
                 }
 
-                // Update current metrics in app state
+                // Update current metrics in app state before spawning probes so
+                // `sbm:app/metrics` sees the latest sample on every cycle (including
+                // cycle 0) and probes never delay the core monitoring loop.
                 *app_state.current_metrics.write().await = Some(metrics);
+
+                crate::apps::probes::spawn_scheduled_probes(app_state.clone(), idle_secs < 30);
             }
             Err(e) => {
                 error!("Failed to collect metrics: {}", e);
@@ -141,6 +148,261 @@ pub async fn run_monitoring_loop(app_state: Arc<AppState>) -> Result<()> {
 
 pub fn system_type() -> SystemType {
     system_type_for(std::env::consts::OS)
+}
+
+fn truncate_label(value: &str) -> String {
+    if value.len() <= MAX_LABEL_LEN {
+        return value.to_string();
+    }
+    // Preserve identity for long identifiers sharing a prefix by appending a
+    // deterministic 8-hex FNV-1a suffix (`~xxxxxxxx`, 9 bytes).
+    let mut hash: u32 = 0x811c_9dc5;
+    for b in value.as_bytes() {
+        hash ^= u32::from(*b);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    let suffix = format!("~{hash:08x}");
+    let mut end = MAX_LABEL_LEN.saturating_sub(suffix.len());
+    while end > 0 && !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{}", &value[..end], suffix)
+}
+
+fn push_gauge(
+    samples: &mut Vec<MetricSample>,
+    ts_ms: u64,
+    key: &str,
+    labels: Vec<(String, String)>,
+    value: f64,
+    unit: Option<&str>,
+) {
+    if value.is_finite() {
+        samples.push(MetricSample {
+            key: key.to_string(),
+            labels,
+            value: MetricValue::Gauge(value),
+            ts_ms,
+            unit: unit.map(str::to_string),
+        });
+    }
+}
+
+fn push_ratio(
+    samples: &mut Vec<MetricSample>,
+    ts_ms: u64,
+    key: &str,
+    labels: Vec<(String, String)>,
+    pct: f64,
+) {
+    if pct.is_finite() {
+        samples.push(MetricSample {
+            key: key.to_string(),
+            labels,
+            value: MetricValue::Ratio((pct / 100.0).clamp(0.0, 1.0)),
+            ts_ms,
+            unit: None,
+        });
+    }
+}
+
+fn is_linux_whole_disk(dev: &str, all_named: &[&str]) -> bool {
+    const PREFIXES: &[&str] = &["sd", "hd", "vd", "nvme", "mmcblk", "xvd", "md"];
+    if !PREFIXES.iter().any(|p| dev.starts_with(p)) {
+        return false;
+    }
+    !all_named.iter().any(|parent| {
+        parent.len() < dev.len()
+            && dev.starts_with(parent)
+            && is_partition_suffix(&dev[parent.len()..])
+    })
+}
+
+fn is_partition_suffix(suffix: &str) -> bool {
+    let digits = suffix.strip_prefix('p').unwrap_or(suffix);
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn truncate_metric_text(s: &str) -> String {
+    let max = sbm_app_runtime::metrics::MAX_TEXT_LEN;
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut end = max;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
+/// Bridges one Monitor [`SystemMetrics`] sample into the shared plugin
+/// [`MetricStore`] under the `core.*` namespace for target `"local"`.
+pub(crate) fn publish_core_metrics(
+    store: &MetricStore,
+    metrics: &SystemMetrics,
+    prev: Option<&SystemMetrics>,
+) {
+    let ts_ms = metrics.timestamp.timestamp_millis().max(0) as u64;
+    let mut samples: Vec<MetricSample> = Vec::with_capacity(64);
+
+    if !metrics.server_name.is_empty() {
+        samples.push(MetricSample {
+            key: "core.host.name".into(),
+            labels: vec![],
+            value: MetricValue::Text(truncate_metric_text(&metrics.server_name)),
+            ts_ms,
+            unit: None,
+        });
+    }
+    samples.push(MetricSample {
+        key: "core.host.os".into(),
+        labels: vec![],
+        value: MetricValue::Text(truncate_metric_text(std::env::consts::OS)),
+        ts_ms,
+        unit: None,
+    });
+    if let Some(ref uptime) = metrics.uptime
+        && !uptime.is_empty()
+    {
+        samples.push(MetricSample {
+            key: "core.host.uptime".into(),
+            labels: vec![],
+            value: MetricValue::Text(truncate_metric_text(uptime)),
+            ts_ms,
+            unit: None,
+        });
+    }
+    if let Some(ref kernel) = metrics.kernel
+        && !kernel.is_empty()
+    {
+        samples.push(MetricSample {
+            key: "core.host.kernel".into(),
+            labels: vec![],
+            value: MetricValue::Text(truncate_metric_text(kernel)),
+            ts_ms,
+            unit: None,
+        });
+    }
+    if let Some(ref sys) = metrics.sys
+        && !sys.is_empty()
+    {
+        samples.push(MetricSample {
+            key: "core.host.sys".into(),
+            labels: vec![],
+            value: MetricValue::Text(truncate_metric_text(sys)),
+            ts_ms,
+            unit: None,
+        });
+    }
+    samples.push(MetricSample {
+        key: "core.host.online".into(),
+        labels: vec![],
+        value: MetricValue::State("online".into()),
+        ts_ms,
+        unit: None,
+    });
+
+    if prev.is_some() || system_type() != SystemType::Linux {
+        push_gauge(&mut samples, ts_ms, "core.cpu.total", vec![], f64::from(metrics.cpu_usage), Some("%"));
+    }
+    if let Some(freq) = metrics.cpu_freq_mhz {
+        push_gauge(&mut samples, ts_ms, "core.cpu.freq_mhz", vec![], freq, Some("MHz"));
+    }
+    if let Some([l1, l5, l15]) = metrics.load_avg {
+        push_gauge(&mut samples, ts_ms, "core.load.1m", vec![], l1, None);
+        push_gauge(&mut samples, ts_ms, "core.load.5m", vec![], l5, None);
+        push_gauge(&mut samples, ts_ms, "core.load.15m", vec![], l15, None);
+    }
+
+    if metrics.memory.total > 0 {
+        push_gauge(&mut samples, ts_ms, "core.mem.used_bytes", vec![], metrics.memory.used as f64, Some("B"));
+        push_gauge(&mut samples, ts_ms, "core.mem.total_bytes", vec![], metrics.memory.total as f64, Some("B"));
+        push_ratio(&mut samples, ts_ms, "core.mem.usage", vec![], f64::from(metrics.memory.usage_percent));
+    }
+
+    if metrics.swap.total > 0 {
+        push_gauge(&mut samples, ts_ms, "core.swap.used_bytes", vec![], metrics.swap.used as f64, Some("B"));
+        push_gauge(&mut samples, ts_ms, "core.swap.total_bytes", vec![], metrics.swap.total as f64, Some("B"));
+        push_ratio(&mut samples, ts_ms, "core.swap.usage", vec![], f64::from(metrics.swap.usage_percent));
+    }
+
+    if metrics.disk.total > 0 {
+        push_gauge(&mut samples, ts_ms, "core.disk.used_bytes", vec![], metrics.disk.used as f64, Some("B"));
+        push_gauge(&mut samples, ts_ms, "core.disk.total_bytes", vec![], metrics.disk.total as f64, Some("B"));
+        push_ratio(&mut samples, ts_ms, "core.disk.usage", vec![], f64::from(metrics.disk.usage_percent));
+    }
+
+    samples.push(MetricSample {
+        key: "core.net.rx_bytes".into(),
+        labels: vec![],
+        value: MetricValue::Counter(metrics.network.rx_bytes),
+        ts_ms,
+        unit: Some("B".into()),
+    });
+    samples.push(MetricSample {
+        key: "core.net.tx_bytes".into(),
+        labels: vec![],
+        value: MetricValue::Counter(metrics.network.tx_bytes),
+        ts_ms,
+        unit: Some("B".into()),
+    });
+    if let Some(prev) = prev {
+        let dt_ms = (metrics.timestamp - prev.timestamp).num_milliseconds();
+        if dt_ms > 0 {
+            let dt_secs = dt_ms as f64 / 1000.0;
+            if let Some(rx_delta) = metrics.network.rx_bytes.checked_sub(prev.network.rx_bytes) {
+                push_gauge(&mut samples, ts_ms, "core.net.rx_bps", vec![], rx_delta as f64 / dt_secs, Some("B/s"));
+            }
+            if let Some(tx_delta) = metrics.network.tx_bytes.checked_sub(prev.network.tx_bytes) {
+                push_gauge(&mut samples, ts_ms, "core.net.tx_bps", vec![], tx_delta as f64 / dt_secs, Some("B/s"));
+            }
+        }
+    }
+
+    if let Some(temp) = metrics.temperature {
+        push_gauge(&mut samples, ts_ms, "core.temp.cpu", vec![], f64::from(temp), Some("C"));
+    }
+
+    let mut seen_mounts = std::collections::HashSet::new();
+    for disk in metrics.disk_details.iter().filter(|d| !d.mount.is_empty()) {
+        if seen_mounts.len() >= 32 {
+            break;
+        }
+        let mount = truncate_label(&disk.mount);
+        if !seen_mounts.insert(mount.clone()) {
+            continue;
+        }
+        let labels = vec![("mount".into(), mount)];
+        push_ratio(&mut samples, ts_ms, "core.disk.usage", labels.clone(), f64::from(disk.usage_percent));
+        push_gauge(&mut samples, ts_ms, "core.disk.used_bytes", labels, disk.used as f64, Some("B"));
+    }
+
+    let is_linux = system_type() == SystemType::Linux;
+    let linux_named: Vec<&str> = if is_linux {
+        metrics.diskio_rate.iter().map(|io| io.dev.as_str()).collect()
+    } else {
+        Vec::new()
+    };
+    let mut seen_io = std::collections::HashSet::new();
+    for io in &metrics.diskio_rate {
+        if seen_io.len() >= 32 {
+            break;
+        }
+        if io.dev.is_empty() || (is_linux && !is_linux_whole_disk(&io.dev, &linux_named)) {
+            continue;
+        }
+        let dev = truncate_label(&io.dev);
+        if !seen_io.insert(dev.clone()) {
+            continue;
+        }
+        let labels = vec![("dev".into(), dev)];
+        push_gauge(&mut samples, ts_ms, "core.disk.read_bps", labels.clone(), io.read_bytes_per_sec, Some("B/s"));
+        push_gauge(&mut samples, ts_ms, "core.disk.write_bps", labels, io.write_bytes_per_sec, Some("B/s"));
+    }
+
+    if let Err(e) = store.publish_core("local", samples) {
+        tracing::warn!("Failed to publish core metrics to plugin store: {e:?}");
+    }
 }
 
 pub(super) fn system_type_for(os: &str) -> SystemType {
@@ -264,29 +526,11 @@ pub(super) async fn collect_metrics(
     // is idle by then: otherwise there is no tree until somebody opens a page.
     let mut status = native.sample(system, extended_due || first_cycle).await?;
 
-    // Not part of sbm_native: neither a pure syscall nor worth bundling into
-    // the shared script (a single targeted `nvidia-smi` call, same output
-    // shape `gpu::nvidia_from_xml` already parses either way). Runs every
-    // cycle, same cadence as before native sampling existed.
-    let (nvidia, linux_gpus) = tokio::join!(sample_nvidia(), sample_linux_gpus(system));
-    status.nvidia = nvidia;
-    status.gpus = linux_gpus;
-    status
-        .gpus
-        .extend(sbm_parser::gpu::nvidia_as_gpu(&status.nvidia));
-
-    // sensors/batteries/disk_smart and legacy Windows AMD have no native path
-    // (CLI-tool-bound — `sensors`, smartctl, platform battery queries, AMD
-    // userspace tools) and only refresh on the slower extended cycle;
-    // `adapt_status`'s carry_forward keeps the last known values on the cycles
-    // in between. Linux AMD/Intel DRM readings above refresh every cycle.
-    // Windows' `conn` also has no native implementation yet (would need
-    // `GetExtendedTcpTable` FFI) so it rides along on the same schedule;
-    // Linux/native already fills `status.conn` and this leaves it alone.
+    // Extended script runs for `ips`, custom commands, and Windows `conn`
+    // (which has no native `GetExtendedTcpTable` implementation yet).
     let script_due = extended_due || !native_status_available(system);
     let mut custom_cmds = Vec::new();
     let mut extended_refreshed = false;
-    let mut smart_no_perm = false;
     if script_due {
         let execution = match execute_commands(system, extended_due).await {
             Ok(execution) => execution,
@@ -311,15 +555,8 @@ pub(super) async fn collect_metrics(
         for (key, value) in segments {
             raw.entry(key).or_insert(value);
         }
-        smart_no_perm = raw
-            .get(sbm_parser::commands::DISK_SMART)
-            .is_some_and(|s| sbm_parser::smart::is_no_perm(s));
         let scripted = sbm_parser::parse_status(system, &raw);
         if native_status_available(system) {
-            status.amd = scripted.amd;
-            status.sensors = scripted.sensors;
-            status.batteries = scripted.batteries;
-            status.disk_smart = scripted.disk_smart;
             status.ips = scripted.ips;
             if status.iface_addrs.is_empty() {
                 status.iface_addrs = scripted.iface_addrs;
@@ -328,13 +565,7 @@ pub(super) async fn collect_metrics(
                 status.conn = scripted.conn;
             }
         } else {
-            let nvidia = std::mem::take(&mut status.nvidia);
             status = scripted;
-            status.nvidia = nvidia;
-            status.gpus.retain(|gpu| gpu.vendor != "nvidia");
-            status
-                .gpus
-                .extend(sbm_parser::gpu::nvidia_as_gpu(&status.nvidia));
         }
     }
 
@@ -350,11 +581,6 @@ pub(super) async fn collect_metrics(
         disk_counts_network,
     );
     metrics.custom_cmds = refreshed_custom_cmds(custom_cmds, prev_metrics, extended_refreshed);
-    metrics.disk_smart_no_perm = if extended_refreshed {
-        smart_no_perm
-    } else {
-        prev_metrics.is_some_and(|p| p.disk_smart_no_perm)
-    };
     Ok(metrics)
 }
 
@@ -388,66 +614,6 @@ pub(super) fn custom_cmd_outputs(segments: &[(String, String)]) -> Vec<CustomCmd
             })
         })
         .collect()
-}
-
-/// Direct `nvidia-smi` invocation — no script generation/`SrvBoxSep`
-/// splitting needed for a single command. Tries PATH resolution first (the
-/// common case), then the WSL-mounted Windows driver path (absent from
-/// non-interactive PATH under WSL), matching the shell command's fallback
-/// this replaces (`commands::LINUX`'s `NVIDIA` entry).
-pub(super) async fn sample_nvidia() -> Vec<sbm_parser::types::NvidiaSmiItem> {
-    let mut primary = TokioCommand::new("nvidia-smi");
-    primary.args(["-q", "-x"]);
-    let output = match command_output(primary, "nvidia-smi").await {
-        Ok(output) => output,
-        // The WSL driver is not normally on a non-interactive service's PATH.
-        // Only PATH lookup failure tries this second location; a process that
-        // did start but failed its collection remains its own failure.
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let mut fallback = TokioCommand::new("/usr/lib/wsl/lib/nvidia-smi");
-            fallback.args(["-q", "-x"]);
-            command_output(fallback, "WSL nvidia-smi")
-                .await
-                .ok()
-                .flatten()
-        }
-        Err(error) => {
-            tracing::warn!("nvidia-smi collection failed: {error}");
-            None
-        }
-    };
-    let raw = output
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-        .unwrap_or_default();
-    sbm_parser::gpu::nvidia_from_xml(&raw)
-}
-
-/// Run the Linux DRM probe from the shared command manifest every cycle.
-/// AMD uses kernel sysfs, while Intel delegates per device to `intel_gpu_top`.
-/// Keeping the command here targeted avoids running sensors, batteries and
-/// user custom commands at the fast monitoring cadence.
-pub(super) async fn sample_linux_gpus(system: SystemType) -> Vec<sbm_parser::types::GpuItem> {
-    if system != SystemType::Linux {
-        return Vec::new();
-    }
-    let Some(spec) = sbm_parser::commands::commands(system)
-        .iter()
-        .find(|spec| spec.key == sbm_parser::commands::GPU)
-    else {
-        return Vec::new();
-    };
-    let mut command = TokioCommand::new("sh");
-    command.args(["-c", spec.cmd]);
-    let output = match command_output(command, "Linux GPU collection").await {
-        Ok(Some(output)) if output.status.success() => output,
-        Ok(_) => return Vec::new(),
-        Err(error) => {
-            tracing::warn!("Linux GPU collection failed: {error}");
-            return Vec::new();
-        }
-    };
-    sbm_parser::gpu::linux_drm_from_output(&String::from_utf8_lossy(&output.stdout))
 }
 
 /// Store the aggregate trend row used by history queries. Per-core samples
@@ -491,12 +657,9 @@ pub async fn store_metrics(
     };
     let diskio_read_bytes = diskio_bytes(true)?;
     let diskio_write_bytes = diskio_bytes(false)?;
-    // First battery only — matches the home page card's existing convention
-    let battery_percent: Option<f64> = metrics
-        .batteries
-        .first()
-        .and_then(|b| b.percent)
-        .map(|p| p as f64);
+    // TODO: drop legacy `battery_percent` column once migration cleanup removes it;
+    // battery telemetry now lives in the `serverbox.battery` plugin's isolated store.
+    let battery_percent: Option<f64> = None;
 
     sqlx::query!(
         r#"

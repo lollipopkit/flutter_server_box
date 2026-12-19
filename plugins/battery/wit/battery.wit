@@ -1,0 +1,16 @@
+package serverbox:battery@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Reads current host batteries as JSON.
+    get-batteries: func() -> result<string, error>;
+}
+
+
+world battery {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export sbm:app/ui@0.1.0;
+    export sbm:app/probes@0.1.0;
+}

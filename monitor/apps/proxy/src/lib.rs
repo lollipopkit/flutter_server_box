@@ -4,12 +4,13 @@
 //! root in the call (the server checks it, the previous file comes back on a
 //! refusal); installs are jobs.
 
-wit_bindgen::generate!({ path: ["../../wit", "wit"], world: "serverbox:proxy/proxy", generate_all });
+wit_bindgen::generate!({ path: ["../../wit", "../../wit-monitor", "wit"], world: "serverbox:proxy/proxy", generate_all });
 
 use exports::serverbox::proxy::api::{self, Mode, Proxies, Server, ServerView, ServerWaf, Site, Firewall, WafEvent, WafSettings, WebApp};
 use exports::serverbox::proxy::jobs;
 use sbm::app::types::Error;
-use sbm::app::{agent, host, job};
+use sbm::app::{job, root, shell};
+use sbm::monitor::agent;
 use sbm_parser::{proxy as px, waf as wf};
 
 struct App;
@@ -39,7 +40,7 @@ fn site_in(s: Site) -> px::Site {
 }
 
 fn read() -> Result<px::ProxyView, Error> {
-    let out = host::exec(&px::read_command(), None)?;
+    let out = shell::exec(&px::read_command(), None)?;
     Ok(px::parse(&String::from_utf8_lossy(&out.stdout)))
 }
 
@@ -63,7 +64,7 @@ fn proxies(v: px::ProxyView) -> Proxies {
 }
 
 fn read_waf() -> Result<wf::WafView, Error> {
-    let out = host::exec(wf::READ_COMMAND, None)?;
+    let out = shell::exec(wf::READ_COMMAND, None)?;
     Ok(wf::parse(&String::from_utf8_lossy(&out.stdout)))
 }
 
@@ -90,7 +91,7 @@ fn waf(v: wf::WafView) -> Firewall {
 /// A script that writes and checks a file as root: `refused` and the
 /// server's last words when it put the previous file back.
 fn write_as_root(script: &str, refused_exit: i32) -> Result<(), Error> {
-    let out = host::exec_root(script)?;
+    let out = root::exec(script)?;
     if out.status == 0 {
         return Ok(());
     }
@@ -167,7 +168,7 @@ impl api::Guest for App {
 
     fn waf_events(which: Server) -> Result<Vec<WafEvent>, Error> {
         let command = wf::events_command(server(which)).map_err(|e| Error::InvalidArgument(e.into()))?;
-        let out = host::exec_root(&command)?;
+        let out = root::exec(&command)?;
         Ok(wf::parse_events(&String::from_utf8_lossy(&out.stdout))
             .into_iter()
             .map(|e| WafEvent { time: e.time, client: e.client, host: e.host, method: e.method, uri: e.uri, status: e.status, rules: e.rules })

@@ -968,9 +968,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get back => 'Назад';
 
   @override
-  String get history => 'Історія';
-
-  @override
   String get homeDir => 'Домівка';
 
   @override
@@ -1460,49 +1457,6 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get processParseUnsupportedOutput =>
-      'Формат списку процесів не підтримується.';
-
-  @override
-  String get processParseInvalidRows =>
-      'Не вдалося прочитати деякі записи процесів.';
-
-  @override
-  String get processParseInvalidWindowsJson =>
-      'Не вдалося прочитати відповідь зі списком процесів Windows.';
-
-  @override
-  String get processParseInvalidWindowsRows =>
-      'Не вдалося прочитати деякі записи процесів Windows.';
-
-  @override
-  String get processKillTargetChanged =>
-      'Процес змінився або завершився. Оновіть список і повторіть спробу.';
-
-  @override
-  String get processSearchHint => 'Назва, користувач або PID';
-
-  @override
-  String processShowKernelThreads(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Показати потоки ядра: $count',
-      one: 'Показати 1 потік ядра',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get processForceKill => 'Завершити примусово';
-
-  @override
-  String get processStarted => 'Запущено';
-
-  @override
-  String get processThreads => 'Потоки';
-
-  @override
   String get watchServers => 'Сервери на годиннику';
 
   @override
@@ -1535,114 +1489,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get starting => 'Запускається';
 
   @override
-  String get stopping => 'Зупиняється';
-
-  @override
-  String get serviceManagerUnsupported => 'Непідтримуваний менеджер служб';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      'Цей сервер використовує менеджер служб, який ServerBox ще не підтримує. Підтримуються systemd, procd та OpenRC.';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return 'Керується через $manager';
-  }
-
-  @override
-  String get serviceListFailed => 'Не вдалося отримати список служб';
-
-  @override
-  String get serviceDetailsUnavailable =>
-      'Деякі відомості про служби недоступні';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      'Список доступний, але менеджер не повернув усі відомості про стан або автозапуск.';
-
-  @override
-  String get systemdUserScopeMissing => 'Юніти користувача не показані';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      'Цей обліковий запис не має шини сеансу користувача на сервері, тому показано лише системні юніти.';
-
-  @override
-  String get serviceSearchHint => 'Назва юніта';
-
-  @override
-  String get serviceNeedsAttention => 'Потребує уваги';
-
-  @override
-  String serviceOtherUnits(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Інші units: $count',
-      one: 'Ще 1 unit',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceUnit => 'Юніт';
-
-  @override
-  String get serviceUnitType => 'Тип';
-
-  @override
-  String get serviceScope => 'Область';
-
-  @override
-  String get serviceStartup => 'Запуск';
-
-  @override
-  String serviceUpFor(String duration) {
-    return 'Працює протягом $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return 'Зупинено протягом $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return 'Наступний запуск через $duration';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return 'Зупинено $duration тому';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return 'код завершення $code';
-  }
-
-  @override
-  String get serviceFullJournal => 'Повний журнал';
-
-  @override
-  String get serviceUnitFile => 'Файл юніта';
-
-  @override
-  String serviceJournalRecent(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Останні рядки: $count',
-      one: 'Останній рядок',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceJournalUnreadable =>
-      'Цей обліковий запис не може читати journal';
-
-  @override
   String get serverUnreachable =>
       'Не вдалося виконати команду на цьому сервері';
 
@@ -1659,15 +1505,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get power => 'Живлення';
-
-  @override
-  String get fan => 'Вентилятор';
-
-  @override
-  String get clockSpeed => 'Частота';
-
-  @override
-  String get vendor => 'Виробник';
 
   @override
   String get continueInTerminal => 'Продовжити в терміналі';
@@ -1783,190 +1620,8 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get benchmark => 'Тест продуктивності';
-
-  @override
-  String get benchmarkNoRuns => 'Результатів тестування ще немає.';
-
-  @override
-  String get benchmarkRunning => 'Виконується тест продуктивності';
-
-  @override
-  String get benchmarkStartFailed => 'Не вдалося запустити тест продуктивності';
-
-  @override
-  String get benchmarkCancelConfirm =>
-      'Зупинити цей тест? Усі отримані результати буде втрачено.';
-
-  @override
-  String get benchmarkDeleteConfirm => 'Видалити результат цього тесту?';
-
-  @override
-  String get benchmarkNothingSelected =>
-      'Усі етапи вимкнено. Буде зібрано лише інформацію про систему; це триватиме кілька секунд.';
-
-  @override
-  String get benchmarkDiskTip =>
-      'fio із чотирма розмірами блоків; близько 3 хвилин. Записує тестовий файл розміром 2 ГБ у робочий каталог і потребує стільки ж вільного місця.';
-
-  @override
-  String get benchmarkNetworkTip =>
-      'iperf3 із загальнодоступними серверами; близько 4 хвилин.';
-
-  @override
-  String get benchmarkReducedNetwork => 'Менше розташувань';
-
-  @override
-  String benchmarkReducedNetworkTip(String full, String reduced) {
-    return 'Три розташування замість семи. Приблизний обсяг трафіку зменшиться з $full до $reduced.';
-  }
-
-  @override
-  String get benchmarkCpuTip =>
-      'Завантажує Geekbench, пропрієтарну програму, і публікує результат на загальнодоступній сторінці geekbench.com, включно з моделлю процесора, кількістю ядер і обсягом пам’яті.';
-
-  @override
-  String get benchmarkIpInfoTip =>
-      'Передає публічну адресу цього сервера сервісу ip-api.com через незашифрований HTTP.';
-
-  @override
-  String get benchmarkIpInfo => 'Дізнатися власника IP-адреси';
-
-  @override
-  String get benchmarkPreferBin => 'Завантажити fio та iperf3';
-
-  @override
-  String get benchmarkPreferBinTip =>
-      'Завантажує їх із GitHub замість використання пакетів хоста. Вмикайте лише тоді, коли на хості не встановлено жодної із цих програм.';
-
-  @override
-  String get benchmarkWorkDir => 'Робочий каталог';
-
-  @override
-  String get benchmarkWorkDirTip =>
-      'Визначає файлову систему для тестування диска. Якщо залишити поле порожнім, буде використано домашній каталог облікового запису.';
-
-  @override
-  String get benchmarkAdvanced => 'Додатково';
-
-  @override
-  String get benchmarkCompare => 'Порівняти';
-
-  @override
-  String get benchmarkRerun => 'Повторити';
-
-  @override
-  String get benchmarkThroughput => 'Пропускна здатність';
-
-  @override
-  String get benchmarkBlockSize => 'Блок';
-
-  @override
-  String get benchmarkPeakDisk => 'Пік диска';
-
-  @override
-  String get benchmarkBestDown => 'Макс. завантаження';
-
-  @override
-  String get benchmarkPublicBadge => 'Публічно на geekbench.com';
-
-  @override
-  String get benchmarkPlainHttpBadge => 'Звичайний HTTP';
-
-  @override
-  String get benchmarkPublic => 'Публічний';
-
-  @override
-  String get benchmarkCopySummary => 'Зведення у Markdown';
-
-  @override
-  String get benchmarkCopyJson => 'Необроблений JSON';
-
-  @override
-  String get benchmarkFilterIssues => 'Проблеми';
-
-  @override
-  String get benchmarkPickCompare => 'Виберіть запуск для порівняння';
-
-  @override
-  String get benchmarkNoComparable =>
-      'Для порівняння потрібно щонайменше два завершені запуски.';
-
-  @override
-  String benchmarkEstimatedTime(int minutes) {
-    return 'Близько $minutes хв.';
-  }
-
-  @override
-  String benchmarkEstimatedTraffic(String size) {
-    return 'Близько $size трафіку';
-  }
-
-  @override
-  String get benchmarkPhaseSystem => 'Зчитування інформації про систему';
-
-  @override
-  String get benchmarkPhaseDisk => 'Тестування диска';
-
-  @override
-  String get benchmarkPhaseNetwork => 'Тестування мережі';
-
-  @override
-  String get benchmarkPhaseCpu => 'Тестування процесора';
-
-  @override
-  String get benchmarkPhaseDone => 'Завершення';
-
-  @override
-  String get benchmarkResultUnreadable =>
-      'Не вдалося прочитати цей результат як JSON. Нижче наведено початковий текст.';
-
-  @override
-  String get benchmarkViewOnGeekbench => 'Відкрити в Geekbench';
-
-  @override
-  String get benchmarkSingleCore => 'Одне ядро';
-
-  @override
-  String get benchmarkMultiCore => 'Кілька ядер';
-
-  @override
-  String get benchmarkIops => 'IOPS';
-
-  @override
-  String get benchmarkSend => 'Надсилання';
-
-  @override
-  String get benchmarkRecv => 'Отримання';
-
-  @override
-  String get benchmarkLatency => 'Затримка';
-
-  @override
-  String get benchmarkVirt => 'Віртуалізація';
-
-  @override
-  String get benchmarkRawLog => 'Журнал виконання';
-
-  @override
-  String benchmarkUpstream(String version) {
-    return 'На основі Yet Another Bench Script ($version)';
-  }
-
-  @override
-  String get benchmarkPhaseStarting => 'Запуск';
-
-  @override
-  String get benchmarkNoOutputYet =>
-      'Виводу ще немає. Перед виведенням першого рядка YABS перевіряє доступність google.com та icanhazip.com. У мережах, де заблоковано хоча б один із цих сайтів, перевірка може тривати кілька хвилин.';
-
-  @override
   String get tagsEmptyTip =>
       'Тегів ще немає. Додайте тег під час редагування сервера, і він з’явиться тут.';
-
-  @override
-  String get benchmarkNoServers =>
-      'Спочатку додайте сервер, а потім поверніться, щоб запустити бенчмарк.';
 
   @override
   String get schemaTooNewTitle => 'Ці дані новіші за програму';
@@ -2002,93 +1657,10 @@ class AppLocalizationsUk extends AppLocalizations {
       'Не вдалося видалити частину даних, і ця версія досі не може відкрити те, що залишилося. Перевстановіть новішу версію, щоб отримати до них доступ.';
 
   @override
-  String get systemUsers => 'Користувачі';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'Керування системними користувачами зараз підтримується лише на серверах Linux.';
-
-  @override
-  String get userRegularAccount => 'Звичайні';
-
-  @override
-  String get userCurrentAccount => 'Поточний обліковий запис';
-
-  @override
-  String get userSystemAccount => 'Системний обліковий запис';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Стан';
-
-  @override
-  String get userLoginEnabled => 'Вхід дозволено';
-
-  @override
-  String get userDetailAccount => 'Обліковий запис';
-
-  @override
-  String get userDetailSecurity => 'Безпека';
-
-  @override
-  String get userSshKeys => 'Ключі SSH';
-
-  @override
-  String get userExpires => 'Закінчується';
-
-  @override
   String get userNever => 'Ніколи';
 
   @override
-  String get userPasswordSet => 'Задано';
-
-  @override
-  String get userPasswordLocked => 'Заблоковано';
-
-  @override
-  String get userPasswordNone => 'Немає';
-
-  @override
-  String get userSuperuser => 'Суперкористувач';
-
-  @override
   String get userOpenShell => 'Відкрити оболонку';
-
-  @override
-  String get userRootChangesWarning =>
-      'Зміни користувача root одразу застосовуються до всіх сеансів.';
-
-  @override
-  String get userComment => 'Коментар';
-
-  @override
-  String get userPrimaryGroup => 'Основна група';
-
-  @override
-  String get userSupplementaryGroups => 'Додаткові групи';
-
-  @override
-  String get userLoginShell => 'Оболонка входу';
-
-  @override
-  String get userCreateHome => 'Створити домашній каталог';
-
-  @override
-  String get userMoveHome =>
-      'Перемістити наявний домашній каталог у разі зміни шляху';
-
-  @override
-  String get userRemoveHome => 'Видалити домашній каталог';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Залиште пароль порожнім, щоб створити обліковий запис із заблокованим входом за паролем.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Залиште поле порожнім, щоб зберегти поточний пароль.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -2168,10 +1740,6 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get agentVirtToolsTip =>
       'Читання ВМ і контейнерів, завантажених вкладкою «Віртуалізація».';
-
-  @override
-  String get agentBenchmarkToolsTip =>
-      'Читання результатів бенчмарку; запуск або зупинка з вашого схвалення.';
 
   @override
   String get agentRemoteDesktopToolsTip =>
@@ -2298,83 +1866,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get notMounted => 'Не змонтовано';
 
   @override
-  String get unitDevices => 'пристрої';
-
-  @override
-  String get unitBatteries => 'батареї';
-
-  @override
   String get unitCommands => 'команди';
-
-  @override
-  String get hottest => 'найгарячіший';
-
-  @override
-  String get oldest => 'найстаріший';
-
-  @override
-  String get notApplicable => 'не застосовно';
-
-  @override
-  String get attributes => 'атрибути';
-
-  @override
-  String get powerOnHours => 'Годин роботи';
-
-  @override
-  String get powerCycles => 'Циклів увімкнення';
-
-  @override
-  String get lifeLeft => 'Залишок ресурсу';
-
-  @override
-  String get lifetimeWrite => 'Усього записано';
-
-  @override
-  String get lifetimeRead => 'Усього прочитано';
-
-  @override
-  String get averageErase => 'Середня кількість стирань';
-
-  @override
-  String get unsafeShutdowns => 'Аварійних вимкнень';
-
-  @override
-  String get diskAllPassed => 'усі PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return 'попереджень: $count';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong із $total пристроїв';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Найгірші вгорі';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'прочитано $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return 'процесів: $count';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count з помилками';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Натисніть, щоб побачити атрибути';
-
-  @override
-  String get cycle => 'Цикли';
 
   @override
   String get window => 'вікно';
@@ -2454,146 +1946,6 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get scheduledTasks => 'Заплановані завдання';
-
-  @override
-  String get scheduledTaskLinuxOnly =>
-      'Керування запланованими завданнями зараз підтримується лише на серверах Linux.';
-
-  @override
-  String get scheduledTaskUnavailable =>
-      'crontab недоступний на цьому сервері.';
-
-  @override
-  String get scheduledTaskPreserveTip =>
-      'Коментарі, змінні середовища та нерозпізнані рядки в цьому crontab буде збережено.';
-
-  @override
-  String get scheduledTaskSchedule => 'Розклад';
-
-  @override
-  String get scheduledTaskAdd => 'Додати завдання';
-
-  @override
-  String get scheduledTaskNextRun => 'Наступний запуск';
-
-  @override
-  String scheduledTaskNextInFmt(String time) {
-    return 'через $time';
-  }
-
-  @override
-  String get scheduledTaskEnabled => 'Увімкнено';
-
-  @override
-  String get scheduledTaskCommentedOut => 'Закоментовано';
-
-  @override
-  String scheduledTaskSummaryFmt(int enabled, int total) {
-    return 'Усього: $total · увімкнено: $enabled';
-  }
-
-  @override
-  String get scheduledTaskFilterHint => 'Фільтр завдань';
-
-  @override
-  String get scheduledTaskPreserved => 'Збережені рядки';
-
-  @override
-  String get scheduledTaskRaw => 'Необроблений crontab';
-
-  @override
-  String get scheduledTaskEnableNow => 'Увімкнути зараз';
-
-  @override
-  String get scheduledTaskEnableNowTip =>
-      'Якщо вимкнено, рядок записується як коментар.';
-
-  @override
-  String scheduledTaskEmptyFmt(String user) {
-    return 'У користувача $user немає запланованих завдань. Додані тут завдання записуються до crontab цього облікового запису.';
-  }
-
-  @override
-  String get scheduledTaskFieldMinute => 'Хвилина';
-
-  @override
-  String get scheduledTaskFieldHour => 'Година';
-
-  @override
-  String get scheduledTaskFieldDayOfMonth => 'День місяця';
-
-  @override
-  String get scheduledTaskFieldMonth => 'Місяць';
-
-  @override
-  String get scheduledTaskFieldDayOfWeek => 'День тижня';
-
-  @override
-  String get cronErrScheduleEmpty => 'Укажіть розклад.';
-
-  @override
-  String get cronErrCommandEmpty => 'Укажіть команду.';
-
-  @override
-  String get cronErrLineBreak =>
-      'Рядок crontab не може містити перенесення рядків.';
-
-  @override
-  String get cronErrMacro =>
-      'Макрос має складатися з одного слова, наприклад @reboot.';
-
-  @override
-  String get cronErrFieldCount =>
-      'Розклад cron має містити п’ять полів або макрос, наприклад @reboot.';
-
-  @override
-  String get cronAtBoot => 'Під час завантаження';
-
-  @override
-  String get cronEveryMin => 'Щохвилини';
-
-  @override
-  String cronEveryMinsFmt(int minutes) {
-    return 'Кожні $minutes хв.';
-  }
-
-  @override
-  String cronHourlyAtFmt(String minute) {
-    return 'Щогодини, на хвилині $minute';
-  }
-
-  @override
-  String cronEveryHoursFmt(int hours) {
-    return 'Кожні $hours год.';
-  }
-
-  @override
-  String cronEveryHoursAtFmt(int hours, String minute) {
-    return 'Кожні $hours год, на хвилині $minute';
-  }
-
-  @override
-  String cronDailyAtFmt(String time) {
-    return 'Щодня о $time';
-  }
-
-  @override
-  String cronWeekdaysAtFmt(String time) {
-    return 'У будні о $time';
-  }
-
-  @override
-  String cronWeekdayAtFmt(String day, String time) {
-    return 'Щоразу в $day о $time';
-  }
-
-  @override
-  String cronMonthlyAtFmt(int day, String time) {
-    return '$day-го числа кожного місяця о $time';
-  }
-
-  @override
   String get monitorSettings => 'Налаштування Monitor';
 
   @override
@@ -2613,7 +1965,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'У розширеному циклі запускаються smartctl, sensors і amd-smi. Якщо призупиняти його, коли жоден клієнт не запитує дані, диск не прокидатиметься без потреби.';
+      'Розширений цикл оновлює повільніші проби та власні команди. Призупинення за відсутності опитування клієнтами зменшує зайву фонову роботу та не будить диски.';
 
   @override
   String get idlePauseThreshold => 'Простій через';
@@ -5130,230 +4482,6 @@ class AppLocalizationsUk extends AppLocalizations {
       'Пароль на Monitor змінено, але застосунку не вдалося його зберегти. Оновіть пароль Monitor у налаштуваннях цього сервера.';
 
   @override
-  String get firewall => 'Брандмауер';
-
-  @override
-  String get firewallLinuxOnly =>
-      'Керування брандмауером підтримує сервери Linux з ufw або firewalld.';
-
-  @override
-  String get firewallNeedsRoot =>
-      'Для читання правил брандмауера потрібні права root. Введіть пароль sudo, щоб продовжити.';
-
-  @override
-  String get firewallIncoming => 'Вхідний';
-
-  @override
-  String get firewallOutgoing => 'Вихідний';
-
-  @override
-  String get firewallRouted => 'Пересилання';
-
-  @override
-  String get firewallDefaultPolicy => 'Політика за замовчуванням';
-
-  @override
-  String get firewallLogging => 'Журналювання';
-
-  @override
-  String get firewallRules => 'Правила';
-
-  @override
-  String get firewallRule => 'Правило';
-
-  @override
-  String get firewallAddRule => 'Додати правило';
-
-  @override
-  String get firewallAnywhere => 'Будь-де';
-
-  @override
-  String firewallFromFmt(String source) {
-    return 'від $source';
-  }
-
-  @override
-  String get firewallFrom => 'Звідки';
-
-  @override
-  String get firewallTo => 'Куди';
-
-  @override
-  String get firewallProtocol => 'Протокол';
-
-  @override
-  String get firewallInterface => 'Інтерфейс';
-
-  @override
-  String get firewallComment => 'Коментар';
-
-  @override
-  String get firewallAppProfile => 'Профіль застосунку';
-
-  @override
-  String get firewallPrepend => 'Розмістити перед усіма іншими правилами';
-
-  @override
-  String get firewallIpv6Off =>
-      'IPv6 вимкнено (IPV6=no): правила v6 не завантажуються.';
-
-  @override
-  String get firewallReload => 'Перезавантажити';
-
-  @override
-  String get firewallNothingMatched =>
-      'Вкажіть порт, профіль застосунку, адресу або інтерфейс.';
-
-  @override
-  String get firewallInvalidPort =>
-      'Неприпустимий порт. Використовуйте 22, 80,443 або 6000:6010.';
-
-  @override
-  String get firewallTooManyPorts =>
-      'Не більше 15 портів; діапазон рахується за два.';
-
-  @override
-  String get firewallPortsNeedProtocol =>
-      'Для списку або діапазону портів потрібен tcp або udp.';
-
-  @override
-  String get firewallInvalidAddress =>
-      'Неприпустима адреса. Використовуйте IP-адресу або мережу, наприклад 192.168.1.0/24.';
-
-  @override
-  String get firewallMixedIpVersions =>
-      'Звідки і Куди мають бути обидва IPv4 або обидва IPv6.';
-
-  @override
-  String get firewallInvalidInterface => 'Неприпустима назва інтерфейсу.';
-
-  @override
-  String get firewallInvalidComment =>
-      'Коментар не може містити \' або переноси рядків.';
-
-  @override
-  String get firewallInvalidProtocol => 'Непідтримуваний протокол.';
-
-  @override
-  String get firewallInterfaceIn => 'Вхідний інтерфейс';
-
-  @override
-  String get firewallInterfaceOut => 'Вихідний інтерфейс';
-
-  @override
-  String get firewallSourcePort => 'Порт джерела';
-
-  @override
-  String get firewallMoreOptions => 'Додаткові параметри';
-
-  @override
-  String get firewallNoneInstalled =>
-      'На цьому сервері не встановлено ні ufw, ні firewalld. Встановіть один із них через менеджер пакетів системи, наприклад `apt install ufw` або `dnf install firewalld`.';
-
-  @override
-  String get firewallKeepAccess =>
-      'Спершу залишити порти цього застосунку відкритими';
-
-  @override
-  String firewallWillRefuseFmt(String access) {
-    return '$access: нові підключення цього застосунку буде відхилено. Поточне підключення збережеться, доки не обірветься.';
-  }
-
-  @override
-  String firewallMayRefuseFmt(String access) {
-    return '$access: нові підключення до застосунку можуть бути відхилені залежно від IP-адреси джерела або вхідного мережевого інтерфейсу. Застосунок не може визначити це заздалегідь.';
-  }
-
-  @override
-  String firewallRateLimitedFmt(String access) {
-    return '$access: підключення буде обмежено за частотою. Адресу, що відкриває 6 і більше підключень за 30 секунд, буде відхилено, а цей застосунок може перепідключатися так часто.';
-  }
-
-  @override
-  String get firewallConflict =>
-      'ufw і firewalld увімкнено одночасно. Обидва записують правила ядра, і вирішує той, що завантажився останнім.';
-
-  @override
-  String get firewallDefaultZone => 'Зона за замовчуванням';
-
-  @override
-  String get firewallZone => 'Зона';
-
-  @override
-  String get firewallTarget => 'Ціль';
-
-  @override
-  String get firewallMasquerade => 'Маскарадинг';
-
-  @override
-  String get firewallServices => 'Служби';
-
-  @override
-  String get firewallPorts => 'Порти';
-
-  @override
-  String get firewallSources => 'Джерела';
-
-  @override
-  String get firewallInterfaces => 'Інтерфейси';
-
-  @override
-  String get firewallRichRules => 'Розширені правила';
-
-  @override
-  String get firewallForwardPorts => 'Перенаправлені порти';
-
-  @override
-  String get firewallRuntimeOnly => 'лише runtime';
-
-  @override
-  String get firewallPermanentOnly => 'лише permanent';
-
-  @override
-  String get firewallThisConnection => 'це підключення';
-
-  @override
-  String get firewallDefaultTag => 'за замовчуванням';
-
-  @override
-  String get firewallDrift =>
-      'Чинна конфігурація відрізняється від збереженої. Після reload або перезавантаження діятиме збережена.';
-
-  @override
-  String firewallDriftLockoutFmt(String access) {
-    return 'Після reload або перезавантаження $access буде відхилено: збережена конфігурація його не пропускає.';
-  }
-
-  @override
-  String get firewallSaveRuntime => 'Зберегти як permanent';
-
-  @override
-  String get firewallReloadLoses =>
-      'Зміни, не збережені як permanent, буде втрачено.';
-
-  @override
-  String get firewallPanic => 'Увімкнено режим panic: усі пакети відкидаються.';
-
-  @override
-  String get firewallPanicOff => 'Вимкнути режим panic';
-
-  @override
-  String get firewallStoppedNote =>
-      'firewalld зупинено. Зміни зберігаються й наберуть чинності під час запуску.';
-
-  @override
-  String get firewallInvalidSource =>
-      'Неприпустиме джерело. Використовуйте адресу, мережу на кшталт 192.168.1.0/24, ipset:НАЗВА або MAC-адресу.';
-
-  @override
-  String get firewallInvalidRichRule =>
-      'Rich rule починається з «rule» і займає один рядок.';
-
-  @override
-  String get firewallInvalidForwardPort =>
-      'Використовуйте port=80:proto=tcp:toport=8080, з toport, toaddr або обома.';
-
-  @override
   String get virtCreateVmidInvalid => 'VMID від 100 до 999999999.';
 
   @override
@@ -5898,697 +5026,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get kbServerClose => 'Сервери: закрити подробиці';
 
   @override
-  String get storageTitle => 'Сховище';
-
-  @override
-  String get storageLinuxOnly =>
-      'Керування сховищем наразі підтримує сервери Linux.';
-
-  @override
-  String get storageDisks => 'Диски';
-
-  @override
-  String get storageRaid => 'RAID-масив';
-
-  @override
-  String get storagePools => 'Пули ZFS';
-
-  @override
-  String get storageNoFilesystem => 'Немає файлової системи';
-
-  @override
-  String storageUsage(Object total, Object used) {
-    return '$used із $total';
-  }
-
-  @override
-  String storageFree(Object size) {
-    return '$size вільно';
-  }
-
-  @override
-  String get storageBusyMounted => 'Використовується';
-
-  @override
-  String get storageBusySwap => 'Підкачування';
-
-  @override
-  String get storageBusyRaid => 'У RAID-масиві';
-
-  @override
-  String get storageBusyPool => 'У пулі';
-
-  @override
-  String get storageBusyVolume => 'Містить том';
-
-  @override
-  String get storageBusyReadOnly => 'Лише читання';
-
-  @override
-  String get storageBusySystem => 'Системний розділ';
-
-  @override
-  String get storageSystemMount =>
-      'Система використовує цю точку монтування; її буде змонтовано й надалі.';
-
-  @override
-  String get storageNotMounted => 'У цій точці більше нічого не змонтовано.';
-
-  @override
-  String get storageMount => 'Змонтувати';
-
-  @override
-  String get storageUnmount => 'Відмонтувати';
-
-  @override
-  String get storageFormat => 'Форматувати';
-
-  @override
-  String get storageInitialize => 'Ініціалізувати';
-
-  @override
-  String get storageSmartTest => 'Тест SMART';
-
-  @override
-  String get storageFilesystem => 'Файлова система';
-
-  @override
-  String get storageLabel => 'Мітка';
-
-  @override
-  String get storageMountpoint => 'Точка монтування';
-
-  @override
-  String get storageMountPersist =>
-      'Монтувати під час кожного запуску (/etc/fstab)';
-
-  @override
-  String get storageMountOwn =>
-      'Дозволити ServerBox записувати сюди (для резервних копій)';
-
-  @override
-  String get storageName => 'Назва';
-
-  @override
-  String get storageLevel => 'Рівень';
-
-  @override
-  String get storageLayout => 'Схема';
-
-  @override
-  String storagePickDevices(Object count) {
-    return 'Виберіть щонайменше $count пристроїв. Дані на них буде втрачено.';
-  }
-
-  @override
-  String get storageCreateRaid => 'Створити RAID-масив';
-
-  @override
-  String storageCreateRaidBody(Object devices, Object level, Object name) {
-    return 'Створює /dev/$name (RAID $level) із $devices. Усі дані на них буде втрачено.';
-  }
-
-  @override
-  String get storageCreatePool => 'Створити пул';
-
-  @override
-  String storageCreatePoolBody(Object devices, Object layout, Object name) {
-    return 'Створює пул $name ($layout) із $devices. Усі дані на них буде втрачено.';
-  }
-
-  @override
-  String storageFormatBody(Object device) {
-    return 'Створює нову файлову систему на $device. Усі дані на ньому буде втрачено.';
-  }
-
-  @override
-  String storageInitializeBody(Object device) {
-    return 'Стирає $device і створює один розділ на весь диск. Усі дані буде втрачено.';
-  }
-
-  @override
-  String storageMountBody(Object device, Object mountpoint) {
-    return 'Монтує $device у $mountpoint.';
-  }
-
-  @override
-  String storageUnmountBody(Object mountpoint) {
-    return 'Відмонтовує $mountpoint і припиняє монтувати його під час запуску.';
-  }
-
-  @override
-  String storageSmartTestBody(Object device) {
-    return 'Запускає короткий самотест $device. Він триває кілька хвилин; перебіг і результат з’являться тут.';
-  }
-
-  @override
-  String get storageAddMember => 'Додати диск';
-
-  @override
-  String storageAddMemberBody(Object array, Object device) {
-    return 'Додає $device до /dev/$array: він замінить несправний диск або чекатиме як запасний. Дані на ньому буде втрачено.';
-  }
-
-  @override
-  String get storageRemoveMember => 'Вилучити';
-
-  @override
-  String storageRemoveMemberBody(Object array, Object device) {
-    return 'Позначає $device несправним і вилучає його з /dev/$array. Масив продовжує працювати без нього; якщо це був активний диск, масив буде деградований.';
-  }
-
-  @override
-  String get storageDeleteRaid => 'Видалити RAID-масив';
-
-  @override
-  String storageDeleteRaidBody(Object array) {
-    return 'Зупиняє /dev/$array і стирає RAID-підписи його дисків. Дані буде втрачено.';
-  }
-
-  @override
-  String get storageDestroyPool => 'Знищити пул';
-
-  @override
-  String storageDestroyPoolBody(Object name) {
-    return 'Знищує пул $name і всі дані в ньому.';
-  }
-
-  @override
-  String get storageScrub => 'Перевірка цілісності';
-
-  @override
-  String storageScrubBody(Object name) {
-    return 'Читає весь пул $name і виправляє помилки, які можна виправити. Працює у фоновому режимі.';
-  }
-
-  @override
-  String get storageState => 'Стан';
-
-  @override
-  String get storageHealthy => 'Справний';
-
-  @override
-  String get storageDegraded => 'Деградований';
-
-  @override
-  String storageSync(Object action) {
-    return 'Синхронізація ($action)';
-  }
-
-  @override
-  String get storageFaulty => 'Несправний';
-
-  @override
-  String get storageSpare => 'Запасний';
-
-  @override
-  String get storageActive => 'Активний';
-
-  @override
-  String get storageScan => 'Остання перевірка';
-
-  @override
-  String storageErrors(Object count) {
-    return 'Помилок: $count';
-  }
-
-  @override
-  String get storageNoDisks => 'Немає дисків';
-
-  @override
-  String get storageNoArrays => 'Немає масивів';
-
-  @override
-  String get storageNoPools => 'Немає пулів';
-
-  @override
-  String get storageNoMdadm =>
-      'mdadm не встановлено: створювати чи змінювати масиви тут не можна.';
-
-  @override
-  String get storageNoZfs => 'ZFS (zfsutils) не встановлено.';
-
-  @override
-  String storageTypeToConfirm(Object word) {
-    return 'Введіть $word для підтвердження';
-  }
-
-  @override
-  String get storageConfirmationMismatch =>
-      'Текст підтвердження не збігається.';
-
-  @override
-  String storageInUse(Object device) {
-    return '$device використовується.';
-  }
-
-  @override
-  String get storageHealthRead => 'Перевірити стан диска';
-
-  @override
-  String get storageHealthWearing => 'Знос';
-
-  @override
-  String get storageHealthFailing => 'Несправний';
-
-  @override
-  String get storageHealthAsleep => 'У режимі сну';
-
-  @override
-  String get storageHealthUnsupported => 'Без SMART';
-
-  @override
-  String storageTemperature(Object value) {
-    return '$value °C';
-  }
-
-  @override
-  String storagePowerOn(Object hours) {
-    return 'Під живленням $hours год';
-  }
-
-  @override
-  String storageBadSectors(Object count) {
-    return '$count пошкоджених секторів';
-  }
-
-  @override
-  String storageTesting(Object percent) {
-    return 'Самотест: залишилося $percent%';
-  }
-
-  @override
-  String get storageGrowPartition => 'Збільшити розділ';
-
-  @override
-  String storageGrowPartitionBody(Object device) {
-    return 'Розширює $device на вільне місце після нього. Потім розширте файлову систему.';
-  }
-
-  @override
-  String get storageEncrypt => 'Зашифрувати (LUKS)';
-
-  @override
-  String get storagePassphrase => 'Парольна фраза';
-
-  @override
-  String get storagePassphraseAgain => 'Введіть ще раз';
-
-  @override
-  String get storagePassphraseHint =>
-      'Щонайменше 8 символів. Без неї дані неможливо прочитати: зберігайте її в безпечному місці.';
-
-  @override
-  String get storageInvalidPassphrase =>
-      'Парольна фраза має містити від 8 до 512 символів в одному рядку.';
-
-  @override
-  String get storagePassphrasesDiffer => 'Парольні фрази не збігаються.';
-
-  @override
-  String get storageEncrypted => 'Зашифровано';
-
-  @override
-  String get storageLocked => 'Заблоковано';
-
-  @override
-  String get storageUnlock => 'Розблокувати';
-
-  @override
-  String storageUnlockBody(Object device) {
-    return 'Відкриває $device за допомогою парольної фрази.';
-  }
-
-  @override
-  String get storageLock => 'Заблокувати';
-
-  @override
-  String storageLockBody(Object device) {
-    return 'Закриває $device. Спочатку потрібно відмонтувати файлову систему.';
-  }
-
-  @override
-  String get storageReplace => 'Замінити';
-
-  @override
-  String storageReplaceBody(Object name, Object old, Object replacement) {
-    return 'Замінює $old у пулі $name на $replacement. Пул скопіює на нього дані; вміст $replacement буде втрачено.';
-  }
-
-  @override
-  String get storageAttach => 'Дзеркало';
-
-  @override
-  String storageAttachBody(Object existing, Object replacement) {
-    return 'Дублює $existing на $replacement. Вміст $replacement буде втрачено.';
-  }
-
-  @override
-  String get storageAddSpare => 'Додати резервний диск';
-
-  @override
-  String storageAddSpareBody(Object devices, Object name) {
-    return 'Додає $devices до пулу $name як резервні диски. Їхній вміст буде втрачено.';
-  }
-
-  @override
-  String get storageRemoveDevice => 'Вилучити';
-
-  @override
-  String storageRemoveDeviceBody(Object device, Object name) {
-    return 'Вилучає $device з пулу $name.';
-  }
-
-  @override
-  String get storageOnline => 'Повернути в роботу';
-
-  @override
-  String storageOnlineBody(Object device, Object name) {
-    return 'Повертає $device до пулу $name і розширює його на весь диск.';
-  }
-
-  @override
-  String get storageDetails => 'Докладно';
-
-  @override
-  String get storageAttributes => 'Атрибути';
-
-  @override
-  String get storageAttrValue => 'Значення';
-
-  @override
-  String get storageAttrWorst => 'Найгірше';
-
-  @override
-  String get storageAttrThresh => 'Поріг';
-
-  @override
-  String get storageSelfTests => 'Самотести';
-
-  @override
-  String get storageTestShort => 'Короткий';
-
-  @override
-  String get storageTestLong => 'Довгий';
-
-  @override
-  String get storageTestPassed => 'Пройдено';
-
-  @override
-  String get storageTestFailed => 'Не пройдено';
-
-  @override
-  String get storageTestAborted => 'Зупинено';
-
-  @override
-  String storageAtHours(Object hours) {
-    return 'о $hours год';
-  }
-
-  @override
-  String get storageNothingToShow => 'Немає даних для показу';
-
-  @override
-  String get storageLongTest => 'Довгий тест';
-
-  @override
-  String storageSmartLongTestBody(Object device) {
-    return 'Запускає довгий самотест $device. Він читає весь диск: великий диск перевіряється кілька годин.';
-  }
-
-  @override
-  String get storageMountedInside => 'Спочатку відмонтуйте файлову систему.';
-
-  @override
-  String get storageNotRemovable =>
-      'Тут можна вилучати лише резервні пристрої або кеш.';
-
-  @override
-  String get storageNotGrowable => 'Цей пристрій не можна розширити тут.';
-
-  @override
-  String get storageOverlapping => 'Виберіть пристрої, що не перетинаються.';
-
-  @override
-  String get storageInvalidDevice =>
-      'Пристрій недійсний або більше недоступний.';
-
-  @override
-  String get storageInvalidMountpoint => 'Неприпустима точка монтування.';
-
-  @override
-  String get storageInvalidName => 'Неприпустиме ім’я.';
-
-  @override
-  String get storageInvalidFilesystem => 'Файлова система не підтримується.';
-
-  @override
-  String get storageInvalidLabel => 'Неприпустима мітка.';
-
-  @override
-  String get storageInvalidLevel => 'Неприпустимий рівень RAID або схема пулу.';
-
-  @override
-  String get storageTooFewDevices => 'Вибрано недостатньо дійсних пристроїв.';
-
-  @override
-  String get storageKeyRequired => 'Потрібна парольна фраза.';
-
-  @override
-  String get storageExpand => 'Розширити';
-
-  @override
-  String storageExpandBody(Object device) {
-    return 'Розширює файлову систему на $device на весь пристрій. Вона залишається змонтованою.';
-  }
-
-  @override
-  String get storageGrowRaid => 'Збільшити';
-
-  @override
-  String storageGrowRaidBody(Object array, Object device) {
-    return 'Додає $device до /dev/$array як ще один робочий диск. RAID 1 отримає ще одне дзеркало; у RAID 5 і 6 місткість збільшиться після завершення перебудови, яка може тривати кілька годин. Потім розширте файлову систему. Дані на $device буде втрачено.';
-  }
-
-  @override
-  String get storageAddToPool => 'Додати диски';
-
-  @override
-  String storageAddToPoolBody(Object devices, Object layout, Object name) {
-    return 'Додає $devices з компонуванням $layout до пулу $name, щоб збільшити місце. Їх не можна буде вилучити, а дані на них буде втрачено.';
-  }
-
-  @override
-  String get sharingTitle => 'Спільні ресурси';
-
-  @override
-  String get sharingSmb => 'SMB';
-
-  @override
-  String get sharingNfs => 'NFS';
-
-  @override
-  String get sharingService => 'Служба';
-
-  @override
-  String get sharingRunning => 'Працює';
-
-  @override
-  String get sharingStopped => 'Зупинено';
-
-  @override
-  String get sharingNfsServer => 'Сервер NFS';
-
-  @override
-  String get sharingNoSamba =>
-      'Samba не встановлено. Windows, macOS і Linux можуть відкривати спільні ресурси SMB.';
-
-  @override
-  String get sharingNoNfs =>
-      'Сервер NFS не встановлено. Linux і macOS можуть монтувати експорти NFS.';
-
-  @override
-  String get sharingInstallSamba => 'Встановити Samba';
-
-  @override
-  String get sharingInstallSambaBody =>
-      'Встановлює Samba за допомогою системного менеджера пакунків.';
-
-  @override
-  String get sharingInstallNfs => 'Встановити сервер NFS';
-
-  @override
-  String get sharingInstallNfsBody =>
-      'Встановлює сервер NFS за допомогою системного менеджера пакунків.';
-
-  @override
-  String get sharingAddShare => 'Додати спільний ресурс';
-
-  @override
-  String get sharingAddExport => 'Додати експорт';
-
-  @override
-  String get sharingEdit => 'Змінити';
-
-  @override
-  String get sharingRemove => 'Вилучити';
-
-  @override
-  String get sharingSave => 'Зберегти';
-
-  @override
-  String sharingSaveSmbBody(Object name, Object path) {
-    return 'Відкриває спільний доступ до $path через SMB під назвою $name, а потім перезавантажує Samba.';
-  }
-
-  @override
-  String sharingSaveNfsBody(Object path) {
-    return 'Експортує $path через NFS, а потім перезавантажує список експортів.';
-  }
-
-  @override
-  String sharingRemoveSmbBody(Object name) {
-    return 'Припиняє спільний доступ до $name. Тека та її файли залишаються.';
-  }
-
-  @override
-  String sharingRemoveNfsBody(Object path) {
-    return 'Припиняє експорт $path. Тека та її файли залишаються.';
-  }
-
-  @override
-  String get sharingElsewhere => 'Налаштувати поза ServerBox';
-
-  @override
-  String get sharingNoShares => 'Немає спільних ресурсів SMB';
-
-  @override
-  String get sharingNoExports => 'Немає експортів NFS';
-
-  @override
-  String get sharingReadOnly => 'Лише читання';
-
-  @override
-  String get sharingReadWrite => 'Читання та запис';
-
-  @override
-  String get sharingGuest => 'Гості';
-
-  @override
-  String get sharingGuestLabel =>
-      'Дозволити будь-кому в мережі доступ без облікового запису';
-
-  @override
-  String get sharingUsersHint =>
-      'Дозволені облікові записи (нічого не позначено: усі облікові записи з паролем SMB):';
-
-  @override
-  String get sharingFolder => 'Тека';
-
-  @override
-  String get sharingFolderHint =>
-      'Тека на сервері, наприклад диск, змонтований у розділі «Сховище».';
-
-  @override
-  String get sharingComment => 'Опис';
-
-  @override
-  String get sharingPasswords => 'Паролі SMB';
-
-  @override
-  String get sharingPasswordsBody =>
-      'Samba зберігає власні паролі: задайте пароль для кожного облікового запису, який підключатиметься.';
-
-  @override
-  String get sharingSetPassword => 'Задати пароль';
-
-  @override
-  String get sharingNewPassword => 'Новий пароль SMB';
-
-  @override
-  String get sharingNewPasswordAgain => 'Введіть ще раз';
-
-  @override
-  String get sharingPasswordsDiffer => 'Паролі не збігаються.';
-
-  @override
-  String get sharingClientsHint =>
-      'Хто може монтувати: * для всіх, вузол, адреса або мережа на кшталт 192.168.1.0/24.';
-
-  @override
-  String get sharingClient => 'Клієнт';
-
-  @override
-  String get sharingAddClient => 'Додати клієнта';
-
-  @override
-  String get sharingSquashRoot => 'root стає nobody';
-
-  @override
-  String get sharingSquashAll => 'Усі стають nobody';
-
-  @override
-  String get sharingSquashNone => 'root залишається root';
-
-  @override
-  String sharingNotAFolder(Object path) {
-    return '$path не є текою на сервері.';
-  }
-
-  @override
-  String sharingRefused(Object detail) {
-    return 'Конфігурацію відхилено й відновлено попередню: $detail';
-  }
-
-  @override
-  String get sharingDuplicate =>
-      'Інший спільний ресурс уже використовує цю назву або теку.';
-
-  @override
-  String get sharingInvalidName =>
-      'Назва може містити літери, цифри та _ . - (до 32 символів).';
-
-  @override
-  String get sharingInvalidPath =>
-      'Тека має бути абсолютним шляхом без лапок, зворотних скісних рисок або ..';
-
-  @override
-  String get sharingInvalidClient =>
-      'Клієнтом може бути *, вузол, адреса або мережа.';
-
-  @override
-  String get sharingInvalidPassword => 'Цей пароль не можна використовувати.';
-
-  @override
-  String get sharingTimeMachineOption => 'Резервні копії Time Machine (Mac)';
-
-  @override
-  String get sharingRecycleOption => 'Зберігати видалені файли в .recycle';
-
-  @override
-  String get sharingTimeMachine => 'Time Machine';
-
-  @override
-  String get sharingRecycle => 'Кошик';
-
-  @override
-  String get sharingConnectedNow => 'Підключені зараз';
-
-  @override
-  String get sharingNobodyConnected => 'Ніхто не підключений';
-
-  @override
-  String get sharingShowConnections => 'Показати підключення';
-
-  @override
-  String get sharingShowConnectionsBody =>
-      'Читає дані про підключення від імені root.';
-
-  @override
-  String get sharingConnectionsLinuxOnly =>
-      'Керування спільним доступом наразі підтримує сервери Linux.';
-
-  @override
   String get agentThisDevice => 'Цей пристрій';
 
   @override
@@ -7115,27 +5552,6 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
-  String get systemGroups => 'Групи';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Учасники';
-
-  @override
-  String get userPrimaryMembers => 'Основні учасники';
-
-  @override
-  String get userSystemGroup => 'Системна група';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Звичайні';
-
-  @override
   String get termMetricsBar => 'Показники сервера під терміналом';
 
   @override
@@ -7543,16 +5959,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get monitorMcpScopeExec => 'Виконання команд';
 
   @override
-  String get monitorMcpScopeProcess => 'Процеси';
-
-  @override
-  String get monitorMcpScopeService => 'Служби';
-
-  @override
   String get monitorMcpScopeContainer => 'Контейнери';
-
-  @override
-  String get monitorMcpScopeCron => 'Cron';
 
   @override
   String get monitorMcpScopeVirt => 'Віртуалізація';
@@ -7750,9 +6157,6 @@ class AppLocalizationsUk extends AppLocalizations {
   String get sshProxy => 'Проксі';
 
   @override
-  String get sshProxies => 'Проксі';
-
-  @override
   String get sshRouteDirect => 'Напряму';
 
   @override
@@ -7784,10 +6188,6 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get shareOmittedTailscale => 'Прив’язка до мережі Tailscale.';
-
-  @override
-  String get shareOmittedCloudflareToken =>
-      'Сервісний токен Cloudflare, бо він ще не синхронізований із цим пристроєм.';
 
   @override
   String get settingsCredentials => 'Облікові дані';
@@ -8107,57 +6507,13 @@ class AppLocalizationsUk extends AppLocalizations {
   String get settingsGroupConnections => 'Підключення';
 
   @override
-  String get smartNoPerm => 'Потрібен дозвіл';
-
-  @override
-  String get smartStopSudo => 'Вимкнути sudo без пароля';
-
-  @override
-  String get smartConfigure => 'Налаштувати';
-
-  @override
-  String get smartPermSheetTitle => 'Налаштування доступу до S.M.A.R.T.';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl потребує доступу на читання до блокових пристроїв. Оберіть, як надати доступ, не спричиняючи листів-попереджень sudo:';
-
-  @override
-  String get smartPermTabDisk => 'група disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Додає обліковий запис до групи disk і перепідключає SSH, щоб нова група одразу набула чинності.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Додайте обліковий запис служби Monitor до групи disk (лише SATA/SCSI) і перезапустіть службу Monitor, щоб нова група набула чинності.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Записує окремий файл sudoers (/etc/sudoers.d/zz-serverbox-smartctl, 0440) і вмикає sudo без пароля для smartctl.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'Після запису sudoers задайте SBM_SMARTCTL_SUDO=1 для служби Monitor і перезапустіть її.';
-
-  @override
   String get smartPermApply => 'Налаштувати зараз';
 
   @override
   String get smartPermApplying => 'Налаштування…';
 
   @override
-  String get smartPermApplied => 'Доступ до S.M.A.R.T. налаштовано';
-
-  @override
   String get smartPermFailed => 'Не вдалося налаштувати';
-
-  @override
-  String get smartPermEnableRecheck => 'Увімкнути й перевірити знову';
 
   @override
   String get smartPermRecheck => 'Перевірити знову';
@@ -8450,6 +6806,54 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String get plugins => 'Плагіни';
+
+  @override
+  String get pluginInstallPackage => 'Встановити .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Підключити папку розробки';
+
+  @override
+  String get pluginReload => 'Перезавантажити';
+
+  @override
+  String get pluginPermissions => 'Дозволи';
+
+  @override
+  String get pluginPermissionsPending => 'Потрібні дозволи';
+
+  @override
+  String get pluginGrant => 'Надати';
+
+  @override
+  String get pluginPermProcess =>
+      'Виконувати довільні команди оболонки від імені користувача сервера';
+
+  @override
+  String get pluginPermRoot =>
+      'Виконувати довільні команди від імені root (може знадобитися підтвердження sudo)';
+
+  @override
+  String get pluginPermStatus => 'Читати стан і метрики сервера';
+
+  @override
+  String get pluginPermMetrics => 'Публікувати власні метрики сервера';
+
+  @override
+  String get pluginPermNetwork => 'Виконувати вихідні мережеві запити';
+
+  @override
+  String get pluginPermNotifications => 'Надсилати сповіщення';
+
+  @override
+  String get pluginPermBackground => 'Виконувати фонові завдання та розклади';
+
+  @override
+  String get pluginPermProviders =>
+      'Отримувати доступ до провайдерів ШІ-моделей та їхніх ключів';
+
+  @override
   String get resolved => 'Вирішено';
 
   @override
@@ -8496,6 +6900,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Торкніться полів нижче, щоб додати';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'Сервісний токен Cloudflare, бо він ще не синхронізований із цим пристроєм.';
 
   @override
   String get sshRouteCloudflare => 'Cloudflare';
@@ -8604,6 +7012,209 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Перевірити';
+
+  @override
+  String get pluginCatalog => 'Каталог';
+
+  @override
+  String get pluginInstallFromUrl => 'Установити за URL';
+
+  @override
+  String get pluginJobs => 'Завдання';
+
+  @override
+  String get pluginServerUnavailable => 'Цільовий сервер більше недоступний';
+
+  @override
+  String get pluginUnsigned => 'Без підпису';
+
+  @override
+  String get pluginBuiltIn => 'Вбудований';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Код $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized =>
+      'Середовище виконання плагінів не ініціалізовано';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Розмір пакунка перевищує ліміт';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Некоректний архів: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Небезпечний шлях: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Дубльований запис в архіві: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Відсутній файл: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Некоректний маніфест: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Непідтримуваний тип: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Непідтримувана версія API: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Недійсний підпис пакунка';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Зарезервований видавець потребує офіційного підпису';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'Підписаний плагін не можна замінити пакунком іншого видавця';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'ID маніфесту `$actual` не збігається з `$expected`';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Помилка компіляції: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Плагін не знайдено: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Плагін вимкнено: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Невідомий метод: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Некоректні аргументи: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'Доступ заборонено: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Збій плагіна: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Перевищено час виконання';
+
+  @override
+  String get pluginErrCancelled => 'Виконання скасовано';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Некоректна структура інтерфейсу: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'Дозволи плагіна змінилися під час перевірки; перевірте знову';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Оновлення плагіна замінено новішою зміною: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'Помилка вводу-виводу: $detail';
+  }
+
+  @override
+  String get pluginPlacementInline => 'Вбудовано';
+
+  @override
+  String get pluginPlacementCard => 'Картка';
+
+  @override
+  String get pluginPlacementHidden => 'Приховати';
+
+  @override
+  String get pluginSmartOk => 'SMART у нормі';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return 'SMART попереджень: $count';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return 'SMART помилок: $count';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'навантаження $value';
+  }
+
+  @override
+  String get pluginSortFrequent => 'Часті';
+
+  @override
+  String get pluginSortInstalled => 'За встановленням';
+
+  @override
+  String get pluginServerScope => 'Область серверів';
+
+  @override
+  String get pluginDiagnostics => 'Діагностика';
+
+  @override
+  String get pluginExecAudit => 'Аудит команд';
+
+  @override
+  String get pluginAllServers => 'Усі сервери';
+
+  @override
+  String get pluginDiagCalls => 'Виклики';
+
+  @override
+  String get pluginDiagAvg => 'Сер.';
+
+  @override
+  String get pluginDiagErrors => 'Помилки';
+
+  @override
+  String get pluginDiagHostCalls => 'Хост';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'код $code';
+  }
 
   @override
   String get viewConnectionTrace => 'Показати трасування';

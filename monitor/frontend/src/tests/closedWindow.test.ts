@@ -6,20 +6,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/svelte'
 import '@testing-library/jest-dom/vitest'
 import Bmc from '../desk/apps/bmc/BmcApp.svelte'
-import Benchmark from '../desk/apps/benchmark/BenchmarkApp.svelte'
 import VirtConsole from '../desk/apps/virt/VirtConsole.svelte'
 import { LL } from '../i18n/i18n-svelte'
 import { api } from '../lib/api'
 import { openConsoleSocket } from '../lib/virtConsole'
-import type { BenchView, BmcList, VirtConsoleAnswer, VirtGuest } from '../types'
+import type { BmcList, VirtConsoleAnswer, VirtGuest } from '../types'
 
 vi.mock('../lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/api')>()),
   api: {
     getBmc: vi.fn(),
     bmcStatus: vi.fn(),
-    getBenchmark: vi.fn(),
-    estimateBenchmark: vi.fn(),
     virtConsole: vi.fn(),
   },
 }))
@@ -41,12 +38,6 @@ describe('a window closed mid-request', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    mocked.estimateBenchmark.mockResolvedValue({
-      minutes: 1,
-      traffic_bytes: 0,
-      required_free_bytes: null,
-      system_info_only: false,
-    })
   })
   afterEach(() => vi.useRealTimers())
 
@@ -58,16 +49,6 @@ describe('a window closed mid-request', () => {
     list.settle({ targets: [{ id: 't1', name: 'r', url: 'https://x', username: 'a', has_password: true, cert_sha256: null }], editable: true } as BmcList)
     await vi.advanceTimersByTimeAsync(120_000)
     expect(mocked.bmcStatus).not.toHaveBeenCalled()
-  })
-
-  it('Benchmark: a late answer with a live run schedules nothing', async () => {
-    const first = later<BenchView>()
-    mocked.getBenchmark.mockReturnValueOnce(first.promise)
-    const { unmount } = render(Benchmark)
-    unmount()
-    first.settle({ runs: [], supported: true, live: { answered: false, exit_code: null } } as unknown as BenchView)
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(mocked.getBenchmark).toHaveBeenCalledTimes(1)
   })
 
   it('Console: a socket that opens after the view closed is closed', async () => {

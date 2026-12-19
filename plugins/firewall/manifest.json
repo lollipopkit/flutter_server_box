@@ -1,0 +1,69 @@
+{
+  "publisher": "serverbox",
+  "name": "firewall",
+  "version": "0.2.2",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Firewall",
+    "zh": "防火墙",
+    "zh-TW": "防火牆",
+    "az": "Təhlükəsizlik divarı",
+    "de": "Firewall",
+    "es": "Cortafuegos",
+    "fa": "فایروال",
+    "fr": "Pare-feu",
+    "id": "Firewall",
+    "it": "Firewall",
+    "ja": "ファイアウォール",
+    "ko": "방화벽",
+    "nl": "Firewall",
+    "pt": "Firewall",
+    "ru": "Файрвол",
+    "tr": "Güvenlik Duvarı",
+    "uk": "Брандмауер"
+  },
+  "description": {
+    "en": "Inspect and manage ufw rules and policies, firewalld zones and entries, and lockout-safe changes.",
+    "zh": "查看和管理 ufw 规则与策略、firewalld 区域与条目，以及防失联安全变更。",
+    "zh-TW": "檢視和管理 ufw 規則與原則、firewalld 區域與項目，以及防失聯安全變更。",
+    "az": "ufw qaydalarını və siyasətlərini, firewalld zonalarını və bloklanmadan qorunan dəyişiklikləri idarə edin.",
+    "de": "ufw-Regeln und -Richtlinien, firewalld-Zonen und aussperrsichere Änderungen verwalten.",
+    "es": "Inspecciona y gestiona reglas ufw, zonas firewalld y cambios protegidos contra bloqueos.",
+    "fa": "بررسی و مدیریت قوانین و سیاست‌های ufw، مناطق firewalld و تغییرات ایمن در برابر قفل شدن.",
+    "fr": "Inspecter et gérer les règles ufw, les zones firewalld et les modifications anti-blocage.",
+    "id": "Periksa dan kelola aturan ufw, zona firewalld, serta perubahan aman dari terkunci.",
+    "it": "Ispeziona e gestisci regole ufw, zone firewalld e modifiche sicure contro il blocco.",
+    "ja": "ufw のルール・ポリシー、firewalld のゾーンと項目、ロックアウト防止付きの変更を管理します。",
+    "ko": "ufw 규칙 및 정책, firewalld 영역 및 항목, 잠금 방지 안전 변경을 관리합니다.",
+    "nl": "Bekijk en beheer ufw-regels, firewalld-zones en wijzigingen met blokkeringsbeveiliging.",
+    "pt": "Inspecione e gerencie regras ufw, zonas firewalld e alterações protegidas contra bloqueio.",
+    "ru": "Управление правилами и политиками ufw, зонами firewalld и безопасным применением изменений.",
+    "tr": "ufw kurallarını, firewalld bölgelerini ve kilitlenmeye karşı güvenli değişiklikleri yönetin.",
+    "uk": "Керування правилами та політиками ufw, зонами firewalld і безпечним застосуванням змін."
+  },
+  "glyph": "shield",
+  "tone": "amber",
+  "permissions": [
+    "process",
+    "root"
+  ],
+  "keywords": [
+    "firewall",
+    "ufw",
+    "firewalld",
+    "iptables",
+    "nftables",
+    "ports",
+    "zones",
+    "rules"
+  ],
+  "os": [
+    "linux"
+  ],
+  "cardSlot": "network",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
+}

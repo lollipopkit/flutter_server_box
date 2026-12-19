@@ -18,7 +18,7 @@ test.skip(
   'SBM_E2E_PANEL_URL and SBM_E2E_PANEL_PASSWORD are not set',
 )
 
-const PROTO_HEADERS = { 'X-SBM-Protocol': '2', Connection: 'close' }
+const PROTO_HEADERS = { 'X-SBM-Protocol': '4', Connection: 'close' }
 
 const rowIn = (page: Page, scope: Locator, label: string) =>
   scope.locator('.lk-setrow').filter({ has: page.locator('.lk-setrow__label').getByText(label, { exact: true }) })
@@ -212,22 +212,16 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
       })
       expect(listRes.status()).toBe(200)
       const tools = ((await listRes.json()).result.tools as Array<{ name: string }>).map((t) => t.name)
-      expect(tools.length).toBe(30)
+      expect(tools.length).toBe(21)
       expect(tools).toEqual(
         expect.arrayContaining([
           'machine_status',
           'machine_metrics',
           'machine_capabilities',
-          'processes',
-          'services',
           'containers',
-          'cron',
           'tmux',
-          'firewall',
-          'storage',
           'virt',
           'stacks',
-          'system_users',
           'fs_roots',
           'fs_list',
           'fs_stat',
@@ -238,10 +232,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
           'fs_chmod',
           'fs_remove',
           'run_command',
-          'kill_process',
-          'service_action',
           'container_action',
-          'cron_edit',
           'virt_power',
           'stack_action',
           'power',
@@ -258,7 +249,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
       expect(capsRes.isError).toBeFalsy()
       expect(JSON.parse(capsRes.content[0].text).features).toContain('mcp')
 
-      for (const toolName of ['processes', 'services', 'containers', 'cron', 'storage', 'stacks', 'system_users']) {
+      for (const toolName of ['containers', 'stacks']) {
         const r = await callTool(request, mintedToken, toolName)
         expect(r.isError, `${toolName}: ${r.content[0]?.text}`).toBeFalsy()
       }
@@ -325,7 +316,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
 
       const listRes = await mcpRpc(request, mintedToken, { jsonrpc: '2.0', id: 3, method: 'tools/list' })
       const tools = ((await listRes.json()).result.tools as Array<{ name: string }>).map((t) => t.name)
-      expect(tools.length).toBe(24)
+      expect(tools.length).toBe(15)
       expect(tools).not.toContain('fs_write')
       expect(tools).not.toContain('power')
 
@@ -367,10 +358,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
         'Read files',
         'Write files',
         'Run commands',
-        'Processes',
-        'Services',
         'Containers',
-        'Cron',
         'Virtualization',
         'Web apps',
         'Power',
@@ -382,7 +370,7 @@ test('Settings → MCP access mints, restricts and revokes a live MCP token', as
 
       const narrowedList = await mcpRpc(request, mintedToken, { jsonrpc: '2.0', id: 4, method: 'tools/list' })
       const narrowedTools = ((await narrowedList.json()).result.tools as Array<{ name: string }>).map((t) => t.name)
-      expect(narrowedTools.length).toBe(13)
+      expect(narrowedTools.length).toBe(7)
       expect(narrowedTools).not.toContain('run_command')
 
       const deniedExec = await mcpRpc(request, mintedToken, {

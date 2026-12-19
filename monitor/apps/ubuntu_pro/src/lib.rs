@@ -1,20 +1,21 @@
 //! Ubuntu Pro's backend (`sbm_parser::ubuntu_pro`): the view read as the
 //! agent's account; each change checked against a fresh read and run as
 //! root as a job. The token is written to a private file the attach reads
-//! (`job.private-file`), removed when the job ends.
+//! (`agent.private-file`), removed when the job ends.
 
-wit_bindgen::generate!({ path: ["../../wit", "wit"], world: "serverbox:ubuntu-pro/ubuntu-pro", generate_all });
+wit_bindgen::generate!({ path: ["../../wit", "../../wit-monitor", "wit"], world: "serverbox:ubuntu-pro/ubuntu-pro", generate_all });
 
 use exports::serverbox::ubuntu_pro::api::{self, Livepatch, Pro, Service};
 use exports::serverbox::ubuntu_pro::jobs;
 use sbm::app::types::Error;
-use sbm::app::{host, job};
+use sbm::app::{job, shell};
+use sbm::monitor::agent;
 use sbm_parser::ubuntu_pro::{self as pro, Action};
 
 struct App;
 
 fn read() -> Result<pro::ProView, Error> {
-    let out = host::exec(pro::READ_COMMAND, None)?;
+    let out = shell::exec(pro::READ_COMMAND, None)?;
     Ok(pro::parse(&String::from_utf8_lossy(&out.stdout)))
 }
 
@@ -62,7 +63,7 @@ impl jobs::Guest for App {
 
     fn attach(token: String, auto_enable: bool) -> Result<(), Error> {
         let config = pro::attach_config(token.trim()).ok_or_else(|| Error::InvalidArgument("invalidToken".into()))?;
-        let path = job::private_file(config.as_bytes())?;
+        let path = agent::private_file(config.as_bytes())?;
         act(Action::Attach { auto_enable }, Some(&path))
     }
 

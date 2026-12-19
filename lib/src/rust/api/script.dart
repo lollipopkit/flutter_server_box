@@ -265,4 +265,4 @@ class ScriptSegment {
 }
 
 /// Shell functions of the generated script (mirrors sbm_parser::script::ShellFunc)
-enum ShellFuncKind { status, statusExt, process, shutdown, reboot, suspend }
+enum ShellFuncKind { status, statusExt, shutdown, reboot, suspend }

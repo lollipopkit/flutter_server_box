@@ -89,26 +89,6 @@ pub(super) fn adapt_status(
         })
         .collect();
 
-    let amd = if extended_refreshed {
-        status.amd
-    } else {
-        prev_metrics
-            .map(|p| p.amd_cache.clone())
-            .unwrap_or_default()
-    };
-
-    let mut gpu_items = status.gpus;
-    gpu_items.extend(sbm_parser::gpu::amd_as_gpu(&amd));
-    let mut gpus: Vec<GpuMetrics> = gpu_items.into_iter().map(GpuMetrics::from).collect();
-    // Under WSL2 the driver lists no process; with one GPU, what holds the
-    // GPU device is what uses it.
-    if let [gpu] = gpus.as_mut_slice()
-        && gpu.processes.is_empty()
-        && gpu.memory_used.is_some_and(|m| m > 0)
-    {
-        gpu.processes = sbm_native::wsl_gpu_processes();
-    }
-
     let disk_details = flatten_disks(&status.disks);
 
     let ifaces = status
@@ -121,13 +101,6 @@ pub(super) fn adapt_status(
         })
         .collect();
 
-    let disk_smart = if extended_refreshed {
-        status.disk_smart.iter().map(SmartSummary::from).collect()
-    } else {
-        prev_metrics
-            .map(|p| p.disk_smart.clone())
-            .unwrap_or_default()
-    };
     // Same cadence and the same carry-forward. Without it every cycle between
     // two extended runs would report no addresses at all, which a client
     // cannot tell from a machine that has none.
@@ -173,7 +146,6 @@ pub(super) fn adapt_status(
         os_id: status.os_id.clone(),
         os_id_like: status.os_id_like.clone(),
         cpu_brand: format_cpu_brand(&status.cpu_brand),
-        gpus,
         disk_details,
         block_devices: status.block_devices,
         ifaces,
@@ -181,20 +153,6 @@ pub(super) fn adapt_status(
         conn: carry_forward_opt(status.conn, prev_metrics.and_then(|p| p.conn)),
         diskio,
         diskio_rate,
-        batteries: if extended_refreshed {
-            status.batteries
-        } else {
-            prev_metrics
-                .map(|p| p.batteries.clone())
-                .unwrap_or_default()
-        },
-        sensors: if extended_refreshed {
-            status.sensors
-        } else {
-            prev_metrics.map(|p| p.sensors.clone()).unwrap_or_default()
-        },
-        disk_smart,
-        disk_smart_no_perm: false,
         ips,
         load_avg: status.load_avg,
         cpu_freq_mhz: carry_forward_opt(
@@ -214,7 +172,6 @@ pub(super) fn adapt_status(
         // previous cycle's depends on whether the script ran, which this
         // function is not the one that knows.
         custom_cmds: Vec::new(),
-        amd_cache: amd,
     }
 }
 

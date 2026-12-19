@@ -231,6 +231,35 @@ jobs:
           echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "build $build, release $release"
 
+  buildPlugins:
+    name: Build bundled Wasm plugins
+    if: >-
+      github.ref_type == 'tag'
+      || contains(needs.reproducibilityCheck.outputs.selected, ',macos,')
+      || contains(needs.reproducibilityCheck.outputs.selected, ',ios,')
+      || contains(needs.reproducibilityCheck.outputs.selected, ',linux,')
+      || contains(needs.reproducibilityCheck.outputs.selected, ',windows,')
+    needs: reproducibilityCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Build bundled plugins (pinned container)
+        run: python3 scripts/plugin-dev.py build-bundled --docker
+      - name: Upload bundled plugins
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bundled-plugins
+          path: assets/plugins/*.fsba
+          if-no-files-found: error
+          retention-days: 3
+
   buildMacOS:
     name: Build macOS (${{ matrix.arch }})
     # A tag builds everything, unconditionally. The selector exists to narrow
@@ -240,7 +269,7 @@ jobs:
     if: >-
       github.ref_type == 'tag'
       || contains(needs.reproducibilityCheck.outputs.selected, ',macos,')
-    needs: reproducibilityCheck
+    needs: [reproducibilityCheck, buildPlugins]
     # From pubspec.yaml's `fl_build:`, by way of the job above — see its
     # `appName`
     # output. Job level rather than workflow level because that is the
@@ -301,6 +330,11 @@ jobs:
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Install dependencies
         run: flutter pub get
+      - name: Download bundled plugins
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: bundled-plugins
+          path: assets/plugins
       - name: Sign locally
         shell: bash
         run: |
@@ -474,12 +508,38 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  buildDeskApps:
+    name: Build Monitor desk apps
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.release != true
+      && contains(needs.reproducibilityCheck.outputs.selected, ',monitor,')
+    needs: reproducibilityCheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Build desk apps (pinned containers)
+        run: python3 scripts/plugin-dev.py build-desk --docker
+      - name: Upload desk apps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: monitor-desk-apps
+          path: store/desk/*.fsba
+          if-no-files-found: error
+          retention-days: 3
+
   verifyMonitor:
     name: Verify monitor ${{ matrix.platform }}-${{ matrix.arch }}
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.release != true
       && contains(needs.reproducibilityCheck.outputs.selected, ',monitor,')
-    needs: reproducibilityCheck
+    needs: [reproducibilityCheck, buildDeskApps]
     strategy:
       fail-fast: false
       matrix:
@@ -515,6 +575,11 @@ jobs:
           lfs: true
           submodules: recursive
           persist-credentials: false
+      - name: Download desk apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
       - name: Build (Linux)
         if: matrix.platform == 'linux'
         uses: ./.github/actions/monitor-linux-build
@@ -728,7 +793,7 @@ jobs:
     if: >-
       github.ref_type == 'tag'
       || contains(needs.reproducibilityCheck.outputs.selected, ',ios,')
-    needs: reproducibilityCheck
+    needs: [reproducibilityCheck, buildPlugins]
     # From pubspec.yaml's `fl_build:`, by way of the job above — see its
     # `appName`
     # output. Job level rather than workflow level because that is the
@@ -762,6 +827,11 @@ jobs:
         run: |
           rustup component add llvm-tools
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-unknown-linux-musl
+      - name: Download bundled plugins
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: bundled-plugins
+          path: assets/plugins
       - name: Build (unsigned)
         shell: bash
         run: |
@@ -803,7 +873,7 @@ jobs:
     if: >-
       github.ref_type == 'tag'
       || contains(needs.reproducibilityCheck.outputs.selected, ',linux,')
-    needs: reproducibilityCheck
+    needs: [reproducibilityCheck, buildPlugins]
     # From pubspec.yaml's `fl_build:`, by way of the job above — see its
     # `appName`
     # output. Job level rather than workflow level because that is the
@@ -857,6 +927,11 @@ jobs:
           # RUNPATH onto the bundled tray libs so transitive deps resolve from
           # `bundle/lib/`.
           sudo apt install -y libayatana-appindicator3-dev patchelf
+      - name: Download bundled plugins
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: bundled-plugins
+          path: assets/plugins
       - name: Build (release)
         if: needs.reproducibilityCheck.outputs.isRelease == 'true'
         shell: bash
@@ -906,7 +981,7 @@ jobs:
     if: >-
       github.ref_type == 'tag'
       || contains(needs.reproducibilityCheck.outputs.selected, ',windows,')
-    needs: reproducibilityCheck
+    needs: [reproducibilityCheck, buildPlugins]
     # From pubspec.yaml's `fl_build:`, by way of the job above — see its
     # `appName`
     # output. Job level rather than workflow level because that is the
@@ -934,6 +1009,11 @@ jobs:
         with:
           go-version-file: native/tailscale/go.mod
           cache-dependency-path: native/tailscale/go.sum
+      - name: Download bundled plugins
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: bundled-plugins
+          path: assets/plugins
       - name: Build (release)
         if: needs.reproducibilityCheck.outputs.isRelease == 'true'
         shell: bash

@@ -1,0 +1,16 @@
+package serverbox:gpu@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Reads current GPU inventory, telemetry, and processes as JSON.
+    get-gpus: func() -> result<string, error>;
+}
+
+
+world gpu {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export sbm:app/ui@0.1.0;
+    export sbm:app/probes@0.1.0;
+}

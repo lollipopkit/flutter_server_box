@@ -65,7 +65,9 @@ async fn call(srv: &TestServer, signed: bool, path: &str) -> (u16, serde_json::V
 }
 
 async fn send(srv: &TestServer, signed: bool, method: Method, path: &str) -> (u16, serde_json::Value) {
-    let mut req = srv.request(method.clone(), srv.url(path));
+    let mut req = srv
+        .request(method.clone(), srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string());
     if signed {
         req = req.header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()));
     }

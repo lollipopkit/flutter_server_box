@@ -82,6 +82,7 @@ async fn call(
 ) -> (u16, serde_json::Value, Vec<u8>) {
     let mut req = srv
         .request(method, srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .timeout(std::time::Duration::from_secs(30));
     if signed {
         req = req.header(

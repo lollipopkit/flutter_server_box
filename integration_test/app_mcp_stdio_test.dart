@@ -292,7 +292,7 @@ void main() {
     final tools = await send('tools/list', {});
     expect(
       (tools['result']['tools'] as List).map((tool) => tool['name']),
-      containsAll(['run_command', 'processes', 'services', 'app_setting_set']),
+      containsAll(['run_command', 'processes', 'containers', 'app_setting_set']),
     );
     Future<Map<String, dynamic>> call(
       String name,
@@ -360,7 +360,7 @@ void main() {
       final id = row(remote.name)['id'];
       final caps = await call('machine_capabilities', {'host': id});
       expect(caps['structuredContent']['platform'], 'linux');
-      for (final name in ['processes', 'services', 'containers', 'tmux']) {
+      for (final name in ['processes', 'containers', 'tmux']) {
         final reading = await call(name, {'host': id});
         expect(reading['isError'], false, reason: '$name: $reading');
       }
@@ -369,7 +369,7 @@ void main() {
       (r) => (r['transports'] as List).contains('local'),
     )['id'];
     final args = {'host': local, 'command': probe};
-    for (final name in ['services', 'containers', 'tmux']) {
+    for (final name in ['containers', 'tmux']) {
       final reading = await call(name, {'host': local});
       expect(reading['isError'], false, reason: '$name: $reading');
     }

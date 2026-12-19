@@ -5919,6 +5919,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "sbm_app_runtime"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "blake3",
+ "flate2",
+ "hex",
+ "libc",
+ "sbm_plugin_sdk",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "wasmtime",
+ "wasmtime-wasi",
+]
+
+[[package]]
 name = "sbm_cloudflare"
 version = "0.1.0"
 dependencies = [
@@ -5971,6 +5994,7 @@ dependencies = [
  "p256",
  "p384",
  "p521",
+ "sbm_app_runtime",
  "sbm_cloudflare",
  "sbm_fs",
  "sbm_mcp",
@@ -6031,12 +6055,19 @@ dependencies = [
  "base64 0.23.1",
  "dotenvy",
  "regex",
- "roxmltree",
  "semver",
  "serde",
  "serde_json",
  "tempfile",
  "toml_edit",
+]
+
+[[package]]
+name = "sbm_plugin_sdk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -6318,7 +6349,7 @@ dependencies = [
 
 [[package]]
 name = "server_box_monitor"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "aes",
  "age",
@@ -6359,6 +6390,7 @@ dependencies = [
  "roxmltree",
  "rpassword",
  "rustls",
+ "sbm_app_runtime",
  "sbm_fs",
  "sbm_mcp",
  "sbm_native",
@@ -6380,8 +6412,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "wasmtime",
- "wasmtime-wasi",
  "wat",
  "windows-sys 0.61.2",
  "zeroize",

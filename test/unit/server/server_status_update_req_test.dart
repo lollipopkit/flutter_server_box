@@ -2,10 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/dist.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/status/server_status_update_req.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/system.dart';
@@ -94,7 +92,6 @@ void main() {
               StatusCmdType.time.name: '1710000000',
               StatusCmdType.disk.name: 'not a valid disk payload',
               StatusCmdType.host.name: '',
-              StatusCmdType.sensors.name: '',
             },
           ),
         );
@@ -229,36 +226,6 @@ Filesystem     Type 1K-blocks    Used Available Use% Mounted on
       expect(result.blockDevices.last.children.single.mount, '/');
       // The blank disk is hardware, not a filesystem to count.
       expect(result.disk.map((d) => d.mount), isNot(contains('')));
-    });
-
-    test('generic GPU readings map optional fields without zero filling', () async {
-      final result = await getStatus(
-        ServerStatusUpdateReq(
-          system: SystemType.linux,
-          ss: InitStatus.status,
-          parsedOutput: {
-            StatusCmdType.gpu.name: '''
-__SBM_GPU_BEGIN__
-vendor=intel
-id=0000:00:02.0
-name=Intel Integrated Graphics
-source=intel_gpu_top
-[{"frequency":{"actual":750},"engines":{"Video/0":{"busy":68.25}}}]
-__SBM_GPU_END__
-''',
-          },
-        ),
-      );
-
-      expect(result.gpus, hasLength(1));
-      final gpu = result.gpus.single;
-      expect(gpu.id, '0000:00:02.0');
-      expect(gpu.vendor, 'intel');
-      expect(gpu.utilization, 68.25);
-      expect(gpu.clockSpeed, 750);
-      expect(gpu.temperature, isNull);
-      expect(gpu.memory, isNull);
-      expect(gpu.fanSpeed, isNull);
     });
 
     test('status parsing copies rolling history objects', () async {
@@ -396,28 +363,6 @@ __SBM_GPU_END__
         expect(result.temps.first, 45);
       }
     });
-
-    test('Windows full batteries and hardware sections are retained', () async {
-      final result = await getStatus(
-        ServerStatusUpdateReq(
-          system: SystemType.windows,
-          ss: InitStatus.status,
-          parsedOutput: {
-            WindowsStatusCmdType.battery.name:
-                '{"EstimatedChargeRemaining":100,"BatteryStatus":3}',
-            WindowsStatusCmdType.sensors.name:
-                '{"Name":"Probe","CurrentReading":42}',
-            WindowsStatusCmdType.diskSmart.name:
-                '{"DeviceId":"0","Temperature":35,"PowerOnHours":10}',
-          },
-        ),
-      );
-
-      expect(result.batteries.single.status, BatteryStatus.full);
-      expect(result.sensors.single.device, 'Probe');
-      expect(result.diskSmart.single.device, '0');
-      expect(result.diskSmart.single.temperature, 35);
-    });
   });
 
   /// The wiring between the parser's JSON and the fields the marks are drawn
@@ -526,22 +471,18 @@ __SBM_GPU_END__
 
     test('a command that is not installed is the section reason', () async {
       final result = await parse({
-        StatusCmdType.sensors.name: 'sh: 1: sensors: not found',
+        StatusCmdType.tempType.name: 'sh: 1: thermal: not found',
       });
 
-      expect(result.sectionErrs['sensors'], 'sh: 1: sensors: not found');
+      expect(result.sectionErrs['temps'], 'sh: 1: thermal: not found');
     });
 
     test('a section that said nothing is absent, not broken', () async {
       final result = await parse({
-        StatusCmdType.sensors.name: '',
         StatusCmdType.tempType.name: '',
-        StatusCmdType.battery.name: '',
       });
 
-      expect(result.sectionErrs.keys, isNot(contains('sensors')));
       expect(result.sectionErrs.keys, isNot(contains('temps')));
-      expect(result.sectionErrs.keys, isNot(contains('battery')));
     });
 
     test('a command absent from the output is not a failure', () async {
@@ -623,38 +564,6 @@ __SBM_GPU_END__
       expect(reason.length, lessThanOrEqualTo(501));
       expect(reason, startsWith('line 0 '));
     });
-
-    test('missing NVIDIA driver or nvidia-smi is treated as absent', () async {
-      final winResult = await parse({
-        StatusCmdType.nvidia.name: 'NVIDIA driver not found',
-      }, system: SystemType.windows);
-      expect(winResult.sectionErrs.keys, isNot(contains('nvidia')));
-
-      final linuxResult = await parse({
-        StatusCmdType.nvidia.name: 'sh: 1: nvidia-smi: not found',
-      });
-      expect(linuxResult.sectionErrs.keys, isNot(contains('nvidia')));
-    });
-
-    test('real NVIDIA probe failure is recorded under nvidia section', () async {
-      final mismatch = await parse({
-        StatusCmdType.nvidia.name:
-            'Failed to initialize NVML: Driver/library version mismatch',
-      });
-      expect(
-        mismatch.sectionErrs['nvidia'],
-        'Failed to initialize NVML: Driver/library version mismatch',
-      );
-
-      final commErr = await parse({
-        StatusCmdType.nvidia.name:
-            "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
-      });
-      expect(
-        commErr.sectionErrs['nvidia'],
-        "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
-      );
-    });
   });
 }
 
@@ -674,13 +583,6 @@ ServerStatus _createPreviousStatus() {
   ];
   previous.diskUsage = DiskUsage(used: BigInt.from(500), size: BigInt.from(1000));
   previous.more[StatusCmdType.host] = 'old-host';
-  previous.sensors.add(
-    const SensorItem(
-      device: 'old-sensor',
-      adapter: SensorAdaptor(SensorAdaptor.isaRaw),
-      details: {'temp1': '+40.0C'},
-    ),
-  );
   return previous;
 }
 
@@ -688,13 +590,11 @@ void _expectClearedResult(ServerStatus result) {
   expect(result.disk, isEmpty);
   expect(result.diskUsage, isNull);
   expect(result.more.containsKey(StatusCmdType.host), isFalse);
-  expect(result.sensors, isEmpty);
 }
 
 void _expectBsdClearedResult(ServerStatus result) {
   expect(result.disk, isEmpty);
   expect(result.diskUsage, isNull);
-  expect(result.sensors, isEmpty);
 }
 
 void _expectPreviousStatusImmutableFields(ServerStatus previous) {
@@ -702,5 +602,4 @@ void _expectPreviousStatusImmutableFields(ServerStatus previous) {
   expect(previous.disk.single.path, '/dev/old');
   expect(previous.diskUsage, isNotNull);
   expect(previous.more[StatusCmdType.host], 'old-host');
-  expect(previous.sensors, hasLength(1));
 }

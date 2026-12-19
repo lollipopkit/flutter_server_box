@@ -605,6 +605,7 @@ mixin _SshStatus on _ScriptStatus {
         latency: latencyMs == null
             ? null
             : (ms: latencyMs, transport: ServerTransport.ssh),
+        publishMetrics: true,
       );
       return null;
     } catch (e, trace) {

@@ -472,6 +472,10 @@ RELEASE_TAG="${RELEASE_TAG:-v${MARKETING_VERSION}}"
 RELEASE_TITLE="${RELEASE_TITLE:-$RELEASE_TAG}"
 DMG_BASENAME="${DMG_BASENAME:-${APP_ASSET_NAME}-${MARKETING_VERSION}}"
 
+# Build all first-party Wasm plugins in the pinned reproducible Linux container
+# and verify their committed `plugins/*/SIGNATURE` files before bundling.
+(cd "$REPO_ROOT" && python3 scripts/plugin-dev.py build-bundled --docker)
+
 # The archive builds the Flutter side from files `flutter build` writes into
 # macos/Flutter/ephemeral (Generated.xcconfig, the plugins' Swift package). A
 # fresh checkout has none, and xcodebuild then cannot resolve the package graph.

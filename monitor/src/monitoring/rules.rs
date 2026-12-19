@@ -393,7 +393,6 @@ mod tests {
             os_id: None,
             os_id_like: Vec::new(),
             cpu_brand: None,
-            gpus: vec![],
             disk_details: vec![],
             block_devices: vec![],
             swap_areas: vec![],
@@ -402,10 +401,6 @@ mod tests {
             conn: None,
             diskio: vec![],
             diskio_rate: vec![],
-            batteries: vec![],
-            sensors: vec![],
-            disk_smart: vec![],
-            disk_smart_no_perm: false,
             ips: vec![],
             load_avg: None,
             cpu_freq_mhz: None,
@@ -416,7 +411,6 @@ mod tests {
             iface_addrs: vec![],
             iface_speeds: vec![],
             custom_cmds: vec![],
-            amd_cache: vec![],
         };
 
         // This test would need velocity_manager to work with check_rules_with_velocity
@@ -469,7 +463,6 @@ mod tests {
             os_id: None,
             os_id_like: Vec::new(),
             cpu_brand: None,
-            gpus: vec![],
             disk_details: vec![],
             block_devices: vec![],
             swap_areas: vec![],
@@ -478,10 +471,6 @@ mod tests {
             conn: None,
             diskio: vec![],
             diskio_rate: vec![],
-            batteries: vec![],
-            sensors: vec![],
-            disk_smart: vec![],
-            disk_smart_no_perm: false,
             ips: vec![],
             load_avg: None,
             cpu_freq_mhz: None,
@@ -492,7 +481,6 @@ mod tests {
             iface_addrs: vec![],
             iface_speeds: vec![],
             custom_cmds: vec![],
-            amd_cache: vec![],
         }
     }
 

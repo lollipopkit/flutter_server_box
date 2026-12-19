@@ -45,6 +45,8 @@ async fn server_and_state(db: sqlx::SqlitePool) -> (TestServer, Arc<AppState>) {
                             .route(web::post().to(apps::install)),
                     )
                     .service(web::resource("/apps/catalog").route(web::get().to(apps::catalog)))
+                    .service(web::resource("/apps/metrics").route(web::get().to(app_backend::metrics_latest)))
+                    .service(web::resource("/apps/metrics/series").route(web::get().to(app_backend::metrics_series)))
                     // What a backend's HTTP reaches in `http` tests.
                     .service(web::resource("/plain").route(web::get().to(|| async { web::HttpResponse::Ok().body(PLAIN) })))
                     .service(web::resource("/moved").route(web::get().to(|| async { web::HttpResponse::Found().header("location", "/api/v1/plain").build() })))
@@ -53,6 +55,7 @@ async fn server_and_state(db: sqlx::SqlitePool) -> (TestServer, Arc<AppState>) {
                     .service(web::resource("/apps/{id}/approval").route(web::put().to(apps::approve)))
                     .service(web::resource("/apps/{id}/launch").route(web::get().to(apps::launch)))
                     .service(web::resource("/apps/{id}/call").route(web::post().to(app_backend::call)))
+                    .service(web::resource("/apps/{id}/ui").route(web::post().to(app_backend::ui)))
                     .service(
                         web::resource("/apps/{id}/jobs").route(web::get().to(app_backend::job)).route(web::post().to(app_backend::start_job)),
                     )
@@ -71,7 +74,10 @@ struct Reply {
 }
 
 async fn call(srv: &TestServer, signed: bool, method: Method, path: &str, body: Option<(Vec<u8>, &str)>) -> Reply {
-    let mut req = srv.request(method, srv.url(path)).timeout(std::time::Duration::from_secs(30));
+    let mut req = srv
+        .request(method, srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
+        .timeout(std::time::Duration::from_secs(30));
     if signed {
         req = req.header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()));
     }
@@ -233,7 +239,7 @@ async fn a_built_in_apps_id_is_not_taken() {
     let srv = server().await;
     let mut m = manifest(&[]);
     m["publisher"] = json!("serverbox");
-    m["name"] = json!("system_users");
+    m["name"] = json!("terminal");
     let r = install(&srv, package(&[("manifest.json", m.to_string().into_bytes()), ("ui/index.html", b"x".to_vec())])).await;
     assert_eq!(r.json["error"], "invalidId");
 }
@@ -328,10 +334,19 @@ fn wasm_package(wasm: Vec<u8>, permissions: &[&str]) -> Vec<u8> {
     ])
 }
 
-async fn installed_backend(srv: &TestServer, permissions: &[&str]) {
-    let r = install(srv, wasm_package(probe(), permissions)).await;
+/// Permissions imported by the all-in-one `probe.wasm` fixture (`shell`, `root`, `http`).
+const PROBE_REQUIRED_PERMS: &[&str] = &["process", "root", "network"];
+
+async fn installed_backend(srv: &TestServer, extra_permissions: &[&str]) {
+    let mut perms: Vec<&str> = PROBE_REQUIRED_PERMS.to_vec();
+    for p in extra_permissions {
+        if !perms.contains(p) {
+            perms.push(p);
+        }
+    }
+    let r = install(srv, wasm_package(probe(), &perms)).await;
     assert_eq!(r.status, 200, "{}", r.json);
-    assert_eq!(approve(srv, permissions, common::PASSWORD).await.status, 200);
+    assert_eq!(approve(srv, &perms, common::PASSWORD).await.status, 200);
 }
 
 async fn call_fn(srv: &TestServer, function: &str, args: serde_json::Value) -> Reply {
@@ -396,14 +411,14 @@ async fn a_backend_is_stopped_by_its_bounds() {
 #[ntex::test]
 async fn host_functions_need_the_permission() {
     let srv = server().await;
-    installed_backend(&srv, &[]).await;
-    let r = call_fn(&srv, "run", json!({ "script": "echo hi" })).await;
-    assert_eq!((r.status, r.json.clone()), (403, json!({ "error": "permissionDenied", "message": "process" })));
-    let r = call_fn(&srv, "asRoot", json!({ "script": "id -u" })).await;
-    assert_eq!(r.json["message"], "root");
+    // Install-time import verification refuses a wasm importing `shell`/`root`/`http`
+    // when its manifest omits those permissions.
+    let r = install(&srv, wasm_package(probe(), &[])).await;
+    assert_eq!((r.status, r.json["error"].as_str()), (400, Some("invalidBackend")), "{}", r.json);
+    assert!(r.json["detail"].as_str().unwrap_or_default().contains("process"), "{}", r.json);
 
     let srv = server().await;
-    installed_backend(&srv, &["process", "root"]).await;
+    installed_backend(&srv, &[]).await;
     let r = call_fn(&srv, "run", json!({ "script": "echo hi" })).await;
     assert_eq!(r.json["value"], if cfg!(windows) { "hi\r\n" } else { "hi\n" }, "{}", r.json);
     // Root needs the desk's sudo password with the call, whatever was
@@ -441,9 +456,10 @@ async fn a_backend_reaches_http_with_the_permission_and_keeps_files_in_its_folde
     use sha2::{Digest, Sha256};
     let srv = server().await;
     let url = srv.url("/api/v1/plain");
-    installed_backend(&srv, &[]).await;
-    let r = call_fn(&srv, "fetchText", json!({ "url": url })).await;
-    assert_eq!((r.status, r.json["message"].as_str()), (403, Some("network")));
+    // Missing `network` permission is rejected at install time because `probe` imports `http`.
+    let rejected = install(&srv, wasm_package(probe(), &["process", "root"])).await;
+    assert_eq!((rejected.status, rejected.json["error"].as_str()), (400, Some("invalidBackend")), "{}", rejected.json);
+    assert!(rejected.json["detail"].as_str().unwrap_or_default().contains("network"), "{}", rejected.json);
 
     installed_backend(&srv, &["network"]).await;
     let r = call_fn(&srv, "fetchText", json!({ "url": url })).await;
@@ -479,12 +495,6 @@ async fn a_backend_reaches_http_with_the_permission_and_keeps_files_in_its_folde
 #[ntex::test]
 async fn a_job_runs_a_script_as_the_account_with_its_lines() {
     let srv = server().await;
-    installed_backend(&srv, &[]).await;
-    assert_eq!(start_job(&srv, "shell", json!({ "script": "echo a" })).await.status, 202);
-    let done = ended(&srv).await;
-    assert_eq!(done["error"]["message"], "process", "{done}");
-
-    let srv = server().await;
     installed_backend(&srv, &["process"]).await;
     assert_eq!(start_job(&srv, "shell", json!({ "script": "echo a; echo b; exit 3" })).await.status, 202);
     let done = ended(&srv).await;
@@ -500,8 +510,10 @@ async fn a_backend_keeps_what_it_stores() {
     assert_eq!(call_fn(&srv, "get", json!({ "key": "k" })).await.json["value"], json!(null));
     assert_eq!(call_fn(&srv, "put", json!({ "key": "k", "value": "{\"n\":42}" })).await.status, 200);
     assert_eq!(call_fn(&srv, "get", json!({ "key": "k" })).await.json["value"], "{\"n\":42}");
-    // JSON texts only: the frame's storage reads the same rows.
-    let r = call_fn(&srv, "put", json!({ "key": "k", "value": "{" })).await;
+    // Arbitrary UTF-8 bytes are allowed by `sbm:app/store`, while invalid keys are rejected.
+    assert_eq!(call_fn(&srv, "put", json!({ "key": "raw", "value": "plain-text" })).await.status, 200);
+    assert_eq!(call_fn(&srv, "get", json!({ "key": "raw" })).await.json["value"], "plain-text");
+    let r = call_fn(&srv, "put", json!({ "key": "", "value": "x" })).await;
     assert_eq!((r.status, r.json["error"].as_str()), (400, Some("invalidArgument")));
     let r = call(&srv, true, Method::GET, "/api/v1/apps", None).await;
     assert_eq!(r.status, 200);
@@ -676,4 +688,295 @@ async fn the_shipped_apps_are_installed_on_their_own_and_stay_removed_once_remov
     let r = call(&srv, true, Method::POST, "/api/v1/apps/catalog/serverbox.agent_tools/install", Some((offered(json!(["process", "providers"])), "application/json"))).await;
     assert_eq!(r.status, 200, "{}", r.json);
     assert!(installed(&srv).await.contains(&("serverbox.agent_tools".to_string(), true)));
+}
+
+#[ntex::test]
+async fn native_ui_wasm_app_installs_without_web_ui_and_serves_validated_tree() {
+    let srv = server().await;
+
+    // A pure-Wasm package without `ui/index.html` and without `sbm:app/ui` is rejected.
+    let mut bad_m = manifest(PROBE_REQUIRED_PERMS);
+    bad_m["kind"] = json!("wasm");
+    bad_m["api"] = json!(2);
+    let no_ui_pkg = package(&[
+        ("manifest.json", bad_m.to_string().into_bytes()),
+        ("backend.wasm", probe()),
+    ]);
+    let rejected = install(&srv, no_ui_pkg).await;
+    assert_eq!((rejected.status, rejected.json["error"].as_str()), (400, Some("invalidBackend")), "{}", rejected.json);
+
+    let wasm = std::env::var("SBM_TEST_NATIVE_DEMO_WASM")
+        .ok()
+        .and_then(|p| std::fs::read(p).ok())
+        .unwrap_or_else(|| {
+            static WASM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+            WASM.get_or_init(|| {
+                let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/plugin-native-demo");
+                let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/app-guests");
+                let status = std::process::Command::new(env!("CARGO"))
+                    .args(["build", "--release", "--target", "wasm32-wasip2", "--manifest-path"])
+                    .arg(dir.join("Cargo.toml"))
+                    .arg("--target-dir")
+                    .arg(&target)
+                    .env_remove("RUSTFLAGS")
+                    .status()
+                    .expect("cargo");
+                assert!(status.success(), "building plugin-native-demo needs `rustup target add wasm32-wasip2`");
+                std::fs::read(target.join("wasm32-wasip2/release/plugin_native_demo.wasm")).unwrap()
+            })
+            .clone()
+        });
+
+    let manifest_bytes = include_bytes!("../examples/plugin-native-demo/manifest.json").to_vec();
+    let native_pkg = package(&[("manifest.json", manifest_bytes), ("backend.wasm", wasm)]);
+    let inst = install(&srv, native_pkg).await;
+    assert_eq!(inst.status, 200, "{}", inst.json);
+    let sha = inst.json["sha256"].as_str().unwrap().to_string();
+
+    // Unapproved native UI app cannot serve UI calls yet.
+    let pre = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((json!({ "function": "spec", "args": {} }).to_string().into_bytes(), "application/json")),
+    )
+    .await;
+    assert_eq!(pre.status, 404);
+
+    // Approve and verify `GET /api/v1/apps` advertises `native_ui: true`.
+    let approve_body = json!({
+        "sha256": sha,
+        "permissions": ["status"],
+        "current_password": common::PASSWORD,
+    })
+    .to_string()
+    .into_bytes();
+    let appr = call(&srv, true, Method::PUT, "/api/v1/apps/example.native_demo/approval", Some((approve_body, "application/json"))).await;
+    assert_eq!(appr.status, 200, "{}", appr.json);
+
+    let list = call(&srv, true, Method::GET, "/api/v1/apps", None).await;
+    assert_eq!(list.status, 200, "{}", list.json);
+    let entry = list.json["apps"].as_array().unwrap().iter().find(|a| a["id"] == "example.native_demo").expect("listed");
+    assert_eq!(entry["native_ui"], json!(true));
+
+    // `ui.spec` returns a validated reactive UiSpec with derived DAG and sheets.
+    let spec_resp = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((json!({ "function": "spec", "args": {} }).to_string().into_bytes(), "application/json")),
+    )
+    .await;
+    assert_eq!(spec_resp.status, 200, "{}", spec_resp.json);
+    assert_eq!(spec_resp.json["spec"]["version"], 1);
+    assert!(spec_resp.json["spec"]["sheets"]["metricDetail"].is_object());
+
+    // `ui.action` returns a validated sparse patch + effects envelope.
+    let action_resp = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((
+            json!({
+                "function": "action",
+                "args": { "actionId": "save", "payload": r#"{"note":"monitor-reactive"}"# }
+            })
+            .to_string()
+            .into_bytes(),
+            "application/json",
+        )),
+    )
+    .await;
+    assert_eq!(action_resp.status, 200, "{}", action_resp.json);
+    assert_eq!(action_resp.json["result"]["patch"]["note"], "monitor-reactive");
+    assert_eq!(action_resp.json["result"]["effects"][0]["type"], "toast");
+
+    // `ui.card` returns a compact validated card node.
+    let card = call(
+        &srv,
+        true,
+        Method::POST,
+        "/api/v1/apps/example.native_demo/ui",
+        Some((json!({ "function": "card", "args": {} }).to_string().into_bytes(), "application/json")),
+    )
+    .await;
+    assert_eq!(card.status, 200, "{}", card.json);
+    assert_eq!(card.json["node"]["type"], "row");
+}
+
+#[ntex::test]
+async fn metrics_bus_http_api_and_wasm_plugin_lifecycle() {
+    let (srv, state) = server_and_state(common::database().await).await;
+
+    // Unauthenticated requests are rejected.
+    let unauth = call(&srv, false, Method::GET, "/api/v1/apps/metrics", None).await;
+    assert_eq!(unauth.status, 401);
+
+    // Core metrics published by Monitor are readable over HTTP with label filtering.
+    state
+        .apps
+        .metrics
+        .publish_core(
+            "local",
+            vec![
+                sbm_app_runtime::metrics::MetricSample {
+                    key: "core.cpu.total".into(),
+                    labels: vec![],
+                    value: sbm_app_runtime::metrics::MetricValue::Gauge(24.5),
+                    ts_ms: 0,
+                    unit: Some("%".into()),
+                },
+                sbm_app_runtime::metrics::MetricSample {
+                    key: "core.disk.usage".into(),
+                    labels: vec![("mount".into(), "/".into())],
+                    value: sbm_app_runtime::metrics::MetricValue::Ratio(0.62),
+                    ts_ms: 0,
+                    unit: None,
+                },
+            ],
+        )
+        .unwrap();
+
+    let latest = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=core.", None).await;
+    assert_eq!(latest.status, 200, "{}", latest.json);
+    assert!(latest.json["revision"].as_u64().unwrap() >= 1);
+    assert_eq!(latest.json["samples"].as_array().unwrap().len(), 2);
+
+    let series_kv = call(
+        &srv,
+        true,
+        Method::GET,
+        "/api/v1/apps/metrics/series?key=core.disk.usage&labels=mount=/",
+        None,
+    )
+    .await;
+    assert_eq!(series_kv.status, 200, "{}", series_kv.json);
+    assert_eq!(series_kv.json["points"].as_array().unwrap().len(), 1);
+    assert!((series_kv.json["points"][0]["value"].as_f64().unwrap() - 0.62).abs() < 1e-6);
+
+    let bad_labels = call(
+        &srv,
+        true,
+        Method::GET,
+        "/api/v1/apps/metrics/series?key=core.disk.usage&labels=malformed",
+        None,
+    )
+    .await;
+    assert_eq!(bad_labels.status, 400);
+
+    // Install & approve probe app (`acme.notes`) with `metrics` + `status`,
+    // publish a plugin metric, verify HTTP visibility, then remove the app
+    // and verify cleanup.
+    installed_backend(&srv, &["metrics", "status"]).await;
+
+    let pub_resp = call_fn(
+        &srv,
+        "publishMetric",
+        json!({
+            "key": "plugin.acme.notes.iops",
+            "labelKey": "dev",
+            "labelVal": "sda",
+            "value": 1280.0,
+            "unit": "iops"
+        }),
+    )
+    .await;
+    assert_eq!(pub_resp.status, 200, "{}", pub_resp.json);
+
+    let plugin_latest = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=plugin.acme.notes.", None).await;
+    assert_eq!(plugin_latest.status, 200, "{}", plugin_latest.json);
+    assert_eq!(plugin_latest.json["samples"].as_array().unwrap().len(), 1);
+    assert_eq!(plugin_latest.json["samples"][0]["key"], "plugin.acme.notes.iops");
+
+    // Isolated per-plugin store file exists and accepts arbitrary buckets/keys
+    // alongside auto-persisted metric series.
+    let store_dir = state.apps.stores.store_dir("acme.notes").unwrap();
+    assert!(store_dir.join("store.db").exists());
+    state
+        .apps
+        .stores
+        .set("acme.notes", "user_notes", "draft-1", br#"{"ok":true}"#, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        state
+            .apps
+            .stores
+            .get("acme.notes", "user_notes", "draft-1")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(&br#"{"ok":true}"#[..])
+    );
+
+    // Multi-day SQLite persistence: even after clearing the in-memory ring buffer
+    // (simulating agent restart), 7-day history query still serves the persisted point.
+    state.apps.metrics.remove_target("local");
+    let persisted_7d = call(
+        &srv,
+        true,
+        Method::GET,
+        "/api/v1/apps/metrics/series?key=plugin.acme.notes.iops&labels=dev=sda&window_secs=604800",
+        None,
+    )
+    .await;
+    assert_eq!(persisted_7d.status, 200, "{}", persisted_7d.json);
+    assert_eq!(persisted_7d.json["points"].as_array().unwrap().len(), 1);
+    assert!((persisted_7d.json["points"][0]["value"].as_f64().unwrap() - 1280.0).abs() < 1e-6);
+
+    // Re-publish core metrics to verify deletion only removes the uninstalled plugin's data.
+    state
+        .apps
+        .metrics
+        .publish_core(
+            "local",
+            vec![
+                sbm_app_runtime::metrics::MetricSample {
+                    key: "core.cpu.total".into(),
+                    labels: vec![],
+                    value: sbm_app_runtime::metrics::MetricValue::Gauge(42.5),
+                    ts_ms: 0,
+                    unit: Some("%".into()),
+                },
+                sbm_app_runtime::metrics::MetricSample {
+                    key: "core.disk.usage".into(),
+                    labels: vec![("mount".into(), "/".into())],
+                    value: sbm_app_runtime::metrics::MetricValue::Ratio(0.62),
+                    ts_ms: 0,
+                    unit: None,
+                },
+            ],
+        )
+        .unwrap();
+
+    // Removing the app clears both in-memory and SQLite persisted metrics while keeping `core.*`.
+    let del = call(
+        &srv,
+        true,
+        Method::DELETE,
+        "/api/v1/apps/acme.notes",
+        Some((json!({ "current_password": common::PASSWORD }).to_string().into_bytes(), "application/json")),
+    )
+    .await;
+    assert_eq!(del.status, 204, "{}", del.json);
+
+    let after_del = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=plugin.acme.notes.", None).await;
+    assert_eq!(after_del.status, 200);
+    assert!(after_del.json["samples"].as_array().unwrap().is_empty());
+    let after_del_7d = call(
+        &srv,
+        true,
+        Method::GET,
+        "/api/v1/apps/metrics/series?key=plugin.acme.notes.iops&labels=dev=sda&window_secs=604800",
+        None,
+    )
+    .await;
+    assert_eq!(after_del_7d.status, 200);
+    assert!(after_del_7d.json["points"].as_array().unwrap().is_empty());
+    assert!(!store_dir.exists(), "uninstalling app must remove its isolated store dir");
+    let core_still = call(&srv, true, Method::GET, "/api/v1/apps/metrics?prefix=core.", None).await;
+    assert_eq!(core_still.json["samples"].as_array().unwrap().len(), 2);
 }

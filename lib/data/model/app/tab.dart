@@ -4,14 +4,9 @@ enum AppTab {
   file,
   snippet,
   agent,
-  benchmark,
   remoteDesktop,
 
   /// Libvirt/KVM and Proxmox VE guests.
-  ///
-  /// Index 7 by position, the one `monitorSettings` held — see
-  /// [_retiredIndices], which is why an integer 7 still resolves to nothing
-  /// rather than to this.
   virt,
 
   /// Several views of several servers at once, split into panes.
@@ -21,22 +16,22 @@ enum AppTab {
   /// they deployed, their notifications, audit logs and sessions.
   monitor;
 
-  /// Indices that named a tab which no longer exists, and so are never
-  /// resolved as an integer.
-  ///
-  /// 7 was `monitorSettings`, a whole tab for a `monitor` agent's own
-  /// configuration. It is reached from the agent's server instead — one button
-  /// in that page's bar — which is where someone already is when they want it.
-  ///
-  /// [values] is positional, so [virt], appended next, took index 7. It stays
-  /// listed anyway, and that is safe in both directions: every build since
-  /// the SQLite migration stores tabs by name, so no record written by one
-  /// holds an integer at all, and the builds that stored integers (Hive) came
-  /// before either tab existed. No stored bar can hold a 7, then, and one
-  /// that turns up anyway resolves to nothing rather than to a tab nobody
-  /// chose.
-  // TODO(migration): drop once no stored tab order can still hold it.
-  static const _retiredIndices = {7};
+  /// Frozen integer layout for legacy stored tab indices so retiring a tab
+  /// (e.g. `benchmark` -> `lk.benchmark` plugin, `monitorSettings`) resolves
+  /// to null instead of shifting later tabs.
+  // TODO(migration): drop once no stored tab order can still hold integers.
+  static const _legacyIndexTabs = <AppTab?>[
+    server,
+    ssh,
+    file,
+    snippet,
+    agent,
+    null, // 5: benchmark (migrated to lk.benchmark plugin)
+    remoteDesktop,
+    null, // 7: monitorSettings (retired)
+    workspace,
+    monitor,
+  ];
 
   /// The tabs a fresh install puts in the bar, and the fallback when a stored
   /// list cannot be read.
@@ -111,9 +106,8 @@ enum AppTab {
         if (tab.name == e) return tab;
       }
     } else if (e is int) {
-      if (_retiredIndices.contains(e)) return null;
-      if (e >= 0 && e < AppTab.values.length) {
-        return AppTab.values[e];
+      if (e >= 0 && e < _legacyIndexTabs.length) {
+        return _legacyIndexTabs[e];
       }
     }
     return null;

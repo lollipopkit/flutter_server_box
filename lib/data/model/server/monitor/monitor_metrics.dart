@@ -53,7 +53,6 @@ class MonitorMetrics {
   /// `/etc/os-release`'s `ID_LIKE=`, closest base first. See [osId].
   final List<String> osIdLike;
   final String? cpuBrand;
-  final List<MonitorGpuMetrics> gpus;
   final List<MonitorDiskDetail> diskDetails;
 
   /// Empty on agents predating the field, and on Bsd/Windows agents.
@@ -62,22 +61,17 @@ class MonitorMetrics {
   final String? uptime;
   final MonitorConn? conn;
   final List<MonitorDiskIoPiece> diskio;
-  final List<MonitorBattery> batteries;
-  final List<MonitorSensorItem> sensors;
-  final List<MonitorSmartSummary> diskSmart;
-  final bool diskSmartNoPerm;
 
   /// Output of the user's custom commands, in the order they run in. Empty on
   /// agents predating the field, and on any cycle before the first extended
-  /// one — the same cadence as [sensors] and [diskSmart].
+  /// one.
   final List<MonitorCustomCmd> customCmds;
 
   /// The machine's own interface addresses, as the agent read them.
   ///
   /// Empty on agents predating the field, and that is indistinguishable from a
   /// machine with no addresses to report — which is why the app leaves what it
-  /// already knew alone rather than clearing it. Extended cadence, like
-  /// [sensors] and [diskSmart].
+  /// already knew alone rather than clearing it.
   final List<String> ips;
 
   /// 1m / 5m / 15m load averages. Absent on agents predating this field.
@@ -133,17 +127,12 @@ class MonitorMetrics {
     this.osId,
     this.osIdLike = const [],
     this.cpuBrand,
-    this.gpus = const [],
     this.diskDetails = const [],
     this.blockDevices = const [],
     this.ifaces = const [],
     this.uptime,
     this.conn,
     this.diskio = const [],
-    this.batteries = const [],
-    this.sensors = const [],
-    this.diskSmart = const [],
-    this.diskSmartNoPerm = false,
     this.customCmds = const [],
   });
 
@@ -281,84 +270,6 @@ class MonitorNetworkMetrics {
 }
 
 @JsonSerializable(fieldRename: FieldRename.snake)
-class MonitorGpuMetrics {
-  final String? id;
-  final String name;
-  final double? usagePercent;
-  final int? temperature;
-  final String? power;
-  final int? memoryUsed;
-  final int? memoryTotal;
-  final String? memoryUnit;
-  final int? fanSpeed;
-  final int? clockSpeed;
-
-  /// Lower-case vendor (`nvidia`, `amd` or `intel`).
-  ///
-  /// Null on agents predating the field; [resolvedVendor] falls back to the
-  /// device name for those responses.
-  final String? vendor;
-
-  /// What holds the card's memory. Empty on agents predating the field and
-  /// for drivers that list none.
-  @JsonKey(defaultValue: <MonitorGpuProcess>[])
-  final List<MonitorGpuProcess> processes;
-
-  const MonitorGpuMetrics({
-    this.id,
-    required this.name,
-    this.usagePercent,
-    this.temperature,
-    this.power,
-    this.memoryUsed,
-    this.memoryTotal,
-    this.memoryUnit,
-    this.fanSpeed,
-    this.clockSpeed,
-    this.vendor,
-    this.processes = const [],
-  });
-
-  /// The name is the fallback for an agent that sends no [vendor]: `amd-smi`
-  /// and `rocm-smi` name their cards "AMD ..." or "Radeon ...", while Intel
-  /// devices conventionally include "Intel". Anything else is the legacy
-  /// NVIDIA case.
-  String get resolvedVendor {
-    final v = vendor;
-    if (v != null && v.isNotEmpty) return v.toLowerCase();
-    final n = name.toLowerCase();
-    if (n.contains('amd') || n.contains('radeon')) return 'amd';
-    if (n.contains('intel')) return 'intel';
-    return 'nvidia';
-  }
-
-  factory MonitorGpuMetrics.fromJson(Map<String, dynamic> json) =>
-      _$MonitorGpuMetricsFromJson(json);
-
-  Map<String, dynamic> toJson() => _$MonitorGpuMetricsToJson(this);
-}
-
-@JsonSerializable(fieldRename: FieldRename.snake)
-class MonitorGpuProcess {
-  final int pid;
-  final String name;
-
-  /// MiB; 0 where the driver does not report it (WDDM, WSL).
-  final int memory;
-
-  const MonitorGpuProcess({
-    required this.pid,
-    required this.name,
-    required this.memory,
-  });
-
-  factory MonitorGpuProcess.fromJson(Map<String, dynamic> json) =>
-      _$MonitorGpuProcessFromJson(json);
-
-  Map<String, dynamic> toJson() => _$MonitorGpuProcessToJson(this);
-}
-
-@JsonSerializable(fieldRename: FieldRename.snake)
 class MonitorDiskDetail {
   final String path;
   final String mount;
@@ -436,75 +347,6 @@ class MonitorDiskIoPiece {
   Map<String, dynamic> toJson() => _$MonitorDiskIoPieceToJson(this);
 }
 
-@JsonSerializable(fieldRename: FieldRename.snake)
-class MonitorBattery {
-  final int? percent;
-  final String status;
-  final String? name;
-  final int? cycle;
-  final String? tech;
-
-  const MonitorBattery({
-    this.percent,
-    required this.status,
-    this.name,
-    this.cycle,
-    this.tech,
-  });
-
-  factory MonitorBattery.fromJson(Map<String, dynamic> json) =>
-      _$MonitorBatteryFromJson(json);
-
-  Map<String, dynamic> toJson() => _$MonitorBatteryToJson(this);
-}
-
-@JsonSerializable(fieldRename: FieldRename.snake)
-class MonitorSensorItem {
-  final String device;
-  final String adapter;
-  final List<List<String>> details;
-
-  const MonitorSensorItem({
-    required this.device,
-    required this.adapter,
-    required this.details,
-  });
-
-  factory MonitorSensorItem.fromJson(Map<String, dynamic> json) =>
-      _$MonitorSensorItemFromJson(json);
-
-  Map<String, dynamic> toJson() => _$MonitorSensorItemToJson(this);
-}
-
-/// Mirrors monitor's `SmartSummary` — a trimmed `sbm_parser::types::DiskSmart`
-/// without `raw_data`/`smart_attributes` (monitor deliberately drops those to
-/// avoid re-serializing a large SMART blob on every poll).
-@JsonSerializable(fieldRename: FieldRename.snake)
-class MonitorSmartSummary {
-  final String device;
-  final bool? healthy;
-  final double? temperature;
-  final String? model;
-  final String? serial;
-  final int? powerOnHours;
-  final int? powerCycleCount;
-
-  const MonitorSmartSummary({
-    required this.device,
-    this.healthy,
-    this.temperature,
-    this.model,
-    this.serial,
-    this.powerOnHours,
-    this.powerCycleCount,
-  });
-
-  factory MonitorSmartSummary.fromJson(Map<String, dynamic> json) =>
-      _$MonitorSmartSummaryFromJson(json);
-
-  Map<String, dynamic> toJson() => _$MonitorSmartSummaryToJson(this);
-}
-
 /// One bucket from `GET /api/v1/metrics/history?minutes=N`
 /// (monitor's `HistoryPoint`, `monitor/src/api/server/metrics.rs`). The aggregate
 /// is always there; the per-device lists are absent on windows the Monitor kept
@@ -524,11 +366,9 @@ class MonitorHistoryPoint {
   final double? temperature;
   final double diskioReadSpeed;
   final double diskioWriteSpeed;
-  final double? batteryPercent;
 
   final List<MonitorHistoryMount> mounts;
   final List<MonitorHistoryIface> ifaces;
-  final List<MonitorHistoryGpu> gpus;
   final List<MonitorHistoryTemp> temps;
 
   const MonitorHistoryPoint({
@@ -542,10 +382,8 @@ class MonitorHistoryPoint {
     this.temperature,
     required this.diskioReadSpeed,
     required this.diskioWriteSpeed,
-    this.batteryPercent,
     this.mounts = const [],
     this.ifaces = const [],
-    this.gpus = const [],
     this.temps = const [],
   });
 
@@ -593,28 +431,6 @@ class MonitorHistoryIface {
       _$MonitorHistoryIfaceFromJson(json);
 
   Map<String, dynamic> toJson() => _$MonitorHistoryIfaceToJson(this);
-}
-
-@JsonSerializable(fieldRename: FieldRename.snake)
-class MonitorHistoryGpu {
-  final String id;
-  final String name;
-  final double? usagePercent;
-  final int? memoryUsed;
-  final int? memoryTotal;
-
-  const MonitorHistoryGpu({
-    required this.id,
-    required this.name,
-    this.usagePercent,
-    this.memoryUsed,
-    this.memoryTotal,
-  });
-
-  factory MonitorHistoryGpu.fromJson(Map<String, dynamic> json) =>
-      _$MonitorHistoryGpuFromJson(json);
-
-  Map<String, dynamic> toJson() => _$MonitorHistoryGpuToJson(this);
 }
 
 @JsonSerializable(fieldRename: FieldRename.snake)

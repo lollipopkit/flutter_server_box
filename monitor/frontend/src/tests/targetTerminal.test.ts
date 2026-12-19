@@ -130,7 +130,7 @@ describe('TargetTerminal', () => {
     const onedit = vi.fn()
     render(TargetTerminal, {
       props: {
-        target: { kind: 'iperf', host: 'a;b', port: 5201 },
+        target: { kind: 'tmux', session: 'bad' },
         issueText: (issue: string) => `phrased ${issue}`,
         onedit,
       },

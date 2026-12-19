@@ -202,6 +202,6 @@ async fn the_cleanup_scheduler_refuses_a_zero_interval_before_spawning() -> Resu
         max_db_size_mb: 256,
     };
 
-    assert!(start_cleanup_scheduler(pool, config).await.is_err());
+    assert!(start_cleanup_scheduler(pool, config, None).await.is_err());
     Ok(())
 }

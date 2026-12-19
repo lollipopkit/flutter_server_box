@@ -1,0 +1,69 @@
+{
+  "publisher": "serverbox",
+  "name": "benchmark",
+  "version": "0.2.1",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Benchmark",
+    "zh": "性能基准测试",
+    "zh-TW": "效能基準測試",
+    "az": "Benchmark",
+    "de": "Benchmark",
+    "es": "Benchmark",
+    "fa": "بنچمارک",
+    "fr": "Benchmark",
+    "id": "Benchmark",
+    "it": "Benchmark",
+    "ja": "ベンチマーク",
+    "ko": "벤치마크",
+    "nl": "Benchmark",
+    "pt": "Benchmark",
+    "ru": "Бенчмарк",
+    "tr": "Benchmark",
+    "uk": "Бенчмарк"
+  },
+  "description": {
+    "en": "Run detached YABS benchmarks for disk fio, iperf3 network, and Geekbench CPU with history and side-by-side comparison.",
+    "zh": "后台运行 YABS 基准测试（磁盘 fio、iperf3 网络与 Geekbench CPU），支持历史记录与结果对比。",
+    "zh-TW": "背景執行 YABS 基準測試（磁碟 fio、iperf3 網路與 Geekbench CPU），支援歷史紀錄與結果對比。",
+    "az": "Disk fio, iperf3 şəbəkə və Geekbench CPU üçün müstəqil YABS testlərini tarixçə və müqayisə ilə işlədin.",
+    "de": "Entkoppelte YABS-Benchmarks für fio-Disk, iperf3-Netzwerk und Geekbench-CPU mit Verlauf und Vergleich.",
+    "es": "Ejecuta pruebas YABS en segundo plano de disco fio, red iperf3 y CPU Geekbench con historial y comparación.",
+    "fa": "اجرای بنچمارک‌های مستقل YABS برای دیسک fio، شبکه iperf3 و پردازنده Geekbench با تاریخچه و مقایسه.",
+    "fr": "Exécute des benchmarks YABS détachés pour fio, iperf3 et Geekbench CPU avec historique et comparaison.",
+    "id": "Jalankan benchmark YABS terpisah untuk disk fio, jaringan iperf3, dan CPU Geekbench dengan riwayat dan perbandingan.",
+    "it": "Esegui benchmark YABS scollegati per disco fio, rete iperf3 e CPU Geekbench con cronologia e confronto.",
+    "ja": "ディスク fio、iperf3 ネットワーク、Geekbench CPU の YABS ベンチマークをバックグラウンドで実行し、履歴と比較ができます。",
+    "ko": "디스크 fio, iperf3 네트워크 및 Geekbench CPU용 분리 실행 YABS 벤치마크와 기록·비교를 제공합니다.",
+    "nl": "Voer losgekoppelde YABS-benchmarks uit voor fio, iperf3 en Geekbench CPU met geschiedenis en vergelijking.",
+    "pt": "Execute benchmarks YABS desacoplados para disco fio, rede iperf3 e CPU Geekbench com histórico e comparação.",
+    "ru": "Запуск фоновых тестов YABS (диск fio, сеть iperf3, Geekbench CPU) с историей и сравнением результатов.",
+    "tr": "Geçmiş ve karşılaştırma ile disk fio, iperf3 ağ ve Geekbench CPU için bağımsız YABS testleri çalıştırın.",
+    "uk": "Запуск фонових тестів YABS (диск fio, мережа iperf3, Geekbench CPU) з історією та порівнянням результатів."
+  },
+  "glyph": "speed",
+  "tone": "amber",
+  "permissions": [
+    "process"
+  ],
+  "os": [
+    "linux",
+    "macos"
+  ],
+  "keywords": [
+    "benchmark",
+    "yabs",
+    "fio",
+    "geekbench",
+    "iperf",
+    "disk",
+    "cpu",
+    "performance"
+  ],
+  "cardSlot": "system",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
+}

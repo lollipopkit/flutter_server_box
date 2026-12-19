@@ -8,13 +8,13 @@ wit_bindgen::generate!({ path: ["../../wit", "wit"], world: "serverbox:kernel/ke
 use exports::serverbox::kernel::api::{self, Kernel, Offered, Series, Kernels};
 use exports::serverbox::kernel::jobs;
 use sbm::app::types::Error;
-use sbm::app::{host, job};
+use sbm::app::{job, shell};
 use sbm_parser::kernel::{self as kn, Action};
 
 struct App;
 
 fn read() -> Result<kn::KernelView, Error> {
-    let out = host::exec(kn::READ_COMMAND, None)?;
+    let out = shell::exec(kn::READ_COMMAND, None)?;
     Ok(kn::parse(&String::from_utf8_lossy(&out.stdout)))
 }
 

@@ -1,0 +1,65 @@
+{
+  "publisher": "serverbox",
+  "name": "cron",
+  "version": "0.2.3",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Cron Tasks",
+    "zh": "定时任务",
+    "zh-TW": "排程工作",
+    "az": "Cron tapşırıqları",
+    "de": "Cron-Aufgaben",
+    "es": "Tareas Cron",
+    "fa": "وظایف Cron",
+    "fr": "Tâches Cron",
+    "id": "Tugas Cron",
+    "it": "Attività Cron",
+    "ja": "Cron タスク",
+    "ko": "Cron 작업",
+    "nl": "Cron-taken",
+    "pt": "Tarefas Cron",
+    "ru": "Задачи Cron",
+    "tr": "Cron Görevleri",
+    "uk": "Завдання Cron"
+  },
+  "description": {
+    "en": "Inspect, edit, toggle, and run user crontab schedules with live log streaming.",
+    "zh": "查看、编辑、启停并实时运行用户 crontab 定时任务。",
+    "zh-TW": "檢視、編輯、啟停並即時執行使用者 crontab 排程工作。",
+    "az": "İstifadəçi crontab cədvəllərinə baxın, redaktə edin, aktiv/deaktiv edin və canlı jurnal ilə işlədin.",
+    "de": "Benutzer-Crontab-Einträge mit Live-Protokoll ansehen, bearbeiten, umschalten und ausführen.",
+    "es": "Inspecciona, edita, activa y ejecuta tareas crontab de usuario con registros en vivo.",
+    "fa": "بررسی، ویرایش، تغییر وضعیت و اجرای زمان‌بندی‌های crontab کاربر با پخش زنده گزارش.",
+    "fr": "Inspecter, modifier, activer et exécuter les tâches crontab utilisateur avec journaux en direct.",
+    "id": "Periksa, edit, aktifkan/nonaktifkan, dan jalankan jadwal crontab pengguna dengan log langsung.",
+    "it": "Ispeziona, modifica, attiva ed esegui le pianificazioni crontab utente con log in tempo reale.",
+    "ja": "ユーザーの crontab スケジュールをリアルタイムログ付きで閲覧・編集・切替・実行します。",
+    "ko": "사용자 crontab 일정을 실시간 로그와 함께 조회, 편집, 전환 및 실행합니다.",
+    "nl": "Bekijk, bewerk, schakel en voer crontab-taken uit met livelogboeken.",
+    "pt": "Inspecione, edite, alterne e execute agendamentos crontab do usuário com logs ao vivo.",
+    "ru": "Просмотр, редактирование, переключение и запуск задач crontab с потоковым выводом журнала.",
+    "tr": "Kullanıcı crontab zamanlamalarını canlı günlük akışıyla inceleyin, düzenleyin, açıp kapatın ve çalıştırın.",
+    "uk": "Перегляд, редагування, перемикання та запуск завдань crontab із потоковим журналом."
+  },
+  "glyph": "schedule",
+  "tone": "teal",
+  "permissions": [
+    "process"
+  ],
+  "keywords": [
+    "cron",
+    "crontab",
+    "schedule",
+    "timer"
+  ],
+  "os": [
+    "linux",
+    "macos"
+  ],
+  "cardSlot": "system",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
+}

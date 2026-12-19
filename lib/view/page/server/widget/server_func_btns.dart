@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
@@ -16,40 +17,47 @@ import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/snippet.dart';
 import 'package:server_box/data/provider/tag_registry.dart';
 import 'package:server_box/data/store/stores.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/container/container.dart';
-import 'package:server_box/view/page/firewall/firewall.dart';
-import 'package:server_box/view/page/iperf.dart';
+import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/port_forward.dart';
-import 'package:server_box/view/page/process/process.dart';
-import 'package:server_box/view/page/scheduled_tasks/scheduled_tasks.dart';
 import 'package:server_box/view/page/server/widget/server_power.dart';
-import 'package:server_box/view/page/services/services.dart';
-import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
-import 'package:server_box/view/page/storage/page.dart';
-import 'package:server_box/view/page/users/users.dart';
 import 'package:server_box/view/widget/edge_fade_scroll.dart';
+import 'package:server_box/view/widget/plugin_glyph.dart';
+import 'package:server_box/view/widget/plugin_picker_sheet.dart';
 
 /// One entry of the function row, and whether this connection can serve it.
 /// [reason] says why it is not [available], in the words a tap and a hover
 /// show; null when it is.
 typedef ServerFuncEntry = ({ServerFuncBtn btn, bool available, String? reason});
 
-/// Left over on either side of the bar, so the page it floats above is still
-/// visible past it and it never reads as a second edge to the window.
-const kFuncBarSideRoom = 100.0;
+/// Maximum width of the floating bottom dock so standalone wide windows keep a
+/// compact centered capsule instead of a full-width band.
+const kFuncBarMaxWidth = 560.0;
 
-/// One row of buttons with their labels: a 17pt icon over a line of 11pt text,
-/// plus the buttons' own inset and the row's, and a little over.
-const kFuncBarHeight = 56.0;
+/// Horizontal screen clearance on each side of the floating bottom dock.
+const kFuncBarSideMargin = 14.0;
+
+/// Single-row floating dock height: concentric 36pt pills inside a 46pt
+/// frosted stadium capsule, slim enough to stay distinct from the bottom nav.
+const kFuncBarHeight = 46.0;
 
 /// Height of the pinned horizontal quick-action strip used below the wide
 /// detail top bar.
 const kTopFuncStripHeight = 46.0;
+
+/// Actual rendered height of [ServerFuncBar] in either floating dock or
+/// `topStrip` mode, scaled with the active text scale so scroll content and
+/// touch targets never clip.
+double funcBarHeightOf(BuildContext context) =>
+    kFuncBarHeight +
+    math.max(0.0, (MediaQuery.textScalerOf(context).scale(12) - 12) * 1.4);
 
 /// Actual rendered height of [ServerFuncBar] when `topStrip` is true, scaled
 /// with the active text scale so scroll content and progress indicators never
@@ -60,7 +68,7 @@ double topFuncStripHeightOf(BuildContext context) =>
 
 /// What a page keeps clear below its last card, so the bar is never over
 /// something that cannot be scrolled out from under it.
-const kFuncBarInset = kFuncBarHeight + 26;
+const kFuncBarInset = kFuncBarHeight + 24;
 
 /// The row of things that can be done to a server, either as a floating bottom
 /// pill (narrow/standalone routes) or a pinned horizontal pill strip (wide
@@ -75,12 +83,16 @@ class ServerFuncBar extends StatelessWidget {
     required this.btns,
     this.topStrip = false,
     this.trailing,
+    this.targetOs,
+    this.hasShellAccess = true,
   });
 
   final Spi spi;
   final List<ServerFuncEntry> btns;
   final bool topStrip;
   final Widget? trailing;
+  final String? targetOs;
+  final bool hasShellAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -107,6 +119,8 @@ class ServerFuncBar extends StatelessWidget {
                     spi: spi,
                     btns: btns,
                     topStrip: true,
+                    targetOs: targetOs,
+                    hasShellAccess: hasShellAccess,
                   ),
                 ),
                 if (trailing case final tail?) ...[
@@ -121,45 +135,29 @@ class ServerFuncBar extends StatelessWidget {
     }
 
     return LayoutBuilder(
-      builder: (_, cons) => Center(
-        child: Padding(
-          // Just above the home indicator where the page runs under it: its
-          // inset already has room around the indicator, and 13 more on top
-          // left the row floating a band above the foot of the window.
-          padding: EdgeInsets.only(
-            bottom: math.max(13.0, MediaQuery.paddingOf(context).bottom),
-          ),
-          child: ConstrainedBox(
-            // The row takes the width it needs up to this; beyond it, it
-            // scrolls. Stretched across a desktop window it would stop being a
-            // group of buttons and become a band across the page.
-            constraints: BoxConstraints(
-              maxWidth: (cons.maxWidth - kFuncBarSideRoom).clamp(
-                0.0,
-                double.infinity,
-              ),
+      builder: (_, cons) {
+        final available = (cons.maxWidth - kFuncBarSideMargin * 2).clamp(
+          0.0,
+          kFuncBarMaxWidth,
+        );
+        return Center(
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: math.max(12.0, MediaQuery.paddingOf(context).bottom),
             ),
-            child: Material(
-              // Raised off the page, because it is the one thing here that is
-              // not part of what the page is showing.
-              elevation: 3,
-              shadowColor: Colors.black26,
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(19),
-              clipBehavior: Clip.antiAlias,
-              child: SizedBox(
-                height:
-                    kFuncBarHeight +
-                    math.max(
-                      0.0,
-                      (MediaQuery.textScalerOf(context).scale(11) - 11) * 1.6,
-                    ),
-                child: ServerFuncBtns(spi: spi, btns: btns),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: available),
+              child: ServerFuncBtns(
+                spi: spi,
+                btns: btns,
+                floatingDock: true,
+                targetOs: targetOs,
+                hasShellAccess: hasShellAccess,
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -180,6 +178,9 @@ class ServerFuncBtns extends StatefulWidget {
     required this.spi,
     required this.btns,
     this.topStrip = false,
+    this.floatingDock = false,
+    this.targetOs,
+    this.hasShellAccess = true,
   });
 
   final Spi spi;
@@ -193,9 +194,21 @@ class ServerFuncBtns extends StatefulWidget {
   /// disagree.
   final List<ServerFuncEntry> btns;
 
-  /// Renders horizontal bordered pills (`[icon label]`) instead of stacked
-  /// icon-over-label tiles.
+  /// Renders horizontal bordered pills (`[icon label]`) pinned below the wide
+  /// detail top bar.
   final bool topStrip;
+
+  /// Renders the mobile floating frosted stadium dock with a detached circular
+  /// plugins trigger whenever at least one runnable plugin is available.
+  final bool floatingDock;
+
+  /// Canonical target OS (`linux`, `macos`, `freebsd`, `windows`, `bsd`) used
+  /// to filter OS-scoped plugin shortcuts. Null skips OS filtering.
+  final String? targetOs;
+
+  /// Whether this server connection can execute commands (`process`/`root`
+  /// plugins are hidden when false).
+  final bool hasShellAccess;
 
   @override
   State<ServerFuncBtns> createState() => _ServerFuncBtnsState();
@@ -341,8 +354,6 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
 
   @override
   Widget build(BuildContext context) {
-    if (_slots.isEmpty) return UIs.placeholder;
-
     // It has to say how wide it is. A shrink-wrapping viewport
     // takes the width of what is in it and no more — and, once whatever holds
     // it runs out of room to give, scrolls instead of overflowing. One line
@@ -351,98 +362,485 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
     // Faded at whichever end it is scrolling past, the way the settings tabs
     // are: a button cut in half by the bar's edge reads as the last one, and
     // this row is the only way to reach half of what a server can do.
-    final primaryBtn = widget.topStrip
-        ? _slots
-              .firstWhereOrNull((s) => !s.leaving && s.entry.available)
-              ?.btn
-        : null;
+    final primaryBtn = _slots
+        .firstWhereOrNull((s) => !s.leaving && s.entry.available)
+        ?.btn;
     final gap = widget.topStrip ? 7.0 : _kGap;
 
-    return EdgeFadeScroll(
-      builder: (context, controller) => ListView(
-        controller: controller,
-        scrollDirection: Axis.horizontal,
-        shrinkWrap: !widget.topStrip,
-        // Each slot carries the gap after it, so the gap closes with the slot
-        // rather than being left behind as a hole. That is one gap too many at
-        // the end, taken back off the right inset.
-        padding: widget.topStrip
-            ? const EdgeInsets.symmetric(vertical: 7)
-            : const EdgeInsets.fromLTRB(
-                _kPad,
-                _kVPadTop,
-                _kPad - _kGap,
-                _kVPadBottom,
-              ),
-        children: [
-          for (final slot in _slots)
-            SizeTransition(
-              key: ValueKey(slot.btn),
-              axis: Axis.horizontal,
-              // From its leading edge: a place opening from its middle pushes
-              // the row both ways at once.
-              alignment: Alignment.centerLeft,
-              sizeFactor: slot.curve,
-              child: FadeTransition(
-                opacity: slot.curve,
-                child: Padding(
-                  padding: EdgeInsets.only(right: gap),
-                  child: Consumer(
-                    builder: (_, ref, _) => widget._buildItem(
-                      context,
-                      slot.entry,
-                      ref,
-                      emphasized: slot.btn == primaryBtn,
+    return Consumer(
+      builder: (context, ref, _) {
+        final uiPlugins = ref.watch(
+          pluginsProvider.select(
+            (s) => s.asData?.value.runnableUi ?? const RunnableUiPlugins(),
+          ),
+        );
+        final filteredPlugins = uiPlugins.forServer(
+          targetOs: widget.targetOs,
+          hasShellAccess: widget.hasShellAccess,
+        );
+        if (_slots.isEmpty && filteredPlugins.isEmpty) {
+          return UIs.placeholder;
+        }
+        final hasLiveSlots = _slots.any((s) => !s.leaving);
+        final groupedPlugins = filteredPlugins.length > _kMaxDirectPluginBtns;
+        final barHeight = widget.floatingDock ? funcBarHeightOf(context) : 0.0;
+
+        Widget buildList({required bool detachPluginTrigger}) {
+          final inlinePlugins =
+              !detachPluginTrigger && filteredPlugins.isNotEmpty;
+          final showPluginDivider =
+              !widget.topStrip && hasLiveSlots && inlinePlugins;
+          return EdgeFadeScroll(
+            builder: (context, controller) => SingleChildScrollView(
+              controller: controller,
+              scrollDirection: Axis.horizontal,
+              // Each slot carries the gap after it, so the gap closes with the
+              // slot rather than being left behind as a hole. That is one gap
+              // too many at the end, taken back off the trailing inset.
+              padding: widget.topStrip
+                  ? const EdgeInsets.symmetric(vertical: 7)
+                  : const EdgeInsetsDirectional.fromSTEB(
+                      _kPad,
+                      _kVPad,
+                      _kPad - _kGap,
+                      _kVPad,
                     ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final slot in _slots)
+                    SizeTransition(
+                      key: ValueKey(slot.btn),
+                      axis: Axis.horizontal,
+                      // From its leading edge: a place opening from its middle
+                      // pushes the row both ways at once.
+                      alignment: AlignmentDirectional.centerStart,
+                      sizeFactor: slot.curve,
+                      child: FadeTransition(
+                        opacity: slot.curve,
+                        child: Padding(
+                          padding: EdgeInsetsDirectional.only(end: gap),
+                          child: widget._buildItem(
+                            context,
+                            slot.entry,
+                            ref,
+                            emphasized: slot.btn == primaryBtn,
+                          ),
+                        ),
+                      ),
+                    ),
+                  _AnimatedInlinePluginTrail(
+                    visible: inlinePlugins,
+                    showDivider: showPluginDivider,
+                    grouped: groupedPlugins,
+                    gap: gap,
+                    plugins: filteredPlugins,
+                    buildPluginItem: widget._buildPluginItem,
+                    buildPluginGroupItem: widget._buildPluginGroupItem,
                   ),
-                ),
+                ],
               ),
             ),
-        ],
+          );
+        }
+
+        if (!widget.floatingDock) {
+          return buildList(detachPluginTrigger: false);
+        }
+
+        final wantsDetached = hasLiveSlots && filteredPlugins.isNotEmpty;
+        return LayoutBuilder(
+          builder: (_, cons) {
+            final bounded = cons.maxWidth.isFinite;
+            final fitsOrb = !bounded || cons.maxWidth >= barHeight + 8;
+            final canDetach =
+                wantsDetached && (!bounded || cons.maxWidth >= barHeight * 2 + 8);
+            final mainCapsule = _FrostedDockSurface(
+              height: barHeight,
+              child: buildList(detachPluginTrigger: canDetach),
+            );
+            return BackdropGroup(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (bounded) Flexible(child: mainCapsule) else mainCapsule,
+                  if (fitsOrb)
+                    _AnimatedDetachedPluginOrb(
+                      visible: canDetach,
+                      size: barHeight,
+                      plugins: filteredPlugins,
+                      buildButton: widget._buildDetachedPluginButton,
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Smoothly reveals or collapses the trailing inline plugin shortcuts inside
+/// the horizontal action list using the same timing as [_Slot].
+class _AnimatedInlinePluginTrail extends StatefulWidget {
+  const _AnimatedInlinePluginTrail({
+    required this.visible,
+    required this.showDivider,
+    required this.grouped,
+    required this.gap,
+    required this.plugins,
+    required this.buildPluginItem,
+    required this.buildPluginGroupItem,
+  });
+
+  final bool visible;
+  final bool showDivider;
+  final bool grouped;
+  final double gap;
+  final List<ffi.PluginInfo> plugins;
+  final Widget Function(BuildContext context, ffi.PluginInfo plugin)
+      buildPluginItem;
+  final Widget Function(BuildContext context, List<ffi.PluginInfo> plugins)
+      buildPluginGroupItem;
+
+  @override
+  State<_AnimatedInlinePluginTrail> createState() =>
+      _AnimatedInlinePluginTrailState();
+}
+
+class _AnimatedInlinePluginTrailState extends State<_AnimatedInlinePluginTrail>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final CurvedAnimation _curve;
+  List<ffi.PluginInfo> _lastPlugins = const [];
+  bool _lastShowDivider = false;
+  bool _lastGrouped = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _snapshotIfVisible();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: _kSlotDuration,
+      value: widget.visible ? 1.0 : 0.0,
+    );
+    _curve = CurvedAnimation(
+      parent: _ctrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _ctrl.addStatusListener(_onStatus);
+  }
+
+  void _snapshotIfVisible() {
+    if (!widget.visible || widget.plugins.isEmpty) return;
+    _lastPlugins = widget.plugins;
+    _lastShowDivider = widget.showDivider;
+    _lastGrouped = widget.grouped;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ctrl.duration = context.motion(_kSlotDuration);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedInlinePluginTrail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _snapshotIfVisible();
+    if (widget.visible != oldWidget.visible) {
+      if (widget.visible) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.dismissed) {
+      setState(() => _lastPlugins = const []);
+    } else if (status == AnimationStatus.completed) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.removeStatusListener(_onStatus);
+    _curve.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.visible && _ctrl.isDismissed) {
+      return const SizedBox.shrink();
+    }
+    final active = widget.visible;
+    final plugins = active ? widget.plugins : _lastPlugins;
+    if (plugins.isEmpty) return const SizedBox.shrink();
+    final showDivider = active ? widget.showDivider : _lastShowDivider;
+    final grouped = active ? widget.grouped : _lastGrouped;
+    final child = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showDivider)
+          Padding(
+            padding: EdgeInsetsDirectional.only(end: widget.gap),
+            child: Center(
+              child: SizedBox(
+                width: Hairline.thickness,
+                height: 18,
+                child: ColoredBox(color: Hairline.color(context)),
+              ),
+            ),
+          ),
+        if (!grouped)
+          for (final plugin in plugins)
+            Padding(
+              key: active ? ValueKey('plugin_func_${plugin.id}') : null,
+              padding: EdgeInsetsDirectional.only(end: widget.gap),
+              child: widget.buildPluginItem(context, plugin),
+            )
+        else
+          Padding(
+            key: active ? const ValueKey('plugin_func_group') : null,
+            padding: EdgeInsetsDirectional.only(end: widget.gap),
+            child: widget.buildPluginGroupItem(context, plugins),
+          ),
+      ],
+    );
+    final settled = active && _ctrl.isCompleted;
+    return ExcludeSemantics(
+      excluding: !active,
+      child: IgnorePointer(
+        ignoring: !active,
+        child: AnimatedBuilder(
+          animation: _curve,
+          child: child,
+          builder: (context, inner) {
+            final t = settled ? 1.0 : _curve.value.clamp(0.0, 1.0);
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: settled ? null : t,
+              child: Opacity(opacity: t, child: inner),
+            );
+          },
+        ),
       ),
     );
   }
 }
 
-/// Between two buttons.
-const _kGap = 7.0;
+/// Smoothly expands, fades, and scales the detached circular plugins trigger
+/// beside the main floating capsule without remounting the capsule or clipping
+/// the orb's drop shadow once settled.
+class _AnimatedDetachedPluginOrb extends StatefulWidget {
+  const _AnimatedDetachedPluginOrb({
+    required this.visible,
+    required this.size,
+    required this.plugins,
+    required this.buildButton,
+  });
 
-/// Between the buttons and the ends of the row.
-///
-/// The buttons carry a little of their own, so this is what is left to make
-/// the row read as a group with a border around it rather than as buttons that
-/// happen to be near an edge.
-const _kPad = 8.0;
+  final bool visible;
+  final double size;
+  final List<ffi.PluginInfo> plugins;
+  final Widget Function(BuildContext context, List<ffi.PluginInfo> plugins)
+      buildButton;
 
-/// Above the icons. The buttons bring their own tap target, which is most of
-/// the row's height; this is only what keeps them off the border.
-const _kVPadTop = 5.0;
+  @override
+  State<_AnimatedDetachedPluginOrb> createState() =>
+      _AnimatedDetachedPluginOrbState();
+}
 
-/// Below the labels, and less than [_kVPadTop]: a line of text carries its own
-/// space under it, so matching the two reads as more room below than above.
-const _kVPadBottom = 1.0;
+class _AnimatedDetachedPluginOrbState extends State<_AnimatedDetachedPluginOrb>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final CurvedAnimation _curve;
+  List<ffi.PluginInfo> _lastPlugins = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _lastPlugins = widget.plugins;
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: _kSlotDuration,
+      value: widget.visible ? 1.0 : 0.0,
+    );
+    _curve = CurvedAnimation(
+      parent: _ctrl,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
+    _ctrl.addStatusListener(_onStatus);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ctrl.duration = context.motion(_kSlotDuration);
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedDetachedPluginOrb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.plugins.isNotEmpty) _lastPlugins = widget.plugins;
+    if (widget.visible != oldWidget.visible) {
+      if (widget.visible) {
+        _ctrl.forward();
+      } else {
+        _ctrl.reverse();
+      }
+    }
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (!mounted) return;
+    if (status == AnimationStatus.dismissed) {
+      setState(() => _lastPlugins = const []);
+    } else if (status == AnimationStatus.completed) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.removeStatusListener(_onStatus);
+    _curve.dispose();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.visible && _ctrl.isDismissed) {
+      return const SizedBox.shrink();
+    }
+    final active = widget.visible;
+    final plugins = active ? widget.plugins : _lastPlugins;
+    if (plugins.isEmpty) return const SizedBox.shrink();
+    final orb = Padding(
+      padding: const EdgeInsetsDirectional.only(start: 8),
+      child: _FrostedDockSurface(
+        key: active ? const ValueKey('plugin_func_group') : null,
+        height: widget.size,
+        width: widget.size,
+        child: widget.buildButton(context, plugins),
+      ),
+    );
+    final settled = active && _ctrl.isCompleted;
+    if (settled) return orb;
+    return ExcludeSemantics(
+      excluding: !active,
+      child: IgnorePointer(
+        ignoring: !active,
+        child: AnimatedBuilder(
+          animation: _curve,
+          child: orb,
+          builder: (context, child) {
+            final t = _curve.value.clamp(0.0, 1.0);
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: t,
+              child: Opacity(
+                opacity: t,
+                child: Transform.scale(scale: 0.78 + 0.22 * t, child: child),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Translucent frosted capsule/circle container used by the mobile floating
+/// server action dock.
+class _FrostedDockSurface extends StatelessWidget {
+  const _FrostedDockSurface({
+    super.key,
+    required this.height,
+    this.width,
+    required this.child,
+  });
+
+  final double height;
+  final double? width;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = context.isDark;
+    final tint = dark
+        ? scheme.surfaceContainerHigh.withValues(alpha: 0.80)
+        : scheme.surfaceContainerLowest.withValues(alpha: 0.88);
+    final border = BorderSide(
+      color: scheme.outlineVariant.withValues(alpha: dark ? 0.36 : 0.45),
+      width: 0.8,
+    );
+    final radius = BorderRadius.circular(height / 2);
+    final shadow = BoxShadow(
+      color: Colors.black.withValues(alpha: dark ? 0.32 : 0.11),
+      blurRadius: dark ? 14 : 10,
+      offset: Offset(0, dark ? 5 : 3),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: [shadow]),
+      child: SizedBox(
+        height: height,
+        width: width,
+        child: ClipRRect(
+          borderRadius: radius,
+          child: BackdropFilter.grouped(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.fromBorderSide(border),
+              ),
+              child: Material(color: tint, child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Above this count, runnable plugins fold into a single Plugins sheet trigger
+/// so the floating bar and top strip stay scannable.
+const _kMaxDirectPluginBtns = 2;
+
+/// Between two buttons in the floating dock.
+const _kGap = 4.0;
+
+/// Concentric inset inside the 46pt floating stadium capsule (`5pt` around
+/// `36pt` inner pills).
+const _kPad = 5.0;
+const _kVPad = 5.0;
 
 extension ServerFuncBtnsBuild on ServerFuncBtns {
-  Widget _buildItem(
-    BuildContext context,
-    ServerFuncEntry entry,
-    WidgetRef ref, {
+  Widget _buildButtonTile(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool available = true,
     bool emphasized = false,
+    String? reason,
   }) {
-    final e = entry.btn;
-    // An entry this connection cannot serve stays on the row, dimmed and at
-    // the end of it, and says so when tapped. Dropped, it left a row whose
-    // length changed with the server and no answer to "where did the terminal
-    // go" — which is the agent's doing, not this app's, and is worth one
-    // sentence.
-    final available = entry.available;
-    // What would make it available, where the agent's operator can: the same
-    // words on hover and on a tap.
-    final reason = available
-        ? null
-        : entry.reason ?? l10n.funcUnavailableFmt(e.toStr);
+    final scheme = Theme.of(context).colorScheme;
     if (topStrip) {
-      final scheme = Theme.of(context).colorScheme;
       final radius = BorderRadius.circular(8);
       final bg = emphasized
           ? scheme.primary.withValues(alpha: context.isDark ? 0.18 : 0.10)
@@ -468,9 +866,7 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               borderRadius: radius,
-              onTap: reason == null
-                  ? () => runServerFunc(e, spi, context, ref)
-                  : () => Toast.show(reason),
+              onTap: onTap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 9.5,
@@ -479,10 +875,10 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(e.icon, size: 14, color: fg),
+                    Icon(icon, size: 14, color: fg),
                     const SizedBox(width: 5.5),
                     Text(
-                      e.toStr,
+                      label,
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: emphasized
@@ -504,45 +900,152 @@ extension ServerFuncBtnsBuild on ServerFuncBtns {
       return reason == null ? pill : Tooltip(message: reason, child: pill);
     }
 
-    // The label is part of the button, not a caption under one. An
-    // `IconButton` with a `Text` beneath it left the word inert, so half of
-    // what looks like a target did nothing when tapped.
-    final item = InkWell(
-      onTap: reason == null
-          ? () => runServerFunc(e, spi, context, ref)
-          : () => Toast.show(reason),
-      borderRadius: BorderRadius.circular(10),
-      // Animated, because an entry that keeps its place and only changes what
-      // it can do is the one case where nothing about the row moves: without
-      // this the single thing that did change is the one thing that jumped.
-      child: AnimatedOpacity(
-        opacity: available ? 1 : 0.4,
-        duration: _kSlotDuration,
-        curve: Curves.easeOutCubic,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(e.icon, size: 17),
-              const SizedBox(height: 4),
-              // One line whatever it is given. A place in this row closes by
-              // being clipped to nothing, and a label that answered a narrow
-              // box by wrapping instead would make the bar taller on the way
-              // — which is the one measurement of it that has to hold.
-              Text(
-                e.toStr,
-                style: UIs.text11Grey,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.fade,
+    final dark = context.isDark;
+    final fg = emphasized ? scheme.primary : scheme.onSurface;
+    final iconColor = emphasized
+        ? scheme.primary
+        : scheme.onSurface.withValues(alpha: 0.84);
+    final fillColor = emphasized
+        ? scheme.primary.withValues(alpha: dark ? 0.20 : 0.13)
+        : Colors.transparent;
+
+    final item = AnimatedOpacity(
+      opacity: available ? 1 : 0.38,
+      duration: _kSlotDuration,
+      curve: Curves.easeOutCubic,
+      child: Material(
+        color: fillColor,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: emphasized ? 12 : 10,
+            ),
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15.5, color: iconColor),
+                  const SizedBox(width: 5.5),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.15,
+                      fontWeight: emphasized
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: fg,
+                    ),
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
     return reason == null ? item : Tooltip(message: reason, child: item);
+  }
+
+  Widget _buildDetachedPluginButton(
+    BuildContext context,
+    List<ffi.PluginInfo> plugins,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: l10n.plugins,
+      child: Semantics(
+        button: true,
+        label: l10n.plugins,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => unawaited(_showPluginsSheet(context, plugins)),
+          child: Center(
+            child: Icon(
+              Icons.extension_outlined,
+              size: 19,
+              color: scheme.onSurface.withValues(alpha: 0.9),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildItem(
+    BuildContext context,
+    ServerFuncEntry entry,
+    WidgetRef ref, {
+    bool emphasized = false,
+  }) {
+    final e = entry.btn;
+    // An entry this connection cannot serve stays on the row, dimmed and at
+    // the end of it, and says so when tapped. Dropped, it left a row whose
+    // length changed with the server and no answer to "where did the terminal
+    // go" — which is the agent's doing, not this app's, and is worth one
+    // sentence.
+    final available = entry.available;
+    // What would make it available, where the agent's operator can: the same
+    // words on hover and on a tap.
+    final reason = available
+        ? null
+        : entry.reason ?? l10n.funcUnavailableFmt(e.toStr);
+    return _buildButtonTile(
+      context,
+      icon: e.icon,
+      label: e.toStr,
+      available: available,
+      emphasized: emphasized,
+      reason: reason,
+      onTap: reason == null
+          ? () => runServerFunc(e, spi, context, ref)
+          : () => Toast.show(reason),
+    );
+  }
+
+  Widget _buildPluginItem(BuildContext context, ffi.PluginInfo plugin) {
+    return _buildButtonTile(
+      context,
+      icon: PluginGlyphBadge.resolveGlyph(plugin.glyph),
+      label: plugin.title,
+      onTap: () => PluginRunPage.route.go(
+        context,
+        args: PluginRunArgs(plugin.id, initialServerId: spi.id),
+      ),
+    );
+  }
+
+  Widget _buildPluginGroupItem(
+    BuildContext context,
+    List<ffi.PluginInfo> plugins,
+  ) {
+    return _buildButtonTile(
+      context,
+      icon: Icons.extension_outlined,
+      label: l10n.plugins,
+      onTap: () => unawaited(_showPluginsSheet(context, plugins)),
+    );
+  }
+
+  Future<void> _showPluginsSheet(
+    BuildContext context,
+    List<ffi.PluginInfo> plugins,
+  ) async {
+    final picked = await showPluginPickerSheet(context, plugins: plugins);
+    if (picked == null || !context.mounted) return;
+    unawaited(
+      PluginRunPage.route.go(
+        context,
+        args: PluginRunArgs(picked.id, initialServerId: spi.id),
+      ),
+    );
   }
 }
 
@@ -661,26 +1164,8 @@ void runServerFunc(
         final args = SpiRequiredArgs(spi);
         unawaited(ContainerPage.route.go(context, args));
         break;
-      case ServerFuncBtn.process:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(ProcessPage.route.go(context, args));
-        break;
       case ServerFuncBtn.terminal:
         _gotoSSH(spi, ref);
-        break;
-      case ServerFuncBtn.iperf:
-        // Only a form until it is submitted, and what it opens then is a
-        // terminal — so nothing to connect here either.
-        final args = SpiRequiredArgs(spi);
-        unawaited(IPerfPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.systemd:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(ServicesPage.route.go(context, args));
         break;
       case ServerFuncBtn.power:
         if (!await _ensureExec(context, spi.id, ref)) return;
@@ -694,34 +1179,6 @@ void runServerFunc(
         // relay when it starts, and says there why it could not.
         final args = SpiRequiredArgs(spi);
         unawaited(PortForwardPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.users:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(UsersPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.scheduledTasks:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(ScheduledTasksPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.firewall:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        final args = SpiRequiredArgs(spi);
-        unawaited(FirewallPage.route.go(context, args));
-        break;
-      case ServerFuncBtn.storage:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        unawaited(StoragePage.route.go(context, SpiRequiredArgs(spi)));
-        break;
-      case ServerFuncBtn.shares:
-        if (!await _ensureExec(context, spi.id, ref)) return;
-        if (!context.mounted) return;
-        unawaited(SharesPage.route.go(context, SpiRequiredArgs(spi)));
         break;
       case ServerFuncBtn.remoteDesktop:
         // A monitor-backed server has nothing to connect here: the agent dials

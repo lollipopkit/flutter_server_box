@@ -53,14 +53,8 @@
         return ll.mcpScopeFsWrite()
       case 'exec':
         return ll.mcpScopeExec()
-      case 'process':
-        return ll.mcpScopeProcess()
-      case 'service':
-        return ll.mcpScopeService()
       case 'container':
         return ll.mcpScopeContainer()
-      case 'cron':
-        return ll.mcpScopeCron()
       case 'virt':
         return ll.mcpScopeVirt()
       case 'stacks':

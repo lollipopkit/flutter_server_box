@@ -250,7 +250,13 @@ extension _Sheets on _WorkspaceTabState {
   Future<void> _showPicker(String? paneId) async {
     final spi = await pickServer(context);
     if (spi == null || !mounted) return;
-    final granted = ref.read(serverProvider(spi.id)).agentAccess;
+    final srvState = ref.read(serverProvider(spi.id));
+    final granted = srvState.agentAccess;
+    final targetOs = knownServerOs(
+      srvState.status,
+      isLocal: SpiRouteQuery.isLocalServer(spi),
+    );
+    final plugins = ref.read(pluginsProvider).asData?.value;
     final ws = _state.current;
     final at = ws.order.indexOf(paneId ?? ws.focusId ?? '');
     final view = await showRowsSheet<WorkspaceView>(
@@ -264,7 +270,12 @@ extension _Sheets on _WorkspaceTabState {
         ),
         for (final v in WorkspaceView.values)
           () {
-            final reason = v.unavailableOn(spi, granted);
+            final reason = v.unavailableOn(
+              spi,
+              granted,
+              plugins: plugins,
+              targetOs: targetOs,
+            );
             return SheetChoiceTile(
               icon: v.icon,
               title: v.label,
@@ -387,10 +398,24 @@ class _QuickOpenState extends ConsumerState<_QuickOpen> {
     // New tabs only once something is typed: every view of every server is
     // a list nobody reads.
     if (words.isNotEmpty) {
+      final plugins = ref.read(pluginsProvider).asData?.value;
       for (final spi in servers.values) {
-        final granted = ref.read(serverProvider(spi.id)).agentAccess;
+        final srvState = ref.read(serverProvider(spi.id));
+        final granted = srvState.agentAccess;
+        final targetOs = knownServerOs(
+          srvState.status,
+          isLocal: SpiRouteQuery.isLocalServer(spi),
+        );
         for (final v in WorkspaceView.values) {
-          if (v.unavailableOn(spi, granted) != null) continue;
+          if (v.unavailableOn(
+                spi,
+                granted,
+                plugins: plugins,
+                targetOs: targetOs,
+              ) !=
+              null) {
+            continue;
+          }
           if (!match('${spi.name} ${v.label} ${v.name}')) continue;
           out.add((
             icon: v.icon,

@@ -47,6 +47,7 @@ async fn setup() -> TestServer {
 async fn call(srv: &TestServer, method: Method, path: &str, body: Option<serde_json::Value>) -> (u16, serde_json::Value) {
     let req = srv
         .request(method, srv.url(path))
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", format!("Bearer {}", generate_token(SECRET).unwrap()))
         .timeout(std::time::Duration::from_secs(30));
     let resp = match body {

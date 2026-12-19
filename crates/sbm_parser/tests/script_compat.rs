@@ -56,7 +56,7 @@ fn script_reads_custom_commands_from_a_directory() {
         // The marker prefix is emitted; the name comes from the file.
         assert!(script.contains("SrvBoxCusCmdSep."));
         // Only in the status function.
-        let after_status = script.split("SbProcess").nth(1).unwrap();
+        let after_status = script.split("SbShutdown").nth(1).unwrap();
         assert!(!after_status.contains("SrvBoxCusCmdSep."));
     }
     // A command that would break a script if it were spliced in cannot: it is
@@ -662,7 +662,6 @@ fn disabled_filters_windows() {
     let script = build_script(SystemType::Windows, &o);
     assert!(!script.contains("LastBootUpTime"));
     assert!(!script.contains("MSAcpi_ThermalZoneTemperature"));
-    assert!(script.contains("Get-CimInstance Win32_Process"));
     assert!(script.contains("Get-WmiObject -Class Win32_OperatingSystem"));
 }
 
@@ -743,30 +742,28 @@ fn extended_commands_split_out_of_status() {
 
     assert!(!status.contains("smartctl"));
     assert!(!status.contains("amd-smi"));
-    assert!(ext.contains("smartctl"));
+    assert!(!status.contains("nvidia-smi"));
+    assert!(!status.contains("gpu_busy_percent"));
+    assert!(!status.contains("intel_gpu_top"));
+    assert!(!status.contains("power_supply"));
+    assert!(!ext.contains("smartctl"));
     assert!(!ext.contains("amd-smi"));
-
-    // Everything else stays in the fast poll: cheap to run, and wanted at the
-    // status interval rather than minutes apart
-    assert!(status.contains(&format!("echo {}", script::cmd_marker("sensors"))));
-    assert!(status.contains(&format!("echo {}", script::cmd_marker("battery"))));
-    assert!(status.contains("nvidia-smi -q -x"));
-    assert!(status.contains("gpu_busy_percent"));
-    assert!(status.contains("intel_gpu_top"));
-    assert!(!ext.contains(&format!("echo {}", script::cmd_marker("sensors"))));
     assert!(!ext.contains("nvidia-smi"));
+    assert!(ext.contains(&format!("echo {}", script::cmd_marker("ip"))));
 }
 
 #[test]
 fn extended_commands_split_out_of_status_windows() {
     let script = build_script(SystemType::Windows, &opts());
-    let status = script.split("function SbProcess").next().unwrap();
+    let status = script.split("function SbShutdown").next().unwrap();
     let (status, ext) = status.split_once("function SbStatusExt").unwrap();
 
     assert!(!status.contains("Get-StorageReliabilityCounter"));
     assert!(!status.contains("amd-smi"));
-    assert!(ext.contains("Get-StorageReliabilityCounter"));
-    assert!(ext.contains("amd-smi"));
+    assert!(!status.contains("nvidia-smi"));
+    assert!(!status.contains("Win32_Battery"));
+    assert!(!ext.contains("Get-StorageReliabilityCounter"));
+    assert!(!ext.contains("amd-smi"));
     // Disk I/O is a single cumulative sample, so the app computes exactly one
     // delta between status polls and the keys match Win32_LogicalDisk.
     assert!(status.contains("Win32_PerfRawData_PerfDisk_LogicalDisk"));
@@ -1055,95 +1052,16 @@ fn e2e_unix_a_failed_command_speaks_in_its_own_segment() {
 }
 
 /// The two functions that print segments keep what a command says; the two
-/// that do not, do not.
-///
-/// The process table is read by column position, so a line of shell complaint
-/// there is a corrupt row rather than an explanation.
+/// Only `SbStatus` and `SbStatusExt` redirect stderr into stdout; power
+/// functions keep stderr intact so sudo rejection and failures surface.
 #[test]
 fn only_the_status_functions_keep_stderr() {
     let script = build_script(SystemType::Linux, &opts());
     let after_status_ext = script.split("SbStatusExt()").nth(1).unwrap();
-    let process = after_status_ext.split("SbProcess()").nth(1).unwrap();
+    let shutdown = after_status_ext.split("SbShutdown()").nth(1).unwrap();
 
     assert_eq!(script.matches("exec 2>&1").count(), 2, "{script}");
-    assert!(!process.contains("exec 2>&1"), "{process}");
-    // The script's own probes stay quiet: they run before any segment, so
-    // their complaints would have nowhere to belong.
-    assert!(script.contains("exec 2>/dev/null"));
-}
-
-/// Runs the process function through `sh` on this machine — the BSD branch on
-/// macOS, the procps one on Linux — and reads the table the way the app does:
-/// by header name.
-///
-/// What it holds is `START_ID`, which is what stopping a process needs and
-/// what was silently dropped once already. A row whose `START_ID` is `-` for
-/// the test's own shell would mean every stop answers "not available".
-#[cfg(unix)]
-#[test]
-fn e2e_unix_process_table_has_identity_and_load() {
-    use std::process::Command;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    let pid = std::process::id().to_string();
-    let ps_available = Command::new("ps")
-        .args(["-p", &pid])
-        .output()
-        .is_ok_and(|output| output.status.success());
-    if !ps_available {
-        eprintln!("skipping process-table E2E because ps is unavailable");
-        return;
-    }
-
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "sbm_process_table_{}_{}",
-        std::process::id(),
-        nonce
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("status.sh");
-    std::fs::write(&path, build_script(SystemType::Linux, &opts())).unwrap();
-    let output = Command::new("sh").arg(&path).arg("-p").output().unwrap();
-    std::fs::remove_dir_all(&dir).ok();
-
-    let raw = String::from_utf8(output.stdout).unwrap();
-    let mut lines = raw.lines();
-    let first = lines.next().unwrap_or_default();
-    let header_line = if first.starts_with(&format!("{} ", script::PROCESS_LOAD_MARKER)) {
-        assert_eq!(first.split_whitespace().count(), 4, "{first:?}");
-        lines.next().unwrap_or_default()
-    } else {
-        first
-    };
-
-    let header: Vec<&str> = header_line.split_whitespace().collect();
-    let column = |name: &str| {
-        header
-            .iter()
-            .position(|h| *h == name)
-            .unwrap_or_else(|| panic!("no {name} in {header:?}"))
-    };
-    let (pid, ppid, start_id, command) =
-        (column("PID"), column("PPID"), column("START_ID"), column("COMMAND"));
-    assert_eq!(command, header.len() - 1, "COMMAND must be last: {header:?}");
-    column("ELAPSED");
-
-    let rows: Vec<Vec<&str>> = lines.map(|l| l.split_whitespace().collect()).collect();
-    assert!(rows.len() > 1, "{raw}");
-    for row in &rows {
-        assert!(row.len() > command, "short row {row:?} for {header:?}");
-    }
-    let own = rows
-        .iter()
-        .find(|row| row[command..].join(" ").contains("status.sh -p"))
-        .unwrap_or_else(|| panic!("the script's own shell is not listed:\n{raw}"));
-    assert_ne!(own[start_id], "-", "{own:?}");
-    assert_ne!(own[ppid], "-", "{own:?}");
-    assert!(own[pid].parse::<u32>().is_ok(), "{own:?}");
+    assert!(!shutdown.contains("exec 2>&1"), "{shutdown}");
 }
 
 /// A command that prints no newline must not inherit the separator newline

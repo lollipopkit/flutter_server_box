@@ -72,6 +72,7 @@ fn bearer() -> String {
 async fn get(srv: &TestServer) -> Value {
     let resp = srv
         .get("/api/v1/settings")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", bearer())
         .send()
         .await
@@ -83,6 +84,7 @@ async fn get(srv: &TestServer) -> Value {
 async fn put(srv: &TestServer, body: Value) {
     let resp = srv
         .put("/api/v1/settings")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
         .header("Authorization", bearer())
         .send_json(&body)
         .await

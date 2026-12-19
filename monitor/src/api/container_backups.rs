@@ -125,15 +125,78 @@ pub async fn restore(
     }
 }
 
+#[derive(serde::Serialize)]
+struct BackupDestination {
+    path: String,
+    free: Option<u64>,
+}
+
+const BACKUP_SYSTEM_DIRS: &[&str] = &[
+    "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib32", "/lib64", "/opt", "/proc",
+    "/root", "/run", "/sbin", "/srv", "/sys", "/tmp", "/usr", "/var",
+];
+const BACKUP_SYSTEM_TREES: &[&str] = &[
+    "/bin/", "/boot/", "/dev/", "/etc/", "/lib/", "/lib32/", "/lib64/", "/proc/", "/run/",
+    "/sbin/", "/sys/", "/usr/",
+];
+
+fn collect_backup_destinations(v: &serde_json::Value, out: &mut Vec<BackupDestination>) {
+    let free = v["fsavail"]
+        .as_u64()
+        .or_else(|| v["fsavail"].as_str().and_then(|s| s.trim().parse().ok()));
+    let mut mounts: Vec<&str> = Vec::new();
+    match &v["mountpoints"] {
+        serde_json::Value::Array(items) => {
+            mounts.extend(items.iter().filter_map(|m| m.as_str()).map(str::trim));
+        }
+        _ => {
+            if let Some(m) = v["mountpoint"].as_str().map(str::trim) {
+                mounts.push(m);
+            }
+        }
+    }
+    for m in mounts {
+        if !m.starts_with('/') {
+            continue;
+        }
+        let trimmed = m.trim_end_matches('/');
+        let system = trimmed.is_empty()
+            || BACKUP_SYSTEM_DIRS.contains(&trimmed)
+            || (BACKUP_SYSTEM_TREES.iter().any(|t| trimmed.starts_with(t))
+                && !trimmed.starts_with("/run/media/"));
+        if !system && !out.iter().any(|d| d.path == m) {
+            out.push(BackupDestination { path: m.to_string(), free });
+        }
+    }
+    if let Some(children) = v["children"].as_array() {
+        for child in children {
+            collect_backup_destinations(child, out);
+        }
+    }
+}
+
 /// `GET /container-backups/destinations`: the mounted filesystems backups
-/// may go to (`sbm_parser::storage::backup_destinations`), with what is free
-/// on each. Empty where the disks cannot be read (not Linux, no lsblk).
+/// may go to, with what is free on each. Empty where disks cannot be read
+/// (not Linux, no lsblk).
 pub async fn destinations(req: HttpRequest, state: Arc<AppState>) -> Result<HttpResponse, WebError> {
     require!(authz::acting_caller(&req, &state).await);
-    let found = super::storage::read_view(&state)
-        .await
-        .map(|view| sbm_parser::storage::backup_destinations(&view.disks))
-        .unwrap_or_default();
+    let limits = super::machine::at_least(&state.remote_access.exec, 8 << 20);
+    let mut found = Vec::new();
+    if let Ok(out) = super::exec::run(
+        "lsblk -J -b -o MOUNTPOINTS,FSAVAIL 2>/dev/null || lsblk -J -b -o MOUNTPOINT,FSAVAIL 2>/dev/null",
+        None,
+        None,
+        &limits,
+    )
+    .await
+        && !out.timed_out
+        && let Ok(json) = serde_json::from_str::<serde_json::Value>(&out.stdout)
+        && let Some(devs) = json["blockdevices"].as_array()
+    {
+        for dev in devs {
+            collect_backup_destinations(dev, &mut found);
+        }
+    }
     Ok(HttpResponse::Ok().json(&json!({ "destinations": found })))
 }
 

@@ -98,14 +98,6 @@ def ai(h):
     return bubble + spark, bubble
 
 
-def gauge(h):
-    arc = '<path d="M4 16.5a8 8 0 1 1 16 0"/>'
-    body = '<path d="M4 16.5a8 8 0 1 1 16 0z"/>'
-    needle = '<path d="M12 16.5l3.5-5"/><circle cx="12" cy="16.5" r="1.4" fill="currentColor" stroke="none"/>'
-    ticks = '<path d="M6.6 11.1l1 .8M12 6.5v1.2M17.4 11.1l-1 .8"/>'
-    return arc + ticks + needle + '<path d="M3.5 19.5h17"/>', body
-
-
 def monitor(h):
     screen = f'<rect x="3" y="4" width="18" height="12.5" rx="{r(h, 2)}"/>'
     stand = '<path d="M9 20.5h6M12 16.5v4"/>'
@@ -203,7 +195,6 @@ GLYPHS = {
     "tab.file": folder,
     "tab.snippet": snippet,
     "tab.agent": sparkle,
-    "tab.benchmark": gauge,
     "tab.remoteDesktop": remote,
     "tab.virt": cube,
     "nav.more": dots,

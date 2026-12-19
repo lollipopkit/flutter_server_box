@@ -29,15 +29,41 @@ extension on _ServerDetailPageState {
   MetricWindow _window(ServerState srv) {
     if (_custom != null) {
       final answer = _customAnswer;
-      return answer == null
-          ? const MetricWindow()
-          : MetricWindow.of(answer.samples);
+      if (answer == null) return const MetricWindow();
+      if (identical(_cachedRangeSamples, answer.samples) &&
+          _cachedRangeWindow != null) {
+        return _cachedRangeWindow!;
+      }
+      final w = MetricWindow.of(answer.samples);
+      _cachedRangeSamples = answer.samples;
+      _cachedRangeWindow = w;
+      return w;
     }
     final minutes = _range.minutes;
-    if (minutes == null) return MetricWindow.live(srv.status.history);
+    if (minutes == null) {
+      final h = srv.status.history;
+      final rev = h.revision;
+      if (identical(_cachedLiveHistory, h) &&
+          _cachedLiveRev == rev &&
+          _cachedLiveWindow != null) {
+        return _cachedLiveWindow!;
+      }
+      final w = MetricWindow.live(h);
+      _cachedLiveHistory = h;
+      _cachedLiveRev = rev;
+      _cachedLiveWindow = w;
+      return w;
+    }
     final answer = _rangeWindows[_range];
     if (answer == null) return const MetricWindow();
-    return MetricWindow.of(answer.samples);
+    if (identical(_cachedRangeSamples, answer.samples) &&
+        _cachedRangeWindow != null) {
+      return _cachedRangeWindow!;
+    }
+    final w = MetricWindow.of(answer.samples);
+    _cachedRangeSamples = answer.samples;
+    _cachedRangeWindow = w;
+    return w;
   }
 
   /// The axis the chart draws, and the stretches of it no sample falls in.

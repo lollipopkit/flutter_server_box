@@ -12,6 +12,8 @@ export function permissionText(ll: TranslationFunctions, permission: string): st
       return ll.settingsPermBackground()
     case 'status':
       return ll.settingsPermStatus()
+    case 'metrics':
+      return ll.settingsPermMetrics()
     case 'process':
       return ll.settingsPermProcess()
     case 'root':

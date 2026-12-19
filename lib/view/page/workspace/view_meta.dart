@@ -1,10 +1,14 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/menu/server_func.dart';
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/server/capabilities.dart';
 import 'package:server_box/data/model/server/monitor/monitor_access.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/workspace/workspace.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 
 /// What a view looks like and whether a server can show it.
 ///
@@ -16,10 +20,11 @@ extension WorkspaceViewX on WorkspaceView {
     WorkspaceView.term => ServerFuncBtn.terminal,
     WorkspaceView.files => ServerFuncBtn.files,
     WorkspaceView.docker => ServerFuncBtn.container,
-    WorkspaceView.proc => ServerFuncBtn.process,
-    WorkspaceView.systemd => ServerFuncBtn.systemd,
     WorkspaceView.snippet => ServerFuncBtn.snippet,
-    WorkspaceView.status || WorkspaceView.agent => null,
+    WorkspaceView.status ||
+    WorkspaceView.agent ||
+    WorkspaceView.proc ||
+    WorkspaceView.systemd => null,
   };
 
   IconData get icon => switch (this) {
@@ -28,6 +33,7 @@ extension WorkspaceViewX on WorkspaceView {
     // Not the function row's: that one is a brand mark, and a strip of tabs
     // reads better in one family of glyphs.
     WorkspaceView.docker => Icons.view_in_ar_outlined,
+    WorkspaceView.proc => Icons.list_alt_outlined,
     WorkspaceView.systemd => Icons.settings_applications_outlined,
     _ => func!.icon,
   };
@@ -35,11 +41,45 @@ extension WorkspaceViewX on WorkspaceView {
   String get label => switch (this) {
     WorkspaceView.status => l10n.status,
     WorkspaceView.agent => 'Agent',
+    WorkspaceView.proc => libL10n.process,
+    WorkspaceView.systemd => l10n.services,
     _ => func!.toStr,
   };
 
+  String? get pluginId => switch (this) {
+    WorkspaceView.proc => 'serverbox.process',
+    WorkspaceView.systemd => 'serverbox.services',
+    _ => null,
+  };
+
   /// Null when [spi] can show this; otherwise why not.
-  String? unavailableOn(Spi spi, MonitorAccess? granted) {
+  String? unavailableOn(
+    Spi spi,
+    MonitorAccess? granted, {
+    PluginsState? plugins,
+    String? targetOs,
+  }) {
+    if (pluginId case final pid?) {
+      final hasShell = ServerCapabilities.ofSpi(spi, granted: granted).shell;
+      if (!hasShell) {
+        final agentOnly = !SpiRouteQuery.hasEnabledKind(spi, NodeKind.ssh);
+        if (agentOnly &&
+            SpiRouteQuery.hasEnabledKind(spi, NodeKind.monitor) &&
+            granted?.why == MonitorAccessWhy.insecureTransport) {
+          return l10n.funcNeedsAgentHttps(label);
+        }
+        return l10n.funcUnavailableFmt(label);
+      }
+      if (plugins != null) {
+        final installed = plugins.byId(pid);
+        if (installed == null ||
+            !installed.enabled ||
+            !installed.supportsServer(targetOs: targetOs, hasShellAccess: true)) {
+          return l10n.funcUnavailableFmt(label);
+        }
+      }
+      return null;
+    }
     final f = func;
     if (f == null) return null;
     if (f.availableOn(spi, granted)) return null;

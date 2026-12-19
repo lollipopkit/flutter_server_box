@@ -904,9 +904,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get back => '返回';
 
   @override
-  String get history => '历史';
-
-  @override
   String get homeDir => '主目录';
 
   @override
@@ -1340,38 +1337,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get processParseUnsupportedOutput => '不支持此进程列表格式。';
-
-  @override
-  String get processParseInvalidRows => '部分进程条目无法读取。';
-
-  @override
-  String get processParseInvalidWindowsJson => '无法读取 Windows 进程响应。';
-
-  @override
-  String get processParseInvalidWindowsRows => '部分 Windows 进程条目无法读取。';
-
-  @override
-  String get processKillTargetChanged => '该进程已变化或退出，请刷新后重试。';
-
-  @override
-  String get processSearchHint => '名称、用户或 PID';
-
-  @override
-  String processShowKernelThreads(int count) {
-    return '显示 $count 个内核线程';
-  }
-
-  @override
-  String get processForceKill => '强制结束';
-
-  @override
-  String get processStarted => '启动';
-
-  @override
-  String get processThreads => '线程';
-
-  @override
   String get watchServers => '手表上的服务器';
 
   @override
@@ -1403,99 +1368,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get starting => '启动中';
 
   @override
-  String get stopping => '停止中';
-
-  @override
-  String get serviceManagerUnsupported => '不支持的服务管理器';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      '此服务器使用的服务管理器暂未受 ServerBox 支持。目前支持 systemd、procd 和 OpenRC。';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return '由 $manager 管理';
-  }
-
-  @override
-  String get serviceListFailed => '无法列出服务';
-
-  @override
-  String get serviceDetailsUnavailable => '部分服务详情不可用';
-
-  @override
-  String get serviceDetailsUnavailableTip => '服务列表仍可使用，但服务管理器未返回完整的状态或开机启动信息。';
-
-  @override
-  String get systemdUserScopeMissing => '未列出用户 unit';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      '当前登录账户未启动 systemd 用户会话总线（user session bus），因此仅显示系统级单元。';
-
-  @override
-  String get serviceSearchHint => '单元名';
-
-  @override
-  String get serviceNeedsAttention => '需要处理';
-
-  @override
-  String serviceOtherUnits(int count) {
-    return '其余 $count 个单元';
-  }
-
-  @override
-  String get serviceUnit => '单元';
-
-  @override
-  String get serviceUnitType => '类型';
-
-  @override
-  String get serviceScope => '作用域';
-
-  @override
-  String get serviceStartup => '开机自启';
-
-  @override
-  String serviceUpFor(String duration) {
-    return '已运行 $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return '已停止 $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return '下次运行：$duration 后';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return '$duration前停止';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return '退出状态 $code';
-  }
-
-  @override
-  String get serviceFullJournal => '完整日志';
-
-  @override
-  String get serviceUnitFile => '单元文件';
-
-  @override
-  String serviceJournalRecent(int count) {
-    return '最近 $count 行';
-  }
-
-  @override
-  String get serviceJournalUnreadable => '当前账户无法读取 journal';
-
-  @override
   String get serverUnreachable => '无法在此服务器上执行命令';
 
   @override
@@ -1510,15 +1382,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get power => '电源';
-
-  @override
-  String get fan => '风扇';
-
-  @override
-  String get clockSpeed => '频率';
-
-  @override
-  String get vendor => '厂商';
 
   @override
   String get continueInTerminal => '在终端中继续';
@@ -1630,178 +1493,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get benchmark => '性能测试';
-
-  @override
-  String get benchmarkNoRuns => '还没有测试记录。';
-
-  @override
-  String get benchmarkRunning => '正在测试';
-
-  @override
-  String get benchmarkStartFailed => '无法启动测试';
-
-  @override
-  String get benchmarkCancelConfirm => '停止此次测试？已测得的部分会丢失。';
-
-  @override
-  String get benchmarkDeleteConfirm => '删除此条测试结果？';
-
-  @override
-  String get benchmarkNothingSelected => '仅采集系统信息 · 数秒完成';
-
-  @override
-  String get benchmarkDiskTip => 'fio · 4K/64K/512K/1M · 2 GB 临时文件';
-
-  @override
-  String get benchmarkNetworkTip => 'iperf3 · 公共节点双向测速';
-
-  @override
-  String get benchmarkReducedNetwork => '减少测试节点';
-
-  @override
-  String benchmarkReducedNetworkTip(String full, String reduced) {
-    return '3 节点而非 7 节点 · $full → $reduced';
-  }
-
-  @override
-  String get benchmarkCpuTip => 'Geekbench 专有程序';
-
-  @override
-  String get benchmarkIpInfoTip => 'ip-api.com';
-
-  @override
-  String get benchmarkIpInfo => '查询 IP 归属';
-
-  @override
-  String get benchmarkPreferBin => '下载 fio 与 iperf3';
-
-  @override
-  String get benchmarkPreferBinTip => '从 GitHub 拉取，跳过系统软件包';
-
-  @override
-  String get benchmarkWorkDir => '工作目录';
-
-  @override
-  String get benchmarkWorkDirTip => '留空默认使用登录账户主目录';
-
-  @override
-  String get benchmarkAdvanced => '高级选项';
-
-  @override
-  String get benchmarkCompare => '对比';
-
-  @override
-  String get benchmarkRerun => '重测';
-
-  @override
-  String get benchmarkThroughput => '吞吐';
-
-  @override
-  String get benchmarkBlockSize => '块大小';
-
-  @override
-  String get benchmarkPeakDisk => '磁盘峰值';
-
-  @override
-  String get benchmarkBestDown => '网络下行';
-
-  @override
-  String get benchmarkPublicBadge => '结果公开至 geekbench.com';
-
-  @override
-  String get benchmarkPlainHttpBadge => '明文 HTTP';
-
-  @override
-  String get benchmarkPublic => '已公开';
-
-  @override
-  String get benchmarkCopySummary => 'Markdown 摘要';
-
-  @override
-  String get benchmarkCopyJson => '原始 JSON';
-
-  @override
-  String get benchmarkFilterIssues => '异常';
-
-  @override
-  String get benchmarkPickCompare => '选择对比记录';
-
-  @override
-  String get benchmarkNoComparable => '需要至少两条已完成的测试记录才能对比。';
-
-  @override
-  String benchmarkEstimatedTime(int minutes) {
-    return '约 $minutes 分钟';
-  }
-
-  @override
-  String benchmarkEstimatedTraffic(String size) {
-    return '约 $size 流量';
-  }
-
-  @override
-  String get benchmarkPhaseSystem => '读取系统信息';
-
-  @override
-  String get benchmarkPhaseDisk => '测试磁盘';
-
-  @override
-  String get benchmarkPhaseNetwork => '测试网络';
-
-  @override
-  String get benchmarkPhaseCpu => '测试 CPU';
-
-  @override
-  String get benchmarkPhaseDone => '收尾';
-
-  @override
-  String get benchmarkResultUnreadable => '此结果无法按 JSON 解析，原始文本见下方。';
-
-  @override
-  String get benchmarkViewOnGeekbench => '在 Geekbench 查看';
-
-  @override
-  String get benchmarkSingleCore => '单核';
-
-  @override
-  String get benchmarkMultiCore => '多核';
-
-  @override
-  String get benchmarkIops => 'IOPS';
-
-  @override
-  String get benchmarkSend => '上行';
-
-  @override
-  String get benchmarkRecv => '下行';
-
-  @override
-  String get benchmarkLatency => '延迟';
-
-  @override
-  String get benchmarkVirt => '虚拟化';
-
-  @override
-  String get benchmarkRawLog => '运行日志';
-
-  @override
-  String benchmarkUpstream(String version) {
-    return '由 Yet Another Bench Script ($version) 提供';
-  }
-
-  @override
-  String get benchmarkPhaseStarting => '正在启动';
-
-  @override
-  String get benchmarkNoOutputYet =>
-      '暂时没有输出。YABS 在输出第一行前会先检查能否访问 google.com 和 icanhazip.com；如果网络屏蔽其中任一站点，可能需要等待数分钟。';
-
-  @override
   String get tagsEmptyTip => '还没有标签，可在此新建或在编辑服务器时添加。';
-
-  @override
-  String get benchmarkNoServers => '请先添加服务器，再运行性能测试。';
 
   @override
   String get schemaTooNewTitle => '数据版本高于当前应用';
@@ -1834,88 +1526,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get schemaTooNewWipeFailed => '部分数据清理失败。请安装最新版本的 ServerBox 以正常读取数据。';
 
   @override
-  String get systemUsers => '用户';
-
-  @override
-  String get userManagerLinuxOnly => '系统用户管理目前仅支持 Linux 服务器。';
-
-  @override
-  String get userRegularAccount => '普通用户';
-
-  @override
-  String get userCurrentAccount => '当前账户';
-
-  @override
-  String get userSystemAccount => '系统账户';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => '状态';
-
-  @override
-  String get userLoginEnabled => '可登录';
-
-  @override
-  String get userDetailAccount => '账户';
-
-  @override
-  String get userDetailSecurity => '安全';
-
-  @override
-  String get userSshKeys => 'SSH 密钥';
-
-  @override
-  String get userExpires => '过期';
-
-  @override
   String get userNever => '永不';
 
   @override
-  String get userPasswordSet => '已设置';
-
-  @override
-  String get userPasswordLocked => '已锁定';
-
-  @override
-  String get userPasswordNone => '无';
-
-  @override
-  String get userSuperuser => '超级用户';
-
-  @override
   String get userOpenShell => '打开 Shell';
-
-  @override
-  String get userRootChangesWarning => 'root 的改动会立即作用于所有会话。';
-
-  @override
-  String get userComment => '备注';
-
-  @override
-  String get userPrimaryGroup => '主用户组';
-
-  @override
-  String get userSupplementaryGroups => '附加用户组';
-
-  @override
-  String get userLoginShell => '登录 Shell';
-
-  @override
-  String get userCreateHome => '创建主目录';
-
-  @override
-  String get userMoveHome => '路径变化时移动现有主目录';
-
-  @override
-  String get userRemoveHome => '删除主目录';
-
-  @override
-  String get userPasswordCreateTip => '密码留空将创建一个无法使用密码登录的账户。';
-
-  @override
-  String get userPasswordEditTip => '密码留空将保留现有密码。';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -1990,9 +1604,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get agentVirtToolsTip => '读取虚拟化标签页已加载的虚拟机和容器。';
-
-  @override
-  String get agentBenchmarkToolsTip => '读取性能测试结果；经你批准后运行或停止测试。';
 
   @override
   String get agentRemoteDesktopToolsTip => '列出远程桌面配置；经你批准后连接或断开。';
@@ -2113,83 +1724,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get notMounted => '未挂载';
 
   @override
-  String get unitDevices => '设备';
-
-  @override
-  String get unitBatteries => '电池';
-
-  @override
   String get unitCommands => '命令';
-
-  @override
-  String get hottest => '最热';
-
-  @override
-  String get oldest => '最久';
-
-  @override
-  String get notApplicable => '不适用';
-
-  @override
-  String get attributes => '属性';
-
-  @override
-  String get powerOnHours => '通电时间';
-
-  @override
-  String get powerCycles => '通电次数';
-
-  @override
-  String get lifeLeft => '剩余寿命';
-
-  @override
-  String get lifetimeWrite => '累计写入';
-
-  @override
-  String get lifetimeRead => '累计读取';
-
-  @override
-  String get averageErase => '平均擦除次数';
-
-  @override
-  String get unsafeShutdowns => '异常断电次数';
-
-  @override
-  String get diskAllPassed => '全部 PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '$count 个警告';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$total 个设备中的 $wrong 个';
-  }
-
-  @override
-  String get diskSmartSortedTip => '最差的排在最前';
-
-  @override
-  String readAgoFmt(String ago) {
-    return '$ago读取';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count 个进程';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count 个异常';
-  }
-
-  @override
-  String get diskSmartOpenTip => '点按查看该盘的属性';
-
-  @override
-  String get cycle => '循环次数';
 
   @override
   String get window => '窗口';
@@ -2265,139 +1800,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get scheduledTasks => '计划任务';
-
-  @override
-  String get scheduledTaskLinuxOnly => '计划任务管理目前仅支持 Linux 服务器。';
-
-  @override
-  String get scheduledTaskUnavailable => '此服务器上没有可用的 crontab。';
-
-  @override
-  String get scheduledTaskPreserveTip => '保存时会保留此 crontab 中的注释、环境变量和无法识别的行。';
-
-  @override
-  String get scheduledTaskSchedule => '执行周期';
-
-  @override
-  String get scheduledTaskAdd => '添加任务';
-
-  @override
-  String get scheduledTaskNextRun => '下次运行';
-
-  @override
-  String scheduledTaskNextInFmt(String time) {
-    return '$time后';
-  }
-
-  @override
-  String get scheduledTaskEnabled => '已启用';
-
-  @override
-  String get scheduledTaskCommentedOut => '已注释';
-
-  @override
-  String scheduledTaskSummaryFmt(int enabled, int total) {
-    return '$total 个任务 · $enabled 个已启用';
-  }
-
-  @override
-  String get scheduledTaskFilterHint => '筛选任务';
-
-  @override
-  String get scheduledTaskPreserved => '保留的行';
-
-  @override
-  String get scheduledTaskRaw => '原始 crontab';
-
-  @override
-  String get scheduledTaskEnableNow => '立即启用';
-
-  @override
-  String get scheduledTaskEnableNowTip => '关闭时该行以注释写入。';
-
-  @override
-  String scheduledTaskEmptyFmt(String user) {
-    return '$user 没有计划任务。在此添加的内容会写入该账户的 crontab。';
-  }
-
-  @override
-  String get scheduledTaskFieldMinute => '分钟';
-
-  @override
-  String get scheduledTaskFieldHour => '小时';
-
-  @override
-  String get scheduledTaskFieldDayOfMonth => '日';
-
-  @override
-  String get scheduledTaskFieldMonth => '月';
-
-  @override
-  String get scheduledTaskFieldDayOfWeek => '星期';
-
-  @override
-  String get cronErrScheduleEmpty => '需要填写执行周期。';
-
-  @override
-  String get cronErrCommandEmpty => '需要填写命令。';
-
-  @override
-  String get cronErrLineBreak => 'crontab 中的一行不能包含换行。';
-
-  @override
-  String get cronErrMacro => '宏是一个单词，例如 @reboot。';
-
-  @override
-  String get cronErrFieldCount => 'cron 执行周期需要 5 个字段，或 @reboot 这样的宏。';
-
-  @override
-  String get cronAtBoot => '开机时';
-
-  @override
-  String get cronEveryMin => '每分钟';
-
-  @override
-  String cronEveryMinsFmt(int minutes) {
-    return '每 $minutes 分钟';
-  }
-
-  @override
-  String cronHourlyAtFmt(String minute) {
-    return '每小时第 $minute 分钟';
-  }
-
-  @override
-  String cronEveryHoursFmt(int hours) {
-    return '每 $hours 小时';
-  }
-
-  @override
-  String cronEveryHoursAtFmt(int hours, String minute) {
-    return '每隔 $hours 小时，在第 $minute 分钟执行';
-  }
-
-  @override
-  String cronDailyAtFmt(String time) {
-    return '每天 $time';
-  }
-
-  @override
-  String cronWeekdaysAtFmt(String time) {
-    return '工作日 $time';
-  }
-
-  @override
-  String cronWeekdayAtFmt(String day, String time) {
-    return '每$day $time';
-  }
-
-  @override
-  String cronMonthlyAtFmt(int day, String time) {
-    return '每月 $day 日 $time';
-  }
-
-  @override
   String get monitorSettings => 'Monitor 设置';
 
   @override
@@ -2417,7 +1819,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      '扩展采集会调用 smartctl、sensors 和 amd-smi。无客户端查看时自动暂停，可避免频繁唤醒机械硬盘。';
+      '扩展采集会刷新较慢的探针与自定义命令。无客户端轮询时自动暂停，可减少不必要的后台开销并避免唤醒磁盘。';
 
   @override
   String get idlePauseThreshold => '闲置判定时长';
@@ -4769,215 +4171,6 @@ class AppLocalizationsZh extends AppLocalizations {
       'Monitor 上的密码已修改，但 App 未能保存新密码。请在这台服务器的设置中更新 Monitor 密码。';
 
   @override
-  String get firewall => '防火墙';
-
-  @override
-  String get firewallLinuxOnly => '防火墙管理支持装有 ufw 或 firewalld 的 Linux 服务器。';
-
-  @override
-  String get firewallNeedsRoot => '读取防火墙规则需要 root 权限。请输入 sudo 密码以继续。';
-
-  @override
-  String get firewallIncoming => '入站';
-
-  @override
-  String get firewallOutgoing => '出站';
-
-  @override
-  String get firewallRouted => '转发';
-
-  @override
-  String get firewallDefaultPolicy => '默认策略';
-
-  @override
-  String get firewallLogging => '日志';
-
-  @override
-  String get firewallRules => '规则';
-
-  @override
-  String get firewallRule => '规则';
-
-  @override
-  String get firewallAddRule => '添加规则';
-
-  @override
-  String get firewallAnywhere => '任意';
-
-  @override
-  String firewallFromFmt(String source) {
-    return '来自 $source';
-  }
-
-  @override
-  String get firewallFrom => '来源';
-
-  @override
-  String get firewallTo => '目标';
-
-  @override
-  String get firewallProtocol => '协议';
-
-  @override
-  String get firewallInterface => '网络接口';
-
-  @override
-  String get firewallComment => '备注';
-
-  @override
-  String get firewallAppProfile => '应用配置';
-
-  @override
-  String get firewallPrepend => '置于所有规则之前';
-
-  @override
-  String get firewallIpv6Off => 'IPv6 已关闭（IPV6=no），不加载 v6 规则。';
-
-  @override
-  String get firewallReload => '重新加载';
-
-  @override
-  String get firewallNothingMatched => '请填写端口、应用配置、地址或网络接口。';
-
-  @override
-  String get firewallInvalidPort => '端口无效。格式如 22、80,443 或 6000:6010。';
-
-  @override
-  String get firewallTooManyPorts => '最多 15 个端口，一个范围计为 2 个。';
-
-  @override
-  String get firewallPortsNeedProtocol => '端口列表或范围需要指定 tcp 或 udp。';
-
-  @override
-  String get firewallInvalidAddress => '地址无效。请填写 IP 地址或网段，例如 192.168.1.0/24。';
-
-  @override
-  String get firewallMixedIpVersions => '来源与目标必须同为 IPv4 或同为 IPv6。';
-
-  @override
-  String get firewallInvalidInterface => '网络接口名称无效。';
-
-  @override
-  String get firewallInvalidComment => '备注不能包含 \' 或换行。';
-
-  @override
-  String get firewallInvalidProtocol => '不支持的协议。';
-
-  @override
-  String get firewallInterfaceIn => '入站网络接口';
-
-  @override
-  String get firewallInterfaceOut => '出站网络接口';
-
-  @override
-  String get firewallSourcePort => '来源端口';
-
-  @override
-  String get firewallMoreOptions => '更多选项';
-
-  @override
-  String get firewallNoneInstalled =>
-      '此服务器未安装 ufw 或 firewalld。可用系统的包管理器安装其中一个，例如 `apt install ufw` 或 `dnf install firewalld`。';
-
-  @override
-  String get firewallKeepAccess => '请确保当前连接所用的端口保持放行';
-
-  @override
-  String firewallWillRefuseFmt(String access) {
-    return '$access：本 App 的新连接将被拒绝。当前连接在断开前不受影响。';
-  }
-
-  @override
-  String firewallMayRefuseFmt(String access) {
-    return '$access：本 App 的新连接可能会被拒绝，具体取决于连接的来源 IP 或入站网络接口；本 App 无法预先判断。';
-  }
-
-  @override
-  String firewallRateLimitedFmt(String access) {
-    return '$access：连接将被限速。同一地址 30 秒内建立 6 个及以上连接会被拒绝，本 App 可能达到这个频率。';
-  }
-
-  @override
-  String get firewallConflict =>
-      'ufw 与 firewalld 同时处于启用状态。两者均会写入内核防火墙规则，实际放行策略取决于最后加载的一方。';
-
-  @override
-  String get firewallDefaultZone => '默认 zone';
-
-  @override
-  String get firewallZone => '区域';
-
-  @override
-  String get firewallTarget => '目标策略';
-
-  @override
-  String get firewallMasquerade => 'IP 伪装';
-
-  @override
-  String get firewallServices => '服务';
-
-  @override
-  String get firewallPorts => '端口';
-
-  @override
-  String get firewallSources => '来源';
-
-  @override
-  String get firewallInterfaces => '网络接口';
-
-  @override
-  String get firewallRichRules => '富规则';
-
-  @override
-  String get firewallForwardPorts => '端口转发';
-
-  @override
-  String get firewallRuntimeOnly => '仅 runtime';
-
-  @override
-  String get firewallPermanentOnly => '仅 permanent';
-
-  @override
-  String get firewallThisConnection => '当前连接';
-
-  @override
-  String get firewallDefaultTag => '默认';
-
-  @override
-  String get firewallDrift => '当前运行配置与永久配置不一致，重新加载防火墙或重启系统后将恢复为已保存的永久配置。';
-
-  @override
-  String firewallDriftLockoutFmt(String access) {
-    return '已保存的永久配置未放行 $access，重新加载防火墙或重启系统后该连接将被阻断。';
-  }
-
-  @override
-  String get firewallSaveRuntime => '保存为 permanent';
-
-  @override
-  String get firewallReloadLoses => '未保存为 permanent 的改动将丢失。';
-
-  @override
-  String get firewallPanic => 'panic 模式已开启：所有数据包都会被丢弃。';
-
-  @override
-  String get firewallPanicOff => '关闭 panic 模式';
-
-  @override
-  String get firewallStoppedNote => 'firewalld 已停止。改动会保存，启动后生效。';
-
-  @override
-  String get firewallInvalidSource =>
-      '来源无效。请填写地址、网段（如 192.168.1.0/24）、ipset:名称 或 MAC 地址。';
-
-  @override
-  String get firewallInvalidRichRule => 'rich rule 必须以 \"rule\" 开头，且只能有一行。';
-
-  @override
-  String get firewallInvalidForwardPort =>
-      '格式为 port=80:proto=tcp:toport=8080，需包含 toport、toaddr 或两者。';
-
-  @override
   String get virtCreateVmidInvalid => 'VMID 须在 100 到 999999999 之间。';
 
   @override
@@ -5495,673 +4688,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get kbServerClose => '服务器：关闭详情';
 
   @override
-  String get storageTitle => '存储';
-
-  @override
-  String get storageLinuxOnly => '存储管理目前仅支持 Linux 服务器。';
-
-  @override
-  String get storageDisks => '磁盘';
-
-  @override
-  String get storageRaid => 'RAID';
-
-  @override
-  String get storagePools => 'ZFS 存储池';
-
-  @override
-  String get storageNoFilesystem => '无文件系统';
-
-  @override
-  String storageUsage(Object total, Object used) {
-    return '已用 $used / $total';
-  }
-
-  @override
-  String storageFree(Object size) {
-    return '$size 可用';
-  }
-
-  @override
-  String get storageBusyMounted => '使用中';
-
-  @override
-  String get storageBusySwap => '交换空间';
-
-  @override
-  String get storageBusyRaid => '属于阵列';
-
-  @override
-  String get storageBusyPool => '属于存储池';
-
-  @override
-  String get storageBusyVolume => '承载卷';
-
-  @override
-  String get storageBusyReadOnly => '只读';
-
-  @override
-  String get storageBusySystem => '系统分区';
-
-  @override
-  String get storageSystemMount => '系统正在使用此挂载点，不能卸载。';
-
-  @override
-  String get storageNotMounted => '该位置已没有挂载。';
-
-  @override
-  String get storageMount => '挂载';
-
-  @override
-  String get storageUnmount => '卸载';
-
-  @override
-  String get storageFormat => '格式化';
-
-  @override
-  String get storageInitialize => '初始化';
-
-  @override
-  String get storageSmartTest => 'SMART 自检';
-
-  @override
-  String get storageFilesystem => '文件系统';
-
-  @override
-  String get storageLabel => '卷标';
-
-  @override
-  String get storageMountpoint => '挂载点';
-
-  @override
-  String get storageMountPersist => '每次开机自动挂载（/etc/fstab）';
-
-  @override
-  String get storageMountOwn => '授权 ServerBox 写入（用于备份）';
-
-  @override
-  String get storageName => '名称';
-
-  @override
-  String get storageLevel => '级别';
-
-  @override
-  String get storageLayout => '布局';
-
-  @override
-  String storagePickDevices(Object count) {
-    return '至少选择 $count 个设备。设备上的数据会丢失。';
-  }
-
-  @override
-  String get storageCreateRaid => '创建阵列';
-
-  @override
-  String storageCreateRaidBody(Object devices, Object level, Object name) {
-    return '用 $devices 创建 /dev/$name（RAID $level）。设备上的数据会全部丢失。';
-  }
-
-  @override
-  String get storageCreatePool => '创建存储池';
-
-  @override
-  String storageCreatePoolBody(Object devices, Object layout, Object name) {
-    return '用 $devices 创建存储池 $name（$layout）。设备上的数据会全部丢失。';
-  }
-
-  @override
-  String storageFormatBody(Object device) {
-    return '在 $device 上创建新的文件系统。上面的数据会全部丢失。';
-  }
-
-  @override
-  String storageInitializeBody(Object device) {
-    return '清空 $device，并创建一个占满整个磁盘的分区。上面的数据会全部丢失。';
-  }
-
-  @override
-  String storageMountBody(Object device, Object mountpoint) {
-    return '将 $device 挂载到 $mountpoint。';
-  }
-
-  @override
-  String storageUnmountBody(Object mountpoint) {
-    return '卸载 $mountpoint，并不再开机自动挂载。';
-  }
-
-  @override
-  String storageSmartTestBody(Object device) {
-    return '在 $device 上启动简短自检，需要几分钟，进度和结果显示在这里。';
-  }
-
-  @override
-  String get storageAddMember => '添加磁盘';
-
-  @override
-  String storageAddMemberBody(Object array, Object device) {
-    return '将 $device 加入 /dev/$array：替换故障成员，或作为热备盘。上面的数据会丢失。';
-  }
-
-  @override
-  String get storageRemoveMember => '移除';
-
-  @override
-  String storageRemoveMemberBody(Object array, Object device) {
-    return '将 $device 标记为故障并从 /dev/$array 移除。阵列会继续运行；如果它是工作成员，阵列会降级。';
-  }
-
-  @override
-  String get storageDeleteRaid => '删除阵列';
-
-  @override
-  String storageDeleteRaidBody(Object array) {
-    return '停止 /dev/$array 并清除成员上的 RAID 标记。其中的数据会丢失。';
-  }
-
-  @override
-  String get storageDestroyPool => '销毁存储池';
-
-  @override
-  String storageDestroyPoolBody(Object name) {
-    return '销毁存储池 $name 及其中的所有数据。';
-  }
-
-  @override
-  String get storageScrub => '数据校验';
-
-  @override
-  String storageScrubBody(Object name) {
-    return '读取存储池 $name 的全部数据并修复可修复的错误，在后台运行。';
-  }
-
-  @override
-  String get storageState => '状态';
-
-  @override
-  String get storageHealthy => '正常';
-
-  @override
-  String get storageDegraded => '已降级';
-
-  @override
-  String storageSync(Object action) {
-    return '同步（$action）';
-  }
-
-  @override
-  String get storageFaulty => '故障';
-
-  @override
-  String get storageSpare => '热备';
-
-  @override
-  String get storageActive => '工作中';
-
-  @override
-  String get storageScan => '上次扫描';
-
-  @override
-  String storageErrors(Object count) {
-    return '$count 个错误';
-  }
-
-  @override
-  String get storageNoDisks => '没有磁盘';
-
-  @override
-  String get storageNoArrays => '没有阵列';
-
-  @override
-  String get storageNoPools => '没有存储池';
-
-  @override
-  String get storageNoMdadm => '未安装 mdadm，无法在此创建或修改阵列。';
-
-  @override
-  String get storageNoZfs => '未安装 ZFS（zfsutils）。';
-
-  @override
-  String storageTypeToConfirm(Object word) {
-    return '输入 $word 以确认';
-  }
-
-  @override
-  String get storageConfirmationMismatch => '输入的确认内容不匹配。';
-
-  @override
-  String storageInUse(Object device) {
-    return '$device 正在使用中。';
-  }
-
-  @override
-  String get storageHealthRead => '读取磁盘健康';
-
-  @override
-  String get storageHealthWearing => '有损耗';
-
-  @override
-  String get storageHealthFailing => '故障';
-
-  @override
-  String get storageHealthAsleep => '休眠中';
-
-  @override
-  String get storageHealthUnsupported => '无 SMART';
-
-  @override
-  String storageTemperature(Object value) {
-    return '$value °C';
-  }
-
-  @override
-  String storagePowerOn(Object hours) {
-    return '通电 $hours 小时';
-  }
-
-  @override
-  String storageBadSectors(Object count) {
-    return '$count 个坏扇区';
-  }
-
-  @override
-  String storageTesting(Object percent) {
-    return '自检中：剩余 $percent%';
-  }
-
-  @override
-  String get storageGrowPartition => '扩展分区';
-
-  @override
-  String storageGrowPartitionBody(Object device) {
-    return '把 $device 扩展到其后的空闲空间，之后再扩展其文件系统。';
-  }
-
-  @override
-  String get storageEncrypt => '加密（LUKS）';
-
-  @override
-  String get storagePassphrase => '密码短语';
-
-  @override
-  String get storagePassphraseAgain => '再次输入';
-
-  @override
-  String get storagePassphraseHint => '至少 8 个字符。没有它数据将无法读取，请妥善保管。';
-
-  @override
-  String get storageInvalidPassphrase => '密码短语需为 8 到 512 个字符，且不能换行。';
-
-  @override
-  String get storagePassphrasesDiffer => '两次输入的密码短语不一致。';
-
-  @override
-  String get storageEncrypted => '已加密';
-
-  @override
-  String get storageLocked => '已锁定';
-
-  @override
-  String get storageUnlock => '解锁';
-
-  @override
-  String storageUnlockBody(Object device) {
-    return '用密码短语打开 $device。';
-  }
-
-  @override
-  String get storageLock => '锁定';
-
-  @override
-  String storageLockBody(Object device) {
-    return '关闭 $device。需要先卸载其文件系统。';
-  }
-
-  @override
-  String get storageReplace => '替换';
-
-  @override
-  String storageReplaceBody(Object name, Object old, Object replacement) {
-    return '用 $replacement 替换存储池 $name 中的 $old。存储池会把数据复制到新盘上，$replacement 上的数据会丢失。';
-  }
-
-  @override
-  String get storageAttach => '镜像';
-
-  @override
-  String storageAttachBody(Object existing, Object replacement) {
-    return '把 $existing 镜像到 $replacement。$replacement 上的数据会丢失。';
-  }
-
-  @override
-  String get storageAddSpare => '添加热备盘';
-
-  @override
-  String storageAddSpareBody(Object devices, Object name) {
-    return '把 $devices 作为热备盘加入存储池 $name。这些盘上的数据会丢失。';
-  }
-
-  @override
-  String get storageRemoveDevice => '移除';
-
-  @override
-  String storageRemoveDeviceBody(Object device, Object name) {
-    return '把 $device 移出存储池 $name。';
-  }
-
-  @override
-  String get storageOnline => '恢复在线';
-
-  @override
-  String storageOnlineBody(Object device, Object name) {
-    return '让 $device 重新加入存储池 $name，并扩展到整块硬盘。';
-  }
-
-  @override
-  String get storageDetails => '详情';
-
-  @override
-  String get storageAttributes => '属性';
-
-  @override
-  String get storageAttrValue => '当前值';
-
-  @override
-  String get storageAttrWorst => '最差值';
-
-  @override
-  String get storageAttrThresh => '阈值';
-
-  @override
-  String get storageSelfTests => '自检记录';
-
-  @override
-  String get storageTestShort => '简短';
-
-  @override
-  String get storageTestLong => '完整';
-
-  @override
-  String get storageTestPassed => '通过';
-
-  @override
-  String get storageTestFailed => '失败';
-
-  @override
-  String get storageTestAborted => '已中止';
-
-  @override
-  String storageAtHours(Object hours) {
-    return '于 $hours 小时';
-  }
-
-  @override
-  String get storageNothingToShow => '没有可显示的内容';
-
-  @override
-  String get storageLongTest => '完整自检';
-
-  @override
-  String storageSmartLongTestBody(Object device) {
-    return '在 $device 上启动完整自检，会读取整块硬盘，大容量硬盘需要几个小时。';
-  }
-
-  @override
-  String get storageMountedInside => '请先卸载其文件系统。';
-
-  @override
-  String get storageNotRemovable => '此处仅支持移除热备盘或缓存盘。';
-
-  @override
-  String get storageNotGrowable => '无法在此扩容该设备。';
-
-  @override
-  String get storageOverlapping => '请选择互不重叠的设备。';
-
-  @override
-  String get storageInvalidDevice => '设备无效或已不可用。';
-
-  @override
-  String get storageInvalidMountpoint => '挂载点无效。';
-
-  @override
-  String get storageInvalidName => '名称无效。';
-
-  @override
-  String get storageInvalidFilesystem => '不支持该文件系统。';
-
-  @override
-  String get storageInvalidLabel => '卷标无效。';
-
-  @override
-  String get storageInvalidLevel => 'RAID 级别或存储池布局无效。';
-
-  @override
-  String get storageTooFewDevices => '所选的有效设备数量不足。';
-
-  @override
-  String get storageKeyRequired => '需要输入密码短语。';
-
-  @override
-  String get storageExpand => '扩展';
-
-  @override
-  String storageExpandBody(Object device) {
-    return '把 $device 上的文件系统扩展到整个设备，期间保持挂载。';
-  }
-
-  @override
-  String get storageGrowRaid => '扩容';
-
-  @override
-  String storageGrowRaidBody(Object array, Object device) {
-    return '把 $device 作为新的工作成员加入 /dev/$array。RAID 1 会多一份镜像；RAID 5 和 6 在重塑完成后增加容量，重塑可能需要几个小时，完成后再扩展其文件系统。$device 上的数据会丢失。';
-  }
-
-  @override
-  String get storageAddToPool => '添加磁盘';
-
-  @override
-  String storageAddToPoolBody(Object devices, Object layout, Object name) {
-    return '把 $devices 以 $layout 加入存储池 $name 以增加容量。加入后无法移除，磁盘上的数据会丢失。';
-  }
-
-  @override
-  String get sharingTitle => '共享';
-
-  @override
-  String get sharingSmb => 'SMB';
-
-  @override
-  String get sharingNfs => 'NFS';
-
-  @override
-  String get sharingService => '服务';
-
-  @override
-  String get sharingRunning => '运行中';
-
-  @override
-  String get sharingStopped => '已停止';
-
-  @override
-  String get sharingNfsServer => 'NFS 服务器';
-
-  @override
-  String get sharingNoSamba => '未安装 Samba。Windows、macOS 和 Linux 都能打开 SMB 共享。';
-
-  @override
-  String get sharingNoNfs => '未安装 NFS 服务器。Linux 和 macOS 可以挂载 NFS 导出。';
-
-  @override
-  String get sharingInstallSamba => '安装 Samba';
-
-  @override
-  String get sharingInstallSambaBody => '使用系统的包管理器安装 Samba。';
-
-  @override
-  String get sharingInstallNfs => '安装 NFS 服务器';
-
-  @override
-  String get sharingInstallNfsBody => '使用系统的包管理器安装 NFS 服务器。';
-
-  @override
-  String get sharingAddShare => '添加共享';
-
-  @override
-  String get sharingAddExport => '添加导出';
-
-  @override
-  String get sharingEdit => '编辑';
-
-  @override
-  String get sharingRemove => '移除';
-
-  @override
-  String get sharingSave => '保存';
-
-  @override
-  String sharingSaveSmbBody(Object name, Object path) {
-    return '通过 SMB 以 $name 共享 $path，然后重新加载 Samba。';
-  }
-
-  @override
-  String sharingSaveNfsBody(Object path) {
-    return '通过 NFS 导出 $path，然后重新加载导出列表。';
-  }
-
-  @override
-  String sharingRemoveSmbBody(Object name) {
-    return '停止共享 $name。文件夹和其中的文件会保留。';
-  }
-
-  @override
-  String sharingRemoveNfsBody(Object path) {
-    return '停止导出 $path。文件夹和其中的文件会保留。';
-  }
-
-  @override
-  String get sharingElsewhere => '在 ServerBox 之外设置';
-
-  @override
-  String get sharingNoShares => '没有 SMB 共享';
-
-  @override
-  String get sharingNoExports => '没有 NFS 导出';
-
-  @override
-  String get sharingReadOnly => '只读';
-
-  @override
-  String get sharingReadWrite => '读写';
-
-  @override
-  String get sharingGuest => '访客';
-
-  @override
-  String get sharingGuestLabel => '允许网络中的任何人无需账户访问';
-
-  @override
-  String get sharingUsersHint => '允许访问的账户（都不勾选：所有设置了 SMB 密码的账户）：';
-
-  @override
-  String get sharingFolder => '文件夹';
-
-  @override
-  String get sharingFolderHint => '服务器上的文件夹，例如在存储中挂载的硬盘。';
-
-  @override
-  String get sharingComment => '描述';
-
-  @override
-  String get sharingPasswords => 'SMB 密码';
-
-  @override
-  String get sharingPasswordsBody => 'Samba 使用独立的密码：为每个要连接的账户设置一个。';
-
-  @override
-  String get sharingSetPassword => '设置密码';
-
-  @override
-  String get sharingNewPassword => '新的 SMB 密码';
-
-  @override
-  String get sharingNewPasswordAgain => '再次输入';
-
-  @override
-  String get sharingPasswordsDiffer => '两次输入的密码不一致。';
-
-  @override
-  String get sharingClientsHint =>
-      '允许挂载的客户端：* 表示任何人，也可以是主机名、地址或网段，例如 192.168.1.0/24。';
-
-  @override
-  String get sharingClient => '客户端';
-
-  @override
-  String get sharingAddClient => '添加客户端';
-
-  @override
-  String get sharingSquashRoot => 'root 映射为 nobody';
-
-  @override
-  String get sharingSquashAll => '所有用户映射为 nobody';
-
-  @override
-  String get sharingSquashNone => 'root 保持 root';
-
-  @override
-  String sharingNotAFolder(Object path) {
-    return '$path 不是服务器上的文件夹。';
-  }
-
-  @override
-  String sharingRefused(Object detail) {
-    return '新配置未通过检查，已恢复原配置：$detail';
-  }
-
-  @override
-  String get sharingDuplicate => '已有共享使用这个名称或文件夹。';
-
-  @override
-  String get sharingInvalidName => '名称只能包含字母、数字和 _ . -，最多 32 个字符。';
-
-  @override
-  String get sharingInvalidPath => '文件夹必须是绝对路径，不能包含引号、反斜杠或 ..';
-
-  @override
-  String get sharingInvalidClient => '客户端可以是 *、主机名、地址或网段。';
-
-  @override
-  String get sharingInvalidPassword => '不能使用这个密码。';
-
-  @override
-  String get sharingTimeMachineOption => 'Time Machine 备份（Mac）';
-
-  @override
-  String get sharingRecycleOption => '将删除的文件保留在 .recycle 中';
-
-  @override
-  String get sharingTimeMachine => 'Time Machine';
-
-  @override
-  String get sharingRecycle => '回收站';
-
-  @override
-  String get sharingConnectedNow => '当前连接';
-
-  @override
-  String get sharingNobodyConnected => '当前没有连接';
-
-  @override
-  String get sharingShowConnections => '查看连接';
-
-  @override
-  String get sharingShowConnectionsBody => '以 root 身份读取当前连接信息。';
-
-  @override
-  String get sharingConnectionsLinuxOnly => '共享管理目前仅支持 Linux 服务器。';
-
-  @override
   String get agentThisDevice => '本机';
 
   @override
@@ -6673,27 +5199,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get systemGroups => '用户组';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => '成员';
-
-  @override
-  String get userPrimaryMembers => '主组成员';
-
-  @override
-  String get userSystemGroup => '系统组';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => '普通组';
-
-  @override
   String get termMetricsBar => '终端下方显示服务器状态';
 
   @override
@@ -7086,16 +5591,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get monitorMcpScopeExec => '运行命令';
 
   @override
-  String get monitorMcpScopeProcess => '进程管理';
-
-  @override
-  String get monitorMcpScopeService => '服务管理';
-
-  @override
   String get monitorMcpScopeContainer => '容器管理';
-
-  @override
-  String get monitorMcpScopeCron => '计划任务';
 
   @override
   String get monitorMcpScopeVirt => '虚拟化';
@@ -7290,9 +5786,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshProxy => '代理';
 
   @override
-  String get sshProxies => '代理';
-
-  @override
   String get sshRouteDirect => '直连';
 
   @override
@@ -7322,9 +5815,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get shareOmittedTailscale => 'Tailscale 网络绑定。';
-
-  @override
-  String get shareOmittedCloudflareToken => 'Cloudflare 服务令牌（尚未同步到本机）。';
 
   @override
   String get settingsCredentials => '凭据';
@@ -7640,56 +6130,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsGroupConnections => '连接';
 
   @override
-  String get smartNoPerm => '需要权限';
-
-  @override
-  String get smartStopSudo => '停用免密 sudo';
-
-  @override
-  String get smartConfigure => '去配置';
-
-  @override
-  String get smartPermSheetTitle => '配置 S.M.A.R.T. 读取权限';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl 需要读取底层块设备。选择授权方式，App 将通过 sudo 自动完成配置并刷新，避免触发 sudo 告警邮件：';
-
-  @override
-  String get smartPermTabDisk => '加入 disk 组';
-
-  @override
-  String get smartPermTabSudo => '配置 NOPASSWD';
-
-  @override
-  String get smartPermDiskNote => '将账号加入 disk 组并自动重连 SSH 使新权限立即生效，无需开启免密 sudo。';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      '将 Monitor 服务账号加入 disk 组（仅限 SATA/SCSI），然后重启 Monitor 服务使新权限生效。';
-
-  @override
-  String get smartPermSudoNote =>
-      '写入独立 sudoers 文件（/etc/sudoers.d/zz-serverbox-smartctl，权限 0440）并自动开启 smartctl 免密 sudo。';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      '写入 sudoers 后，在 Monitor 启动环境设置 SBM_SMARTCTL_SUDO=1 并重启服务。';
-
-  @override
   String get smartPermApply => '立即配置';
 
   @override
   String get smartPermApplying => '正在配置…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. 权限配置完成';
-
-  @override
   String get smartPermFailed => '配置失败';
-
-  @override
-  String get smartPermEnableRecheck => '启用免密 sudo 并检测';
 
   @override
   String get smartPermRecheck => '重新检测';
@@ -7960,6 +6407,51 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get plugins => '插件';
+
+  @override
+  String get pluginInstallPackage => '安装 .fsba';
+
+  @override
+  String get pluginMountDevDir => '挂载开发目录';
+
+  @override
+  String get pluginReload => '热重载';
+
+  @override
+  String get pluginPermissions => '权限';
+
+  @override
+  String get pluginPermissionsPending => '需要授权';
+
+  @override
+  String get pluginGrant => '授权';
+
+  @override
+  String get pluginPermProcess => '以服务器用户身份执行任意命令';
+
+  @override
+  String get pluginPermRoot => '以 root 身份执行任意命令（可能需要 sudo 确认）';
+
+  @override
+  String get pluginPermStatus => '读取服务器状态和指标';
+
+  @override
+  String get pluginPermMetrics => '发布自定义服务器指标';
+
+  @override
+  String get pluginPermNetwork => '发起外部网络请求';
+
+  @override
+  String get pluginPermNotifications => '发送通知';
+
+  @override
+  String get pluginPermBackground => '运行后台任务和定时计划';
+
+  @override
+  String get pluginPermProviders => '访问 AI 模型提供商及其密钥';
+
+  @override
   String get resolved => '已解决';
 
   @override
@@ -8006,6 +6498,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => '点选下方字段添加';
+
+  @override
+  String get shareOmittedCloudflareToken => 'Cloudflare 服务令牌（尚未同步到本机）。';
 
   @override
   String get sshRouteCloudflare => 'Cloudflare';
@@ -8104,6 +6599,205 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => '探测';
+
+  @override
+  String get pluginCatalog => '商店';
+
+  @override
+  String get pluginInstallFromUrl => '从 URL 安装';
+
+  @override
+  String get pluginJobs => '任务';
+
+  @override
+  String get pluginServerUnavailable => '目标服务器已不可用';
+
+  @override
+  String get pluginUnsigned => '未签名';
+
+  @override
+  String get pluginBuiltIn => '内置';
+
+  @override
+  String pluginExitCode(int code) {
+    return '退出码 $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => '插件运行时未初始化';
+
+  @override
+  String get pluginErrPackageTooLarge => '插件包超出大小限制';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return '无效压缩包：$detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return '不安全路径：$path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return '压缩包存在重复条目：$path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return '缺少文件：$name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return '清单无效：$detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return '不支持的类型：$kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return '不支持的 API 版本：$version';
+  }
+
+  @override
+  String get pluginErrBadSignature => '插件包签名无效';
+
+  @override
+  String get pluginErrReservedPublisher => '保留的发布者命名空间需要官方签名';
+
+  @override
+  String get pluginErrPublisherChanged => '已签名插件不能被不同发布者替换';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return '清单 ID `$actual` 与 `$expected` 不匹配';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return '编译失败：$detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return '未找到插件：$id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return '插件已禁用：$id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return '未知方法：$method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return '参数无效：$detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return '权限被拒绝：$permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return '插件异常中断：$detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => '执行超时';
+
+  @override
+  String get pluginErrCancelled => '执行已取消';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return '界面描述无效：$detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged => '审核期间插件权限已变更，请重新确认';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return '插件更新已被更新的变更覆盖：$id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return '读写错误：$detail';
+  }
+
+  @override
+  String get pluginPlacementInline => '内嵌';
+
+  @override
+  String get pluginPlacementCard => '卡片';
+
+  @override
+  String get pluginPlacementHidden => '隐藏';
+
+  @override
+  String get pluginSmartOk => 'SMART 正常';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count 个 SMART 警告';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count 个 SMART 故障';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return '负载 $value';
+  }
+
+  @override
+  String get pluginSortFrequent => '常用';
+
+  @override
+  String get pluginSortInstalled => '安装顺序';
+
+  @override
+  String get pluginServerScope => '适用服务器';
+
+  @override
+  String get pluginDiagnostics => '运行诊断';
+
+  @override
+  String get pluginExecAudit => '命令审计';
+
+  @override
+  String get pluginAllServers => '全部服务器';
+
+  @override
+  String get pluginDiagCalls => '调用';
+
+  @override
+  String get pluginDiagAvg => '平均';
+
+  @override
+  String get pluginDiagErrors => '错误';
+
+  @override
+  String get pluginDiagHostCalls => '宿主';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return '退出码 $code';
+  }
 
   @override
   String get viewConnectionTrace => '查看追踪';
@@ -9107,9 +7801,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get back => '返回';
 
   @override
-  String get history => '歷史';
-
-  @override
   String get homeDir => '主目錄';
 
   @override
@@ -9543,38 +8234,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get processParseUnsupportedOutput => '不支援此處理程序清單格式。';
-
-  @override
-  String get processParseInvalidRows => '部分處理程序項目無法讀取。';
-
-  @override
-  String get processParseInvalidWindowsJson => '無法讀取 Windows 處理程序回應。';
-
-  @override
-  String get processParseInvalidWindowsRows => '部分 Windows 處理程序項目無法讀取。';
-
-  @override
-  String get processKillTargetChanged => '該處理程序已變更或結束，請重新整理後再試。';
-
-  @override
-  String get processSearchHint => '名稱、使用者或 PID';
-
-  @override
-  String processShowKernelThreads(int count) {
-    return '顯示 $count 個核心執行緒';
-  }
-
-  @override
-  String get processForceKill => '強制終止';
-
-  @override
-  String get processStarted => '啟動時間';
-
-  @override
-  String get processThreads => '執行緒';
-
-  @override
   String get watchServers => '手錶上的伺服器';
 
   @override
@@ -9606,98 +8265,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get starting => '啟動中';
 
   @override
-  String get stopping => '停止中';
-
-  @override
-  String get serviceManagerUnsupported => '不支援的服務管理器';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      '此伺服器使用的服務管理器尚未受 ServerBox 支援。目前支援 systemd、procd 和 OpenRC。';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return '由 $manager 管理';
-  }
-
-  @override
-  String get serviceListFailed => '無法列出服務';
-
-  @override
-  String get serviceDetailsUnavailable => '部分服務詳細資料無法使用';
-
-  @override
-  String get serviceDetailsUnavailableTip => '服務列表仍可使用，但服務管理器未傳回完整的狀態或開機啟動資訊。';
-
-  @override
-  String get systemdUserScopeMissing => '未列出使用者 unit';
-
-  @override
-  String get systemdUserScopeMissingTip => '該帳號在伺服器上沒有使用者工作階段匯流排，因此只顯示系統 unit。';
-
-  @override
-  String get serviceSearchHint => 'Unit 名稱';
-
-  @override
-  String get serviceNeedsAttention => '需要注意';
-
-  @override
-  String serviceOtherUnits(int count) {
-    return '其他 $count 個 unit';
-  }
-
-  @override
-  String get serviceUnit => '單元';
-
-  @override
-  String get serviceUnitType => '類型';
-
-  @override
-  String get serviceScope => '範圍';
-
-  @override
-  String get serviceStartup => '啟動方式';
-
-  @override
-  String serviceUpFor(String duration) {
-    return '已運行 $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return '已停止 $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return '下次運行：$duration 後';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return '已於 $duration 前停止';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return '結束狀態 $code';
-  }
-
-  @override
-  String get serviceFullJournal => '完整 journal';
-
-  @override
-  String get serviceUnitFile => 'Unit 檔案';
-
-  @override
-  String serviceJournalRecent(int count) {
-    return '最近 $count 行';
-  }
-
-  @override
-  String get serviceJournalUnreadable => '此帳號無法讀取 journal';
-
-  @override
   String get serverUnreachable => '無法在此伺服器上執行命令';
 
   @override
@@ -9712,15 +8279,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get power => '電源';
-
-  @override
-  String get fan => '風扇';
-
-  @override
-  String get clockSpeed => '頻率';
-
-  @override
-  String get vendor => '廠商';
 
   @override
   String get continueInTerminal => '在終端機中繼續';
@@ -9832,178 +8390,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get benchmark => '效能測試';
-
-  @override
-  String get benchmarkNoRuns => '尚無效能測試記錄。';
-
-  @override
-  String get benchmarkRunning => '正在進行效能測試';
-
-  @override
-  String get benchmarkStartFailed => '無法啟動效能測試';
-
-  @override
-  String get benchmarkCancelConfirm => '要停止這次測試嗎？目前已測得的結果將會遺失。';
-
-  @override
-  String get benchmarkDeleteConfirm => '要刪除這筆測試結果嗎？';
-
-  @override
-  String get benchmarkNothingSelected => '僅收集系統資訊 · 數秒完成';
-
-  @override
-  String get benchmarkDiskTip => 'fio · 4K/64K/512K/1M · 2 GB 暫存檔';
-
-  @override
-  String get benchmarkNetworkTip => 'iperf3 · 公共節點雙向測速';
-
-  @override
-  String get benchmarkReducedNetwork => '減少測試節點';
-
-  @override
-  String benchmarkReducedNetworkTip(String full, String reduced) {
-    return '3 節點而非 7 節點 · $full → $reduced';
-  }
-
-  @override
-  String get benchmarkCpuTip => 'Geekbench 專有程式';
-
-  @override
-  String get benchmarkIpInfoTip => 'ip-api.com';
-
-  @override
-  String get benchmarkIpInfo => '查詢 IP 所有者';
-
-  @override
-  String get benchmarkPreferBin => '下載 fio 與 iperf3';
-
-  @override
-  String get benchmarkPreferBinTip => '從 GitHub 下載，跳過系統套件';
-
-  @override
-  String get benchmarkWorkDir => '工作目錄';
-
-  @override
-  String get benchmarkWorkDirTip => '留空預設使用登入帳號的家目錄';
-
-  @override
-  String get benchmarkAdvanced => '進階選項';
-
-  @override
-  String get benchmarkCompare => '比較';
-
-  @override
-  String get benchmarkRerun => '重測';
-
-  @override
-  String get benchmarkThroughput => '吞吐';
-
-  @override
-  String get benchmarkBlockSize => '區塊';
-
-  @override
-  String get benchmarkPeakDisk => '磁碟峰值';
-
-  @override
-  String get benchmarkBestDown => '網路下載';
-
-  @override
-  String get benchmarkPublicBadge => '結果公開至 geekbench.com';
-
-  @override
-  String get benchmarkPlainHttpBadge => '明文 HTTP';
-
-  @override
-  String get benchmarkPublic => '已公開';
-
-  @override
-  String get benchmarkCopySummary => 'Markdown 摘要';
-
-  @override
-  String get benchmarkCopyJson => '原始 JSON';
-
-  @override
-  String get benchmarkFilterIssues => '異常';
-
-  @override
-  String get benchmarkPickCompare => '選擇比較記錄';
-
-  @override
-  String get benchmarkNoComparable => '需要至少兩筆已完成的測試記錄才能比較。';
-
-  @override
-  String benchmarkEstimatedTime(int minutes) {
-    return '約 $minutes 分鐘';
-  }
-
-  @override
-  String benchmarkEstimatedTraffic(String size) {
-    return '約 $size 流量';
-  }
-
-  @override
-  String get benchmarkPhaseSystem => '正在讀取系統資訊';
-
-  @override
-  String get benchmarkPhaseDisk => '正在測試磁碟';
-
-  @override
-  String get benchmarkPhaseNetwork => '正在測試網路';
-
-  @override
-  String get benchmarkPhaseCpu => '正在測試 CPU';
-
-  @override
-  String get benchmarkPhaseDone => '正在完成';
-
-  @override
-  String get benchmarkResultUnreadable => '無法將此結果解析為 JSON，原始文字如下。';
-
-  @override
-  String get benchmarkViewOnGeekbench => '在 Geekbench 上檢視';
-
-  @override
-  String get benchmarkSingleCore => '單核心';
-
-  @override
-  String get benchmarkMultiCore => '多核心';
-
-  @override
-  String get benchmarkIops => 'IOPS';
-
-  @override
-  String get benchmarkSend => '上傳';
-
-  @override
-  String get benchmarkRecv => '下載';
-
-  @override
-  String get benchmarkLatency => '延遲';
-
-  @override
-  String get benchmarkVirt => '虛擬化';
-
-  @override
-  String get benchmarkRawLog => '執行記錄';
-
-  @override
-  String benchmarkUpstream(String version) {
-    return '由 Yet Another Bench Script ($version) 提供';
-  }
-
-  @override
-  String get benchmarkPhaseStarting => '正在啟動';
-
-  @override
-  String get benchmarkNoOutputYet =>
-      '暫時沒有輸出。YABS 在輸出第一行前會先檢查能否連線至 google.com 和 icanhazip.com；如果網路封鎖其中任一網站，可能需要等待數分鐘。';
-
-  @override
   String get tagsEmptyTip => '尚無標籤，可在此新增或在編輯伺服器時新增。';
-
-  @override
-  String get benchmarkNoServers => '請先新增伺服器，再執行效能測試。';
 
   @override
   String get schemaTooNewTitle => '這些資料比目前 App 新';
@@ -10037,88 +8424,10 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       '部分資料未能刪除，目前版本仍然無法開啟剩下的內容。請重新安裝更新的版本來讀取它。';
 
   @override
-  String get systemUsers => '使用者';
-
-  @override
-  String get userManagerLinuxOnly => '系統使用者管理目前僅支援 Linux 伺服器。';
-
-  @override
-  String get userRegularAccount => '一般使用者';
-
-  @override
-  String get userCurrentAccount => '目前帳戶';
-
-  @override
-  String get userSystemAccount => '系統帳戶';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => '登入狀態';
-
-  @override
-  String get userLoginEnabled => '已允許登入';
-
-  @override
-  String get userDetailAccount => '帳號';
-
-  @override
-  String get userDetailSecurity => '安全性';
-
-  @override
-  String get userSshKeys => 'SSH 金鑰';
-
-  @override
-  String get userExpires => '到期日';
-
-  @override
   String get userNever => '永不';
 
   @override
-  String get userPasswordSet => '已設定';
-
-  @override
-  String get userPasswordLocked => '已鎖定';
-
-  @override
-  String get userPasswordNone => '無';
-
-  @override
-  String get userSuperuser => '超級使用者';
-
-  @override
   String get userOpenShell => '開啟 shell';
-
-  @override
-  String get userRootChangesWarning => '對 root 的修改會立即套用到所有工作階段。';
-
-  @override
-  String get userComment => '備註';
-
-  @override
-  String get userPrimaryGroup => '主要群組';
-
-  @override
-  String get userSupplementaryGroups => '附加群組';
-
-  @override
-  String get userLoginShell => '登入 Shell';
-
-  @override
-  String get userCreateHome => '建立家目錄';
-
-  @override
-  String get userMoveHome => '路徑變更時移動現有家目錄';
-
-  @override
-  String get userRemoveHome => '刪除家目錄';
-
-  @override
-  String get userPasswordCreateTip => '密碼留空將建立一個無法使用密碼登入的帳戶。';
-
-  @override
-  String get userPasswordEditTip => '密碼留空將保留現有密碼。';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -10193,9 +8502,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get agentVirtToolsTip => '讀取虛擬化分頁已載入的虛擬機和容器。';
-
-  @override
-  String get agentBenchmarkToolsTip => '讀取效能測試結果；經你核准後執行或停止測試。';
 
   @override
   String get agentRemoteDesktopToolsTip => '列出遠端桌面設定；經你核准後連線或中斷。';
@@ -10316,83 +8622,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get notMounted => '未掛載';
 
   @override
-  String get unitDevices => '裝置';
-
-  @override
-  String get unitBatteries => '電池';
-
-  @override
   String get unitCommands => '命令';
-
-  @override
-  String get hottest => '最熱';
-
-  @override
-  String get oldest => '最久';
-
-  @override
-  String get notApplicable => '不適用';
-
-  @override
-  String get attributes => '屬性';
-
-  @override
-  String get powerOnHours => '通電時間';
-
-  @override
-  String get powerCycles => '通電次數';
-
-  @override
-  String get lifeLeft => '剩餘壽命';
-
-  @override
-  String get lifetimeWrite => '累計寫入';
-
-  @override
-  String get lifetimeRead => '累計讀取';
-
-  @override
-  String get averageErase => '平均抹除次數';
-
-  @override
-  String get unsafeShutdowns => '異常斷電次數';
-
-  @override
-  String get diskAllPassed => '全部 PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '$count 個警告';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$total 個裝置中的 $wrong 個';
-  }
-
-  @override
-  String get diskSmartSortedTip => '最差的排在最前';
-
-  @override
-  String readAgoFmt(String ago) {
-    return '$ago讀取';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count 個處理程序';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count 個異常';
-  }
-
-  @override
-  String get diskSmartOpenTip => '點按查看該磁碟的屬性';
-
-  @override
-  String get cycle => '循環次數';
 
   @override
   String get window => '視窗';
@@ -10467,139 +8697,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get scheduledTasks => '排程工作';
-
-  @override
-  String get scheduledTaskLinuxOnly => '排程工作管理目前僅支援 Linux 伺服器。';
-
-  @override
-  String get scheduledTaskUnavailable => '此伺服器上沒有可用的 crontab。';
-
-  @override
-  String get scheduledTaskPreserveTip => '儲存時會保留此 crontab 中的註解、環境變數及無法識別的行。';
-
-  @override
-  String get scheduledTaskSchedule => '執行週期';
-
-  @override
-  String get scheduledTaskAdd => '新增工作';
-
-  @override
-  String get scheduledTaskNextRun => '下次執行';
-
-  @override
-  String scheduledTaskNextInFmt(String time) {
-    return '$time 後';
-  }
-
-  @override
-  String get scheduledTaskEnabled => '已啟用';
-
-  @override
-  String get scheduledTaskCommentedOut => '已註解';
-
-  @override
-  String scheduledTaskSummaryFmt(int enabled, int total) {
-    return '$total 個工作 · 已啟用 $enabled 個';
-  }
-
-  @override
-  String get scheduledTaskFilterHint => '篩選工作';
-
-  @override
-  String get scheduledTaskPreserved => '保留的行';
-
-  @override
-  String get scheduledTaskRaw => '原始 crontab';
-
-  @override
-  String get scheduledTaskEnableNow => '立即啟用';
-
-  @override
-  String get scheduledTaskEnableNowTip => '關閉後，這一行會以註解寫入。';
-
-  @override
-  String scheduledTaskEmptyFmt(String user) {
-    return '$user 沒有排程工作。在此新增的內容會寫入該帳號的 crontab。';
-  }
-
-  @override
-  String get scheduledTaskFieldMinute => '分鐘';
-
-  @override
-  String get scheduledTaskFieldHour => '小時';
-
-  @override
-  String get scheduledTaskFieldDayOfMonth => '每月的日期';
-
-  @override
-  String get scheduledTaskFieldMonth => '月份';
-
-  @override
-  String get scheduledTaskFieldDayOfWeek => '星期';
-
-  @override
-  String get cronErrScheduleEmpty => '請設定執行週期。';
-
-  @override
-  String get cronErrCommandEmpty => '請輸入指令。';
-
-  @override
-  String get cronErrLineBreak => 'crontab 的一行不能包含換行字元。';
-
-  @override
-  String get cronErrMacro => 'macro 必須是單一字詞，例如 @reboot。';
-
-  @override
-  String get cronErrFieldCount => 'cron 排程必須包含五個欄位，或使用 @reboot 之類的 macro。';
-
-  @override
-  String get cronAtBoot => '開機時';
-
-  @override
-  String get cronEveryMin => '每分鐘';
-
-  @override
-  String cronEveryMinsFmt(int minutes) {
-    return '每 $minutes 分鐘';
-  }
-
-  @override
-  String cronHourlyAtFmt(String minute) {
-    return '每小時第 $minute 分鐘';
-  }
-
-  @override
-  String cronEveryHoursFmt(int hours) {
-    return '每 $hours 小時';
-  }
-
-  @override
-  String cronEveryHoursAtFmt(int hours, String minute) {
-    return '每隔 $hours 小時，在第 $minute 分鐘執行';
-  }
-
-  @override
-  String cronDailyAtFmt(String time) {
-    return '每天 $time';
-  }
-
-  @override
-  String cronWeekdaysAtFmt(String time) {
-    return '週一至週五 $time';
-  }
-
-  @override
-  String cronWeekdayAtFmt(String day, String time) {
-    return '每週$day $time';
-  }
-
-  @override
-  String cronMonthlyAtFmt(int day, String time) {
-    return '每月 $day 日的 $time';
-  }
-
-  @override
   String get monitorSettings => 'Monitor 設定';
 
   @override
@@ -10619,7 +8716,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get idlePauseTip =>
-      '延伸採集會呼叫 smartctl、sensors 與 amd-smi。沒有用戶端輪詢時暫停，可以避免為無人檢視的資料喚醒硬碟。';
+      '延伸採集會更新較慢的探針與自訂命令。沒有用戶端輪詢時自動暫停，可減少不必要的背景負載並避免喚醒磁碟。';
 
   @override
   String get idlePauseThreshold => '閒置判定時長';
@@ -12971,215 +11068,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
       'Monitor 上的密碼已修改，但 App 未能儲存新密碼。請在這台伺服器的設定中更新 Monitor 密碼。';
 
   @override
-  String get firewall => '防火牆';
-
-  @override
-  String get firewallLinuxOnly => '防火牆管理支援裝有 ufw 或 firewalld 的 Linux 伺服器。';
-
-  @override
-  String get firewallNeedsRoot => '讀取防火牆規則需要 root 權限。請輸入 sudo 密碼以繼續。';
-
-  @override
-  String get firewallIncoming => '入站';
-
-  @override
-  String get firewallOutgoing => '出站';
-
-  @override
-  String get firewallRouted => '轉送';
-
-  @override
-  String get firewallDefaultPolicy => '預設策略';
-
-  @override
-  String get firewallLogging => '日誌';
-
-  @override
-  String get firewallRules => '規則';
-
-  @override
-  String get firewallRule => '規則';
-
-  @override
-  String get firewallAddRule => '新增規則';
-
-  @override
-  String get firewallAnywhere => '任意';
-
-  @override
-  String firewallFromFmt(String source) {
-    return '來自 $source';
-  }
-
-  @override
-  String get firewallFrom => '來源';
-
-  @override
-  String get firewallTo => '目標';
-
-  @override
-  String get firewallProtocol => '協定';
-
-  @override
-  String get firewallInterface => '網路介面';
-
-  @override
-  String get firewallComment => '備註';
-
-  @override
-  String get firewallAppProfile => '應用設定檔';
-
-  @override
-  String get firewallPrepend => '置於所有規則之前';
-
-  @override
-  String get firewallIpv6Off => 'IPv6 已關閉（IPV6=no），不載入 v6 規則。';
-
-  @override
-  String get firewallReload => '重新載入';
-
-  @override
-  String get firewallNothingMatched => '請填寫連接埠、應用設定檔、位址或網路介面。';
-
-  @override
-  String get firewallInvalidPort => '連接埠無效。格式如 22、80,443 或 6000:6010。';
-
-  @override
-  String get firewallTooManyPorts => '最多 15 個連接埠，一個範圍計為 2 個。';
-
-  @override
-  String get firewallPortsNeedProtocol => '連接埠列表或範圍需要指定 tcp 或 udp。';
-
-  @override
-  String get firewallInvalidAddress => '位址無效。請填寫 IP 位址或網段，例如 192.168.1.0/24。';
-
-  @override
-  String get firewallMixedIpVersions => '來源與目標必須同為 IPv4 或同為 IPv6。';
-
-  @override
-  String get firewallInvalidInterface => '網路介面名稱無效。';
-
-  @override
-  String get firewallInvalidComment => '備註不能包含 \' 或換行。';
-
-  @override
-  String get firewallInvalidProtocol => '不支援的協定。';
-
-  @override
-  String get firewallInterfaceIn => '入站網路介面';
-
-  @override
-  String get firewallInterfaceOut => '出站網路介面';
-
-  @override
-  String get firewallSourcePort => '來源連接埠';
-
-  @override
-  String get firewallMoreOptions => '更多選項';
-
-  @override
-  String get firewallNoneInstalled =>
-      '此伺服器未安裝 ufw 或 firewalld。可用系統的套件管理員安裝其中一個，例如 `apt install ufw` 或 `dnf install firewalld`。';
-
-  @override
-  String get firewallKeepAccess => '先保持本 App 使用的連接埠開放';
-
-  @override
-  String firewallWillRefuseFmt(String access) {
-    return '$access：本 App 的新連線將被拒絕。目前的連線在中斷前不受影響。';
-  }
-
-  @override
-  String firewallMayRefuseFmt(String access) {
-    return '$access：本 App 的新連線可能會被拒絕，具體取決於連線的來源 IP 或入站網絡接口；本 App 無法預先判斷。';
-  }
-
-  @override
-  String firewallRateLimitedFmt(String access) {
-    return '$access：連線將被限速。同一位址 30 秒內建立 6 個以上連線會被拒絕，本 App 可能達到這個頻率。';
-  }
-
-  @override
-  String get firewallConflict =>
-      'ufw 和 firewalld 同時開啟。兩者都會寫入核心規則，最後載入的一方決定放行什麼。';
-
-  @override
-  String get firewallDefaultZone => '預設 zone';
-
-  @override
-  String get firewallZone => '區域';
-
-  @override
-  String get firewallTarget => '目標原則';
-
-  @override
-  String get firewallMasquerade => 'IP 偽裝';
-
-  @override
-  String get firewallServices => '服務';
-
-  @override
-  String get firewallPorts => '連接埠';
-
-  @override
-  String get firewallSources => '來源';
-
-  @override
-  String get firewallInterfaces => '網路介面';
-
-  @override
-  String get firewallRichRules => '富規則';
-
-  @override
-  String get firewallForwardPorts => '連接埠轉送';
-
-  @override
-  String get firewallRuntimeOnly => '僅 runtime';
-
-  @override
-  String get firewallPermanentOnly => '僅 permanent';
-
-  @override
-  String get firewallThisConnection => '目前連線';
-
-  @override
-  String get firewallDefaultTag => '預設';
-
-  @override
-  String get firewallDrift => '目前生效的設定與已儲存的不一致。reload 或重新開機後將改為已儲存的設定。';
-
-  @override
-  String firewallDriftLockoutFmt(String access) {
-    return 'reload 或重新開機後，$access 將被拒絕：已儲存的設定沒有放行它。';
-  }
-
-  @override
-  String get firewallSaveRuntime => '儲存為 permanent';
-
-  @override
-  String get firewallReloadLoses => '未儲存為 permanent 的變更將遺失。';
-
-  @override
-  String get firewallPanic => 'panic 模式已開啟：所有封包都會被丟棄。';
-
-  @override
-  String get firewallPanicOff => '關閉 panic 模式';
-
-  @override
-  String get firewallStoppedNote => 'firewalld 已停止。變更會儲存，啟動後生效。';
-
-  @override
-  String get firewallInvalidSource =>
-      '來源無效。請填寫位址、網段（如 192.168.1.0/24）、ipset:名稱 或 MAC 位址。';
-
-  @override
-  String get firewallInvalidRichRule => 'rich rule 必須以 \"rule\" 開頭，且只能有一行。';
-
-  @override
-  String get firewallInvalidForwardPort =>
-      '格式為 port=80:proto=tcp:toport=8080，需包含 toport、toaddr 或兩者。';
-
-  @override
   String get virtCreateVmidInvalid => 'VMID 須介於 100 到 999999999。';
 
   @override
@@ -13702,673 +11590,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get kbServerClose => '伺服器：關閉詳情';
 
   @override
-  String get storageTitle => '儲存空間';
-
-  @override
-  String get storageLinuxOnly => '儲存管理目前僅支援 Linux 伺服器。';
-
-  @override
-  String get storageDisks => '磁碟';
-
-  @override
-  String get storageRaid => 'RAID';
-
-  @override
-  String get storagePools => 'ZFS 儲存池';
-
-  @override
-  String get storageNoFilesystem => '無檔案系統';
-
-  @override
-  String storageUsage(Object total, Object used) {
-    return '已用 $used / $total';
-  }
-
-  @override
-  String storageFree(Object size) {
-    return '$size 可用';
-  }
-
-  @override
-  String get storageBusyMounted => '使用中';
-
-  @override
-  String get storageBusySwap => '交換空間';
-
-  @override
-  String get storageBusyRaid => '屬於陣列';
-
-  @override
-  String get storageBusyPool => '屬於儲存池';
-
-  @override
-  String get storageBusyVolume => '承載卷';
-
-  @override
-  String get storageBusyReadOnly => '唯讀';
-
-  @override
-  String get storageBusySystem => '系統分割區';
-
-  @override
-  String get storageSystemMount => '系統正在使用此掛載點，不能卸載。';
-
-  @override
-  String get storageNotMounted => '該位置已沒有掛載。';
-
-  @override
-  String get storageMount => '掛載';
-
-  @override
-  String get storageUnmount => '卸載';
-
-  @override
-  String get storageFormat => '格式化';
-
-  @override
-  String get storageInitialize => '初始化';
-
-  @override
-  String get storageSmartTest => 'SMART 自我檢測';
-
-  @override
-  String get storageFilesystem => '檔案系統';
-
-  @override
-  String get storageLabel => '標籤';
-
-  @override
-  String get storageMountpoint => '掛載點';
-
-  @override
-  String get storageMountPersist => '每次開機自動掛載（/etc/fstab）';
-
-  @override
-  String get storageMountOwn => '授權 ServerBox 寫入（用於備份）';
-
-  @override
-  String get storageName => '名稱';
-
-  @override
-  String get storageLevel => '等級';
-
-  @override
-  String get storageLayout => '配置';
-
-  @override
-  String storagePickDevices(Object count) {
-    return '至少選擇 $count 個裝置。裝置上的資料會遺失。';
-  }
-
-  @override
-  String get storageCreateRaid => '建立陣列';
-
-  @override
-  String storageCreateRaidBody(Object devices, Object level, Object name) {
-    return '用 $devices 建立 /dev/$name（RAID $level）。裝置上的資料會全部遺失。';
-  }
-
-  @override
-  String get storageCreatePool => '建立儲存池';
-
-  @override
-  String storageCreatePoolBody(Object devices, Object layout, Object name) {
-    return '用 $devices 建立儲存池 $name（$layout）。裝置上的資料會全部遺失。';
-  }
-
-  @override
-  String storageFormatBody(Object device) {
-    return '在 $device 上建立新的檔案系統。上面的資料會全部遺失。';
-  }
-
-  @override
-  String storageInitializeBody(Object device) {
-    return '清空 $device，並建立一個佔滿整個磁碟的分割區。上面的資料會全部遺失。';
-  }
-
-  @override
-  String storageMountBody(Object device, Object mountpoint) {
-    return '將 $device 掛載到 $mountpoint。';
-  }
-
-  @override
-  String storageUnmountBody(Object mountpoint) {
-    return '卸載 $mountpoint，並不再開機自動掛載。';
-  }
-
-  @override
-  String storageSmartTestBody(Object device) {
-    return '在 $device 上啟動簡短自我檢測，需要幾分鐘；進度和結果會顯示在這裡。';
-  }
-
-  @override
-  String get storageAddMember => '新增磁碟';
-
-  @override
-  String storageAddMemberBody(Object array, Object device) {
-    return '將 $device 加入 /dev/$array：取代故障成員，或作為熱備援。上面的資料會遺失。';
-  }
-
-  @override
-  String get storageRemoveMember => '移除';
-
-  @override
-  String storageRemoveMemberBody(Object array, Object device) {
-    return '將 $device 標記為故障並從 /dev/$array 移除。陣列會繼續運作；如果它是運作中的成員，陣列會降級。';
-  }
-
-  @override
-  String get storageDeleteRaid => '刪除陣列';
-
-  @override
-  String storageDeleteRaidBody(Object array) {
-    return '停止 /dev/$array 並清除成員上的 RAID 標記。其中的資料會遺失。';
-  }
-
-  @override
-  String get storageDestroyPool => '銷毀儲存池';
-
-  @override
-  String storageDestroyPoolBody(Object name) {
-    return '銷毀儲存池 $name 及其中的所有資料。';
-  }
-
-  @override
-  String get storageScrub => '資料清理';
-
-  @override
-  String storageScrubBody(Object name) {
-    return '讀取儲存池 $name 的全部資料並修復可修復的錯誤，在背景執行。';
-  }
-
-  @override
-  String get storageState => '狀態';
-
-  @override
-  String get storageHealthy => '正常';
-
-  @override
-  String get storageDegraded => '已降級';
-
-  @override
-  String storageSync(Object action) {
-    return '同步（$action）';
-  }
-
-  @override
-  String get storageFaulty => '故障';
-
-  @override
-  String get storageSpare => '熱備援';
-
-  @override
-  String get storageActive => '運作中';
-
-  @override
-  String get storageScan => '上次掃描';
-
-  @override
-  String storageErrors(Object count) {
-    return '$count 個錯誤';
-  }
-
-  @override
-  String get storageNoDisks => '沒有磁碟';
-
-  @override
-  String get storageNoArrays => '沒有陣列';
-
-  @override
-  String get storageNoPools => '沒有儲存池';
-
-  @override
-  String get storageNoMdadm => '未安裝 mdadm，無法在此建立或修改陣列。';
-
-  @override
-  String get storageNoZfs => '未安裝 ZFS（zfsutils）。';
-
-  @override
-  String storageTypeToConfirm(Object word) {
-    return '輸入 $word 以確認';
-  }
-
-  @override
-  String get storageConfirmationMismatch => '輸入的確認內容不相符。';
-
-  @override
-  String storageInUse(Object device) {
-    return '$device 正在使用中。';
-  }
-
-  @override
-  String get storageHealthRead => '讀取磁碟健康狀態';
-
-  @override
-  String get storageHealthWearing => '有損耗';
-
-  @override
-  String get storageHealthFailing => '故障';
-
-  @override
-  String get storageHealthAsleep => '休眠中';
-
-  @override
-  String get storageHealthUnsupported => '無 SMART';
-
-  @override
-  String storageTemperature(Object value) {
-    return '$value °C';
-  }
-
-  @override
-  String storagePowerOn(Object hours) {
-    return '通電 $hours 小時';
-  }
-
-  @override
-  String storageBadSectors(Object count) {
-    return '$count 個壞扇區';
-  }
-
-  @override
-  String storageTesting(Object percent) {
-    return '自我檢測中：剩餘 $percent%';
-  }
-
-  @override
-  String get storageGrowPartition => '擴充分割區';
-
-  @override
-  String storageGrowPartitionBody(Object device) {
-    return '將 $device 擴充至後方的可用空間。之後再擴充檔案系統。';
-  }
-
-  @override
-  String get storageEncrypt => '加密（LUKS）';
-
-  @override
-  String get storagePassphrase => '密語';
-
-  @override
-  String get storagePassphraseAgain => '再次輸入';
-
-  @override
-  String get storagePassphraseHint => '至少 8 個字元。沒有密語就無法讀取資料，請妥善保管。';
-
-  @override
-  String get storageInvalidPassphrase => '密語必須是單行且介於 8 到 512 個字元。';
-
-  @override
-  String get storagePassphrasesDiffer => '兩次密語不相符。';
-
-  @override
-  String get storageEncrypted => '已加密';
-
-  @override
-  String get storageLocked => '已鎖定';
-
-  @override
-  String get storageUnlock => '解鎖';
-
-  @override
-  String storageUnlockBody(Object device) {
-    return '使用密語開啟 $device。';
-  }
-
-  @override
-  String get storageLock => '鎖定';
-
-  @override
-  String storageLockBody(Object device) {
-    return '關閉 $device。必須先卸載其檔案系統。';
-  }
-
-  @override
-  String get storageReplace => '取代';
-
-  @override
-  String storageReplaceBody(Object name, Object old, Object replacement) {
-    return '以 $replacement 取代儲存池 $name 中的 $old。儲存池會將資料複製到新裝置，$replacement 的內容將會遺失。';
-  }
-
-  @override
-  String get storageAttach => '鏡像';
-
-  @override
-  String storageAttachBody(Object existing, Object replacement) {
-    return '將 $existing 鏡像至 $replacement。$replacement 的內容將會遺失。';
-  }
-
-  @override
-  String get storageAddSpare => '新增備援裝置';
-
-  @override
-  String storageAddSpareBody(Object devices, Object name) {
-    return '將 $devices 作為備援裝置加入儲存池 $name。裝置中的資料將會遺失。';
-  }
-
-  @override
-  String get storageRemoveDevice => '移除';
-
-  @override
-  String storageRemoveDeviceBody(Object device, Object name) {
-    return '將 $device 從儲存池 $name 移除。';
-  }
-
-  @override
-  String get storageOnline => '恢復上線';
-
-  @override
-  String storageOnlineBody(Object device, Object name) {
-    return '將 $device 加回儲存池 $name，並擴充至整顆磁碟。';
-  }
-
-  @override
-  String get storageDetails => '詳細資料';
-
-  @override
-  String get storageAttributes => '屬性';
-
-  @override
-  String get storageAttrValue => '值';
-
-  @override
-  String get storageAttrWorst => '最差值';
-
-  @override
-  String get storageAttrThresh => '門檻';
-
-  @override
-  String get storageSelfTests => '自我測試';
-
-  @override
-  String get storageTestShort => '短測試';
-
-  @override
-  String get storageTestLong => '長測試';
-
-  @override
-  String get storageTestPassed => '通過';
-
-  @override
-  String get storageTestFailed => '失敗';
-
-  @override
-  String get storageTestAborted => '已停止';
-
-  @override
-  String storageAtHours(Object hours) {
-    return '於 $hours 小時';
-  }
-
-  @override
-  String get storageNothingToShow => '沒有可顯示的內容';
-
-  @override
-  String get storageLongTest => '長時間測試';
-
-  @override
-  String storageSmartLongTestBody(Object device) {
-    return '在 $device 上啟動長時間自我測試。測試會讀取整顆磁碟，大容量磁碟可能需要數小時。';
-  }
-
-  @override
-  String get storageMountedInside => '請先卸載檔案系統。';
-
-  @override
-  String get storageNotRemovable => '此處只能移除備援或快取裝置。';
-
-  @override
-  String get storageNotGrowable => '無法在此擴充該裝置。';
-
-  @override
-  String get storageOverlapping => '請選擇互不重疊的裝置。';
-
-  @override
-  String get storageInvalidDevice => '裝置無效或已無法使用。';
-
-  @override
-  String get storageInvalidMountpoint => '掛載點無效。';
-
-  @override
-  String get storageInvalidName => '名稱無效。';
-
-  @override
-  String get storageInvalidFilesystem => '不支援該檔案系統。';
-
-  @override
-  String get storageInvalidLabel => '標籤無效。';
-
-  @override
-  String get storageInvalidLevel => 'RAID 等級或儲存池配置無效。';
-
-  @override
-  String get storageTooFewDevices => '所選的有效裝置數量不足。';
-
-  @override
-  String get storageKeyRequired => '需要輸入密碼短語。';
-
-  @override
-  String get storageExpand => '擴展';
-
-  @override
-  String storageExpandBody(Object device) {
-    return '將 $device 上的檔案系統擴展到整個裝置，期間保持掛載。';
-  }
-
-  @override
-  String get storageGrowRaid => '擴容';
-
-  @override
-  String storageGrowRaidBody(Object array, Object device) {
-    return '把 $device 作為新的工作成員加入 /dev/$array。RAID 1 會多一份鏡像；RAID 5 和 6 在重塑完成後增加容量，重塑可能需要幾個小時，完成後再擴展其檔案系統。$device 上的資料會遺失。';
-  }
-
-  @override
-  String get storageAddToPool => '新增磁碟';
-
-  @override
-  String storageAddToPoolBody(Object devices, Object layout, Object name) {
-    return '把 $devices 以 $layout 加入儲存池 $name 以增加容量。加入後無法移除，磁碟上的資料會遺失。';
-  }
-
-  @override
-  String get sharingTitle => '分享';
-
-  @override
-  String get sharingSmb => 'SMB';
-
-  @override
-  String get sharingNfs => 'NFS';
-
-  @override
-  String get sharingService => '服務';
-
-  @override
-  String get sharingRunning => '執行中';
-
-  @override
-  String get sharingStopped => '已停止';
-
-  @override
-  String get sharingNfsServer => 'NFS 伺服器';
-
-  @override
-  String get sharingNoSamba => '未安裝 Samba。Windows、macOS 和 Linux 都能開啟 SMB 分享。';
-
-  @override
-  String get sharingNoNfs => '未安裝 NFS 伺服器。Linux 和 macOS 可以掛載 NFS 匯出。';
-
-  @override
-  String get sharingInstallSamba => '安裝 Samba';
-
-  @override
-  String get sharingInstallSambaBody => '使用系統的套件管理器安裝 Samba。';
-
-  @override
-  String get sharingInstallNfs => '安裝 NFS 伺服器';
-
-  @override
-  String get sharingInstallNfsBody => '使用系統的套件管理器安裝 NFS 伺服器。';
-
-  @override
-  String get sharingAddShare => '新增分享';
-
-  @override
-  String get sharingAddExport => '新增匯出';
-
-  @override
-  String get sharingEdit => '編輯';
-
-  @override
-  String get sharingRemove => '移除';
-
-  @override
-  String get sharingSave => '儲存';
-
-  @override
-  String sharingSaveSmbBody(Object name, Object path) {
-    return '透過 SMB 以 $name 分享 $path，然後重新載入 Samba。';
-  }
-
-  @override
-  String sharingSaveNfsBody(Object path) {
-    return '透過 NFS 匯出 $path，然後重新載入匯出清單。';
-  }
-
-  @override
-  String sharingRemoveSmbBody(Object name) {
-    return '停止分享 $name。資料夾和其中的檔案會保留。';
-  }
-
-  @override
-  String sharingRemoveNfsBody(Object path) {
-    return '停止匯出 $path。資料夾和其中的檔案會保留。';
-  }
-
-  @override
-  String get sharingElsewhere => '在 ServerBox 之外設定';
-
-  @override
-  String get sharingNoShares => '沒有 SMB 分享';
-
-  @override
-  String get sharingNoExports => '沒有 NFS 匯出';
-
-  @override
-  String get sharingReadOnly => '唯讀';
-
-  @override
-  String get sharingReadWrite => '讀寫';
-
-  @override
-  String get sharingGuest => '訪客';
-
-  @override
-  String get sharingGuestLabel => '允許網路中的任何人無需帳號存取';
-
-  @override
-  String get sharingUsersHint => '允許存取的帳號（都不勾選：所有設定了 SMB 密碼的帳號）：';
-
-  @override
-  String get sharingFolder => '資料夾';
-
-  @override
-  String get sharingFolderHint => '伺服器上的資料夾，例如在儲存空間中掛載的磁碟。';
-
-  @override
-  String get sharingComment => '描述';
-
-  @override
-  String get sharingPasswords => 'SMB 密碼';
-
-  @override
-  String get sharingPasswordsBody => 'Samba 使用獨立的密碼：為每個要連線的帳號設定一個。';
-
-  @override
-  String get sharingSetPassword => '設定密碼';
-
-  @override
-  String get sharingNewPassword => '新的 SMB 密碼';
-
-  @override
-  String get sharingNewPasswordAgain => '再次輸入';
-
-  @override
-  String get sharingPasswordsDiffer => '兩次輸入的密碼不一致。';
-
-  @override
-  String get sharingClientsHint =>
-      '允許掛載的用戶端：* 表示任何人，也可以是主機、位址或網段，例如 192.168.1.0/24。';
-
-  @override
-  String get sharingClient => '用戶端';
-
-  @override
-  String get sharingAddClient => '新增用戶端';
-
-  @override
-  String get sharingSquashRoot => 'root 對應為 nobody';
-
-  @override
-  String get sharingSquashAll => '所有人對應為 nobody';
-
-  @override
-  String get sharingSquashNone => 'root 保持為 root';
-
-  @override
-  String sharingNotAFolder(Object path) {
-    return '$path 不是伺服器上的資料夾。';
-  }
-
-  @override
-  String sharingRefused(Object detail) {
-    return '新設定未通過檢查，已恢復原設定：$detail';
-  }
-
-  @override
-  String get sharingDuplicate => '已有其他分享使用這個名稱或資料夾。';
-
-  @override
-  String get sharingInvalidName => '名稱只能包含字母、數字和 _ . -，最多 32 個字元。';
-
-  @override
-  String get sharingInvalidPath => '資料夾必須是絕對路徑，不能包含引號、反斜線或 ..';
-
-  @override
-  String get sharingInvalidClient => '用戶端可以是 *、主機、位址或網段。';
-
-  @override
-  String get sharingInvalidPassword => '不能使用這個密碼。';
-
-  @override
-  String get sharingTimeMachineOption => 'Time Machine 備份（Mac）';
-
-  @override
-  String get sharingRecycleOption => '將已刪除的檔案保留在 .recycle';
-
-  @override
-  String get sharingTimeMachine => 'Time Machine';
-
-  @override
-  String get sharingRecycle => '回收桶';
-
-  @override
-  String get sharingConnectedNow => '目前連線';
-
-  @override
-  String get sharingNobodyConnected => '目前沒有人連線';
-
-  @override
-  String get sharingShowConnections => '顯示連線';
-
-  @override
-  String get sharingShowConnectionsBody => '以 root 身分讀取目前連線資訊。';
-
-  @override
-  String get sharingConnectionsLinuxOnly => '共享管理目前僅支援 Linux 伺服器。';
-
-  @override
   String get agentThisDevice => '本機';
 
   @override
@@ -14880,27 +12101,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get systemGroups => '群組';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => '成員';
-
-  @override
-  String get userPrimaryMembers => '主要成員';
-
-  @override
-  String get userSystemGroup => '系統群組';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => '一般群組';
-
-  @override
   String get termMetricsBar => '終端下方顯示伺服器狀態';
 
   @override
@@ -15293,16 +12493,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get monitorMcpScopeExec => '執行命令';
 
   @override
-  String get monitorMcpScopeProcess => '行程管理';
-
-  @override
-  String get monitorMcpScopeService => '服務管理';
-
-  @override
   String get monitorMcpScopeContainer => '容器管理';
-
-  @override
-  String get monitorMcpScopeCron => '排程任務';
 
   @override
   String get monitorMcpScopeVirt => '虛擬化';
@@ -15497,9 +12688,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get sshProxy => '代理';
 
   @override
-  String get sshProxies => '代理';
-
-  @override
   String get sshRouteDirect => '直連';
 
   @override
@@ -15529,9 +12717,6 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get shareOmittedTailscale => 'Tailscale 網路綁定。';
-
-  @override
-  String get shareOmittedCloudflareToken => 'Cloudflare 服務權杖（尚未同步到本機）。';
 
   @override
   String get settingsCredentials => '憑證';
@@ -15847,55 +13032,13 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get settingsGroupConnections => '連線';
 
   @override
-  String get smartNoPerm => '需要權限';
-
-  @override
-  String get smartStopSudo => '停用免密碼 sudo';
-
-  @override
-  String get smartConfigure => '設定';
-
-  @override
-  String get smartPermSheetTitle => '設定 S.M.A.R.T. 讀取權限';
-
-  @override
-  String get smartPermSheetSub => 'smartctl 需要讀取區塊裝置。請選擇授權方式，以免觸發 sudo 警告郵件：';
-
-  @override
-  String get smartPermTabDisk => 'disk 群組';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote => '將帳號加入 disk 群組並重新連線 SSH，使新群組立即生效。';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      '將 Monitor 服務帳號加入 disk 群組（僅限 SATA/SCSI），然後重新啟動 Monitor 服務使新群組生效。';
-
-  @override
-  String get smartPermSudoNote =>
-      '寫入獨立的 sudoers 檔案（/etc/sudoers.d/zz-serverbox-smartctl，權限 0440）並啟用 smartctl 免密碼 sudo。';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      '寫入 sudoers 後，在 Monitor 服務設定 SBM_SMARTCTL_SUDO=1 並重新啟動。';
-
-  @override
   String get smartPermApply => '立即設定';
 
   @override
   String get smartPermApplying => '正在設定…';
 
   @override
-  String get smartPermApplied => 'S.M.A.R.T. 權限設定完成';
-
-  @override
   String get smartPermFailed => '設定失敗';
-
-  @override
-  String get smartPermEnableRecheck => '啟用並重新檢測';
 
   @override
   String get smartPermRecheck => '重新檢測';
@@ -16166,6 +13309,51 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
+  String get plugins => '外掛';
+
+  @override
+  String get pluginInstallPackage => '安裝 .fsba';
+
+  @override
+  String get pluginMountDevDir => '掛載開發目錄';
+
+  @override
+  String get pluginReload => '熱重載';
+
+  @override
+  String get pluginPermissions => '權限';
+
+  @override
+  String get pluginPermissionsPending => '需要授權';
+
+  @override
+  String get pluginGrant => '授權';
+
+  @override
+  String get pluginPermProcess => '以伺服器使用者身分執行任意命令';
+
+  @override
+  String get pluginPermRoot => '以 root 身分執行任意命令（可能需要 sudo 確認）';
+
+  @override
+  String get pluginPermStatus => '讀取伺服器狀態與指標';
+
+  @override
+  String get pluginPermMetrics => '發布自訂伺服器指標';
+
+  @override
+  String get pluginPermNetwork => '發起外部網路請求';
+
+  @override
+  String get pluginPermNotifications => '發送通知';
+
+  @override
+  String get pluginPermBackground => '執行背景工作與排程';
+
+  @override
+  String get pluginPermProviders => '存取 AI 模型供應商及其金鑰';
+
+  @override
   String get resolved => '已解決';
 
   @override
@@ -16212,6 +13400,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get termTitleEmptyTrack => '點選下方欄位加入';
+
+  @override
+  String get shareOmittedCloudflareToken => 'Cloudflare 服務權杖（尚未同步到本機）。';
 
   @override
   String get sshRouteCloudflare => 'Cloudflare';
@@ -16310,6 +13501,205 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get hostHintProbeCloudflare => '探測';
+
+  @override
+  String get pluginCatalog => '市集';
+
+  @override
+  String get pluginInstallFromUrl => '從 URL 安裝';
+
+  @override
+  String get pluginJobs => '工作';
+
+  @override
+  String get pluginServerUnavailable => '目標伺服器已無法使用';
+
+  @override
+  String get pluginUnsigned => '未簽章';
+
+  @override
+  String get pluginBuiltIn => '內建';
+
+  @override
+  String pluginExitCode(int code) {
+    return '結束碼 $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => '外掛執行環境尚未初始化';
+
+  @override
+  String get pluginErrPackageTooLarge => '外掛套件超過大小上限';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return '無效的封存檔：$detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return '不安全的路徑：$path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return '封存檔內有重複項目：$path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return '缺少檔案：$name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return '無效的資訊清單：$detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return '不支援的類型：$kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return '不支援的 API 版本：$version';
+  }
+
+  @override
+  String get pluginErrBadSignature => '套件簽章無效';
+
+  @override
+  String get pluginErrReservedPublisher => '保留的發佈者需要官方簽章';
+
+  @override
+  String get pluginErrPublisherChanged => '已簽章外掛不可由不同發佈者取代';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return '資訊清單 ID `$actual` 與 `$expected` 不符';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return '編譯失敗：$detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return '找不到外掛：$id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return '外掛已停用：$id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return '未知的方法：$method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return '無效的參數：$detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return '權限遭拒：$permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return '外掛異常中止：$detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => '執行逾時';
+
+  @override
+  String get pluginErrCancelled => '執行已取消';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return '無效的介面樹：$detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged => '審核期間外掛權限已變更，請重新確認';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return '外掛更新已被較新的變更取代：$id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'I/O 錯誤：$detail';
+  }
+
+  @override
+  String get pluginPlacementInline => '內嵌';
+
+  @override
+  String get pluginPlacementCard => '卡片';
+
+  @override
+  String get pluginPlacementHidden => '隱藏';
+
+  @override
+  String get pluginSmartOk => 'SMART 正常';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count 個 SMART 警告';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count 個 SMART 故障';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return '負載 $value';
+  }
+
+  @override
+  String get pluginSortFrequent => '常用';
+
+  @override
+  String get pluginSortInstalled => '安裝順序';
+
+  @override
+  String get pluginServerScope => '適用伺服器';
+
+  @override
+  String get pluginDiagnostics => '執行診斷';
+
+  @override
+  String get pluginExecAudit => '指令稽核';
+
+  @override
+  String get pluginAllServers => '全部伺服器';
+
+  @override
+  String get pluginDiagCalls => '呼叫';
+
+  @override
+  String get pluginDiagAvg => '平均';
+
+  @override
+  String get pluginDiagErrors => '錯誤';
+
+  @override
+  String get pluginDiagHostCalls => '宿主';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return '結束碼 $code';
+  }
 
   @override
   String get viewConnectionTrace => '查看追蹤';

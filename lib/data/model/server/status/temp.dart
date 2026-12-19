@@ -25,6 +25,10 @@ class Temperatures {
     return _map.keys;
   }
 
+  Iterable<MapEntry<String, double>> get entries {
+    return _map.entries;
+  }
+
   bool get isEmpty {
     return _map.isEmpty;
   }

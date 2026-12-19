@@ -97,7 +97,7 @@ void main() {
         updateLastUpdateTsOnSet: false,
       );
       await SchemaVersion.migrate(kSchemaMigrations);
-      expect(SchemaVersion.stored, 55);
+      expect(SchemaVersion.stored, SchemaVersion.current);
       expect(db.select('PRAGMA foreign_key_check;'), isEmpty);
 
       // Migrated table columns match a fresh v55 Drift database identically.

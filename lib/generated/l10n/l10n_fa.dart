@@ -962,9 +962,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get back => 'بازگشت';
 
   @override
-  String get history => 'تاریخچه';
-
-  @override
   String get homeDir => 'خانه';
 
   @override
@@ -1447,49 +1444,6 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
-  String get processParseUnsupportedOutput =>
-      'قالب فهرست فرایندها پشتیبانی نمی‌شود.';
-
-  @override
-  String get processParseInvalidRows =>
-      'خواندن برخی از ورودی‌های فرایند امکان‌پذیر نبود.';
-
-  @override
-  String get processParseInvalidWindowsJson =>
-      'پاسخ فرایند Windows قابل خواندن نبود.';
-
-  @override
-  String get processParseInvalidWindowsRows =>
-      'برخی از ورودی‌های فرایند Windows قابل خواندن نبود.';
-
-  @override
-  String get processKillTargetChanged =>
-      'فرایند تغییر کرده یا خارج شده است. نوسازی کرده و دوباره تلاش کنید.';
-
-  @override
-  String get processSearchHint => 'نام، کاربر یا PID';
-
-  @override
-  String processShowKernelThreads(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'نمایش $count رشته هسته',
-      one: 'نمایش 1 رشته هسته',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get processForceKill => 'توقف اجباری';
-
-  @override
-  String get processStarted => 'شروع‌شده';
-
-  @override
-  String get processThreads => 'رشته‌ها';
-
-  @override
   String get watchServers => 'سرورهای روی ساعت';
 
   @override
@@ -1523,113 +1477,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get starting => 'در حال شروع';
 
   @override
-  String get stopping => 'در حال توقف';
-
-  @override
-  String get serviceManagerUnsupported => 'مدیر سرویس پشتیبانی‌نشده';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      'این سرور از یک مدیر سرویس استفاده می‌کند که ServerBox هنوز از آن پشتیبانی نمی‌کند. مدیرهای پشتیبانی‌شده: systemd، procd و OpenRC.';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return 'مدیریت‌شده توسط $manager';
-  }
-
-  @override
-  String get serviceListFailed => 'فهرست کردن سرویس‌ها امکان‌پذیر نبود';
-
-  @override
-  String get serviceDetailsUnavailable => 'برخی از جزئیات سرویس در دسترس نیست';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      'فهرست سرویس‌ها قابل استفاده است، اما مدیر سرویس همه اطلاعات وضعیت یا راه‌اندازی را بازنگردانده است.';
-
-  @override
-  String get systemdUserScopeMissing => 'واحدهای کاربری فهرست نشده‌اند';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      'این حساب کاربری فاقد گذرگاه نشست کاربری (Session bus) روی سرور است، بنابراین فقط واحدهای سیستمی نمایش داده می‌شوند.';
-
-  @override
-  String get serviceSearchHint => 'نام واحد (Unit)';
-
-  @override
-  String get serviceNeedsAttention => 'نیازمند توجه';
-
-  @override
-  String serviceOtherUnits(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count واحد دیگر',
-      one: '1 واحد دیگر',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceUnit => 'واحد (Unit)';
-
-  @override
-  String get serviceUnitType => 'نوع';
-
-  @override
-  String get serviceScope => 'محدوده';
-
-  @override
-  String get serviceStartup => 'راه‌اندازی';
-
-  @override
-  String serviceUpFor(String duration) {
-    return 'به‌مدت $duration فعال بوده است';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return 'به‌مدت $duration متوقف بوده است';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return 'اجرای بعدی تا $duration دیگر';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return 'متوقف‌شده از $duration پیش';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return 'وضعیت خروج $code';
-  }
-
-  @override
-  String get serviceFullJournal => 'گزارش کامل (Journal)';
-
-  @override
-  String get serviceUnitFile => 'فایل واحد (Unit)';
-
-  @override
-  String serviceJournalRecent(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count سطر آخر',
-      one: 'آخرین سطر',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceJournalUnreadable =>
-      'این حساب کاربری نمی‌تواند ژورنال (Journal) را بخواند';
-
-  @override
   String get serverUnreachable => 'اجرای دستور روی این سرور امکان‌پذیر نبود';
 
   @override
@@ -1645,15 +1492,6 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get power => 'توان مصرفی';
-
-  @override
-  String get fan => 'فن';
-
-  @override
-  String get clockSpeed => 'سرعت کلاک';
-
-  @override
-  String get vendor => 'سازنده';
 
   @override
   String get continueInTerminal => 'ادامه در ترمینال';
@@ -1772,190 +1610,8 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
-  String get benchmark => 'بنچ‌مارک';
-
-  @override
-  String get benchmarkNoRuns => 'هنوز بنچ‌مارکی وجود ندارد.';
-
-  @override
-  String get benchmarkRunning => 'بنچ‌مارک در حال اجرا است';
-
-  @override
-  String get benchmarkStartFailed => 'شروع بنچ‌مارک امکان‌پذیر نبود';
-
-  @override
-  String get benchmarkCancelConfirm =>
-      'این بنچ‌مارک متوقف شود؟ آنچه تاکنون اندازه‌گیری شده است از دست می‌رود.';
-
-  @override
-  String get benchmarkDeleteConfirm => 'این نتیجه بنچ‌مارک حذف شود؟';
-
-  @override
-  String get benchmarkNothingSelected =>
-      'تمام مراحل غیرفعال هستند. اجرا فقط اطلاعات سیستم را جمع‌آوری می‌کند و چند ثانیه طول می‌کشد.';
-
-  @override
-  String get benchmarkDiskTip =>
-      'اجرای fio با چهار اندازه بلوک، حدود ۳ دقیقه. یک فایل آزمایشی ۲ گیگابایتی در پوشه کاری می‌نویسد و به همین مقدار فضای خالی نیاز دارد.';
-
-  @override
-  String get benchmarkNetworkTip =>
-      'اجرای iperf3 در برابر سرورهای عمومی، حدود ۴ دقیقه.';
-
-  @override
-  String get benchmarkReducedNetwork => 'موقعیت‌های مکانی کمتر';
-
-  @override
-  String benchmarkReducedNetworkTip(String full, String reduced) {
-    return 'سه موقعیت مکانی به‌جای هفت مورد. ترافیک تقریباً از $full به $reduced کاهش می‌یابد.';
-  }
-
-  @override
-  String get benchmarkCpuTip =>
-      'برنامه اختصاصی Geekbench را دانلود کرده و نتیجه را در صفحه‌ای عمومی در geekbench.com منتشر می‌کند — شامل مدل CPU، تعداد هسته‌ها و حافظه.';
-
-  @override
-  String get benchmarkIpInfoTip =>
-      'آدرس عمومی این سرور را از طریق HTTP ساده به ip-api.com ارسال می‌کند.';
-
-  @override
-  String get benchmarkIpInfo => 'جستجوی مالک IP';
-
-  @override
-  String get benchmarkPreferBin => 'دانلود fio و iperf3';
-
-  @override
-  String get benchmarkPreferBinTip =>
-      'آن‌ها را به‌جای بسته‌های میزبان از GitHub دانلود می‌کند. این گزینه را تنها در صورتی فعال کنید که هیچ‌کدام روی میزبان نصب نشده باشند.';
-
-  @override
-  String get benchmarkWorkDir => 'پوشه کاری';
-
-  @override
-  String get benchmarkWorkDirTip =>
-      'سیستم فایلی را که آزمایش دیسک اندازه‌گیری می‌کند تعیین می‌نماید. خالی بودن به معنی پوشه خانگی حساب کاربری ورود است.';
-
-  @override
-  String get benchmarkAdvanced => 'پیشرفته';
-
-  @override
-  String get benchmarkCompare => 'مقایسه';
-
-  @override
-  String get benchmarkRerun => 'اجرای مجدد';
-
-  @override
-  String get benchmarkThroughput => 'توان عملیاتی';
-
-  @override
-  String get benchmarkBlockSize => 'بلوک';
-
-  @override
-  String get benchmarkPeakDisk => 'بیشینه سرعت دیسک';
-
-  @override
-  String get benchmarkBestDown => 'بهترین سرعت دانلود';
-
-  @override
-  String get benchmarkPublicBadge => 'عمومی در geekbench.com';
-
-  @override
-  String get benchmarkPlainHttpBadge => 'HTTP ساده';
-
-  @override
-  String get benchmarkPublic => 'عمومی';
-
-  @override
-  String get benchmarkCopySummary => 'خلاصه Markdown';
-
-  @override
-  String get benchmarkCopyJson => 'JSON خام';
-
-  @override
-  String get benchmarkFilterIssues => 'مشکلات';
-
-  @override
-  String get benchmarkPickCompare => 'انتخاب اجرا برای مقایسه';
-
-  @override
-  String get benchmarkNoComparable =>
-      'برای مقایسه حداقل به دو اجرای تکمیل‌شده نیاز است.';
-
-  @override
-  String benchmarkEstimatedTime(int minutes) {
-    return 'حدود $minutes دقیقه';
-  }
-
-  @override
-  String benchmarkEstimatedTraffic(String size) {
-    return 'حدود $size ترافیک';
-  }
-
-  @override
-  String get benchmarkPhaseSystem => 'در حال خواندن اطلاعات سیستم';
-
-  @override
-  String get benchmarkPhaseDisk => 'در حال آزمایش دیسک';
-
-  @override
-  String get benchmarkPhaseNetwork => 'در حال آزمایش شبکه';
-
-  @override
-  String get benchmarkPhaseCpu => 'در حال آزمایش CPU';
-
-  @override
-  String get benchmarkPhaseDone => 'در حال اتمام';
-
-  @override
-  String get benchmarkResultUnreadable =>
-      'این نتیجه قابل خواندن به‌عنوان JSON نبود. متن خام در زیر آمده است.';
-
-  @override
-  String get benchmarkViewOnGeekbench => 'مشاهده در Geekbench';
-
-  @override
-  String get benchmarkSingleCore => 'تک‌هسته‌ای';
-
-  @override
-  String get benchmarkMultiCore => 'چندهسته‌ای';
-
-  @override
-  String get benchmarkIops => 'شاخص IOPS';
-
-  @override
-  String get benchmarkSend => 'ارسال';
-
-  @override
-  String get benchmarkRecv => 'دریافت';
-
-  @override
-  String get benchmarkLatency => 'تأخیر';
-
-  @override
-  String get benchmarkVirt => 'مجازی‌سازی';
-
-  @override
-  String get benchmarkRawLog => 'گزارش اجرا';
-
-  @override
-  String benchmarkUpstream(String version) {
-    return 'قدرت‌گرفته از Yet Another Bench Script ($version)';
-  }
-
-  @override
-  String get benchmarkPhaseStarting => 'در حال شروع';
-
-  @override
-  String get benchmarkNoOutputYet =>
-      'هنوز خروجی وجود ندارد. پیش از چاپ اولین خط، YABS بررسی می‌کند که google.com و icanhazip.com در دسترس هستند یا خیر. در شبکه‌هایی که دسترسی به هریک از این سایت‌ها مسدود است، این بررسی ممکن است چند دقیقه طول بکشد.';
-
-  @override
   String get tagsEmptyTip =>
       'هنوز برچسبی وجود ندارد. هنگام ویرایش سرور یکی اضافه کنید تا اینجا نمایش داده شود.';
-
-  @override
-  String get benchmarkNoServers =>
-      'ابتدا یک سرور اضافه کنید، سپس برای اجرای بنچ‌مارک به اینجا برگردید.';
 
   @override
   String get schemaTooNewTitle => 'این داده‌ها جدیدتر از برنامه است';
@@ -1991,92 +1647,10 @@ class AppLocalizationsFa extends AppLocalizations {
       'برخی از داده‌ها حذف نشدند و این نسخه همچنان نمی‌تواند موارد باقی‌مانده را باز کند. برای دسترسی به آن‌ها، نسخه جدیدتر را دوباره نصب کنید.';
 
   @override
-  String get systemUsers => 'کاربران';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'مدیریت کاربران سیستم در حال حاضر از سرورهای Linux پشتیبانی می‌کند.';
-
-  @override
-  String get userRegularAccount => 'عادی';
-
-  @override
-  String get userCurrentAccount => 'حساب کاربری فعلی';
-
-  @override
-  String get userSystemAccount => 'حساب کاربری سیستم';
-
-  @override
-  String get userUid => 'شناسه UID';
-
-  @override
-  String get userLoginStatus => 'وضعیت';
-
-  @override
-  String get userLoginEnabled => 'ورود فعال';
-
-  @override
-  String get userDetailAccount => 'حساب کاربری';
-
-  @override
-  String get userDetailSecurity => 'امنیت';
-
-  @override
-  String get userSshKeys => 'کلیدهای SSH';
-
-  @override
-  String get userExpires => 'تاریخ انقضا';
-
-  @override
   String get userNever => 'هرگز';
 
   @override
-  String get userPasswordSet => 'تنظیم‌شده';
-
-  @override
-  String get userPasswordLocked => 'قفل‌شده';
-
-  @override
-  String get userPasswordNone => 'ندارد';
-
-  @override
-  String get userSuperuser => 'کاربر ارشد';
-
-  @override
   String get userOpenShell => 'باز کردن شل';
-
-  @override
-  String get userRootChangesWarning =>
-      'تغییرات اعمال‌شده بر root بلافاصله در تمام نشست‌ها تأثیر می‌گذارد.';
-
-  @override
-  String get userComment => 'توضیحات';
-
-  @override
-  String get userPrimaryGroup => 'گروه اصلی';
-
-  @override
-  String get userSupplementaryGroups => 'گروه‌های تکمیلی';
-
-  @override
-  String get userLoginShell => 'شل ورود';
-
-  @override
-  String get userCreateHome => 'ایجاد پوشه خانگی';
-
-  @override
-  String get userMoveHome => 'انتقال پوشه خانگی موجود هنگام تغییر مسیر';
-
-  @override
-  String get userRemoveHome => 'حذف پوشه خانگی';
-
-  @override
-  String get userPasswordCreateTip =>
-      'گذرواژه را خالی بگذارید تا حساب کاربری با گذرواژه قفل‌شده ایجاد شود.';
-
-  @override
-  String get userPasswordEditTip =>
-      'برای حفظ گذرواژه فعلی، آن را خالی بگذارید.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -2158,10 +1732,6 @@ class AppLocalizationsFa extends AppLocalizations {
   @override
   String get agentVirtToolsTip =>
       'خواندن ماشین‌های مجازی و کانتینرهایی که برگه مجازی‌سازی بارگیری کرده است.';
-
-  @override
-  String get agentBenchmarkToolsTip =>
-      'خواندن نتایج بنچ‌مارک، و اجرا یا توقف بنچ‌مارک با تأیید شما.';
 
   @override
   String get agentRemoteDesktopToolsTip =>
@@ -2292,89 +1862,7 @@ class AppLocalizationsFa extends AppLocalizations {
   String get notMounted => 'سوار نشده';
 
   @override
-  String get unitDevices => 'دستگاه';
-
-  @override
-  String get unitBatteries => 'باتری';
-
-  @override
   String get unitCommands => 'دستور';
-
-  @override
-  String get hottest => 'داغ‌ترین';
-
-  @override
-  String get oldest => 'قدیمی‌ترین';
-
-  @override
-  String get notApplicable => 'غیرقابل اعمال';
-
-  @override
-  String get attributes => 'ویژگی‌ها';
-
-  @override
-  String get powerOnHours => 'ساعات روشن بودن';
-
-  @override
-  String get powerCycles => 'چرخه‌های روشن شدن';
-
-  @override
-  String get lifeLeft => 'عمر باقی‌مانده';
-
-  @override
-  String get lifetimeWrite => 'میزان کل نوشتن';
-
-  @override
-  String get lifetimeRead => 'میزان کل خواندن';
-
-  @override
-  String get averageErase => 'میانگین پاک‌سازی';
-
-  @override
-  String get unsafeShutdowns => 'خاموش‌شدن‌های ناگهانی';
-
-  @override
-  String get diskAllPassed => 'همه سالم (PASSED)';
-
-  @override
-  String diskWarningFmt(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count هشدار',
-      one: '1 هشدار',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong از $total دستگاه';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'مرتب‌شده از بدترین به بهترین';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'خوانده‌شده در $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count فرایند';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count مورد در حال خرابی';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'برای مشاهده ویژگی‌ها یکی را باز کنید';
-
-  @override
-  String get cycle => 'چرخه';
 
   @override
   String get window => 'پنجره';
@@ -2453,144 +1941,6 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
-  String get scheduledTasks => 'وظایف زمان‌بندی‌شده';
-
-  @override
-  String get scheduledTaskLinuxOnly =>
-      'مدیریت وظایف زمان‌بندی‌شده در حال حاضر از سرورهای Linux پشتیبانی می‌کند.';
-
-  @override
-  String get scheduledTaskUnavailable =>
-      'ابزار crontab روی این سرور در دسترس نیست.';
-
-  @override
-  String get scheduledTaskPreserveTip =>
-      'توضیحات، متغیرهای محیطی و خطوط ناشناخته در این crontab حفظ می‌شوند.';
-
-  @override
-  String get scheduledTaskSchedule => 'زمان‌بندی';
-
-  @override
-  String get scheduledTaskAdd => 'افزودن وظیفه';
-
-  @override
-  String get scheduledTaskNextRun => 'اجرای بعدی';
-
-  @override
-  String scheduledTaskNextInFmt(String time) {
-    return 'در $time';
-  }
-
-  @override
-  String get scheduledTaskEnabled => 'فعال';
-
-  @override
-  String get scheduledTaskCommentedOut => 'کامنت‌شده';
-
-  @override
-  String scheduledTaskSummaryFmt(int enabled, int total) {
-    return '$total وظیفه · $enabled فعال';
-  }
-
-  @override
-  String get scheduledTaskFilterHint => 'فیلتر وظایف';
-
-  @override
-  String get scheduledTaskPreserved => 'خطوط حفظ‌شده';
-
-  @override
-  String get scheduledTaskRaw => 'متن خام crontab';
-
-  @override
-  String get scheduledTaskEnableNow => 'فعال‌سازی اکنون';
-
-  @override
-  String get scheduledTaskEnableNowTip =>
-      'در حالت غیرفعال، خط به صورت کامنت‌شده نوشته می‌شود.';
-
-  @override
-  String scheduledTaskEmptyFmt(String user) {
-    return 'هیچ وظیفه زمان‌بندی‌شده‌ای برای $user وجود ندارد. هر آنچه اینجا اضافه شود، در crontab این حساب نوشته خواهد شد.';
-  }
-
-  @override
-  String get scheduledTaskFieldMinute => 'دقیقه';
-
-  @override
-  String get scheduledTaskFieldHour => 'ساعت';
-
-  @override
-  String get scheduledTaskFieldDayOfMonth => 'روز ماه';
-
-  @override
-  String get scheduledTaskFieldMonth => 'ماه';
-
-  @override
-  String get scheduledTaskFieldDayOfWeek => 'روز هفته';
-
-  @override
-  String get cronErrScheduleEmpty => 'تعیین زمان‌بندی الزامی است.';
-
-  @override
-  String get cronErrCommandEmpty => 'وارد کردن دستور الزامی است.';
-
-  @override
-  String get cronErrLineBreak => 'یک خط crontab نمی‌تواند شامل شکستگی خط باشد.';
-
-  @override
-  String get cronErrMacro => 'یک ماکرو باید یک کلمه باشد، مانند @reboot.';
-
-  @override
-  String get cronErrFieldCount =>
-      'یک زمان‌بندی cron دارای پنج فیلد یا یک ماکرو مانند @reboot است.';
-
-  @override
-  String get cronAtBoot => 'هنگام راه‌اندازی';
-
-  @override
-  String get cronEveryMin => 'هر دقیقه';
-
-  @override
-  String cronEveryMinsFmt(int minutes) {
-    return 'هر $minutes دقیقه';
-  }
-
-  @override
-  String cronHourlyAtFmt(String minute) {
-    return 'هر ساعت، در دقیقه $minute';
-  }
-
-  @override
-  String cronEveryHoursFmt(int hours) {
-    return 'هر $hours ساعت';
-  }
-
-  @override
-  String cronEveryHoursAtFmt(int hours, String minute) {
-    return 'هر $hours ساعت، در دقیقه $minute';
-  }
-
-  @override
-  String cronDailyAtFmt(String time) {
-    return 'هر روز در ساعت $time';
-  }
-
-  @override
-  String cronWeekdaysAtFmt(String time) {
-    return 'در روزهای کاری در ساعت $time';
-  }
-
-  @override
-  String cronWeekdayAtFmt(String day, String time) {
-    return 'هر $day در ساعت $time';
-  }
-
-  @override
-  String cronMonthlyAtFmt(int day, String time) {
-    return 'روز $day هر ماه در ساعت $time';
-  }
-
-  @override
   String get monitorSettings => 'تنظیمات Monitor';
 
   @override
@@ -2611,7 +1961,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'چرخه تکمیلی دستورهای smartctl، sensors و amd-smi را اجرا می‌کند. توقف موقت آن در زمانی که هیچ کلاینتی داده‌ها را بررسی نمی‌کند، از روشن شدن دیسک برای اطلاعاتی که خوانده نمی‌شوند جلوگیری می‌کند.';
+      'چرخه تکمیلی حسگرهای کندتر و دستورهای سفارشی را بازخوانی می‌کند. توقف موقت آن هنگام نبود درخواست کلاینت از کارهای غیرضروری پس‌زمینه و بیدار شدن دیسک جلوگیری می‌کند.';
 
   @override
   String get idlePauseThreshold => 'بیکار پس از';
@@ -5129,231 +4479,6 @@ class AppLocalizationsFa extends AppLocalizations {
       'گذرواژه در Monitor تغییر کرد، اما برنامه نتوانست آن را ذخیره کند. گذرواژه Monitor این سرور را در تنظیمات آن به‌روزرسانی کنید.';
 
   @override
-  String get firewall => 'فایروال';
-
-  @override
-  String get firewallLinuxOnly =>
-      'مدیریت فایروال از سرورهای Linux با ufw یا firewalld پشتیبانی می‌کند.';
-
-  @override
-  String get firewallNeedsRoot =>
-      'خواندن قوانین فایروال به دسترسی root نیاز دارد. برای ادامه، گذرواژه sudo را وارد کنید.';
-
-  @override
-  String get firewallIncoming => 'ورودی';
-
-  @override
-  String get firewallOutgoing => 'خروجی';
-
-  @override
-  String get firewallRouted => 'مسیریابی‌شده';
-
-  @override
-  String get firewallDefaultPolicy => 'سیاست پیش‌فرض';
-
-  @override
-  String get firewallLogging => 'ثبت گزارش';
-
-  @override
-  String get firewallRules => 'قوانین';
-
-  @override
-  String get firewallRule => 'قانون';
-
-  @override
-  String get firewallAddRule => 'افزودن قانون';
-
-  @override
-  String get firewallAnywhere => 'همه‌جا';
-
-  @override
-  String firewallFromFmt(String source) {
-    return 'از $source';
-  }
-
-  @override
-  String get firewallFrom => 'مبدأ';
-
-  @override
-  String get firewallTo => 'مقصد';
-
-  @override
-  String get firewallProtocol => 'پروتکل';
-
-  @override
-  String get firewallInterface => 'رابط';
-
-  @override
-  String get firewallComment => 'توضیح';
-
-  @override
-  String get firewallAppProfile => 'پروفایل برنامه';
-
-  @override
-  String get firewallPrepend => 'قرار دادن قبل از همه قوانین دیگر';
-
-  @override
-  String get firewallIpv6Off =>
-      'قابلیت IPv6 خاموش است (IPV6=no): قوانین v6 بارگذاری نمی‌شوند.';
-
-  @override
-  String get firewallReload => 'بارگذاری مجدد';
-
-  @override
-  String get firewallNothingMatched =>
-      'یک پورت، پروفایل برنامه، نشانی یا رابط شبکه را وارد کنید.';
-
-  @override
-  String get firewallInvalidPort =>
-      'پورت نامعتبر است. از 22، 80,443 یا 6000:6010 استفاده کنید.';
-
-  @override
-  String get firewallTooManyPorts =>
-      'حداکثر ۱۵ پورت؛ هر بازه دو پورت محسوب می‌شود.';
-
-  @override
-  String get firewallPortsNeedProtocol =>
-      'فهرست یا بازه پورت‌ها به پروتکل tcp یا udp نیاز دارد.';
-
-  @override
-  String get firewallInvalidAddress =>
-      'نشانی نامعتبر است. از یک آدرس IP یا شبکه‌ای مانند 192.168.1.0/24 استفاده کنید.';
-
-  @override
-  String get firewallMixedIpVersions =>
-      '«مبدأ» و «مقصد» باید هر دو IPv4 یا هر دو IPv6 باشند.';
-
-  @override
-  String get firewallInvalidInterface => 'نام رابط نامعتبر است.';
-
-  @override
-  String get firewallInvalidComment =>
-      'توضیح نمی‌تواند شامل \' یا خط جدید باشد.';
-
-  @override
-  String get firewallInvalidProtocol => 'پروتکل پشتیبانی نمی‌شود.';
-
-  @override
-  String get firewallInterfaceIn => 'رابط ورودی';
-
-  @override
-  String get firewallInterfaceOut => 'رابط خروجی';
-
-  @override
-  String get firewallSourcePort => 'پورت مبدأ';
-
-  @override
-  String get firewallMoreOptions => 'گزینه‌های بیشتر';
-
-  @override
-  String get firewallNoneInstalled =>
-      'هیچ‌کدام از ufw یا firewalld روی این سرور نصب نیست. یکی از آن‌ها را با مدیر بسته سیستم نصب کنید؛ مانند `apt install ufw` یا `dnf install firewalld`.';
-
-  @override
-  String get firewallKeepAccess =>
-      'ابتدا پورت‌های این برنامه باز نگه داشته شود';
-
-  @override
-  String firewallWillRefuseFmt(String access) {
-    return '$access: اتصالات جدید از این برنامه رد خواهند شد. اتصال فعلی تا زمان قطع شدن فعال می‌ماند.';
-  }
-
-  @override
-  String firewallMayRefuseFmt(String access) {
-    return '$access: ممکن است اتصال‌های جدید به این برنامه رد شوند. این موضوع به IP مبدأ یا رابط شبکه‌ای که اتصال از آن وارد می‌شود بستگی دارد و برنامه نمی‌تواند از پیش آن را تشخیص دهد.';
-  }
-
-  @override
-  String firewallRateLimitedFmt(String access) {
-    return '$access: نرخ اتصالات محدود خواهد شد. اگر از یک نشانی ۶ اتصال یا بیشتر در ۳۰ ثانیه باز شود رد خواهد شد، و ممکن است این برنامه با همین فراوانی مجدداً متصل شود.';
-  }
-
-  @override
-  String get firewallConflict =>
-      'هر دو فایروال ufw و firewalld فعال هستند. هرکدام قوانین کرنل را بازنویسی می‌کند و هرکدام که در آخر بارگذاری شده باشد عبور ترافیک را تعیین می‌کند.';
-
-  @override
-  String get firewallDefaultZone => 'ناحیه پیش‌فرض';
-
-  @override
-  String get firewallZone => 'ناحیه';
-
-  @override
-  String get firewallTarget => 'هدف';
-
-  @override
-  String get firewallMasquerade => 'قابلیت Masquerade';
-
-  @override
-  String get firewallServices => 'سرویس‌ها';
-
-  @override
-  String get firewallPorts => 'پورت‌ها';
-
-  @override
-  String get firewallSources => 'مبدأها';
-
-  @override
-  String get firewallInterfaces => 'رابط‌ها';
-
-  @override
-  String get firewallRichRules => 'قوانین پیشرفته (Rich rules)';
-
-  @override
-  String get firewallForwardPorts => 'پورت‌های هدایت‌شده';
-
-  @override
-  String get firewallRuntimeOnly => 'فقط در زمان اجرا';
-
-  @override
-  String get firewallPermanentOnly => 'فقط دائمی';
-
-  @override
-  String get firewallThisConnection => 'همین اتصال';
-
-  @override
-  String get firewallDefaultTag => 'پیش‌فرض';
-
-  @override
-  String get firewallDrift =>
-      'تنظیمات در حال اجرا با پیکربندی ذخیره‌شده تفاوت دارد. بارگذاری مجدد یا راه‌اندازی دوباره، آن را با پیکربندی ذخیره‌شده جایگزین می‌کند.';
-
-  @override
-  String firewallDriftLockoutFmt(String access) {
-    return 'پس از بارگذاری مجدد یا راه‌اندازی دوباره، $access رد خواهد شد: پیکربندی ذخیره‌شده اجازه ورود به آن را نمی‌دهد.';
-  }
-
-  @override
-  String get firewallSaveRuntime => 'ذخیره به‌صورت دائمی';
-
-  @override
-  String get firewallReloadLoses =>
-      'تغییراتی که به‌صورت دائمی ذخیره نشده باشند از دست خواهند رفت.';
-
-  @override
-  String get firewallPanic =>
-      'حالت اضطراری (Panic) فعال است: همه بسته‌ها دور ریخته می‌شوند.';
-
-  @override
-  String get firewallPanicOff => 'خاموش کردن حالت اضطراری (Panic)';
-
-  @override
-  String get firewallStoppedNote =>
-      'سرویس firewalld متوقف است. تغییرات ذخیره می‌شوند و پس از شروع به کار اعمال خواهند شد.';
-
-  @override
-  String get firewallInvalidSource =>
-      'مبدأ نامعتبر است. از یک نشانی، شبکه‌ای مانند 192.168.1.0/24، عبارت ipset:NAME یا یک آدرس MAC استفاده کنید.';
-
-  @override
-  String get firewallInvalidRichRule =>
-      'یک قانون پیشرفته (rich rule) با «rule» شروع می‌شود و در یک خط قرار می‌گیرد.';
-
-  @override
-  String get firewallInvalidForwardPort =>
-      'از ساختار port=80:proto=tcp:toport=8080 به‌همراه toport،‏ toaddr یا هر دو استفاده کنید.';
-
-  @override
   String get virtCreateVmidInvalid => 'شناسه VMID بین ۱۰۰ تا ۹۹۹۹۹۹۹۹۹.';
 
   @override
@@ -5897,697 +5022,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get kbServerClose => 'سرورها: بستن جزئیات';
 
   @override
-  String get storageTitle => 'فضای ذخیره‌سازی';
-
-  @override
-  String get storageLinuxOnly =>
-      'مدیریت فضای ذخیره‌سازی در حال حاضر فقط از سرورهای Linux پشتیبانی می‌کند.';
-
-  @override
-  String get storageDisks => 'دیسک‌ها';
-
-  @override
-  String get storageRaid => 'RAID';
-
-  @override
-  String get storagePools => 'استخرهای ZFS';
-
-  @override
-  String get storageNoFilesystem => 'بدون فایل‌سیستم';
-
-  @override
-  String storageUsage(Object total, Object used) {
-    return '$used از $total';
-  }
-
-  @override
-  String storageFree(Object size) {
-    return '$size آزاد';
-  }
-
-  @override
-  String get storageBusyMounted => 'در حال استفاده';
-
-  @override
-  String get storageBusySwap => 'حافظهٔ مبادله (Swap)';
-
-  @override
-  String get storageBusyRaid => 'در یک آرایه';
-
-  @override
-  String get storageBusyPool => 'در یک استخر';
-
-  @override
-  String get storageBusyVolume => 'دارای حجم منطقی';
-
-  @override
-  String get storageBusyReadOnly => 'فقط‌خواندنی';
-
-  @override
-  String get storageBusySystem => 'پارتیشن سیستم';
-
-  @override
-  String get storageSystemMount =>
-      'سیستم از این نقطهٔ اتصال استفاده می‌کند؛ متصل باقی می‌ماند.';
-
-  @override
-  String get storageNotMounted => 'دیگر چیزی در آنجا متصل نیست.';
-
-  @override
-  String get storageMount => 'اتصال (Mount)';
-
-  @override
-  String get storageUnmount => 'جداسازی (Unmount)';
-
-  @override
-  String get storageFormat => 'فرمت کردن';
-
-  @override
-  String get storageInitialize => 'مقداردهی اولیه';
-
-  @override
-  String get storageSmartTest => 'آزمایش SMART';
-
-  @override
-  String get storageFilesystem => 'فایل‌سیستم';
-
-  @override
-  String get storageLabel => 'برچسب';
-
-  @override
-  String get storageMountpoint => 'نقطهٔ اتصال';
-
-  @override
-  String get storageMountPersist =>
-      'اتصال دوباره در هر راه‌اندازی (/etc/fstab)';
-
-  @override
-  String get storageMountOwn =>
-      'اجازهٔ نوشتن ServerBox در اینجا (برای پشتیبان‌گیری)';
-
-  @override
-  String get storageName => 'نام';
-
-  @override
-  String get storageLevel => 'سطح';
-
-  @override
-  String get storageLayout => 'چیدمان';
-
-  @override
-  String storagePickDevices(Object count) {
-    return 'حداقل $count دستگاه انتخاب کنید. تمام داده‌های روی آن‌ها پاک می‌شود.';
-  }
-
-  @override
-  String get storageCreateRaid => 'ایجاد آرایه';
-
-  @override
-  String storageCreateRaidBody(Object devices, Object level, Object name) {
-    return '/dev/$name (RAID $level) را از $devices می‌سازد. تمام داده‌های روی آن‌ها پاک می‌شود.';
-  }
-
-  @override
-  String get storageCreatePool => 'ایجاد استخر';
-
-  @override
-  String storageCreatePoolBody(Object devices, Object layout, Object name) {
-    return 'استخر $name ($layout) را از $devices می‌سازد. تمام داده‌های روی آن‌ها پاک می‌شود.';
-  }
-
-  @override
-  String storageFormatBody(Object device) {
-    return 'یک فایل‌سیستم جدید روی $device می‌سازد. تمام داده‌های روی آن پاک می‌شود.';
-  }
-
-  @override
-  String storageInitializeBody(Object device) {
-    return '$device را پاک می‌کند و یک پارتیشن برای کل دیسک می‌سازد. تمام داده‌های روی آن پاک می‌شود.';
-  }
-
-  @override
-  String storageMountBody(Object device, Object mountpoint) {
-    return '$device را در $mountpoint متصل می‌کند.';
-  }
-
-  @override
-  String storageUnmountBody(Object mountpoint) {
-    return '$mountpoint را جدا می‌کند و اتصال خودکار آن هنگام راه‌اندازی را متوقف می‌کند.';
-  }
-
-  @override
-  String storageSmartTestBody(Object device) {
-    return 'یک خودآزمایی کوتاه روی $device شروع می‌کند. چند دقیقه طول می‌کشد؛ پیشرفت و نتیجه اینجا نمایش داده می‌شود.';
-  }
-
-  @override
-  String get storageAddMember => 'افزودن دیسک';
-
-  @override
-  String storageAddMemberBody(Object array, Object device) {
-    return '$device را به /dev/$array اضافه می‌کند: جایگزین عضو خراب می‌شود یا به‌عنوان یدکی منتظر می‌ماند. داده‌های روی آن پاک می‌شود.';
-  }
-
-  @override
-  String get storageRemoveMember => 'حذف';
-
-  @override
-  String storageRemoveMemberBody(Object array, Object device) {
-    return '$device را معیوب علامت‌گذاری و از /dev/$array خارج می‌کند. آرایه بدون آن به کار ادامه می‌دهد و اگر عضو فعال بود در وضعیت تضعیف‌شده قرار می‌گیرد.';
-  }
-
-  @override
-  String get storageDeleteRaid => 'حذف آرایه';
-
-  @override
-  String storageDeleteRaidBody(Object array) {
-    return '/dev/$array را متوقف و امضاهای RAID اعضای آن را پاک می‌کند. داده‌های آن از دست می‌رود.';
-  }
-
-  @override
-  String get storageDestroyPool => 'نابود کردن استخر';
-
-  @override
-  String storageDestroyPoolBody(Object name) {
-    return 'استخر $name و تمام محتویات آن را نابود می‌کند.';
-  }
-
-  @override
-  String get storageScrub => 'پاک‌سازی و بررسی (Scrub)';
-
-  @override
-  String storageScrubBody(Object name) {
-    return 'تمام استخر $name را می‌خواند و خطاهای قابل‌ترمیم را اصلاح می‌کند. در پس‌زمینه اجرا می‌شود.';
-  }
-
-  @override
-  String get storageState => 'وضعیت';
-
-  @override
-  String get storageHealthy => 'سالم';
-
-  @override
-  String get storageDegraded => 'تضعیف‌شده';
-
-  @override
-  String storageSync(Object action) {
-    return 'همگام‌سازی ($action)';
-  }
-
-  @override
-  String get storageFaulty => 'خراب';
-
-  @override
-  String get storageSpare => 'یدکی';
-
-  @override
-  String get storageActive => 'فعال';
-
-  @override
-  String get storageScan => 'آخرین بررسی';
-
-  @override
-  String storageErrors(Object count) {
-    return '$count خطا';
-  }
-
-  @override
-  String get storageNoDisks => 'هیچ دیسکی وجود ندارد';
-
-  @override
-  String get storageNoArrays => 'هیچ آرایه‌ای وجود ندارد';
-
-  @override
-  String get storageNoPools => 'هیچ استخری وجود ندارد';
-
-  @override
-  String get storageNoMdadm =>
-      'mdadm نصب نیست: امکان ساخت یا تغییر آرایه‌ها در اینجا وجود ندارد.';
-
-  @override
-  String get storageNoZfs => 'ZFS نصب نیست (zfsutils).';
-
-  @override
-  String storageTypeToConfirm(Object word) {
-    return 'برای تأیید، $word را بنویسید';
-  }
-
-  @override
-  String get storageConfirmationMismatch => 'متن تأیید مطابقت نداشت.';
-
-  @override
-  String storageInUse(Object device) {
-    return '$device در حال استفاده است.';
-  }
-
-  @override
-  String get storageHealthRead => 'خواندن سلامت دیسک';
-
-  @override
-  String get storageHealthWearing => 'فرسوده';
-
-  @override
-  String get storageHealthFailing => 'در حال خراب شدن';
-
-  @override
-  String get storageHealthAsleep => 'در حالت خواب';
-
-  @override
-  String get storageHealthUnsupported => 'بدون SMART';
-
-  @override
-  String storageTemperature(Object value) {
-    return '$value °C';
-  }
-
-  @override
-  String storagePowerOn(Object hours) {
-    return '$hours ساعت روشن';
-  }
-
-  @override
-  String storageBadSectors(Object count) {
-    return '$count سکتور خراب';
-  }
-
-  @override
-  String storageTesting(Object percent) {
-    return 'خودآزمایی: $percent% باقی‌مانده';
-  }
-
-  @override
-  String get storageGrowPartition => 'گسترش پارتیشن';
-
-  @override
-  String storageGrowPartitionBody(Object device) {
-    return '$device را به فضای خالی پس از آن گسترش می‌دهد. پس از آن فایل‌سیستم آن را بزرگ کنید.';
-  }
-
-  @override
-  String get storageEncrypt => 'رمزنگاری (LUKS)';
-
-  @override
-  String get storagePassphrase => 'عبارت عبور';
-
-  @override
-  String get storagePassphraseAgain => 'تکرار عبارت عبور';
-
-  @override
-  String get storagePassphraseHint =>
-      'حداقل ۸ نویسه. بدون آن داده‌ها قابل خواندن نیستند: آن را در جای امن نگه دارید.';
-
-  @override
-  String get storageInvalidPassphrase =>
-      'عبارت عبور باید بین ۸ تا ۵۱۲ نویسه و در یک خط باشد.';
-
-  @override
-  String get storagePassphrasesDiffer => 'دو عبارت عبور یکسان نیستند.';
-
-  @override
-  String get storageEncrypted => 'رمزنگاری‌شده';
-
-  @override
-  String get storageLocked => 'قفل‌شده';
-
-  @override
-  String get storageUnlock => 'باز کردن قفل';
-
-  @override
-  String storageUnlockBody(Object device) {
-    return '$device را با عبارت عبور آن باز می‌کند.';
-  }
-
-  @override
-  String get storageLock => 'قفل کردن';
-
-  @override
-  String storageLockBody(Object device) {
-    return '$device را می‌بندد. فایل‌سیستم آن باید جدا شده باشد.';
-  }
-
-  @override
-  String get storageReplace => 'جایگزینی';
-
-  @override
-  String storageReplaceBody(Object name, Object old, Object replacement) {
-    return '$old را در استخر $name با $replacement جایگزین می‌کند. استخر داده‌هایش را روی آن کپی می‌کند؛ داده‌های روی $replacement پاک می‌شود.';
-  }
-
-  @override
-  String get storageAttach => 'آینه‌سازی (Mirror)';
-
-  @override
-  String storageAttachBody(Object existing, Object replacement) {
-    return '$existing را روی $replacement آینه‌سازی می‌کند. داده‌های روی $replacement پاک می‌شود.';
-  }
-
-  @override
-  String get storageAddSpare => 'افزودن یدکی';
-
-  @override
-  String storageAddSpareBody(Object devices, Object name) {
-    return '$devices را به‌عنوان یدکی به استخر $name اضافه می‌کند. داده‌های روی آن‌ها پاک می‌شود.';
-  }
-
-  @override
-  String get storageRemoveDevice => 'حذف';
-
-  @override
-  String storageRemoveDeviceBody(Object device, Object name) {
-    return '$device را از استخر $name خارج می‌کند.';
-  }
-
-  @override
-  String get storageOnline => 'آنلاین کردن';
-
-  @override
-  String storageOnlineBody(Object device, Object name) {
-    return '$device را دوباره به استخر $name برمی‌گرداند و به اندازهٔ کل دیسک گسترش می‌دهد.';
-  }
-
-  @override
-  String get storageDetails => 'جزئیات';
-
-  @override
-  String get storageAttributes => 'ویژگی‌ها';
-
-  @override
-  String get storageAttrValue => 'مقدار';
-
-  @override
-  String get storageAttrWorst => 'بدترین';
-
-  @override
-  String get storageAttrThresh => 'آستانه';
-
-  @override
-  String get storageSelfTests => 'خودآزمایی‌ها';
-
-  @override
-  String get storageTestShort => 'کوتاه';
-
-  @override
-  String get storageTestLong => 'طولانی';
-
-  @override
-  String get storageTestPassed => 'موفق';
-
-  @override
-  String get storageTestFailed => 'ناموفق';
-
-  @override
-  String get storageTestAborted => 'متوقف‌شده';
-
-  @override
-  String storageAtHours(Object hours) {
-    return 'در ساعت $hours';
-  }
-
-  @override
-  String get storageNothingToShow => 'موردی برای نمایش وجود ندارد';
-
-  @override
-  String get storageLongTest => 'آزمایش طولانی';
-
-  @override
-  String storageSmartLongTestBody(Object device) {
-    return 'یک خودآزمایی طولانی روی $device شروع می‌کند. کل دیسک را می‌خواند و در دیسک‌های بزرگ ممکن است ساعت‌ها طول بکشد.';
-  }
-
-  @override
-  String get storageMountedInside => 'ابتدا فایل‌سیستم آن را جدا کنید.';
-
-  @override
-  String get storageNotRemovable =>
-      'فقط دستگاه یدکی یا کش را می‌توان از اینجا خارج کرد.';
-
-  @override
-  String get storageNotGrowable => 'این دستگاه را نمی‌توان از اینجا گسترش داد.';
-
-  @override
-  String get storageOverlapping =>
-      'دستگاه‌هایی انتخاب کنید که با هم هم‌پوشانی نداشته باشند.';
-
-  @override
-  String get storageInvalidDevice =>
-      'دستگاه نامعتبر است یا دیگر در دسترس نیست.';
-
-  @override
-  String get storageInvalidMountpoint => 'نقطهٔ اتصال نامعتبر است.';
-
-  @override
-  String get storageInvalidName => 'نام نامعتبر است.';
-
-  @override
-  String get storageInvalidFilesystem => 'این فایل‌سیستم پشتیبانی نمی‌شود.';
-
-  @override
-  String get storageInvalidLabel => 'برچسب نامعتبر است.';
-
-  @override
-  String get storageInvalidLevel => 'سطح RAID یا چیدمان استخر نامعتبر است.';
-
-  @override
-  String get storageTooFewDevices =>
-      'تعداد دستگاه‌های معتبر انتخاب‌شده کافی نیست.';
-
-  @override
-  String get storageKeyRequired => 'عبارت عبور الزامی است.';
-
-  @override
-  String get storageExpand => 'بزرگ کردن';
-
-  @override
-  String storageExpandBody(Object device) {
-    return 'فایل‌سیستم روی $device را برای پر کردن کل دستگاه گسترش می‌دهد. متصل باقی می‌ماند.';
-  }
-
-  @override
-  String get storageGrowRaid => 'گسترش';
-
-  @override
-  String storageGrowRaidBody(Object array, Object device) {
-    return '$device را به‌عنوان یک عضو فعال دیگر به /dev/$array اضافه می‌کند. RAID 1 یک آینهٔ جدید به دست می‌آورد؛ RAID 5 و 6 پس از پایان بازآرایی (که ممکن است ساعت‌ها طول بکشد) فضای بیشتری می‌گیرند. پس از آن فایل‌سیستم را بزرگ کنید. داده‌های روی $device پاک می‌شود.';
-  }
-
-  @override
-  String get storageAddToPool => 'افزودن دیسک‌ها';
-
-  @override
-  String storageAddToPoolBody(Object devices, Object layout, Object name) {
-    return '$layout از $devices را برای فضای بیشتر به استخر $name اضافه می‌کند. این دیسک‌ها دیگر قابل خارج کردن نیستند و داده‌های روی آن‌ها پاک می‌شود.';
-  }
-
-  @override
-  String get sharingTitle => 'اشتراک‌گذاری';
-
-  @override
-  String get sharingSmb => 'SMB';
-
-  @override
-  String get sharingNfs => 'NFS';
-
-  @override
-  String get sharingService => 'سرویس';
-
-  @override
-  String get sharingRunning => 'در حال اجرا';
-
-  @override
-  String get sharingStopped => 'متوقف‌شده';
-
-  @override
-  String get sharingNfsServer => 'سرور NFS';
-
-  @override
-  String get sharingNoSamba =>
-      'Samba نصب نیست. Windows، macOS و Linux اشتراک‌های SMB را باز می‌کنند.';
-
-  @override
-  String get sharingNoNfs =>
-      'سرور NFS نصب نیست. Linux و macOS اشتراک‌های NFS را متصل می‌کنند.';
-
-  @override
-  String get sharingInstallSamba => 'نصب Samba';
-
-  @override
-  String get sharingInstallSambaBody =>
-      'Samba را با مدیر بستهٔ سیستم نصب می‌کند.';
-
-  @override
-  String get sharingInstallNfs => 'نصب سرور NFS';
-
-  @override
-  String get sharingInstallNfsBody =>
-      'سرور NFS را با مدیر بستهٔ سیستم نصب می‌کند.';
-
-  @override
-  String get sharingAddShare => 'افزودن اشتراک';
-
-  @override
-  String get sharingAddExport => 'افزودن اشتراک NFS';
-
-  @override
-  String get sharingEdit => 'ویرایش';
-
-  @override
-  String get sharingRemove => 'حذف';
-
-  @override
-  String get sharingSave => 'ذخیره';
-
-  @override
-  String sharingSaveSmbBody(Object name, Object path) {
-    return '$path را با نام $name از طریق SMB به اشتراک می‌گذارد و سپس Samba را بارگذاری مجدد می‌کند.';
-  }
-
-  @override
-  String sharingSaveNfsBody(Object path) {
-    return '$path را از طریق NFS صادر می‌کند و سپس فهرست صادرات را بارگذاری مجدد می‌کند.';
-  }
-
-  @override
-  String sharingRemoveSmbBody(Object name) {
-    return 'اشتراک‌گذاری $name را متوقف می‌کند. پوشه و فایل‌های آن باقی می‌مانند.';
-  }
-
-  @override
-  String sharingRemoveNfsBody(Object path) {
-    return 'صادر کردن $path را متوقف می‌کند. پوشه و فایل‌های آن باقی می‌مانند.';
-  }
-
-  @override
-  String get sharingElsewhere => 'خارج از ServerBox تنظیم شده است';
-
-  @override
-  String get sharingNoShares => 'هیچ اشتراک SMB وجود ندارد';
-
-  @override
-  String get sharingNoExports => 'هیچ اشتراک NFS وجود ندارد';
-
-  @override
-  String get sharingReadOnly => 'فقط‌خواندنی';
-
-  @override
-  String get sharingReadWrite => 'خواندن و نوشتن';
-
-  @override
-  String get sharingGuest => 'مهمان‌ها';
-
-  @override
-  String get sharingGuestLabel =>
-      'اجازهٔ ورود به هر کسی در شبکه بدون حساب کاربری';
-
-  @override
-  String get sharingUsersHint =>
-      'حساب‌های مجاز به ورود (اگر هیچ‌کدام انتخاب نشود: هر حساب دارای گذرواژهٔ SMB):';
-
-  @override
-  String get sharingFolder => 'پوشه';
-
-  @override
-  String get sharingFolderHint =>
-      'یک پوشه روی سرور، مثلاً دیسکی که در بخش فضای ذخیره‌سازی متصل شده است.';
-
-  @override
-  String get sharingComment => 'توضیحات';
-
-  @override
-  String get sharingPasswords => 'گذرواژه‌های SMB';
-
-  @override
-  String get sharingPasswordsBody =>
-      'Samba گذرواژه‌های مخصوص به خود را نگه می‌دارد: برای هر حسابی که متصل می‌شود یک گذرواژه تنظیم کنید.';
-
-  @override
-  String get sharingSetPassword => 'تنظیم گذرواژه';
-
-  @override
-  String get sharingNewPassword => 'گذرواژهٔ جدید SMB';
-
-  @override
-  String get sharingNewPasswordAgain => 'تکرار گذرواژه';
-
-  @override
-  String get sharingPasswordsDiffer => 'دو گذرواژه یکسان نیستند.';
-
-  @override
-  String get sharingClientsHint =>
-      'چه کسانی مجاز به اتصال هستند: * برای همه، نام میزبان، نشانی IP یا شبکه‌ای مانند 192.168.1.0/24.';
-
-  @override
-  String get sharingClient => 'کلاینت';
-
-  @override
-  String get sharingAddClient => 'افزودن کلاینت';
-
-  @override
-  String get sharingSquashRoot => 'تبدیل root به nobody';
-
-  @override
-  String get sharingSquashAll => 'تبدیل همه به nobody';
-
-  @override
-  String get sharingSquashNone => 'حفظ دسترسی root';
-
-  @override
-  String sharingNotAFolder(Object path) {
-    return '$path یک پوشه روی سرور نیست.';
-  }
-
-  @override
-  String sharingRefused(Object detail) {
-    return 'پیکربندی رد شد و پیکربندی قبلی بازگردانده شد: $detail';
-  }
-
-  @override
-  String get sharingDuplicate => 'اشتراک دیگری با این نام یا پوشه وجود دارد.';
-
-  @override
-  String get sharingInvalidName =>
-      'نام فقط می‌تواند شامل حروف، ارقام و _ . - باشد (حداکثر ۳۲ نویسه).';
-
-  @override
-  String get sharingInvalidPath =>
-      'پوشه باید یک مسیر مطلق بدون گیومه، بک‌اسلش یا .. باشد.';
-
-  @override
-  String get sharingInvalidClient =>
-      'کلاینت باید *، نام میزبان، نشانی IP یا یک شبکه باشد.';
-
-  @override
-  String get sharingInvalidPassword => 'از این گذرواژه نمی‌توان استفاده کرد.';
-
-  @override
-  String get sharingTimeMachineOption => 'پشتیبان‌گیری Time Machine (مک)';
-
-  @override
-  String get sharingRecycleOption => 'نگهداری فایل‌های حذف‌شده در .recycle';
-
-  @override
-  String get sharingTimeMachine => 'Time Machine';
-
-  @override
-  String get sharingRecycle => 'سطل بازیافت';
-
-  @override
-  String get sharingConnectedNow => 'هم‌اکنون متصل';
-
-  @override
-  String get sharingNobodyConnected => 'کسی متصل نیست';
-
-  @override
-  String get sharingShowConnections => 'نمایش اتصال‌ها';
-
-  @override
-  String get sharingShowConnectionsBody =>
-      'فهرست افراد متصل را با دسترسی root می‌خواند.';
-
-  @override
-  String get sharingConnectionsLinuxOnly =>
-      'مدیریت اشتراک‌گذاری در حال حاضر فقط از سرورهای Linux پشتیبانی می‌کند.';
-
-  @override
   String get agentThisDevice => 'این دستگاه';
 
   @override
@@ -7119,27 +5553,6 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
-  String get systemGroups => 'گروه‌ها';
-
-  @override
-  String get userGid => 'شناسه GID';
-
-  @override
-  String get userGroupMembers => 'اعضا';
-
-  @override
-  String get userPrimaryMembers => 'اعضای اصلی';
-
-  @override
-  String get userSystemGroup => 'گروه سیستم';
-
-  @override
-  String get userMembersHint => 'نمونه: alice,bob';
-
-  @override
-  String get userRegularGroup => 'عادی';
-
-  @override
   String get termMetricsBar => 'اطلاعات وضعیت سرور زیر ترمینال';
 
   @override
@@ -7546,16 +5959,7 @@ class AppLocalizationsFa extends AppLocalizations {
   String get monitorMcpScopeExec => 'اجرای دستورات';
 
   @override
-  String get monitorMcpScopeProcess => 'پردازش‌ها';
-
-  @override
-  String get monitorMcpScopeService => 'سرویس‌ها';
-
-  @override
   String get monitorMcpScopeContainer => 'کانتینرها';
-
-  @override
-  String get monitorMcpScopeCron => 'Cron';
 
   @override
   String get monitorMcpScopeVirt => 'مجازی‌سازی';
@@ -7753,9 +6157,6 @@ class AppLocalizationsFa extends AppLocalizations {
   String get sshProxy => 'پراکسی';
 
   @override
-  String get sshProxies => 'پراکسی‌ها';
-
-  @override
   String get sshRouteDirect => 'مستقیم';
 
   @override
@@ -7787,10 +6188,6 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get shareOmittedTailscale => 'اتصال شبکه Tailscale.';
-
-  @override
-  String get shareOmittedCloudflareToken =>
-      'توکن سرویس Cloudflare، چون هنوز با این دستگاه همگام نشده است.';
 
   @override
   String get settingsCredentials => 'اعتبارنامه‌ها';
@@ -8109,57 +6506,13 @@ class AppLocalizationsFa extends AppLocalizations {
   String get settingsGroupConnections => 'اتصال‌ها';
 
   @override
-  String get smartNoPerm => 'نیاز به مجوز';
-
-  @override
-  String get smartStopSudo => 'غیرفعال‌کردن sudo بدون گذرواژه';
-
-  @override
-  String get smartConfigure => 'پیکربندی';
-
-  @override
-  String get smartPermSheetTitle => 'پیکربندی دسترسی S.M.A.R.T.';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl باید بتواند دستگاه‌های بلوکی را بخواند. روش اعطای دسترسی را بدون ایجاد ایمیل‌های هشدار sudo انتخاب کنید:';
-
-  @override
-  String get smartPermTabDisk => 'گروه disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'حساب را به گروه disk اضافه می‌کند و SSH را دوباره وصل می‌کند تا گروه جدید فوراً اعمال شود.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'حساب سرویس Monitor را به گروه disk اضافه کنید (فقط SATA/SCSI) و سرویس Monitor را دوباره راه‌اندازی کنید تا گروه جدید اعمال شود.';
-
-  @override
-  String get smartPermSudoNote =>
-      'یک فایل sudoers جداگانه (/etc/sudoers.d/zz-serverbox-smartctl، 0440) می‌نویسد و sudo بدون گذرواژه را برای smartctl فعال می‌کند.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'پس از نوشتن sudoers، مقدار SBM_SMARTCTL_SUDO=1 را برای سرویس Monitor تنظیم و آن را دوباره راه‌اندازی کنید.';
-
-  @override
   String get smartPermApply => 'اکنون پیکربندی کن';
 
   @override
   String get smartPermApplying => 'در حال پیکربندی…';
 
   @override
-  String get smartPermApplied => 'دسترسی S.M.A.R.T. پیکربندی شد';
-
-  @override
   String get smartPermFailed => 'پیکربندی ناموفق بود';
-
-  @override
-  String get smartPermEnableRecheck => 'فعال‌سازی و بررسی دوباره';
 
   @override
   String get smartPermRecheck => 'بررسی دوباره';
@@ -8442,6 +6795,53 @@ class AppLocalizationsFa extends AppLocalizations {
   }
 
   @override
+  String get plugins => 'افزونه‌ها';
+
+  @override
+  String get pluginInstallPackage => 'نصب .fsba';
+
+  @override
+  String get pluginMountDevDir => 'اتصال پوشه توسعه';
+
+  @override
+  String get pluginReload => 'بارگذاری مجدد';
+
+  @override
+  String get pluginPermissions => 'مجوزها';
+
+  @override
+  String get pluginPermissionsPending => 'مجوزها لازم است';
+
+  @override
+  String get pluginGrant => 'اعطا';
+
+  @override
+  String get pluginPermProcess => 'اجرای دستورات دلخواه شل به عنوان کاربر سرور';
+
+  @override
+  String get pluginPermRoot =>
+      'اجرای دستورات دلخواه به عنوان root (ممکن است تأیید sudo بخواهد)';
+
+  @override
+  String get pluginPermStatus => 'خواندن وضعیت و معیارهای سرور';
+
+  @override
+  String get pluginPermMetrics => 'انتشار معیارهای سفارشی سرور';
+
+  @override
+  String get pluginPermNetwork => 'ارسال درخواست‌های شبکه خروجی';
+
+  @override
+  String get pluginPermNotifications => 'ارسال اعلان‌ها';
+
+  @override
+  String get pluginPermBackground => 'اجرای وظایف و زمان‌بندی‌های پس‌زمینه';
+
+  @override
+  String get pluginPermProviders =>
+      'دسترسی به ارائه‌دهندگان مدل هوش مصنوعی و کلیدهای آن‌ها';
+
+  @override
   String get resolved => 'برطرف شد';
 
   @override
@@ -8488,6 +6888,10 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'برای افزودن روی فیلدهای پایین بزنید';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'توکن سرویس Cloudflare، چون هنوز با این دستگاه همگام نشده است.';
 
   @override
   String get sshRouteCloudflare => 'Cloudflare';
@@ -8594,6 +6998,208 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'بررسی';
+
+  @override
+  String get pluginCatalog => 'کاتالوگ';
+
+  @override
+  String get pluginInstallFromUrl => 'نصب از نشانی URL';
+
+  @override
+  String get pluginJobs => 'کارها';
+
+  @override
+  String get pluginServerUnavailable => 'سرور مقصد دیگر در دسترس نیست';
+
+  @override
+  String get pluginUnsigned => 'بدون امضا';
+
+  @override
+  String get pluginBuiltIn => 'داخلی';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'کد خروج $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'محیط اجرای افزونه راه‌اندازی نشده است';
+
+  @override
+  String get pluginErrPackageTooLarge => 'حجم بسته از حد مجاز بیشتر است';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'بایگانی نامعتبر: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'مسیر ناامن: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'ورودی تکراری در بایگانی: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'فایل مفقود: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'مانیفست نامعتبر: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'نوع پشتیبانی‌نشده: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'نسخه API پشتیبانی‌نشده: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'امضای بسته نامعتبر است';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'ناشر رزروشده به امضای رسمی نیاز دارد';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'افزونه امضاشده نمی‌تواند با ناشر دیگری جایگزین شود';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'شناسه مانیفست `$actual` با `$expected` مطابقت ندارد';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'کامپایل ناموفق بود: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'افزونه پیدا نشد: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'افزونه غیرفعال است: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'متد ناشناخته: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'آرگومان‌های نامعتبر: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'دسترسی رد شد: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'توقف غیرمنتظره افزونه: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'زمان اجرا به پایان رسید';
+
+  @override
+  String get pluginErrCancelled => 'اجرا لغو شد';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'ساختار رابط نامعتبر: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'مجوزهای افزونه هنگام بررسی تغییر کرد؛ لطفاً دوباره بررسی کنید';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'به‌روزرسانی افزونه با تغییر جدیدتری جایگزین شد: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'خطای ورودی/خروجی: $detail';
+  }
+
+  @override
+  String get pluginPlacementInline => 'درون‌خطی';
+
+  @override
+  String get pluginPlacementCard => 'کارت';
+
+  @override
+  String get pluginPlacementHidden => 'پنهان';
+
+  @override
+  String get pluginSmartOk => 'SMART سالم';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count هشدار SMART';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count خطای SMART';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'بار $value';
+  }
+
+  @override
+  String get pluginSortFrequent => 'پرکاربرد';
+
+  @override
+  String get pluginSortInstalled => 'ترتیب نصب';
+
+  @override
+  String get pluginServerScope => 'محدوده سرور';
+
+  @override
+  String get pluginDiagnostics => 'عیب‌یابی';
+
+  @override
+  String get pluginExecAudit => 'ممیزی دستور';
+
+  @override
+  String get pluginAllServers => 'همه سرورها';
+
+  @override
+  String get pluginDiagCalls => 'فراخوانی‌ها';
+
+  @override
+  String get pluginDiagAvg => 'میانگین';
+
+  @override
+  String get pluginDiagErrors => 'خطاها';
+
+  @override
+  String get pluginDiagHostCalls => 'میزبان';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'خروج $code';
+  }
 
   @override
   String get viewConnectionTrace => 'مشاهده ردیابی';

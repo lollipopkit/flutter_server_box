@@ -6,7 +6,7 @@ description: 在 Monitor 面板的桌面中安装第三方应用
 [Monitor](/docs/zh/advanced/monitor-agent/) 的网页面板是一个桌面，应用在窗口中
 运行。除了面板自带的应用，还可以从 `.fsba` 包安装第三方应用。它们与
 [Monitor 应用](/docs/zh/advanced/monitor-apps/)不同：后者是在服务器上部署 Docker Compose
-服务。
+服务。如需了解同时支持 Flutter App 与 Monitor 原生运行的统一 WebAssembly 插件，请参阅[插件系统](/docs/zh/advanced/plugins/)。
 
 已安装的应用运行在面板的沙箱 frame 中，没有网络访问，也不能调用 Monitor 的 API。它只能
 通过权限允许的功能使用桌面：自己的窗口、通知和自己的存储。`wasm` 类型的应用还带有一个
@@ -38,9 +38,12 @@ description: 在 Monitor 面板的桌面中安装第三方应用
 |---|---|
 | `notifications` | 在桌面上显示通知 |
 | `background` | 窗口隐藏时继续运行 |
-| `status` | 仅 `wasm`：读取服务器状态 |
+| `status` | 仅 `wasm`：读取服务器的 `core.*` 状态指标 |
+| `metrics` | 仅 `wasm`：发布自定义服务器指标 |
 | `process` | 仅 `wasm`：以 Monitor 的系统账户运行程序 |
 | `root` | 仅 `wasm`：以 root 身份运行脚本，每次都需要你在桌面的对话框中输入 sudo 密码确认（可以记住 15 分钟） |
+| `providers` | 仅 `wasm`：访问 Agent 模式配置的 AI 模型提供方及其密钥 |
+| `network` | 仅 `wasm`：从宿主发起出站 HTTP 请求与校验下载 |
 
 后端能做什么，由应用批准时获得的权限和 Monitor 的传输规则决定：`process` 和 `root`
 与 Monitor 的其他功能一样，需要 HTTPS 或同机调用方。它们能访问的范围就是 Monitor 运行所用的

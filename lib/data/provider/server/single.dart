@@ -10,6 +10,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:server_box/core/cloudflare/errors.dart';
 import 'package:server_box/core/local/server.dart';
 import 'package:server_box/core/monitor/exec.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/dial_trace_exporter.dart';
 import 'package:server_box/core/route/route_dial_service.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
@@ -37,6 +38,7 @@ import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/status/temp.dart';
 import 'package:server_box/data/model/server/system.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/monitor_http_source.dart';
 import 'package:server_box/data/provider/server/script_source.dart';
@@ -221,7 +223,11 @@ mixin _ServerCore on _$ServerNotifier {
   bool _isRefreshCurrent(int operation, Spi spi);
   bool _beginRefresh(Spi spi);
   void updateConnection(ServerConn conn);
-  void updateStatus(ServerStatus status, {StatusLatency? latency});
+  void updateStatus(
+    ServerStatus status, {
+    StatusLatency? latency,
+    bool publishMetrics = false,
+  });
   ServerStatus _copyStatus(
     ServerStatus source, {
     Err? err,
@@ -234,6 +240,7 @@ mixin _ServerCore on _$ServerNotifier {
   /// A refresh over [transport] succeeded. A latency taken over another
   /// transport goes: it is no reading of this one.
   void _finishRefreshOver(ServerTransport transport) {
+    final wasConnected = state.conn == ServerConn.finished;
     final same = state.activeTransport == transport;
     state = state.copyWith(
       conn: ServerConn.finished,
@@ -248,6 +255,36 @@ mixin _ServerCore on _$ServerNotifier {
           ? state.clientViaHop
           : (same && state.activeRouteHasVia),
     );
+    unawaited(
+      ref.read(pluginHookDispatcherProvider).onServerRefreshed(
+        container: ref.container,
+        serverId: state.spi.id,
+        justConnected: !wasConnected,
+        transport: transport.name,
+      ),
+    );
+    if (transport == ServerTransport.ssh &&
+        state.status.system != SystemType.windows) {
+      final client = state.client;
+      if (client != null && !client.isClosed) {
+        unawaited(
+          ref.read(pluginServiceProvider).runScheduledSshProbes(
+            container: ref.container,
+            serverId: state.spi.id,
+            targetOs: resolveCanonicalServerOs(state.status),
+            exec: SshExec(client),
+          ),
+        );
+      }
+    } else if (transport == ServerTransport.local) {
+      unawaited(
+        ref.read(pluginServiceProvider).runScheduledLocalProbes(
+          container: ref.container,
+          serverId: state.spi.id,
+          targetOs: resolveCanonicalServerOs(state.status, isLocal: true),
+        ),
+      );
+    }
   }
 
   SSHClient _adoptConnectedClient(SSHClient client, {bool viaHop = false}) {
@@ -529,7 +566,11 @@ class ServerNotifier extends _$ServerNotifier
   /// the session up, so nothing else was going to, and the last good figure
   /// sat in the About card beside the error that replaced it.
   @override
-  void updateStatus(ServerStatus status, {StatusLatency? latency}) {
+  void updateStatus(
+    ServerStatus status, {
+    StatusLatency? latency,
+    bool publishMetrics = false,
+  }) {
     final sample = status.err != null ? null : latency;
     final transport = sample?.transport ?? state.activeTransport;
     final same = transport == state.activeTransport;
@@ -547,6 +588,15 @@ class ServerNotifier extends _$ServerNotifier
           : (same && state.activeRouteHasVia),
     );
     _rememberDist(status);
+    if (publishMetrics) {
+      publishCoreServerMetrics(
+        ref,
+        state.spi.id,
+        status,
+        serverName: state.spi.name,
+        isLocal: transport == ServerTransport.local,
+      );
+    }
   }
 
   /// Files what this poll said the machine is running.
@@ -588,18 +638,14 @@ class ServerNotifier extends _$ServerNotifier
       temps: Temperatures.copy(source.temps),
       system: system ?? source.system,
       diskIO: DiskIO.copy(source.diskIO),
-      diskSmart: source.diskSmart.toList(),
-      diskSmartAt: source.diskSmartAt,
       lastSampleAt: source.lastSampleAt,
       err: setErr ? err : source.err,
-      gpus: source.gpus.toList(),
       // Shared, unlike the rolling values above. It is append-only, so a
       // reader never sees it torn, and copying three hundred samples across
       // ten series every refresh would buy nothing.
       history: source.history,
     );
     status.diskUsage = source.diskUsage;
-    status.diskSmartNoPerm = source.diskSmartNoPerm;
     status.blockDevices = source.blockDevices;
     status.swapAreas = source.swapAreas;
     status.osId = source.osId;
@@ -617,12 +663,10 @@ class ServerNotifier extends _$ServerNotifier
     status.tcpStates = source.tcpStates;
     status.ifaceAddrs = source.ifaceAddrs;
     status.ifaceSpeeds = source.ifaceSpeeds;
-    status.batteries.addAll(source.batteries);
     status.more.addAll(source.more);
     // Carried like `more`: a section that failed stays failed until the pass
     // that parses it again clears it, and most passes touch only some of them.
     status.sectionErrs.addAll(source.sectionErrs);
-    status.sensors.addAll(source.sensors);
     status.customCmds.addAll(source.customCmds);
     return status;
   }

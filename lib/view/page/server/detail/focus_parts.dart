@@ -673,6 +673,19 @@ class ServerCpuCoreBars extends StatefulWidget {
     return scheme.onSurface.withValues(alpha: 0.85);
   }
 
+  /// Discrete bucket covering every color/visibility threshold in [_toneOf]
+  /// and the progress bar fill so threshold crossings always trigger repaint.
+  static int _toneBucket(double? used) {
+    final v = _finitePct(used);
+    if (v == null) return -1;
+    if (v >= 85) return 5;
+    if (v >= kServerAlertPercent) return 4;
+    if (v >= 60) return 3;
+    if (v >= 30) return 2;
+    if (v > 0) return 1;
+    return 0;
+  }
+
   @override
   State<ServerCpuCoreBars> createState() => _ServerCpuCoreBarsState();
 }
@@ -1502,8 +1515,10 @@ final class _ServerCpuCoreBarsPainter extends CustomPainter {
       final a = oldDelegate.cores[i];
       final b = cores[i];
       if (a.id != b.id ||
-          ServerCpuCoreBars._finitePct(a.used) !=
-              ServerCpuCoreBars._finitePct(b.used)) {
+          ServerCpuCoreBars._finitePct(a.used)?.round() !=
+              ServerCpuCoreBars._finitePct(b.used)?.round() ||
+          ServerCpuCoreBars._toneBucket(a.used) !=
+              ServerCpuCoreBars._toneBucket(b.used)) {
         return true;
       }
     }

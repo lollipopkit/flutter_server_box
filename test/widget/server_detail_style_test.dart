@@ -10,7 +10,6 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
@@ -135,19 +134,6 @@ void main() {
       'eth0': '10.24.0.12/24',
       'tailscale0': '100.88.14.9/32',
     };
-    status.gpus = const [
-      GpuItem(
-        id: '0',
-        vendor: 'nvidia',
-        name: 'NVIDIA H100',
-        utilization: 92,
-        temperature: 68,
-        power: '468 W',
-        memory: GpuSmiMem(81920, 71680, 'MiB', [
-          GpuSmiMemProcess(41822, 'vllm-worker', 66000),
-        ]),
-      ),
-    ];
     final now = DateTime.now().millisecondsSinceEpoch;
     for (var i = 0; i < 8; i++) {
       status.history.add(
@@ -157,7 +143,6 @@ void main() {
           mem: 68.0 + i * 0.5,
           netRx: 1024.0 * (i + 1),
           netTx: 512.0 * (i + 1),
-          gpu: 82.0 + i,
         ),
       );
     }
@@ -227,7 +212,6 @@ void main() {
     expect(find.text('x86_64'), findsOneWidget);
     expect(find.text('/mnt/models'), findsOneWidget);
     expect(find.text('eth0'), findsOneWidget);
-    expect(find.textContaining('vllm-worker'), findsOneWidget);
 
     // Switch to Crisp live via StatusLayoutPref.
     StatusLayoutPref.put(StatusLayoutStyle.crisp);
@@ -305,11 +289,33 @@ void main() {
           await pump(tester, size: size, style: style);
           expect(tester.takeException(), isNull);
 
-          // Core bars are rendered persistently; verify zero overflow.
-          expect(find.byType(ServerCpuCoreBars), findsOneWidget);
+          // Core bars are rendered persistently; scroll into view on tall 1.5x layouts.
+          final coreFinder = find.byType(ServerCpuCoreBars);
+          if (coreFinder.evaluate().isEmpty) {
+            final pageScrollable = find
+                .descendant(
+                  of: find.byType(CustomScrollView).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first;
+            await tester.scrollUntilVisible(
+              coreFinder,
+              200,
+              scrollable: pageScrollable,
+            );
+          }
+          expect(coreFinder, findsOneWidget);
+          expect(tester.takeException(), isNull);
 
           // Toggle 2x2 Matrix mode and verify zero overflow. At 1.5x the
           // toggle can sit past the end of its scrolling header row.
+          final pageCtrl = tester
+              .widget<CustomScrollView>(find.byType(CustomScrollView).first)
+              .controller!;
+          if (pageCtrl.offset > 0) {
+            pageCtrl.jumpTo(0);
+            await tester.pump();
+          }
           await tester.ensureVisible(find.byIcon(Icons.grid_view_rounded));
           await tester.pump();
           await tester.tap(find.byIcon(Icons.grid_view_rounded));

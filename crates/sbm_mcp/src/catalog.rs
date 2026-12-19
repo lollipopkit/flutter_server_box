@@ -3,7 +3,7 @@
 //! [`shell`] is what any machine reached through a shell serves — the
 //! monitor on its own machine and the app on each of its servers, both
 //! answered by [`crate::machine`]. [`monitor`] adds what only the monitor
-//! has: its own readings, files, cron, virtualization, stacks and power.
+//! has: its own readings, files, virtualization, stacks and power.
 //! A server reaching several machines names one with [`with_host`].
 
 use std::sync::Arc;
@@ -43,30 +43,6 @@ pub fn shell(scope: Scope) -> Vec<Tool> {
     match scope {
         Scope::Read => vec![
             tool(
-                "processes",
-                "Process table: PID, start_id, parent, user, state, CPU, memory and command line.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "sort": { "type": "string", "enum": ["cpu", "mem", "rss", "read", "write", "pid", "user", "name"] },
-                        "ascending": { "type": "boolean" }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
-            tool(
-                "services",
-                "Service units of the service manager, or one unit's logs, status or definition.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "part": { "type": "string", "enum": ["list", "logs", "definition", "status"] },
-                        "key": { "type": "string", "description": "Unit key from `list` (required when `part` is not `list`)." }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
-            tool(
                 "containers",
                 "Docker or Podman containers, images, disk usage, or bounded tail logs of one container.",
                 json!({
@@ -92,33 +68,6 @@ pub fn shell(scope: Scope) -> Vec<Tool> {
                     }
                 },
                 "required": ["command"],
-                "additionalProperties": false
-            }),
-        )],
-        Scope::Process => vec![tool(
-            "kill_process",
-            "Sends TERM or KILL to one process, verified against its `start_id` from `processes`.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "pid": { "type": "integer", "description": "PID from `processes`." },
-                    "start_id": { "type": "string", "description": "Matching `start_id` from `processes`." },
-                    "signal": { "type": "string", "enum": ["term", "kill"], "description": "Defaults to term; required on Windows, which takes kill alone." }
-                },
-                "required": ["pid", "start_id"],
-                "additionalProperties": false
-            }),
-        )],
-        Scope::Service => vec![tool(
-            "service_action",
-            "Starts, stops, restarts, enables or disables a service unit.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "key": { "type": "string", "description": "Unit key from `services`." },
-                    "action": { "type": "string", "enum": ["start", "stop", "restart", "enable", "disable"] }
-                },
-                "required": ["key", "action"],
                 "additionalProperties": false
             }),
         )],
@@ -158,7 +107,7 @@ pub fn shell(scope: Scope) -> Vec<Tool> {
                 "additionalProperties": false
             }),
         )],
-        Scope::FsRead | Scope::FsWrite | Scope::Cron | Scope::Virt | Scope::Stacks | Scope::Power | Scope::Settings => {
+        Scope::FsRead | Scope::FsWrite | Scope::Virt | Scope::Stacks | Scope::Power | Scope::Settings => {
             Vec::new()
         }
     }
@@ -186,33 +135,8 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
     tools.extend(shell(scope));
     tools.extend(match scope {
         Scope::Read => vec![
-            no_args("cron", "Crontab jobs and preserved lines of the account the Monitor runs as."),
-            tool(
-                "firewall",
-                "Firewall state and rules (ufw or firewalld) and how this Monitor and SSH reach the machine.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "kind": { "type": "string", "enum": ["ufw", "firewalld"] }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
-            no_args("storage", "Block devices, filesystems, mounts, RAID arrays, ZFS pools and disk health."),
             no_args("virt", "Virtualization host (Proxmox VE or libvirt) and its virtual machines and containers."),
             no_args("stacks", "Catalog and deployed web app stacks managed by this Monitor."),
-            tool(
-                "system_users",
-                "System users and groups on Linux, or detailed records of one account.",
-                json!({
-                    "type": "object",
-                    "properties": {
-                        "part": { "type": "string", "enum": ["list", "detail"] },
-                        "name": { "type": "string", "description": "Account name when `part` is `detail`." }
-                    },
-                    "additionalProperties": false
-                }),
-            ),
         ],
         Scope::FsRead => vec![
             no_args("fs_roots", "Home directory and filesystem roots accessible through the Monitor."),
@@ -317,22 +241,6 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
                 }),
             ),
         ],
-        Scope::Cron => vec![tool(
-            "cron_edit",
-            "Creates, updates, enables/disables or removes a job in the Monitor account's crontab.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "op": { "type": "string", "enum": ["upsert", "remove", "set_enabled"] },
-                    "line_index": { "type": "integer", "minimum": 0, "description": "Job line_index from `cron`; omit on `upsert` to append." },
-                    "schedule": { "type": "string", "description": "5-field cron expression or `@reboot` / `@daily` (for `upsert`)." },
-                    "command": { "type": "string", "description": "Command to schedule (for `upsert`)." },
-                    "enabled": { "type": "boolean", "description": "Whether the job is active (for `upsert` and `set_enabled`)." }
-                },
-                "required": ["op"],
-                "additionalProperties": false
-            }),
-        )],
         Scope::Virt => vec![tool(
             "virt_power",
             "Starts, shuts down, reboots, force-stops, suspends or resumes a VM or LXC guest.",
@@ -371,7 +279,7 @@ pub fn monitor(scope: Scope) -> Vec<Tool> {
                 "additionalProperties": false
             }),
         )],
-        Scope::Exec | Scope::Process | Scope::Service | Scope::Container | Scope::Settings => Vec::new(),
+        Scope::Exec | Scope::Container | Scope::Settings => Vec::new(),
     });
     tools
 }
@@ -382,10 +290,9 @@ mod tests {
 
     #[test]
     fn a_host_is_required_first_and_the_rest_is_kept() {
-        let kill = with_host(shell(Scope::Process).remove(0));
-        assert_eq!(kill.input_schema["required"], json!(["host", "pid", "start_id"]));
-        assert_eq!(kill.input_schema["properties"]["host"]["type"], "string");
-        assert_eq!(kill.input_schema["properties"]["pid"]["type"], "integer");
+        let act = with_host(shell(Scope::Container).remove(0));
+        assert_eq!(act.input_schema["required"], json!(["host", "action"]));
+        assert_eq!(act.input_schema["properties"]["host"]["type"], "string");
         let tmux = with_host(shell(Scope::Read).pop().unwrap());
         assert_eq!(tmux.input_schema["required"], json!(["host"]));
         assert_eq!(tmux.input_schema["additionalProperties"], false);

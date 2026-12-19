@@ -11,6 +11,7 @@ import 'package:server_box/core/service/in_flight_work.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/ai/global_agent_tools.dart';
 import 'package:server_box/data/provider/app_container.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/res/url.dart';
@@ -86,8 +87,19 @@ abstract final class LlmHost {
     _holdWhileWorking();
   }
 
+  static bool _listeningPlugins = false;
+
   /// What only a running runtime needs.
   static Future<void> _started(FlPiLlm rt) async {
+    if (!_listeningPlugins) {
+      _listeningPlugins = true;
+      // Subscribe lazily when the Agent starts rather than during cold app
+      // boot, preserving lazy Wasmtime/plugin initialization.
+      AppContainer.container.listen(
+        pluginsProvider,
+        (_, _) => Chats.reconfigureSoon(),
+      );
+    }
     // Kinds and counts only, never a value.
     rt.redactions.stream.listen((turn) {
       Diag.crumb(

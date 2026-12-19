@@ -42,9 +42,9 @@ void main() {
 
     test('converts a stored button row to names', () {
       store.set(EnumNamesMigration.btnsKey, [
-        ServerFuncBtn.terminal.index,
-        ServerFuncBtn.container.index,
-        ServerFuncBtn.power.index,
+        0, // terminal
+        2, // container
+        8, // power (frozen legacy slot)
       ], updateLastUpdateTsOnSet: false);
 
       EnumNamesMigration().applySync();
@@ -55,10 +55,10 @@ void main() {
       });
     });
 
-    test('preserves post-feature users and scheduled tasks indexes', () {
+    test('drops removed systemd, users, and scheduledTasks indices and preserves remoteDesktop', () {
       store.set(
         EnumNamesMigration.btnsKey,
-        [9, 10],
+        [6, 9, 10, 11],
         updateLastUpdateTsOnSet: false,
       );
 
@@ -67,8 +67,7 @@ void main() {
       expect(store.get<Object>(EnumNamesMigration.btnsKey), {
         'layout': 'current',
         'values': [
-          ServerFuncBtn.users.name,
-          ServerFuncBtn.scheduledTasks.name,
+          ServerFuncBtn.remoteDesktop.name,
         ],
       });
     });
@@ -104,32 +103,31 @@ void main() {
     });
 
     test(
-      'settings decoding preserves post-feature users and scheduled tasks',
+      'settings decoding drops removed users/scheduledTasks and preserves remoteDesktop',
       () {
         store.set(
           EnumNamesMigration.btnsKey,
-          [9, 10],
+          [9, 10, 11],
           updateLastUpdateTsOnSet: false,
         );
 
         expect(store.serverFuncBtns.fetch(), [
-          ServerFuncBtn.users.name,
-          ServerFuncBtn.scheduledTasks.name,
+          ServerFuncBtn.remoteDesktop.name,
         ]);
       },
     );
 
     test('writes a current layout marker for synchronized rows', () {
       store.serverFuncBtns.put([
-        ServerFuncBtn.users.name,
-        ServerFuncBtn.scheduledTasks.name,
+        ServerFuncBtn.power.name,
+        ServerFuncBtn.remoteDesktop.name,
       ]);
 
       expect(store.get<Object>(EnumNamesMigration.btnsKey), {
         'layout': 'current',
         'values': [
-          ServerFuncBtn.users.name,
-          ServerFuncBtn.scheduledTasks.name,
+          ServerFuncBtn.power.name,
+          ServerFuncBtn.remoteDesktop.name,
         ],
       });
     });
@@ -158,12 +156,12 @@ void main() {
     test('a name and an index both resolve', () {
       expect(ServerFuncBtn.byStored('terminal'), ServerFuncBtn.terminal);
       expect(
-        ServerFuncBtn.byStored(ServerFuncBtn.power.index),
+        ServerFuncBtn.byStored(8),
         ServerFuncBtn.power,
       );
       expect(
         ServerFuncBtn.byStored(
-          ServerFuncBtn.users.index,
+          11,
           legacyIntegerNames: ServerFuncBtn.legacyIndexNamesBeforeM021,
         ),
         isNull,
@@ -173,17 +171,24 @@ void main() {
           'layout': 'preM021',
           'values': [5, 6, 7, 8],
         }),
-        ['iperf', 'systemd', 'portForward', 'power'],
+        ['portForward', 'power'],
       );
       expect(
         ServerFuncBtn.namesFromStored({
           'layout': 'current',
           'values': [5, 6, 7, 8],
         }),
-        ['iperf', 'systemd', 'portForward', 'power'],
+        ['portForward', 'power'],
       );
       expect(ServerFuncBtn.byStored('nothing-of-the-sort'), isNull);
-      expect(ServerFuncBtn.byStored(ServerFuncBtn.values.length), isNull);
+      expect(ServerFuncBtn.byStored(3), isNull); // removed process slot
+      expect(ServerFuncBtn.byStored(5), isNull); // removed iperf slot
+      expect(ServerFuncBtn.byStored(6), isNull); // removed systemd slot
+      expect(ServerFuncBtn.byStored(9), isNull); // removed users slot
+      expect(ServerFuncBtn.byStored(10), isNull); // removed scheduledTasks slot
+      expect(ServerFuncBtn.byStored(13), isNull); // removed storage slot
+      expect(ServerFuncBtn.byStored(14), isNull); // removed shares slot
+      expect(ServerFuncBtn.byStored(99), isNull);
       expect(ServerFuncBtn.byStored(-1), isNull);
     });
 

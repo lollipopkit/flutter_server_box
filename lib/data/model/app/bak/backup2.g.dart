@@ -37,6 +37,8 @@ _BackupV2 _$BackupV2FromJson(Map<String, dynamic> json) => _BackupV2(
   pve: json['pve'] as Map<String, dynamic>? ?? const <String, Object?>{},
   themes: json['themes'] as Map<String, dynamic>? ?? const <String, Object?>{},
   stores: json['stores'] as Map<String, dynamic>? ?? const <String, Object?>{},
+  plugins:
+      json['plugins'] as Map<String, dynamic>? ?? const <String, Object?>{},
 );
 
 Map<String, dynamic> _$BackupV2ToJson(_BackupV2 instance) => <String, dynamic>{
@@ -59,4 +61,5 @@ Map<String, dynamic> _$BackupV2ToJson(_BackupV2 instance) => <String, dynamic>{
   'pve': instance.pve,
   'themes': instance.themes,
   'stores': instance.stores,
+  'plugins': instance.plugins,
 };

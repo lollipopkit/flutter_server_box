@@ -160,7 +160,15 @@ final class ServerConnections {
     await _refreshEach(ids);
   }
 
-  Future<void> _refreshEach(List<String> ids) => _refreshes.refresh(ids);
+  ServerRefreshLane _laneFor(String id) {
+    final conn = _ref.read(serverProvider(id)).conn;
+    return conn == ServerConn.finished
+        ? ServerRefreshLane.fast
+        : ServerRefreshLane.dial;
+  }
+
+  Future<void> _refreshEach(List<String> ids) =>
+      _refreshes.refresh(ids, laneOf: _laneFor);
 
   Future<void> startAutoRefresh() async {
     stopAutoRefresh();
@@ -177,16 +185,20 @@ final class ServerConnections {
     final generation = ++_autoRefreshGeneration;
     void schedule() {
       if (generation != _autoRefreshGeneration) return;
-      _autoRefreshTimer = Timer(Duration(seconds: duration), () async {
-        try {
-          await refresh(
+      _autoRefreshTimer = Timer(Duration(seconds: duration), () {
+        if (generation != _autoRefreshGeneration) return;
+        // Schedule the next tick immediately instead of awaiting the slowest
+        // server in this sweep: `ServerRefreshScheduler` coalesces in-flight
+        // offline dials per server while letting healthy connected servers keep
+        // polling on cadence without going stale.
+        schedule();
+        unawaited(
+          refresh(
             shouldContinue: () => generation == _autoRefreshGeneration,
-          );
-        } catch (e, s) {
-          Loggers.app.warning('Auto refresh failed', e, s);
-        } finally {
-          if (generation == _autoRefreshGeneration) schedule();
-        }
+          ).catchError((Object e, StackTrace s) {
+            Loggers.app.warning('Auto refresh failed', e, s);
+          }),
+        );
       });
     }
 

@@ -10,15 +10,6 @@ import type {
   ContainerBackupSchedule,
   ContainerBackupSettings,
   StackApp,
-  HealthReading,
-  MaintenanceKind,
-  MaintenanceTask,
-  NfsExport,
-  SharesView,
-  ShareConnections,
-  SmbShare,
-  StorageAction,
-  StorageView,
   StackEntry,
   StackJob,
   StackPrepare,
@@ -43,38 +34,14 @@ import type {
   StatusResponse,
   SystemMetrics,
   TmuxView,
-  BenchDetail,
-  BenchEstimate,
-  BenchOptions,
-  BenchRun,
-  BenchView,
   ContainerAction,
   ContainerActionResult,
   ContainerPart,
   ContainerView,
-  CronEdit,
-  CronView,
   PowerAction,
   PowerResult,
-  ProcessSignalRequest,
-  ProcessSignalResult,
-  ProcessSortMode,
-  ProcessView,
-  ServiceActRequest,
-  ServiceActResult,
-  ServicePart,
-  ServiceView,
   WsTicketPurpose,
   WsTicketResponse,
-  UserActRequest,
-  FirewallActResult,
-  FirewallChange,
-  FirewallKind,
-  FirewallPlanResult,
-  FirewallView,
-  UserActResult,
-  UserPart,
-  UserView,
   Snippet,
   SnippetPlan,
   SnippetsView,
@@ -480,10 +447,7 @@ export const ALL_API_TOKEN_SCOPES = [
   'fs_read',
   'fs_write',
   'exec',
-  'process',
-  'service',
   'container',
-  'cron',
   'virt',
   'stacks',
   'power',
@@ -554,63 +518,6 @@ export const api = {
   startLkcSignIn: () => request<{ sign_in: LkcSignIn }>('/lkc/sign-in', { method: 'POST' }),
   cancelLkcSignIn: () => request<void>('/lkc/sign-in', { method: 'DELETE' }),
   signOutLkc: () => request<void>('/lkc', { method: 'DELETE' }),
-  /// One reading of the machine's process table.
-  ///
-  /// The order is asked of the agent rather than applied here: which orders a
-  /// table can answer depends on the columns this machine printed, and the
-  /// response says both. `ascending` is omitted unless the user chose one.
-  getProcess: (sort?: ProcessSortMode, ascending?: boolean) =>
-    request<ProcessView>(
-      `/process?${new URLSearchParams({
-        ...(sort ? { sort } : {}),
-        ...(ascending === undefined ? {} : { ascending: String(ascending) }),
-      })}`,
-      {},
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// Sends one signal. The agent checks the PID's start identity first, and
-  /// retries as root with `password` for another account's process.
-  signalProcess: (payload: ProcessSignalRequest) =>
-    request<ProcessSignalResult>(
-      '/process',
-      { method: 'POST', body: JSON.stringify(payload) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// The machine's service units, or one unit's log, definition or status.
-  /// A unit is named by the key its listing gave it.
-  getServices: (part: ServicePart = 'list', key?: string) =>
-    request<ServiceView>(
-      `/services?${new URLSearchParams({ part, ...(key ? { key } : {}) })}`,
-      {},
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// One action on one unit. The agent resolves the key against a fresh
-  /// listing and decides itself whether it needs root.
-  actService: (payload: ServiceActRequest) =>
-    request<ServiceActResult>(
-      '/services',
-      { method: 'POST', body: JSON.stringify(payload) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// The account's crontab, expanded on the agent against its own clock.
-  getCron: () =>
-    request<CronView>('/cron', {}, undefined, MACHINE_TIMEOUT_MS),
-  /// One change; answers with the schedule as it now stands. The file is
-  /// re-read at the moment of the write, so only `line_index` can be stale,
-  /// and one that no longer names a job is refused (400) rather than applied
-  /// to whatever moved into its place. A refusal arrives as
-  /// `ApiError.message`, holding the rule's own name (`scheduleEmpty`, ...).
-  editCron: (edit: CronEdit) =>
-    request<CronView>(
-      '/cron',
-      { method: 'PUT', body: JSON.stringify(edit) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
   /// The runtime's containers, images or disk usage — one at a time.
   /// `part: 'logs'` names a container: a log belongs to one,
   /// and the agent refuses the request rather than guessing which.
@@ -645,123 +552,6 @@ export const api = {
   /// `target`, not a request here.
   getTmux: () =>
     request<TmuxView>('/tmux', {}, undefined, MACHINE_TIMEOUT_MS),
-  /// The benchmark runs this agent has started, and the live state of the one
-  /// going. `live.answered === false` means the machine
-  /// did not answer in time: ask again, and read nothing into `dir_exists`
-  /// until it is true. The agent polls the run for this request, which can
-  /// take a while on a machine under load, hence the long timeout.
-  getBenchmark: (signal?: AbortSignal) =>
-    request<BenchView>('/benchmark', {}, signal, MACHINE_TIMEOUT_MS),
-  /// One run in full, including yabs' `result_json` and the stored log.
-  getBenchmarkRun: (id: string, signal?: AbortSignal) =>
-    request<BenchDetail>(
-      `/benchmark?run=${encodeURIComponent(id)}`,
-      {},
-      signal,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// What a set of options would cost, asked of the agent so this page never
-  /// re-derives the formula. Changes nothing.
-  ///
-  /// The agent answers `{estimate: {...}, system_info_only}`; flattened here
-  /// into the one object the page draws from.
-  estimateBenchmark: async (options: BenchOptions): Promise<BenchEstimate> => {
-    const { estimate, system_info_only } = await request<{
-      estimate: Omit<BenchEstimate, 'system_info_only'>
-      system_info_only: boolean
-    }>(
-      '/benchmark',
-      { method: 'POST', body: JSON.stringify({ action: 'estimate', options }) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    )
-    return { ...estimate, system_info_only }
-  },
-  /// Starts a run. The agent writes the script, records the row and waits for
-  /// the launcher to confirm before it answers.
-  startBenchmark: (options: BenchOptions) =>
-    request<{ run: BenchRun }>(
-      '/benchmark',
-      { method: 'POST', body: JSON.stringify({ action: 'start', options }) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// Stops the run that is going; a sleep sits between the TERM and the KILL.
-  cancelBenchmark: () =>
-    request<{ cancelled: boolean }>(
-      '/benchmark',
-      { method: 'POST', body: JSON.stringify({ action: 'cancel' }) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// Forgets one finished run and cleans up after it on the machine. One that
-  /// is still going is refused (`run_in_progress`): removing the record would
-  /// lose the only handle on a live process.
-  removeBenchmark: (id: string) =>
-    request<unknown>(
-      `/benchmark?run=${encodeURIComponent(id)}`,
-      { method: 'DELETE' },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// The machine's accounts, or one account's own records.
-  getSystemUsers: (part: UserPart = 'list', name?: string) =>
-    request<UserView>(
-      `/system-users?${new URLSearchParams({ part, ...(name ? { name } : {}) })}`,
-      {},
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// Creates, changes or removes one account. The agent resolves the account
-  /// against a listing it reads for the request, and runs the change as root;
-  /// a refusal before that arrives as `ApiError.message`, holding its code.
-  actSystemUser: (payload: UserActRequest) =>
-    request<UserActResult>(
-      '/system-users',
-      { method: 'POST', body: JSON.stringify(payload) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// The machine's firewall, the one `kind` names or the one the agent
-  /// prefers. A POST: the `sudo` password a read may need
-  /// travels in the body.
-  getFirewall: (kind?: FirewallKind, password?: string) =>
-    request<FirewallView>(
-      '/firewall',
-      { method: 'POST', body: JSON.stringify({ ...(kind ? { kind } : {}), ...(password ? { password } : {}) }) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// What a change would run and do. Runs nothing; a change that cannot be
-  /// made arrives as `ApiError.message` holding its code, a draft's or an
-  /// input's issue as `body.issue`.
-  planFirewall: (change: FirewallChange, password?: string) =>
-    request<FirewallPlanResult>(
-      '/firewall/plan',
-      { method: 'POST', body: JSON.stringify({ ...change, ...(password ? { password } : {}) }) },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
-  /// Makes a change. The agent reads the firewall again and plans it anew, so
-  /// what runs is never the client's copy; `keep_open` runs the plan's
-  /// keep-open rules first. A plan that asks runs only under the `planId` the
-  /// user confirmed; otherwise the answer is `confirm_required` with the new
-  /// plan, and nothing has run.
-  actFirewall: (change: FirewallChange, keepOpen: boolean, password?: string, planId?: string) =>
-    request<FirewallActResult>(
-      '/firewall/act',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          ...change,
-          keep_open: keepOpen,
-          ...(password ? { password } : {}),
-          ...(planId ? { plan_id: planId } : {}),
-        }),
-      },
-      undefined,
-      MACHINE_TIMEOUT_MS,
-    ),
   /// The snippet library saved on the agent.
   getSnippets: () => request<SnippetsView>('/snippets', {}),
   /// Replaces the whole library, in the order given. A refusal arrives with
@@ -1340,52 +1130,6 @@ export const api = {
     ),
   removeContainerBackupSchedule: (id: string) =>
     request<void>(`/container-backups/schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  getStorage: () => request<StorageView>('/storage', {}),
-  /// One change, run as root as a job; [sudoPassword] when sudo asks,
-  /// [passphrase] for an encrypted format or an unlock.
-  storageAct: (action: StorageAction, sudoPassword: string, passphrase?: string) =>
-    request<StackJob>(
-      '/storage/act',
-      { method: 'POST', body: JSON.stringify({ ...action, sudo_password: sudoPassword || null, passphrase: passphrase || null }) },
-    ),
-  /// Every disk's SMART, read as root; without [sudoPassword], only where
-  /// sudo needs none (403 `sudo_rejected` otherwise).
-  storageHealth: (sudoPassword = '') =>
-    request<HealthReading>(
-      '/storage/health',
-      { method: 'POST', body: JSON.stringify({ sudo_password: sudoPassword || null }) },
-    ),
-  /// One maintenance task's schedule; [every] null turns it off.
-  setStorageMaintenance: (task: MaintenanceKind, every: 'weekly' | 'monthly' | null, at: string, day: number) =>
-    request<{ maintenance: MaintenanceTask[] }>(
-      '/storage/maintenance',
-      { method: 'PUT', body: JSON.stringify({ task, every, at, day }) },
-    ),
-  /// Runs a scheduled task now, as the schedule would.
-  runStorageMaintenance: (task: MaintenanceKind) =>
-    request<{ maintenance: MaintenanceTask[] }>(`/storage/maintenance/${task}/run`, { method: 'POST' }),
-  getShares: () => request<SharesView>('/shares', {}),
-  shareConnections: (sudoPassword = '') =>
-    request<ShareConnections>(
-      '/shares/connections',
-      { method: 'POST', body: JSON.stringify({ sudo_password: sudoPassword || null }) },
-    ),
-  /// Every SMB share ServerBox keeps, written as root.
-  setSmbShares: (shares: SmbShare[], sudoPassword: string) =>
-    request<SharesView>('/shares/smb', { method: 'PUT', body: JSON.stringify({ shares, sudo_password: sudoPassword || null }) }),
-  /// Every NFS export ServerBox keeps, written as root.
-  setNfsExports: (exports: NfsExport[], sudoPassword: string) =>
-    request<SharesView>('/shares/nfs', { method: 'PUT', body: JSON.stringify({ exports, sudo_password: sudoPassword || null }) }),
-  setSmbPassword: (user: string, password: string, sudoPassword: string) =>
-    request<void>(
-      '/shares/smb/password',
-      { method: 'POST', body: JSON.stringify({ user, password, sudo_password: sudoPassword || null }) },
-    ),
-  /// Samba ([nfs] false) or the NFS server, installed as a job.
-  installShares: (nfs: boolean, sudoPassword: string) =>
-    request<StackJob>('/shares/install', { method: 'POST', body: JSON.stringify({ nfs, sudo_password: sudoPassword || null }) }),
-  sharesJob: (since: number) => request<StackJob>(`/shares/job?since=${since}`, {}),
-  storageJob: (since: number) => request<StackJob>(`/storage/job?since=${since}`, {}),
   /// Backs up [containers] (with [project], their whole compose project).
   createContainerBackup: (containers: string[], project: boolean, stop: boolean) =>
     request<StackJob>(

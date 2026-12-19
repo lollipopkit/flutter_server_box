@@ -30,15 +30,6 @@ mixin _ScriptStatus on _ServerCore {
   String _extendedRaw = '';
   DateTime? _extendedFetchedAt;
 
-  /// When [_extendedRaw] was last *replaced*, which is what its segments are
-  /// as old as.
-  ///
-  /// Not when it was last read: the same copy is merged into every poll for
-  /// the length of [_extendedStatusInterval], so stamping the parse would
-  /// report a reading taken minutes ago as current — and saying how old it is
-  /// is the whole reason the page carries it.
-  DateTime? _extendedAcceptedAt;
-
   /// Marks the script as needing a rewrite. [extended] also drops the cached
   /// extended output, for when it may have come from another script or
   /// another machine.
@@ -47,7 +38,6 @@ mixin _ScriptStatus on _ServerCore {
     if (!extended) return;
     _extendedRaw = '';
     _extendedFetchedAt = null;
-    _extendedAcceptedAt = null;
   }
 
   /// Runs [ShellFunc.statusExt] when [_extendedStatusInterval] has elapsed
@@ -77,15 +67,11 @@ mixin _ScriptStatus on _ServerCore {
     _extendedFetchedAt = DateTime.now();
     final spi = state.spi;
     try {
-      final baseCmd = ShellFunc.statusExt.exec(
+      final cmd = ShellFunc.statusExt.exec(
         spi.id,
         systemType: state.status.system,
         customDir: spi.custom?.scriptDir,
       );
-      final useSudo =
-          state.status.system != SystemType.windows &&
-          Stores.setting.smartctlSudoServers.fetch().contains(spi.id);
-      final cmd = useSudo ? 'SBM_SMARTCTL_SUDO=1 $baseCmd' : baseCmd;
       final raw = await run(cmd);
       // The cache belongs to the notifier, not to this run: without the check
       // a refresh against the address the server used to have would leave the
@@ -95,7 +81,6 @@ mixin _ScriptStatus on _ServerCore {
       if (!_isRefreshCurrent(operation, spi)) return _extendedRaw;
       if (ffi.containsStatusSegment(raw: raw)) {
         _extendedRaw = raw;
-        _extendedAcceptedAt = DateTime.now();
       }
     } catch (e, s) {
       Loggers.app.warning('Extended status for ${spi.name} failed', e, s);
@@ -117,11 +102,7 @@ mixin _ScriptStatus on _ServerCore {
     // Use the same conversion contract as the monitor path: raw transport
     // output becomes a ServerStatus plus one trend sample.
     final source = ScriptDataSource(spi: spi, runScript: () async => combined);
-    final status = await source.fetchStatus(_copyStatus(state.status));
-    // Shell output carries no sampling instant, so the nearest thing is when
-    // the run that produced these segments came back.
-    status.diskSmartAt = _extendedAcceptedAt;
-    return status;
+    return source.fetchStatus(_copyStatus(state.status));
   }
 
   bool _hasEnabledStatusCommands(Spi spi, SystemType system) {

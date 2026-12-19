@@ -972,9 +972,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get back => 'Retour';
 
   @override
-  String get history => 'Historique';
-
-  @override
   String get homeDir => 'Dossier personnel';
 
   @override
@@ -1467,49 +1464,6 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get processParseUnsupportedOutput =>
-      'Le format de la liste des processus n’est pas pris en charge.';
-
-  @override
-  String get processParseInvalidRows =>
-      'Certaines entrées de processus n’ont pas pu être lues.';
-
-  @override
-  String get processParseInvalidWindowsJson =>
-      'La réponse des processus Windows n’a pas pu être lue.';
-
-  @override
-  String get processParseInvalidWindowsRows =>
-      'Certaines entrées de processus Windows n’ont pas pu être lues.';
-
-  @override
-  String get processKillTargetChanged =>
-      'Le processus a changé ou s’est terminé. Actualisez la liste et réessayez.';
-
-  @override
-  String get processSearchHint => 'Nom, utilisateur ou PID';
-
-  @override
-  String processShowKernelThreads(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count threads du noyau',
-      one: '1 thread du noyau',
-    );
-    return 'Afficher $_temp0';
-  }
-
-  @override
-  String get processForceKill => 'Forcer l’arrêt';
-
-  @override
-  String get processStarted => 'Démarré';
-
-  @override
-  String get processThreads => 'Threads';
-
-  @override
   String get watchServers => 'Serveurs sur la montre';
 
   @override
@@ -1542,116 +1496,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get starting => 'Démarrage en cours';
 
   @override
-  String get stopping => 'Arrêt en cours';
-
-  @override
-  String get serviceManagerUnsupported =>
-      'Gestionnaire de services non pris en charge';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      'Ce serveur utilise un gestionnaire que ServerBox ne prend pas encore en charge. systemd, procd et OpenRC sont pris en charge.';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return 'Géré par $manager';
-  }
-
-  @override
-  String get serviceListFailed => 'Impossible de lister les services';
-
-  @override
-  String get serviceDetailsUnavailable =>
-      'Certains détails des services sont indisponibles';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      'La liste reste utilisable, mais le gestionnaire n\'a pas renvoyé toutes les informations d\'état ou de démarrage.';
-
-  @override
-  String get systemdUserScopeMissing =>
-      'Les unités utilisateur ne sont pas listées';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      'Ce compte n\'a pas de bus de session utilisateur sur le serveur, seules les unités système sont affichées.';
-
-  @override
-  String get serviceSearchHint => 'Nom de l\'unité';
-
-  @override
-  String get serviceNeedsAttention => 'Attention requise';
-
-  @override
-  String serviceOtherUnits(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count autres unités',
-      one: '1 autre unité',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceUnit => 'Unité';
-
-  @override
-  String get serviceUnitType => 'Type';
-
-  @override
-  String get serviceScope => 'Portée';
-
-  @override
-  String get serviceStartup => 'Démarrage';
-
-  @override
-  String serviceUpFor(String duration) {
-    return 'Actif depuis $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return 'Arrêté depuis $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return 'Prochaine exécution dans $duration';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return 'Arrêté il y a $duration';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return 'code de sortie $code';
-  }
-
-  @override
-  String get serviceFullJournal => 'Journal complet';
-
-  @override
-  String get serviceUnitFile => 'Fichier d\'unité';
-
-  @override
-  String serviceJournalRecent(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count dernières lignes',
-      one: 'Dernière ligne',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceJournalUnreadable =>
-      'Ce compte ne peut pas lire le journal';
-
-  @override
   String get serverUnreachable =>
       'Impossible d\'exécuter une commande sur ce serveur';
 
@@ -1669,15 +1513,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get power => 'Alimentation';
-
-  @override
-  String get fan => 'Ventilateur';
-
-  @override
-  String get clockSpeed => 'Fréquence';
-
-  @override
-  String get vendor => 'Fabricant';
 
   @override
   String get continueInTerminal => 'Continuer dans le terminal';
@@ -1793,191 +1628,8 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get benchmark => 'Test de performances';
-
-  @override
-  String get benchmarkNoRuns => 'Aucun test de performances pour le moment.';
-
-  @override
-  String get benchmarkRunning => 'Test de performances en cours';
-
-  @override
-  String get benchmarkStartFailed =>
-      'Impossible de démarrer le test de performances';
-
-  @override
-  String get benchmarkCancelConfirm =>
-      'Arrêter ce test ? Toutes les mesures effectuées jusqu’ici seront perdues.';
-
-  @override
-  String get benchmarkDeleteConfirm => 'Supprimer le résultat de ce test ?';
-
-  @override
-  String get benchmarkNothingSelected =>
-      'Toutes les phases sont désactivées. Seules les informations système seront recueillies, en quelques secondes.';
-
-  @override
-  String get benchmarkDiskTip =>
-      'fio avec quatre tailles de bloc ; environ 3 minutes. Écrit un fichier de test de 2 Go dans le répertoire de travail et nécessite autant d’espace libre.';
-
-  @override
-  String get benchmarkNetworkTip =>
-      'iperf3 avec des serveurs publics ; environ 4 minutes.';
-
-  @override
-  String get benchmarkReducedNetwork => 'Moins de sites';
-
-  @override
-  String benchmarkReducedNetworkTip(String full, String reduced) {
-    return 'Trois sites au lieu de sept. Le trafic estimé passe de $full à $reduced.';
-  }
-
-  @override
-  String get benchmarkCpuTip =>
-      'Télécharge Geekbench, un logiciel propriétaire, et publie le résultat sur une page publique de geekbench.com, avec le modèle du processeur, le nombre de cœurs et la mémoire.';
-
-  @override
-  String get benchmarkIpInfoTip =>
-      'Envoie l’adresse publique de ce serveur à ip-api.com via HTTP non chiffré.';
-
-  @override
-  String get benchmarkIpInfo => 'Rechercher le propriétaire de l’IP';
-
-  @override
-  String get benchmarkPreferBin => 'Télécharger fio et iperf3';
-
-  @override
-  String get benchmarkPreferBinTip =>
-      'Les télécharge depuis GitHub au lieu d’utiliser les paquets de l’hôte. Activez cette option uniquement si aucun des deux n’est installé sur l’hôte.';
-
-  @override
-  String get benchmarkWorkDir => 'Répertoire de travail';
-
-  @override
-  String get benchmarkWorkDirTip =>
-      'Détermine le système de fichiers mesuré par le test de disque. Si ce champ est vide, le dossier personnel du compte de connexion est utilisé.';
-
-  @override
-  String get benchmarkAdvanced => 'Avancé';
-
-  @override
-  String get benchmarkCompare => 'Comparer';
-
-  @override
-  String get benchmarkRerun => 'Relancer';
-
-  @override
-  String get benchmarkThroughput => 'Débit';
-
-  @override
-  String get benchmarkBlockSize => 'Bloc';
-
-  @override
-  String get benchmarkPeakDisk => 'Pic disque';
-
-  @override
-  String get benchmarkBestDown => 'Meilleur débit descendant';
-
-  @override
-  String get benchmarkPublicBadge => 'Public sur geekbench.com';
-
-  @override
-  String get benchmarkPlainHttpBadge => 'HTTP non chiffré';
-
-  @override
-  String get benchmarkPublic => 'Public';
-
-  @override
-  String get benchmarkCopySummary => 'Résumé Markdown';
-
-  @override
-  String get benchmarkCopyJson => 'JSON brut';
-
-  @override
-  String get benchmarkFilterIssues => 'Anomalies';
-
-  @override
-  String get benchmarkPickCompare => 'Choisir une exécution à comparer';
-
-  @override
-  String get benchmarkNoComparable =>
-      'Au moins deux exécutions terminées sont nécessaires pour comparer.';
-
-  @override
-  String benchmarkEstimatedTime(int minutes) {
-    return 'Environ $minutes min';
-  }
-
-  @override
-  String benchmarkEstimatedTraffic(String size) {
-    return 'Environ $size de trafic';
-  }
-
-  @override
-  String get benchmarkPhaseSystem => 'Lecture des informations système';
-
-  @override
-  String get benchmarkPhaseDisk => 'Test du disque';
-
-  @override
-  String get benchmarkPhaseNetwork => 'Test du réseau';
-
-  @override
-  String get benchmarkPhaseCpu => 'Test du processeur';
-
-  @override
-  String get benchmarkPhaseDone => 'Finalisation';
-
-  @override
-  String get benchmarkResultUnreadable =>
-      'Ce résultat n’a pas pu être lu au format JSON. Le texte brut figure ci-dessous.';
-
-  @override
-  String get benchmarkViewOnGeekbench => 'Voir sur Geekbench';
-
-  @override
-  String get benchmarkSingleCore => 'Monocœur';
-
-  @override
-  String get benchmarkMultiCore => 'Multicœur';
-
-  @override
-  String get benchmarkIops => 'IOPS';
-
-  @override
-  String get benchmarkSend => 'Envoi';
-
-  @override
-  String get benchmarkRecv => 'Réception';
-
-  @override
-  String get benchmarkLatency => 'Latence';
-
-  @override
-  String get benchmarkVirt => 'Virtualisation';
-
-  @override
-  String get benchmarkRawLog => 'Journal d’exécution';
-
-  @override
-  String benchmarkUpstream(String version) {
-    return 'Fourni par Yet Another Bench Script ($version)';
-  }
-
-  @override
-  String get benchmarkPhaseStarting => 'Démarrage';
-
-  @override
-  String get benchmarkNoOutputYet =>
-      'Aucune sortie pour le moment. Avant d’afficher sa première ligne, YABS vérifie si google.com et icanhazip.com sont accessibles. Sur un réseau qui bloque l’un de ces sites, cette étape peut prendre plusieurs minutes.';
-
-  @override
   String get tagsEmptyTip =>
       'Aucun tag pour le moment. Ajoutez-en un en modifiant un serveur pour le voir apparaître ici.';
-
-  @override
-  String get benchmarkNoServers =>
-      'Ajoutez d’abord un serveur, puis revenez pour lancer le benchmark.';
 
   @override
   String get schemaTooNewTitle =>
@@ -2015,93 +1667,10 @@ class AppLocalizationsFr extends AppLocalizations {
       'Certaines données n’ont pas pu être supprimées et cette version ne peut toujours pas ouvrir ce qui reste. Réinstallez la version plus récente pour y accéder.';
 
   @override
-  String get systemUsers => 'Utilisateurs';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'La gestion des utilisateurs système ne prend actuellement en charge que les serveurs Linux.';
-
-  @override
-  String get userRegularAccount => 'Standard';
-
-  @override
-  String get userCurrentAccount => 'Compte actuel';
-
-  @override
-  String get userSystemAccount => 'Compte système';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'État';
-
-  @override
-  String get userLoginEnabled => 'Connexion activée';
-
-  @override
-  String get userDetailAccount => 'Compte';
-
-  @override
-  String get userDetailSecurity => 'Sécurité';
-
-  @override
-  String get userSshKeys => 'Clés SSH';
-
-  @override
-  String get userExpires => 'Expiration';
-
-  @override
   String get userNever => 'Jamais';
 
   @override
-  String get userPasswordSet => 'Défini';
-
-  @override
-  String get userPasswordLocked => 'Verrouillé';
-
-  @override
-  String get userPasswordNone => 'Aucun';
-
-  @override
-  String get userSuperuser => 'Superutilisateur';
-
-  @override
   String get userOpenShell => 'Ouvrir un shell';
-
-  @override
-  String get userRootChangesWarning =>
-      'Les modifications de root s’appliquent immédiatement à toutes les sessions.';
-
-  @override
-  String get userComment => 'Commentaire';
-
-  @override
-  String get userPrimaryGroup => 'Groupe principal';
-
-  @override
-  String get userSupplementaryGroups => 'Groupes supplémentaires';
-
-  @override
-  String get userLoginShell => 'Shell de connexion';
-
-  @override
-  String get userCreateHome => 'Créer le dossier personnel';
-
-  @override
-  String get userMoveHome =>
-      'Déplacer le dossier personnel existant lorsque le chemin change';
-
-  @override
-  String get userRemoveHome => 'Supprimer le dossier personnel';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Laissez le mot de passe vide pour créer un compte dont la connexion par mot de passe est verrouillée.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Laissez le mot de passe vide pour conserver le mot de passe actuel.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -2183,10 +1752,6 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get agentVirtToolsTip =>
       'Lire les VM et conteneurs chargés par l’onglet Virtualisation.';
-
-  @override
-  String get agentBenchmarkToolsTip =>
-      'Lire les résultats de benchmark et, avec votre accord, en lancer ou en arrêter un.';
 
   @override
   String get agentRemoteDesktopToolsTip =>
@@ -2313,89 +1878,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get notMounted => 'Non monté';
 
   @override
-  String get unitDevices => 'périphériques';
-
-  @override
-  String get unitBatteries => 'batteries';
-
-  @override
   String get unitCommands => 'commandes';
-
-  @override
-  String get hottest => 'le plus chaud';
-
-  @override
-  String get oldest => 'le plus ancien';
-
-  @override
-  String get notApplicable => 'sans objet';
-
-  @override
-  String get attributes => 'attributs';
-
-  @override
-  String get powerOnHours => 'Heures de fonctionnement';
-
-  @override
-  String get powerCycles => 'Cycles d\'allumage';
-
-  @override
-  String get lifeLeft => 'Durée de vie restante';
-
-  @override
-  String get lifetimeWrite => 'Écriture totale';
-
-  @override
-  String get lifetimeRead => 'Lecture totale';
-
-  @override
-  String get averageErase => 'Effacements moyens';
-
-  @override
-  String get unsafeShutdowns => 'Arrêts brutaux';
-
-  @override
-  String get diskAllPassed => 'tous PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count avertissements',
-      one: '1 avertissement',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong périphériques sur $total';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Les pires d\'abord';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'lu $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count processus';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count en échec';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Touchez pour voir ses attributs';
-
-  @override
-  String get cycle => 'Cycles';
 
   @override
   String get window => 'fenêtre';
@@ -2475,160 +1958,6 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get scheduledTasks => 'Tâches planifiées';
-
-  @override
-  String get scheduledTaskLinuxOnly =>
-      'La gestion des tâches planifiées ne prend actuellement en charge que les serveurs Linux.';
-
-  @override
-  String get scheduledTaskUnavailable =>
-      'crontab n’est pas disponible sur ce serveur.';
-
-  @override
-  String get scheduledTaskPreserveTip =>
-      'Les commentaires, les variables d’environnement et les lignes non reconnues de ce crontab sont conservés.';
-
-  @override
-  String get scheduledTaskSchedule => 'Planification';
-
-  @override
-  String get scheduledTaskAdd => 'Ajouter une tâche';
-
-  @override
-  String get scheduledTaskNextRun => 'Prochaine exécution';
-
-  @override
-  String scheduledTaskNextInFmt(String time) {
-    return 'dans $time';
-  }
-
-  @override
-  String get scheduledTaskEnabled => 'Activée';
-
-  @override
-  String get scheduledTaskCommentedOut => 'Commentée';
-
-  @override
-  String scheduledTaskSummaryFmt(int enabled, int total) {
-    String _temp0 = intl.Intl.pluralLogic(
-      total,
-      locale: localeName,
-      other: '$total tâches',
-      one: '1 tâche',
-      zero: '$total tâches',
-    );
-    String _temp1 = intl.Intl.pluralLogic(
-      enabled,
-      locale: localeName,
-      other: '$enabled activées',
-      one: '1 activée',
-      zero: '$enabled activées',
-    );
-    return '$_temp0 · $_temp1';
-  }
-
-  @override
-  String get scheduledTaskFilterHint => 'Filtrer les tâches';
-
-  @override
-  String get scheduledTaskPreserved => 'Lignes conservées';
-
-  @override
-  String get scheduledTaskRaw => 'crontab brut';
-
-  @override
-  String get scheduledTaskEnableNow => 'Activer maintenant';
-
-  @override
-  String get scheduledTaskEnableNowTip =>
-      'Si cette option est désactivée, la ligne est enregistrée sous forme de commentaire.';
-
-  @override
-  String scheduledTaskEmptyFmt(String user) {
-    return 'Aucune tâche planifiée pour $user. Les ajouts effectués ici sont écrits dans le crontab de ce compte.';
-  }
-
-  @override
-  String get scheduledTaskFieldMinute => 'Minute';
-
-  @override
-  String get scheduledTaskFieldHour => 'Heure';
-
-  @override
-  String get scheduledTaskFieldDayOfMonth => 'Jour du mois';
-
-  @override
-  String get scheduledTaskFieldMonth => 'Mois';
-
-  @override
-  String get scheduledTaskFieldDayOfWeek => 'Jour de la semaine';
-
-  @override
-  String get cronErrScheduleEmpty => 'Une planification est requise.';
-
-  @override
-  String get cronErrCommandEmpty => 'Une commande est requise.';
-
-  @override
-  String get cronErrLineBreak =>
-      'Une ligne crontab ne peut pas contenir de saut de ligne.';
-
-  @override
-  String get cronErrMacro =>
-      'Une macro est composée d’un seul mot, comme @reboot.';
-
-  @override
-  String get cronErrFieldCount =>
-      'Une planification cron comporte cinq champs, ou une macro comme @reboot.';
-
-  @override
-  String get cronAtBoot => 'Au démarrage';
-
-  @override
-  String get cronEveryMin => 'Chaque minute';
-
-  @override
-  String cronEveryMinsFmt(int minutes) {
-    return 'Toutes les $minutes minutes';
-  }
-
-  @override
-  String cronHourlyAtFmt(String minute) {
-    return 'Toutes les heures, à la minute $minute';
-  }
-
-  @override
-  String cronEveryHoursFmt(int hours) {
-    return 'Toutes les $hours heures';
-  }
-
-  @override
-  String cronEveryHoursAtFmt(int hours, String minute) {
-    return 'Toutes les $hours heures, à la minute $minute';
-  }
-
-  @override
-  String cronDailyAtFmt(String time) {
-    return 'Tous les jours à $time';
-  }
-
-  @override
-  String cronWeekdaysAtFmt(String time) {
-    return 'En semaine à $time';
-  }
-
-  @override
-  String cronWeekdayAtFmt(String day, String time) {
-    return 'Chaque $day à $time';
-  }
-
-  @override
-  String cronMonthlyAtFmt(int day, String time) {
-    return 'Le $day de chaque mois à $time';
-  }
-
-  @override
   String get monitorSettings => 'Paramètres du Monitor';
 
   @override
@@ -2649,7 +1978,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'La collecte étendue exécute smartctl, sensors et amd-smi. La suspendre lorsqu’aucun client n’interroge le Monitor évite de réveiller un disque pour des données que personne ne consulte.';
+      'La collecte étendue actualise les sondes plus lentes et les commandes personnalisées. La suspendre lorsqu’aucun client n’interroge le service évite des tâches inutiles et le réveil des disques.';
 
   @override
   String get idlePauseThreshold => 'Inactif après';
@@ -5177,231 +4506,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'Le mot de passe a été modifié sur le Monitor, mais l\'application n\'a pas pu l\'enregistrer. Mettez à jour le mot de passe Monitor dans les réglages de ce serveur.';
 
   @override
-  String get firewall => 'Pare-feu';
-
-  @override
-  String get firewallLinuxOnly =>
-      'La gestion du pare-feu prend en charge les serveurs Linux avec ufw ou firewalld.';
-
-  @override
-  String get firewallNeedsRoot =>
-      'La lecture des règles du pare-feu nécessite root. Saisissez le mot de passe sudo pour continuer.';
-
-  @override
-  String get firewallIncoming => 'Entrant';
-
-  @override
-  String get firewallOutgoing => 'Sortant';
-
-  @override
-  String get firewallRouted => 'Routé';
-
-  @override
-  String get firewallDefaultPolicy => 'Politique par défaut';
-
-  @override
-  String get firewallLogging => 'Journalisation';
-
-  @override
-  String get firewallRules => 'Règles';
-
-  @override
-  String get firewallRule => 'Règle';
-
-  @override
-  String get firewallAddRule => 'Ajouter une règle';
-
-  @override
-  String get firewallAnywhere => 'N\'importe où';
-
-  @override
-  String firewallFromFmt(String source) {
-    return 'depuis $source';
-  }
-
-  @override
-  String get firewallFrom => 'De';
-
-  @override
-  String get firewallTo => 'Vers';
-
-  @override
-  String get firewallProtocol => 'Protocole';
-
-  @override
-  String get firewallInterface => 'Interface';
-
-  @override
-  String get firewallComment => 'Commentaire';
-
-  @override
-  String get firewallAppProfile => 'Profil d\'application';
-
-  @override
-  String get firewallPrepend => 'Placer avant toutes les autres règles';
-
-  @override
-  String get firewallIpv6Off =>
-      'IPv6 est désactivé (IPV6=no) : les règles v6 ne sont pas chargées.';
-
-  @override
-  String get firewallReload => 'Recharger';
-
-  @override
-  String get firewallNothingMatched =>
-      'Saisissez un port, un profil d\'application, une adresse ou une interface.';
-
-  @override
-  String get firewallInvalidPort =>
-      'Port non valide. Utilisez 22, 80,443 ou 6000:6010.';
-
-  @override
-  String get firewallTooManyPorts =>
-      'Au plus 15 ports ; une plage compte pour deux.';
-
-  @override
-  String get firewallPortsNeedProtocol =>
-      'Une liste ou une plage de ports nécessite tcp ou udp.';
-
-  @override
-  String get firewallInvalidAddress =>
-      'Adresse non valide. Utilisez une adresse IP ou un réseau comme 192.168.1.0/24.';
-
-  @override
-  String get firewallMixedIpVersions =>
-      'De et Vers doivent être tous deux en IPv4 ou tous deux en IPv6.';
-
-  @override
-  String get firewallInvalidInterface => 'Nom d\'interface non valide.';
-
-  @override
-  String get firewallInvalidComment =>
-      'Le commentaire ne peut pas contenir \' ni de saut de ligne.';
-
-  @override
-  String get firewallInvalidProtocol => 'Protocole non pris en charge.';
-
-  @override
-  String get firewallInterfaceIn => 'Interface d\'entrée';
-
-  @override
-  String get firewallInterfaceOut => 'Interface de sortie';
-
-  @override
-  String get firewallSourcePort => 'Port source';
-
-  @override
-  String get firewallMoreOptions => 'Plus d\'options';
-
-  @override
-  String get firewallNoneInstalled =>
-      'Ni ufw ni firewalld n\'est installé sur ce serveur. Installez-en un avec le gestionnaire de paquets du système, par exemple `apt install ufw` ou `dnf install firewalld`.';
-
-  @override
-  String get firewallKeepAccess =>
-      'Garder d\'abord ouverts les ports de cette app';
-
-  @override
-  String firewallWillRefuseFmt(String access) {
-    return '$access : les nouvelles connexions de cette app seront refusées. La connexion en cours reste ouverte tant qu\'elle ne tombe pas.';
-  }
-
-  @override
-  String firewallMayRefuseFmt(String access) {
-    return '$access : les nouvelles connexions à cette app pourraient être refusées selon l’adresse IP source ou l’interface réseau d’entrée ; l’app ne peut pas le déterminer à l’avance.';
-  }
-
-  @override
-  String firewallRateLimitedFmt(String access) {
-    return '$access : les connexions seront limitées. Une adresse qui en ouvre 6 ou plus en 30 secondes est refusée, et cette app peut se reconnecter aussi souvent.';
-  }
-
-  @override
-  String get firewallConflict =>
-      'ufw et firewalld sont tous deux actifs. Chacun écrit les règles du noyau, et le dernier chargé décide de ce qui passe.';
-
-  @override
-  String get firewallDefaultZone => 'Zone par défaut';
-
-  @override
-  String get firewallZone => 'Zone';
-
-  @override
-  String get firewallTarget => 'Cible';
-
-  @override
-  String get firewallMasquerade => 'Mascarade';
-
-  @override
-  String get firewallServices => 'Services';
-
-  @override
-  String get firewallPorts => 'Ports';
-
-  @override
-  String get firewallSources => 'Sources';
-
-  @override
-  String get firewallInterfaces => 'Interfaces';
-
-  @override
-  String get firewallRichRules => 'Règles enrichies';
-
-  @override
-  String get firewallForwardPorts => 'Ports redirigés';
-
-  @override
-  String get firewallRuntimeOnly => 'runtime uniquement';
-
-  @override
-  String get firewallPermanentOnly => 'permanent uniquement';
-
-  @override
-  String get firewallThisConnection => 'cette connexion';
-
-  @override
-  String get firewallDefaultTag => 'par défaut';
-
-  @override
-  String get firewallDrift =>
-      'Ce qui est en vigueur diffère de ce qui est enregistré. Un reload ou un redémarrage le remplace par la configuration enregistrée.';
-
-  @override
-  String firewallDriftLockoutFmt(String access) {
-    return 'Après un reload ou un redémarrage, $access sera refusé : la configuration enregistrée ne le laisse pas passer.';
-  }
-
-  @override
-  String get firewallSaveRuntime => 'Enregistrer en permanent';
-
-  @override
-  String get firewallReloadLoses =>
-      'Les changements non enregistrés en permanent seront perdus.';
-
-  @override
-  String get firewallPanic =>
-      'Le mode panic est actif : tous les paquets sont rejetés.';
-
-  @override
-  String get firewallPanicOff => 'Désactiver le mode panic';
-
-  @override
-  String get firewallStoppedNote =>
-      'firewalld est arrêté. Les changements sont enregistrés et s\'appliquent à son démarrage.';
-
-  @override
-  String get firewallInvalidSource =>
-      'Source non valide. Utilisez une adresse, un réseau comme 192.168.1.0/24, ipset:NOM ou une adresse MAC.';
-
-  @override
-  String get firewallInvalidRichRule =>
-      'Une rich rule commence par « rule » et tient sur une ligne.';
-
-  @override
-  String get firewallInvalidForwardPort =>
-      'Utilisez port=80:proto=tcp:toport=8080, avec toport, toaddr ou les deux.';
-
-  @override
   String get virtCreateVmidInvalid => 'Un VMID de 100 à 999999999.';
 
   @override
@@ -5949,706 +5053,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get kbServerClose => 'Serveurs : fermer les détails';
 
   @override
-  String get storageTitle => 'Stockage';
-
-  @override
-  String get storageLinuxOnly =>
-      'La gestion du stockage prend actuellement en charge les serveurs Linux.';
-
-  @override
-  String get storageDisks => 'Disques';
-
-  @override
-  String get storageRaid => 'Grappe RAID';
-
-  @override
-  String get storagePools => 'Pools ZFS';
-
-  @override
-  String get storageNoFilesystem => 'Aucun système de fichiers';
-
-  @override
-  String storageUsage(Object total, Object used) {
-    return '$used sur $total';
-  }
-
-  @override
-  String storageFree(Object size) {
-    return '$size libre';
-  }
-
-  @override
-  String get storageBusyMounted => 'Utilisé';
-
-  @override
-  String get storageBusySwap => 'Mémoire d’échange';
-
-  @override
-  String get storageBusyRaid => 'Dans une grappe RAID';
-
-  @override
-  String get storageBusyPool => 'Dans un pool';
-
-  @override
-  String get storageBusyVolume => 'Contient un volume';
-
-  @override
-  String get storageBusyReadOnly => 'Lecture seule';
-
-  @override
-  String get storageBusySystem => 'Partition système';
-
-  @override
-  String get storageSystemMount =>
-      'Le système utilise ce point de montage ; il reste monté.';
-
-  @override
-  String get storageNotMounted => 'Plus rien n’y est monté.';
-
-  @override
-  String get storageMount => 'Monter';
-
-  @override
-  String get storageUnmount => 'Démonter';
-
-  @override
-  String get storageFormat => 'Formater';
-
-  @override
-  String get storageInitialize => 'Initialiser';
-
-  @override
-  String get storageSmartTest => 'Test SMART';
-
-  @override
-  String get storageFilesystem => 'Système de fichiers';
-
-  @override
-  String get storageLabel => 'Étiquette';
-
-  @override
-  String get storageMountpoint => 'Point de montage';
-
-  @override
-  String get storageMountPersist => 'Remonter à chaque démarrage (/etc/fstab)';
-
-  @override
-  String get storageMountOwn =>
-      'Autoriser ServerBox à écrire ici (pour les sauvegardes)';
-
-  @override
-  String get storageName => 'Nom';
-
-  @override
-  String get storageLevel => 'Niveau';
-
-  @override
-  String get storageLayout => 'Disposition';
-
-  @override
-  String storagePickDevices(Object count) {
-    return 'Choisissez au moins $count périphériques. Leur contenu sera perdu.';
-  }
-
-  @override
-  String get storageCreateRaid => 'Créer une grappe RAID';
-
-  @override
-  String storageCreateRaidBody(Object devices, Object level, Object name) {
-    return 'Crée /dev/$name (RAID $level) avec $devices. Toutes les données qu’ils contiennent seront perdues.';
-  }
-
-  @override
-  String get storageCreatePool => 'Créer un pool';
-
-  @override
-  String storageCreatePoolBody(Object devices, Object layout, Object name) {
-    return 'Crée le pool $name ($layout) avec $devices. Toutes les données qu’ils contiennent seront perdues.';
-  }
-
-  @override
-  String storageFormatBody(Object device) {
-    return 'Crée un nouveau système de fichiers sur $device. Tout son contenu sera perdu.';
-  }
-
-  @override
-  String storageInitializeBody(Object device) {
-    return 'Efface $device et crée une partition qui occupe tout le disque. Tout son contenu sera perdu.';
-  }
-
-  @override
-  String storageMountBody(Object device, Object mountpoint) {
-    return 'Monte $device sur $mountpoint.';
-  }
-
-  @override
-  String storageUnmountBody(Object mountpoint) {
-    return 'Démonte $mountpoint et désactive son montage au démarrage.';
-  }
-
-  @override
-  String storageSmartTestBody(Object device) {
-    return 'Lance un autotest court sur $device. Il dure quelques minutes ; sa progression et son résultat s’affichent ici.';
-  }
-
-  @override
-  String get storageAddMember => 'Ajouter un disque';
-
-  @override
-  String storageAddMemberBody(Object array, Object device) {
-    return 'Ajoute $device à /dev/$array : il remplace un membre défaillant ou attend comme disque de secours. Son contenu sera perdu.';
-  }
-
-  @override
-  String get storageRemoveMember => 'Retirer';
-
-  @override
-  String storageRemoveMemberBody(Object array, Object device) {
-    return 'Marque $device comme défaillant et le retire de /dev/$array. La grappe continue sans lui et passe en mode dégradé s’il s’agissait d’un membre actif.';
-  }
-
-  @override
-  String get storageDeleteRaid => 'Supprimer la grappe RAID';
-
-  @override
-  String storageDeleteRaidBody(Object array) {
-    return 'Arrête /dev/$array et efface les signatures RAID de ses membres. Les données seront perdues.';
-  }
-
-  @override
-  String get storageDestroyPool => 'Détruire le pool';
-
-  @override
-  String storageDestroyPoolBody(Object name) {
-    return 'Détruit le pool $name et tout son contenu.';
-  }
-
-  @override
-  String get storageScrub => 'Vérification et réparation';
-
-  @override
-  String storageScrubBody(Object name) {
-    return 'Lit tout le pool $name et répare ce qui peut l’être. L’opération s’exécute en arrière-plan.';
-  }
-
-  @override
-  String get storageState => 'État';
-
-  @override
-  String get storageHealthy => 'Sain';
-
-  @override
-  String get storageDegraded => 'Dégradé';
-
-  @override
-  String storageSync(Object action) {
-    return 'Synchronisation ($action)';
-  }
-
-  @override
-  String get storageFaulty => 'Défaillant';
-
-  @override
-  String get storageSpare => 'Secours';
-
-  @override
-  String get storageActive => 'Actif';
-
-  @override
-  String get storageScan => 'Dernière analyse';
-
-  @override
-  String storageErrors(Object count) {
-    return '$count erreurs';
-  }
-
-  @override
-  String get storageNoDisks => 'Aucun disque';
-
-  @override
-  String get storageNoArrays => 'Aucune grappe';
-
-  @override
-  String get storageNoPools => 'Aucun pool';
-
-  @override
-  String get storageNoMdadm =>
-      'mdadm n’est pas installé : les grappes ne peuvent pas être créées ni modifiées ici.';
-
-  @override
-  String get storageNoZfs => 'ZFS (zfsutils) n’est pas installé.';
-
-  @override
-  String storageTypeToConfirm(Object word) {
-    return 'Saisissez $word pour confirmer';
-  }
-
-  @override
-  String get storageConfirmationMismatch =>
-      'Le texte de confirmation ne correspond pas.';
-
-  @override
-  String storageInUse(Object device) {
-    return '$device est utilisé.';
-  }
-
-  @override
-  String get storageHealthRead => 'Lire l’état du disque';
-
-  @override
-  String get storageHealthWearing => 'Usure';
-
-  @override
-  String get storageHealthFailing => 'Défaillant';
-
-  @override
-  String get storageHealthAsleep => 'En veille';
-
-  @override
-  String get storageHealthUnsupported => 'Pas de SMART';
-
-  @override
-  String storageTemperature(Object value) {
-    return '$value °C';
-  }
-
-  @override
-  String storagePowerOn(Object hours) {
-    return '$hours h sous tension';
-  }
-
-  @override
-  String storageBadSectors(Object count) {
-    return '$count secteurs défectueux';
-  }
-
-  @override
-  String storageTesting(Object percent) {
-    return 'Autotest : $percent % restants';
-  }
-
-  @override
-  String get storageGrowPartition => 'Agrandir la partition';
-
-  @override
-  String storageGrowPartitionBody(Object device) {
-    return 'Étend $device dans l’espace libre qui le suit. Agrandissez ensuite son système de fichiers.';
-  }
-
-  @override
-  String get storageEncrypt => 'Chiffrer (LUKS)';
-
-  @override
-  String get storagePassphrase => 'Phrase secrète';
-
-  @override
-  String get storagePassphraseAgain => 'Répéter';
-
-  @override
-  String get storagePassphraseHint =>
-      'Au moins 8 caractères. Sans elle, les données sont illisibles : gardez-la en lieu sûr.';
-
-  @override
-  String get storageInvalidPassphrase =>
-      'La phrase secrète doit contenir de 8 à 512 caractères sur une seule ligne.';
-
-  @override
-  String get storagePassphrasesDiffer =>
-      'Les phrases secrètes sont différentes.';
-
-  @override
-  String get storageEncrypted => 'Chiffré';
-
-  @override
-  String get storageLocked => 'Verrouillé';
-
-  @override
-  String get storageUnlock => 'Déverrouiller';
-
-  @override
-  String storageUnlockBody(Object device) {
-    return 'Ouvre $device avec sa phrase secrète.';
-  }
-
-  @override
-  String get storageLock => 'Verrouiller';
-
-  @override
-  String storageLockBody(Object device) {
-    return 'Ferme $device. Son système de fichiers doit être démonté.';
-  }
-
-  @override
-  String get storageReplace => 'Remplacer';
-
-  @override
-  String storageReplaceBody(Object name, Object old, Object replacement) {
-    return 'Remplace $old dans le pool $name par $replacement. Le pool y copie ses données ; le contenu de $replacement sera perdu.';
-  }
-
-  @override
-  String get storageAttach => 'Dupliquer';
-
-  @override
-  String storageAttachBody(Object existing, Object replacement) {
-    return 'Duplique $existing sur $replacement. Le contenu de $replacement sera perdu.';
-  }
-
-  @override
-  String get storageAddSpare => 'Ajouter un disque de secours';
-
-  @override
-  String storageAddSpareBody(Object devices, Object name) {
-    return 'Ajoute $devices au pool $name comme disques de secours. Leur contenu sera perdu.';
-  }
-
-  @override
-  String get storageRemoveDevice => 'Retirer';
-
-  @override
-  String storageRemoveDeviceBody(Object device, Object name) {
-    return 'Retire $device du pool $name.';
-  }
-
-  @override
-  String get storageOnline => 'Remettre en ligne';
-
-  @override
-  String storageOnlineBody(Object device, Object name) {
-    return 'Réintègre $device au pool $name et l’étend à tout le disque.';
-  }
-
-  @override
-  String get storageDetails => 'Détails';
-
-  @override
-  String get storageAttributes => 'Attributs';
-
-  @override
-  String get storageAttrValue => 'Valeur';
-
-  @override
-  String get storageAttrWorst => 'Pire valeur';
-
-  @override
-  String get storageAttrThresh => 'Seuil';
-
-  @override
-  String get storageSelfTests => 'Auto-tests';
-
-  @override
-  String get storageTestShort => 'Court';
-
-  @override
-  String get storageTestLong => 'Long';
-
-  @override
-  String get storageTestPassed => 'Réussi';
-
-  @override
-  String get storageTestFailed => 'Échoué';
-
-  @override
-  String get storageTestAborted => 'Arrêté';
-
-  @override
-  String storageAtHours(Object hours) {
-    return 'à $hours h';
-  }
-
-  @override
-  String get storageNothingToShow => 'Rien à afficher';
-
-  @override
-  String get storageLongTest => 'Test long';
-
-  @override
-  String storageSmartLongTestBody(Object device) {
-    return 'Lance un auto-test long sur $device. Il lit tout le disque : plusieurs heures pour un grand disque.';
-  }
-
-  @override
-  String get storageMountedInside =>
-      'Démontez d’abord son système de fichiers.';
-
-  @override
-  String get storageNotRemovable =>
-      'Seuls les disques de secours ou de cache peuvent être retirés ici.';
-
-  @override
-  String get storageNotGrowable =>
-      'Ce périphérique ne peut pas être agrandi ici.';
-
-  @override
-  String get storageOverlapping =>
-      'Choisissez des périphériques qui ne se chevauchent pas.';
-
-  @override
-  String get storageInvalidDevice =>
-      'Le périphérique est invalide ou n’est plus disponible.';
-
-  @override
-  String get storageInvalidMountpoint => 'Le point de montage est invalide.';
-
-  @override
-  String get storageInvalidName => 'Le nom est invalide.';
-
-  @override
-  String get storageInvalidFilesystem =>
-      'Le système de fichiers n’est pas pris en charge.';
-
-  @override
-  String get storageInvalidLabel => 'L’étiquette est invalide.';
-
-  @override
-  String get storageInvalidLevel =>
-      'Le niveau RAID ou la disposition du pool est invalide.';
-
-  @override
-  String get storageTooFewDevices =>
-      'Pas assez de périphériques valides sélectionnés.';
-
-  @override
-  String get storageKeyRequired => 'Une phrase secrète est requise.';
-
-  @override
-  String get storageExpand => 'Étendre';
-
-  @override
-  String storageExpandBody(Object device) {
-    return 'Étend le système de fichiers de $device pour qu’il occupe tout le périphérique. Il reste monté.';
-  }
-
-  @override
-  String get storageGrowRaid => 'Agrandir';
-
-  @override
-  String storageGrowRaidBody(Object array, Object device) {
-    return 'Ajoute $device à /dev/$array comme membre actif supplémentaire. RAID 1 gagne un miroir ; RAID 5 et 6 gagnent de l’espace une fois la reconstruction terminée, ce qui peut prendre plusieurs heures. Étendez ensuite son système de fichiers. Le contenu de $device sera perdu.';
-  }
-
-  @override
-  String get storageAddToPool => 'Ajouter des disques';
-
-  @override
-  String storageAddToPoolBody(Object devices, Object layout, Object name) {
-    return 'Ajoute $devices avec la disposition $layout au pool $name pour gagner de l’espace. Ils ne pourront plus être retirés et leur contenu sera perdu.';
-  }
-
-  @override
-  String get sharingTitle => 'Partages';
-
-  @override
-  String get sharingSmb => 'SMB';
-
-  @override
-  String get sharingNfs => 'NFS';
-
-  @override
-  String get sharingService => 'Service';
-
-  @override
-  String get sharingRunning => 'En cours d’exécution';
-
-  @override
-  String get sharingStopped => 'Arrêté';
-
-  @override
-  String get sharingNfsServer => 'Serveur NFS';
-
-  @override
-  String get sharingNoSamba =>
-      'Samba n’est pas installé. Windows, macOS et Linux peuvent ouvrir des partages SMB.';
-
-  @override
-  String get sharingNoNfs =>
-      'Le serveur NFS n’est pas installé. Linux et macOS peuvent monter des exports NFS.';
-
-  @override
-  String get sharingInstallSamba => 'Installer Samba';
-
-  @override
-  String get sharingInstallSambaBody =>
-      'Installe Samba avec le gestionnaire de paquets de la machine.';
-
-  @override
-  String get sharingInstallNfs => 'Installer le serveur NFS';
-
-  @override
-  String get sharingInstallNfsBody =>
-      'Installe le serveur NFS avec le gestionnaire de paquets de la machine.';
-
-  @override
-  String get sharingAddShare => 'Ajouter un partage';
-
-  @override
-  String get sharingAddExport => 'Ajouter un export';
-
-  @override
-  String get sharingEdit => 'Modifier';
-
-  @override
-  String get sharingRemove => 'Retirer';
-
-  @override
-  String get sharingSave => 'Enregistrer';
-
-  @override
-  String sharingSaveSmbBody(Object name, Object path) {
-    return 'Partage $path via SMB sous le nom $name, puis recharge Samba.';
-  }
-
-  @override
-  String sharingSaveNfsBody(Object path) {
-    return 'Exporte $path via NFS, puis recharge les exports.';
-  }
-
-  @override
-  String sharingRemoveSmbBody(Object name) {
-    return 'Arrête le partage $name. Le dossier et ses fichiers sont conservés.';
-  }
-
-  @override
-  String sharingRemoveNfsBody(Object path) {
-    return 'Arrête l’export de $path. Le dossier et ses fichiers sont conservés.';
-  }
-
-  @override
-  String get sharingElsewhere => 'Configurer en dehors de ServerBox';
-
-  @override
-  String get sharingNoShares => 'Aucun partage SMB';
-
-  @override
-  String get sharingNoExports => 'Aucun export NFS';
-
-  @override
-  String get sharingReadOnly => 'Lecture seule';
-
-  @override
-  String get sharingReadWrite => 'Lecture et écriture';
-
-  @override
-  String get sharingGuest => 'Invités';
-
-  @override
-  String get sharingGuestLabel =>
-      'Autoriser toute personne du réseau à accéder sans compte';
-
-  @override
-  String get sharingUsersHint =>
-      'Comptes autorisés (si aucun n’est coché : tous les comptes avec un mot de passe SMB) :';
-
-  @override
-  String get sharingFolder => 'Dossier';
-
-  @override
-  String get sharingFolderHint =>
-      'Un dossier sur le serveur, par exemple un disque monté dans Stockage.';
-
-  @override
-  String get sharingComment => 'Description';
-
-  @override
-  String get sharingPasswords => 'Mots de passe SMB';
-
-  @override
-  String get sharingPasswordsBody =>
-      'Samba gère ses propres mots de passe : définissez-en un pour chaque compte qui se connecte.';
-
-  @override
-  String get sharingSetPassword => 'Définir un mot de passe';
-
-  @override
-  String get sharingNewPassword => 'Nouveau mot de passe SMB';
-
-  @override
-  String get sharingNewPasswordAgain => 'Saisir à nouveau';
-
-  @override
-  String get sharingPasswordsDiffer =>
-      'Les deux mots de passe sont différents.';
-
-  @override
-  String get sharingClientsHint =>
-      'Qui peut le monter : * pour tout le monde, un hôte, une adresse ou un réseau comme 192.168.1.0/24.';
-
-  @override
-  String get sharingClient => 'Client';
-
-  @override
-  String get sharingAddClient => 'Ajouter un client';
-
-  @override
-  String get sharingSquashRoot => 'root devient nobody';
-
-  @override
-  String get sharingSquashAll => 'Tout le monde devient nobody';
-
-  @override
-  String get sharingSquashNone => 'root reste root';
-
-  @override
-  String sharingNotAFolder(Object path) {
-    return '$path n’est pas un dossier sur le serveur.';
-  }
-
-  @override
-  String sharingRefused(Object detail) {
-    return 'La configuration a été refusée et la précédente a été rétablie : $detail';
-  }
-
-  @override
-  String get sharingDuplicate =>
-      'Un autre partage utilise déjà ce nom ou ce dossier.';
-
-  @override
-  String get sharingInvalidName =>
-      'Un nom peut contenir des lettres, des chiffres et _ . - (32 caractères maximum).';
-
-  @override
-  String get sharingInvalidPath =>
-      'Le dossier doit être un chemin absolu sans guillemets, barres obliques inverses ni ..';
-
-  @override
-  String get sharingInvalidClient =>
-      'Un client peut être *, un hôte, une adresse ou un réseau.';
-
-  @override
-  String get sharingInvalidPassword =>
-      'Ce mot de passe ne peut pas être utilisé.';
-
-  @override
-  String get sharingTimeMachineOption => 'Sauvegardes Time Machine (Mac)';
-
-  @override
-  String get sharingRecycleOption =>
-      'Conserver les fichiers supprimés dans .recycle';
-
-  @override
-  String get sharingTimeMachine => 'Time Machine';
-
-  @override
-  String get sharingRecycle => 'Corbeille';
-
-  @override
-  String get sharingConnectedNow => 'Connectés maintenant';
-
-  @override
-  String get sharingNobodyConnected => 'Personne n’est connecté';
-
-  @override
-  String get sharingShowConnections => 'Afficher les connexions';
-
-  @override
-  String get sharingShowConnectionsBody =>
-      'Lit les connexions en tant que root.';
-
-  @override
-  String get sharingConnectionsLinuxOnly =>
-      'La gestion du partage prend actuellement en charge les serveurs Linux.';
-
-  @override
   String get agentThisDevice => 'Cet appareil';
 
   @override
@@ -7180,27 +5584,6 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get systemGroups => 'Groupes';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Membres';
-
-  @override
-  String get userPrimaryMembers => 'Membres principaux';
-
-  @override
-  String get userSystemGroup => 'Groupe système';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Standard';
-
-  @override
   String get termMetricsBar => 'Mesures du serveur sous le terminal';
 
   @override
@@ -7609,16 +5992,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get monitorMcpScopeExec => 'Exécuter des commandes';
 
   @override
-  String get monitorMcpScopeProcess => 'Processus';
-
-  @override
-  String get monitorMcpScopeService => 'Services';
-
-  @override
   String get monitorMcpScopeContainer => 'Conteneurs';
-
-  @override
-  String get monitorMcpScopeCron => 'Cron';
 
   @override
   String get monitorMcpScopeVirt => 'Virtualisation';
@@ -7816,9 +6190,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get sshProxy => 'Proxy';
 
   @override
-  String get sshProxies => 'Proxys';
-
-  @override
   String get sshRouteDirect => 'Direct';
 
   @override
@@ -7850,10 +6221,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get shareOmittedTailscale => 'L’association au réseau Tailscale.';
-
-  @override
-  String get shareOmittedCloudflareToken =>
-      'Le jeton de service Cloudflare, car il n\'est pas encore synchronisé sur cet appareil.';
 
   @override
   String get settingsCredentials => 'Identifiants';
@@ -8180,57 +6547,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get settingsGroupConnections => 'Connexions';
 
   @override
-  String get smartNoPerm => 'Autorisation requise';
-
-  @override
-  String get smartStopSudo => 'Désactiver sudo sans mot de passe';
-
-  @override
-  String get smartConfigure => 'Configurer';
-
-  @override
-  String get smartPermSheetTitle => 'Configurer l\'accès S.M.A.R.T.';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl doit pouvoir lire les périphériques bloc. Choisissez comment accorder l\'accès sans déclencher d\'e-mails d\'alerte sudo :';
-
-  @override
-  String get smartPermTabDisk => 'groupe disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Ajoute le compte au groupe disk et reconnecte SSH pour que le nouveau groupe prenne effet immédiatement.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Ajoutez le compte du service Monitor au groupe disk (SATA/SCSI uniquement) et redémarrez le service Monitor pour que le nouveau groupe prenne effet.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Écrit un fichier sudoers dédié (/etc/sudoers.d/zz-serverbox-smartctl, 0440) et active sudo sans mot de passe pour smartctl.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'Après l\'écriture de sudoers, définissez SBM_SMARTCTL_SUDO=1 pour le service Monitor et redémarrez-le.';
-
-  @override
   String get smartPermApply => 'Configurer maintenant';
 
   @override
   String get smartPermApplying => 'Configuration…';
 
   @override
-  String get smartPermApplied => 'Accès S.M.A.R.T. configuré';
-
-  @override
   String get smartPermFailed => 'Échec de la configuration';
-
-  @override
-  String get smartPermEnableRecheck => 'Activer et revérifier';
 
   @override
   String get smartPermRecheck => 'Revérifier';
@@ -8524,6 +6847,56 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get plugins => 'Extensions';
+
+  @override
+  String get pluginInstallPackage => 'Installer .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Monter un dossier dev';
+
+  @override
+  String get pluginReload => 'Recharger';
+
+  @override
+  String get pluginPermissions => 'Autorisations';
+
+  @override
+  String get pluginPermissionsPending => 'Autorisations requises';
+
+  @override
+  String get pluginGrant => 'Accorder';
+
+  @override
+  String get pluginPermProcess =>
+      'Exécuter des commandes shell arbitraires en tant qu\'utilisateur du serveur';
+
+  @override
+  String get pluginPermRoot =>
+      'Exécuter des commandes arbitraires en tant que root (peut demander une confirmation sudo)';
+
+  @override
+  String get pluginPermStatus => 'Lire l\'état et les métriques du serveur';
+
+  @override
+  String get pluginPermMetrics =>
+      'Publier des métriques serveur personnalisées';
+
+  @override
+  String get pluginPermNetwork => 'Effectuer des requêtes réseau sortantes';
+
+  @override
+  String get pluginPermNotifications => 'Envoyer des notifications';
+
+  @override
+  String get pluginPermBackground =>
+      'Exécuter des tâches et planifications en arrière-plan';
+
+  @override
+  String get pluginPermProviders =>
+      'Accéder aux fournisseurs de modèles IA et à leurs clés';
+
+  @override
   String get resolved => 'Résolu';
 
   @override
@@ -8570,6 +6943,10 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Appuyez sur un champ ci-dessous';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'Le jeton de service Cloudflare, car il n\'est pas encore synchronisé sur cet appareil.';
 
   @override
   String get sshRouteCloudflare => 'Cloudflare';
@@ -8679,6 +7056,221 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Tester';
+
+  @override
+  String get pluginCatalog => 'Catalogue';
+
+  @override
+  String get pluginInstallFromUrl => 'Installer depuis une URL';
+
+  @override
+  String get pluginJobs => 'Tâches';
+
+  @override
+  String get pluginServerUnavailable =>
+      'Le serveur cible n’est plus disponible';
+
+  @override
+  String get pluginUnsigned => 'Non signé';
+
+  @override
+  String get pluginBuiltIn => 'Intégré';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Code $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'Moteur de greffons non initialisé';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Le paquet dépasse la taille maximale';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Archive invalide : $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Chemin non sûr : $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Entrée dupliquée dans l’archive : $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Fichier manquant : $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Manifeste invalide : $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Type non pris en charge : $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Version d’API non prise en charge : $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Signature du paquet invalide';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Éditeur réservé nécessitant une signature officielle';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'Un greffon signé ne peut pas être remplacé par un autre éditeur';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'L’ID du manifeste `$actual` ne correspond pas à `$expected`';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Échec de compilation : $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Greffon introuvable : $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Greffon désactivé : $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Méthode inconnue : $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Arguments invalides : $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'Autorisation refusée : $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Arrêt anormal du greffon : $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Délai d’exécution dépassé';
+
+  @override
+  String get pluginErrCancelled => 'Exécution annulée';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Arborescence d’interface invalide : $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'Les autorisations du greffon ont changé pendant la vérification ; veuillez revérifier';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Mise à jour remplacée par un changement plus récent : $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'Erreur d’E/S : $detail';
+  }
+
+  @override
+  String get pluginPlacementInline => 'Intégré';
+
+  @override
+  String get pluginPlacementCard => 'Carte';
+
+  @override
+  String get pluginPlacementHidden => 'Masquer';
+
+  @override
+  String get pluginSmartOk => 'SMART OK';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count alertes SMART',
+      one: '1 alerte SMART',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count erreurs SMART',
+      one: '1 erreur SMART',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'charge $value';
+  }
+
+  @override
+  String get pluginSortFrequent => 'Fréquents';
+
+  @override
+  String get pluginSortInstalled => 'Installés';
+
+  @override
+  String get pluginServerScope => 'Portée des serveurs';
+
+  @override
+  String get pluginDiagnostics => 'Diagnostic';
+
+  @override
+  String get pluginExecAudit => 'Audit des commandes';
+
+  @override
+  String get pluginAllServers => 'Tous les serveurs';
+
+  @override
+  String get pluginDiagCalls => 'Appels';
+
+  @override
+  String get pluginDiagAvg => 'Moy.';
+
+  @override
+  String get pluginDiagErrors => 'Erreurs';
+
+  @override
+  String get pluginDiagHostCalls => 'Hôte';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'code $code';
+  }
 
   @override
   String get viewConnectionTrace => 'Voir la trace';

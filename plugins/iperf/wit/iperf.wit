@@ -1,0 +1,38 @@
+package serverbox:iperf@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Probes `iperf3` (and fallback `iperf`) availability and version as JSON.
+    probe: func() -> result<string, error>;
+}
+
+interface jobs {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Runs a streaming `iperf3` client bandwidth test.
+    run-client: func(
+        host: string,
+        port: u32,
+        protocol: string,
+        duration: u32,
+        streams: u32,
+        reverse: bool,
+        bitrate: string,
+    ) -> result<s32, error>;
+
+    /// Runs a streaming `iperf3` server listener until stopped or one-off completes.
+    run-server: func(
+        port: u32,
+        bind-addr: string,
+        one-off: bool,
+    ) -> result<s32, error>;
+}
+
+
+world iperf {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export jobs;
+    export sbm:app/ui@0.1.0;
+}

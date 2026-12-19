@@ -140,13 +140,16 @@ mixin _MonitorStatus on _ScriptStatus {
     final spi = state.spi;
     final sid = spi.id;
 
-    if (state.conn != ServerConn.finished) {
-      updateConnection(ServerConn.loading);
+    if (state.conn < ServerConn.connecting) {
+      updateConnection(ServerConn.connecting);
     }
 
     try {
       final source = await _ensureMonitorSource(spi);
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
+      if (state.conn != ServerConn.finished) {
+        updateConnection(ServerConn.loading);
+      }
       final status = await source.fetchStatus(_copyStatus(state.status));
       if (!_isRefreshCurrent(operation, spi)) return const _RefreshStopped();
       // Timed by the source, which is the only place that can tell the request
@@ -159,6 +162,7 @@ mixin _MonitorStatus on _ScriptStatus {
           final ms? => (ms: ms, transport: ServerTransport.monitorHttp),
           null => null,
         },
+        publishMetrics: true,
       );
       // Alongside the status rather than once at connect: what the agent
       // allows is its own config, which can change under a running app, so we

@@ -25,8 +25,8 @@ abstract interface class ServerCapabilities {
   /// containers, power control.
   bool get shell;
 
-  /// An interactive terminal can be opened — the terminal page, and the
-  /// snippet and iperf buttons, which both end in one.
+  /// An interactive terminal can be opened — the terminal page and snippet
+  /// execution, which both end in one.
   ///
   /// Separate from [shell] because they are different questions: one is "can a
   /// shell be had", the other "can anything be run". A transport may grow one

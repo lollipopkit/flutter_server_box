@@ -64,7 +64,7 @@ pub const KEPT: &[Kept] = &[
     Kept { table: "mcp_oauth", volatile: &["access_token", "refresh_token", "expires_at", "updated_at"] },
     kept("container_backup_settings"),
     Kept { table: "container_backup_schedule", volatile: &["last_run", "last_error"] },
-    Kept { table: "storage_maintenance", volatile: &["last_run", "last_error"] },
+    Kept { table: "plugin_task_schedule", volatile: &["last_run", "last_error"] },
     Kept { table: "retention_policies", volatile: &["last_cleanup", "updated_at"] },
 ];
 
@@ -684,10 +684,10 @@ mod tests {
         assert_ne!(before.stable, digest(&db, &sealer, Some(b"a = 2")).await.unwrap().stable);
 
         sqlx::query("UPDATE users SET last_login = CURRENT_TIMESTAMP").execute(&db).await.unwrap();
-        sqlx::query("INSERT INTO storage_maintenance (task, every, at, day, updated_at) VALUES ('scrub', 'weekly', '03:00', 1, 'x')").execute(&db).await.unwrap();
+        sqlx::query("INSERT INTO container_backup_schedule (id, label, containers, every, at, created_at) VALUES ('s1', 'b', '[\"c\"]', 'daily', '03:00', '2026-01-01T00:00:00Z')").execute(&db).await.unwrap();
         let added = digest(&db, &sealer, Some(b"a = 1")).await.unwrap();
         assert_ne!(added.stable, before.stable);
-        sqlx::query("UPDATE storage_maintenance SET last_run = 'now'").execute(&db).await.unwrap();
+        sqlx::query("UPDATE container_backup_schedule SET last_run = 'now'").execute(&db).await.unwrap();
         let ran = digest(&db, &sealer, Some(b"a = 1")).await.unwrap();
         assert_eq!(ran.stable, added.stable, "a run is not a change");
         assert_ne!(ran.full, added.full);

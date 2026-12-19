@@ -1,0 +1,78 @@
+{
+  "publisher": "serverbox",
+  "name": "storage",
+  "version": "0.2.2",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Storage",
+    "zh": "存储",
+    "zh-TW": "儲存空間",
+    "az": "Yaddaş",
+    "de": "Speicher",
+    "es": "Almacenamiento",
+    "fa": "ذخیره‌سازی",
+    "fr": "Stockage",
+    "id": "Penyimpanan",
+    "it": "Archiviazione",
+    "ja": "ストレージ",
+    "ko": "저장소",
+    "nl": "Opslag",
+    "pt": "Armazenamento",
+    "ru": "Хранилище",
+    "tr": "Depolama",
+    "uk": "Сховище"
+  },
+  "description": {
+    "en": "Inspect and manage Linux disks, partitions, LUKS volumes, mounts, SMART health, software RAID arrays, and ZFS pools.",
+    "zh": "查看和管理 Linux 磁盘、分区、LUKS 加密卷、挂载、SMART 健康、软件 RAID 与 ZFS 存储池。",
+    "zh-TW": "檢視和管理 Linux 磁碟、分割區、LUKS 加密卷、掛載、SMART 健康、軟體 RAID 與 ZFS 儲存池。",
+    "az": "Linux disklərini, bölmələri, LUKS cildlərini, qoşulmaları, SMART sağlamlığını, RAID və ZFS hovuzlarını idarə edin.",
+    "de": "Linux-Datenträger, Partitionen, LUKS-Volumes, Mounts, SMART-Status, Software-RAID und ZFS-Pools verwalten.",
+    "es": "Inspecciona y gestiona discos Linux, particiones, volúmenes LUKS, montajes, salud SMART, RAID y ZFS.",
+    "fa": "بررسی و مدیریت دیسک‌ها، پارتیشن‌ها، حجم‌های LUKS، مانت‌ها، سلامت SMART، آرایه‌های RAID و استخرهای ZFS در Linux.",
+    "fr": "Inspecter et gérer les disques, partitions, volumes LUKS, montages, santé SMART, RAID logiciel et pools ZFS sous Linux.",
+    "id": "Periksa dan kelola disk Linux, partisi, volume LUKS, mount, kesehatan SMART, RAID perangkat lunak, dan pool ZFS.",
+    "it": "Ispeziona e gestisci dischi Linux, partizioni, volumi LUKS, mount, stato SMART, RAID software e pool ZFS.",
+    "ja": "Linux のディスク、パーティション、LUKS、マウント、SMART 健康状態、ソフトウェア RAID、ZFS プールを管理します。",
+    "ko": "Linux 디스크, 파티션, LUKS 볼륨, 마운트, SMART 상태, 소프트웨어 RAID 및 ZFS 풀을 관리합니다.",
+    "nl": "Bekijk en beheer Linux-schijven, partities, LUKS-volumes, mounts, SMART-status, software-RAID en ZFS-pools.",
+    "pt": "Inspecione e gerencie discos Linux, partições, volumes LUKS, montagens, saúde SMART, RAID e pools ZFS.",
+    "ru": "Управление дисками Linux, разделами, томами LUKS, монтированием, SMART, программным RAID и пулами ZFS.",
+    "tr": "Linux disklerini, bölümleri, LUKS birimlerini, bağlamaları, SMART sağlığını, RAID dizilerini ve ZFS havuzlarını yönetin.",
+    "uk": "Керування дисками Linux, розділами, томами LUKS, монтуванням, SMART, програмним RAID і пулами ZFS."
+  },
+  "glyph": "storage",
+  "tone": "sky",
+  "permissions": [
+    "process",
+    "root",
+    "status",
+    "metrics",
+    "background",
+    "notifications"
+  ],
+  "keywords": [
+    "storage",
+    "disk",
+    "disks",
+    "partition",
+    "mount",
+    "fstab",
+    "smart",
+    "raid",
+    "mdadm",
+    "zfs",
+    "zpool",
+    "luks"
+  ],
+  "os": [
+    "linux",
+    "macos"
+  ],
+  "cardSlot": "storage",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
+}

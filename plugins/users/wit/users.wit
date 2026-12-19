@@ -1,0 +1,15 @@
+package serverbox:users@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Lists all parsed Linux users and groups as JSON.
+    list-catalog: func() -> result<string, error>;
+}
+
+
+world users {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export sbm:app/ui@0.1.0;
+}

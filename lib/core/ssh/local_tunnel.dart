@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dartssh2/dartssh2.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/core/ssh/socks5.dart';
+import 'package:server_box/core/utils/secure_token.dart';
 
 typedef SshTunnelDialer = Future<SshTunnelChannel> Function();
 
@@ -156,12 +156,7 @@ class SshLocalTunnel {
     return SshLocalTunnel._(listener: listener, socks: dial, sshDone: sshDone);
   }
 
-  static Uint8List _newToken() {
-    final random = Random.secure();
-    return Uint8List.fromList([
-      for (var i = 0; i < accessTokenLength; i++) random.nextInt(256),
-    ]);
-  }
+  static Uint8List _newToken() => secureRandomBytes(accessTokenLength);
 
   /// A connection has been let through, for [once].
   var _carried = false;

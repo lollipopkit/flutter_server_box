@@ -98,9 +98,43 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  plugins:
+    name: Build bundled plugins
+    needs: meta
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Build bundled plugins (pinned container)
+        run: python3 scripts/plugin-dev.py build-bundled --docker
+
+      - name: Build desk apps (pinned containers)
+        run: python3 scripts/plugin-dev.py build-desk --docker
+
+      - name: Upload bundled plugins
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: monitor-bundled-plugins
+          path: assets/plugins/*.fsba
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Upload desk apps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: monitor-desk-apps
+          path: store/desk/*.fsba
+          if-no-files-found: error
+          retention-days: 3
+
   native:
     name: Build ${{ matrix.platform }}-${{ matrix.arch }}
-    needs: [meta, frontend]
+    needs: [meta, frontend, plugins]
     strategy:
       fail-fast: false
       matrix:
@@ -140,6 +174,12 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - name: Download desk apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
+
       - name: Build (Linux)
         if: matrix.platform == 'linux'
         uses: ./.github/actions/monitor-linux-build
@@ -169,6 +209,12 @@ jobs:
           name: monitor-frontend-dist
           path: monitor/frontend/dist
 
+      - name: Download bundled plugins
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-bundled-plugins
+          path: assets/plugins
+
       - name: Package
         shell: bash
         run: |
@@ -181,9 +227,10 @@ jobs:
           staging="${BIN_NAME}"
           mkdir -p "$staging"
           cp "target/${{ matrix.target }}/release-monitor/${bin}${ext}" "$staging/"
-          mkdir -p "$staging/frontend"
+          mkdir -p "$staging/frontend" "$staging/plugins"
           cp -r monitor/frontend/dist "$staging/frontend/dist"
           cp -r monitor/migrations "$staging/migrations"
+          cp assets/plugins/*.fsba "$staging/plugins/"
           cp monitor/config.example.toml monitor/.env.example "$staging/"
 
           name="${BIN_NAME}_v${version}_${{ matrix.platform }}_${{ matrix.arch }}"
@@ -231,7 +278,7 @@ jobs:
 
   docker:
     name: Publish image to ghcr.io
-    needs: [meta, frontend, native]
+    needs: [meta, frontend, plugins, native]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -251,6 +298,12 @@ jobs:
         with:
           name: monitor-frontend-dist
           path: monitor/frontend/dist
+
+      - name: Download bundled plugins
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-bundled-plugins
+          path: dist/plugins
 
       - name: Download linux bins
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

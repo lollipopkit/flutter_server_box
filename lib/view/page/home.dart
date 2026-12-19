@@ -17,6 +17,7 @@ import 'package:server_box/data/model/app/keybinding.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/provider/app/keybindings.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/connections.dart';
 import 'package:server_box/data/provider/virt/virt.dart';
@@ -385,10 +386,35 @@ class _HomePageState extends ConsumerState<HomePage>
     if (state == AppLifecycleState.resumed) {
       unawaited(_consumePending());
       unawaited(_notifier.checkNetworkChange());
+    } else if (!isDesktop && state == AppLifecycleState.paused) {
+      unawaited(
+        ref
+            .read(pluginServiceProvider)
+            .trimIdleInstances(Duration.zero)
+            .catchError((_) => 0),
+      );
+    } else if (isDesktop && state == AppLifecycleState.hidden) {
+      unawaited(
+        ref
+            .read(pluginServiceProvider)
+            .trimIdleInstances(const Duration(minutes: 2))
+            .catchError((_) => 0),
+      );
     }
 
     if (isDesktop) return;
     _handleMobileLifecycle(state);
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    super.didHaveMemoryPressure();
+    unawaited(
+      ref
+          .read(pluginServiceProvider)
+          .trimIdleInstances(Duration.zero)
+          .catchError((_) => 0),
+    );
   }
 
   @override
@@ -663,6 +689,10 @@ class _HomePageState extends ConsumerState<HomePage>
     unawaited(_showLaunchNotices(authed));
 
     unawaited(_restartServerRefreshCycle());
+
+    // Warm the plugin runtime after the first frame so ServerFuncBar and
+    // ServerDetail cards do not pay cold-start latency when opening a server.
+    ref.read(pluginsProvider);
 
     bakSync.syncSoon();
   }

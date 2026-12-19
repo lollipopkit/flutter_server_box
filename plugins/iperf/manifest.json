@@ -1,0 +1,69 @@
+{
+  "publisher": "serverbox",
+  "name": "iperf",
+  "version": "0.2.3",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "iPerf",
+    "zh": "网络测速 (iPerf)",
+    "zh-TW": "網路測速 (iPerf)",
+    "az": "iPerf",
+    "de": "iPerf",
+    "es": "iPerf",
+    "fa": "iPerf",
+    "fr": "iPerf",
+    "id": "iPerf",
+    "it": "iPerf",
+    "ja": "iPerf",
+    "ko": "iPerf",
+    "nl": "iPerf",
+    "pt": "iPerf",
+    "ru": "iPerf",
+    "tr": "iPerf",
+    "uk": "iPerf"
+  },
+  "description": {
+    "en": "Run streaming iPerf3 client and server bandwidth tests with TCP/UDP, parallel streams, and reverse mode.",
+    "zh": "运行流式 iPerf3 客户端与服务端带宽测试，支持 TCP/UDP、多并发流与反向测速。",
+    "zh-TW": "執行串流 iPerf3 用戶端與伺服端頻寬測試，支援 TCP/UDP、多並行串流與反向測速。",
+    "az": "TCP/UDP, paralel axınlar və əks rejimlə canlı iPerf3 müştəri və server bant genişliyi testləri.",
+    "de": "Streaming-Bandbreitentests mit iPerf3 (Client/Server), TCP/UDP, parallelen Streams und Reverse-Modus.",
+    "es": "Ejecuta pruebas de ancho de banda iPerf3 cliente/servidor con TCP/UDP, flujos paralelos y modo inverso.",
+    "fa": "اجرای تست‌های پهنای باند iPerf3 کلاینت و سرور با TCP/UDP، جریان‌های موازی و حالت معکوس.",
+    "fr": "Exécute des tests de bande passante iPerf3 client/serveur avec TCP/UDP, flux parallèles et mode inverse.",
+    "id": "Jalankan uji bandwidth klien dan server iPerf3 dengan TCP/UDP, aliran paralel, dan mode terbalik.",
+    "it": "Esegui test di banda iPerf3 client e server con TCP/UDP, flussi paralleli e modalità inversa.",
+    "ja": "TCP/UDP、並列ストリーム、リバースモード対応の iPerf3 クライアント/サーバー帯域テストを実行します。",
+    "ko": "TCP/UDP, 병렬 스트림 및 역방향 모드를 지원하는 iPerf3 클라이언트/서버 대역폭 테스트를 실행합니다.",
+    "nl": "Voer iPerf3-bandbreedtetests uit voor client en server met TCP/UDP, parallelle streams en reverse-modus.",
+    "pt": "Execute testes de largura de banda iPerf3 cliente/servidor com TCP/UDP, fluxos paralelos e modo reverso.",
+    "ru": "Потоковые тесты пропускной способности iPerf3 (клиент/сервер) с TCP/UDP, параллельными потоками и реверсом.",
+    "tr": "TCP/UDP, paralel akışlar ve ters mod ile canlı iPerf3 istemci ve sunucu bant genişliği testleri çalıştırın.",
+    "uk": "Потокові тести пропускної здатності iPerf3 (клієнт/сервер) із TCP/UDP, паралельними потоками та реверсом."
+  },
+  "glyph": "network",
+  "tone": "teal",
+  "permissions": [
+    "process"
+  ],
+  "os": [
+    "linux",
+    "macos"
+  ],
+  "keywords": [
+    "iperf",
+    "iperf3",
+    "bandwidth",
+    "network",
+    "speed",
+    "throughput",
+    "udp",
+    "tcp"
+  ],
+  "cardSlot": "network",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
+}

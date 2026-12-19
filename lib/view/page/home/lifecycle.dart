@@ -213,25 +213,32 @@ extension _HomePageLifecycle on _HomePageState {
     return isAndroid && Stores.setting.bgRun.fetch();
   }
 
-  /// Starts a new polling cycle without letting its timer race the first run.
+  /// Starts a new polling cycle without letting slow offline dials block the
+  /// periodic auto-refresh timer from keeping healthy connected servers fresh.
   ///
   /// The generation prevents a refresh that finishes after pause, dispose or a
-  /// newer restart from turning the timer back on. Repeated restart requests
-  /// share the notifier's global refresh queue; only the latest one schedules
-  /// the next poll.
+  /// newer restart from acting out of turn. Repeated restart requests share
+  /// the notifier's global refresh queue, so in-flight dials are coalesced.
   Future<void> _restartServerRefreshCycle() async {
     final cycle = ++_serverRefreshCycle;
     _notifier.stopAutoRefresh();
-    try {
-      await _notifier.refresh(
-        shouldContinue: () =>
-            mounted && cycle == _serverRefreshCycle && _canRefreshServers,
-      );
-    } catch (error, stackTrace) {
-      Loggers.app.warning('Initial server refresh failed', error, stackTrace);
-    }
-    if (!mounted || cycle != _serverRefreshCycle || !_canRefreshServers) return;
+    if (!mounted || !_canRefreshServers) return;
     await _notifier.startAutoRefresh();
+    if (!mounted || cycle != _serverRefreshCycle || !_canRefreshServers) return;
+    unawaited(
+      _notifier
+          .refresh(
+            shouldContinue: () =>
+                mounted && cycle == _serverRefreshCycle && _canRefreshServers,
+          )
+          .catchError((Object error, StackTrace stackTrace) {
+            Loggers.app.warning(
+              'Initial server refresh failed',
+              error,
+              stackTrace,
+            );
+          }),
+    );
   }
 
   void _stopServerRefreshCycle() {

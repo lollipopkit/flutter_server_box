@@ -34,6 +34,23 @@ abstract final class Urls {
   static const site = 'https://serverbox.lollipopkit.com';
   static const docs = '$site/docs';
 
+  /// Primary CDN index for first-party Wasm plugins (`.fsba`).
+  ///
+  /// Backed by Cloudflare R2 under `/plugins/`: immutable `<id>-<version>.fsba`
+  /// packages are uploaded before `index.json` so clients never see a broken
+  /// entry during a release.
+  static const pluginCatalog = '$site/plugins/index.json';
+
+  /// Fallback catalog index on GitHub Releases when the primary CDN endpoint
+  /// is unreachable.
+  static const pluginCatalogFallback =
+      '$thisRepo/releases/download/plugins-latest/index.json';
+
+  static const officialPluginCatalogUrls = <String>[
+    pluginCatalog,
+    pluginCatalogFallback,
+  ];
+
   /// What `{DIST}` and `{BRIGHT}` mean, and what a usable image URL looks
   /// like.
   static const customLogoDoc = '$docs/advanced/custom-logo/';

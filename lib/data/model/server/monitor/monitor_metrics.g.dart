@@ -64,11 +64,6 @@ MonitorMetrics _$MonitorMetricsFromJson(
           .toList() ??
       const [],
   cpuBrand: json['cpu_brand'] as String?,
-  gpus:
-      (json['gpus'] as List<dynamic>?)
-          ?.map((e) => MonitorGpuMetrics.fromJson(e as Map<String, dynamic>))
-          .toList() ??
-      const [],
   diskDetails:
       (json['disk_details'] as List<dynamic>?)
           ?.map((e) => MonitorDiskDetail.fromJson(e as Map<String, dynamic>))
@@ -93,22 +88,6 @@ MonitorMetrics _$MonitorMetricsFromJson(
           ?.map((e) => MonitorDiskIoPiece.fromJson(e as Map<String, dynamic>))
           .toList() ??
       const [],
-  batteries:
-      (json['batteries'] as List<dynamic>?)
-          ?.map((e) => MonitorBattery.fromJson(e as Map<String, dynamic>))
-          .toList() ??
-      const [],
-  sensors:
-      (json['sensors'] as List<dynamic>?)
-          ?.map((e) => MonitorSensorItem.fromJson(e as Map<String, dynamic>))
-          .toList() ??
-      const [],
-  diskSmart:
-      (json['disk_smart'] as List<dynamic>?)
-          ?.map((e) => MonitorSmartSummary.fromJson(e as Map<String, dynamic>))
-          .toList() ??
-      const [],
-  diskSmartNoPerm: json['disk_smart_no_perm'] as bool? ?? false,
   customCmds:
       (json['custom_cmds'] as List<dynamic>?)
           ?.map((e) => MonitorCustomCmd.fromJson(e as Map<String, dynamic>))
@@ -134,17 +113,12 @@ Map<String, dynamic> _$MonitorMetricsToJson(MonitorMetrics instance) =>
       'os_id': instance.osId,
       'os_id_like': instance.osIdLike,
       'cpu_brand': instance.cpuBrand,
-      'gpus': instance.gpus,
       'disk_details': instance.diskDetails,
       'block_devices': instance.blockDevices,
       'ifaces': instance.ifaces,
       'uptime': instance.uptime,
       'conn': instance.conn,
       'diskio': instance.diskio,
-      'batteries': instance.batteries,
-      'sensors': instance.sensors,
-      'disk_smart': instance.diskSmart,
-      'disk_smart_no_perm': instance.diskSmartNoPerm,
       'custom_cmds': instance.customCmds,
       'ips': instance.ips,
       'load_avg': instance.loadAvg,
@@ -251,58 +225,6 @@ Map<String, dynamic> _$MonitorNetworkMetricsToJson(
   'tx_bytes': instance.txBytes,
 };
 
-MonitorGpuMetrics _$MonitorGpuMetricsFromJson(Map<String, dynamic> json) =>
-    MonitorGpuMetrics(
-      id: json['id'] as String?,
-      name: json['name'] as String,
-      usagePercent: (json['usage_percent'] as num?)?.toDouble(),
-      temperature: (json['temperature'] as num?)?.toInt(),
-      power: json['power'] as String?,
-      memoryUsed: (json['memory_used'] as num?)?.toInt(),
-      memoryTotal: (json['memory_total'] as num?)?.toInt(),
-      memoryUnit: json['memory_unit'] as String?,
-      fanSpeed: (json['fan_speed'] as num?)?.toInt(),
-      clockSpeed: (json['clock_speed'] as num?)?.toInt(),
-      vendor: json['vendor'] as String?,
-      processes:
-          (json['processes'] as List<dynamic>?)
-              ?.map(
-                (e) => MonitorGpuProcess.fromJson(e as Map<String, dynamic>),
-              )
-              .toList() ??
-          [],
-    );
-
-Map<String, dynamic> _$MonitorGpuMetricsToJson(MonitorGpuMetrics instance) =>
-    <String, dynamic>{
-      'id': instance.id,
-      'name': instance.name,
-      'usage_percent': instance.usagePercent,
-      'temperature': instance.temperature,
-      'power': instance.power,
-      'memory_used': instance.memoryUsed,
-      'memory_total': instance.memoryTotal,
-      'memory_unit': instance.memoryUnit,
-      'fan_speed': instance.fanSpeed,
-      'clock_speed': instance.clockSpeed,
-      'vendor': instance.vendor,
-      'processes': instance.processes,
-    };
-
-MonitorGpuProcess _$MonitorGpuProcessFromJson(Map<String, dynamic> json) =>
-    MonitorGpuProcess(
-      pid: (json['pid'] as num).toInt(),
-      name: json['name'] as String,
-      memory: (json['memory'] as num).toInt(),
-    );
-
-Map<String, dynamic> _$MonitorGpuProcessToJson(MonitorGpuProcess instance) =>
-    <String, dynamic>{
-      'pid': instance.pid,
-      'name': instance.name,
-      'memory': instance.memory,
-    };
-
 MonitorDiskDetail _$MonitorDiskDetailFromJson(Map<String, dynamic> json) =>
     MonitorDiskDetail(
       path: json['path'] as String,
@@ -360,63 +282,6 @@ Map<String, dynamic> _$MonitorDiskIoPieceToJson(MonitorDiskIoPiece instance) =>
       'sectors_write': instance.sectorsWrite,
     };
 
-MonitorBattery _$MonitorBatteryFromJson(Map<String, dynamic> json) =>
-    MonitorBattery(
-      percent: (json['percent'] as num?)?.toInt(),
-      status: json['status'] as String,
-      name: json['name'] as String?,
-      cycle: (json['cycle'] as num?)?.toInt(),
-      tech: json['tech'] as String?,
-    );
-
-Map<String, dynamic> _$MonitorBatteryToJson(MonitorBattery instance) =>
-    <String, dynamic>{
-      'percent': instance.percent,
-      'status': instance.status,
-      'name': instance.name,
-      'cycle': instance.cycle,
-      'tech': instance.tech,
-    };
-
-MonitorSensorItem _$MonitorSensorItemFromJson(Map<String, dynamic> json) =>
-    MonitorSensorItem(
-      device: json['device'] as String,
-      adapter: json['adapter'] as String,
-      details: (json['details'] as List<dynamic>)
-          .map((e) => (e as List<dynamic>).map((e) => e as String).toList())
-          .toList(),
-    );
-
-Map<String, dynamic> _$MonitorSensorItemToJson(MonitorSensorItem instance) =>
-    <String, dynamic>{
-      'device': instance.device,
-      'adapter': instance.adapter,
-      'details': instance.details,
-    };
-
-MonitorSmartSummary _$MonitorSmartSummaryFromJson(Map<String, dynamic> json) =>
-    MonitorSmartSummary(
-      device: json['device'] as String,
-      healthy: json['healthy'] as bool?,
-      temperature: (json['temperature'] as num?)?.toDouble(),
-      model: json['model'] as String?,
-      serial: json['serial'] as String?,
-      powerOnHours: (json['power_on_hours'] as num?)?.toInt(),
-      powerCycleCount: (json['power_cycle_count'] as num?)?.toInt(),
-    );
-
-Map<String, dynamic> _$MonitorSmartSummaryToJson(
-  MonitorSmartSummary instance,
-) => <String, dynamic>{
-  'device': instance.device,
-  'healthy': instance.healthy,
-  'temperature': instance.temperature,
-  'model': instance.model,
-  'serial': instance.serial,
-  'power_on_hours': instance.powerOnHours,
-  'power_cycle_count': instance.powerCycleCount,
-};
-
 MonitorHistoryPoint _$MonitorHistoryPointFromJson(
   Map<String, dynamic> json,
 ) => MonitorHistoryPoint(
@@ -430,7 +295,6 @@ MonitorHistoryPoint _$MonitorHistoryPointFromJson(
   temperature: (json['temperature'] as num?)?.toDouble(),
   diskioReadSpeed: (json['diskio_read_speed'] as num).toDouble(),
   diskioWriteSpeed: (json['diskio_write_speed'] as num).toDouble(),
-  batteryPercent: (json['battery_percent'] as num?)?.toDouble(),
   mounts:
       (json['mounts'] as List<dynamic>?)
           ?.map((e) => MonitorHistoryMount.fromJson(e as Map<String, dynamic>))
@@ -439,11 +303,6 @@ MonitorHistoryPoint _$MonitorHistoryPointFromJson(
   ifaces:
       (json['ifaces'] as List<dynamic>?)
           ?.map((e) => MonitorHistoryIface.fromJson(e as Map<String, dynamic>))
-          .toList() ??
-      const [],
-  gpus:
-      (json['gpus'] as List<dynamic>?)
-          ?.map((e) => MonitorHistoryGpu.fromJson(e as Map<String, dynamic>))
           .toList() ??
       const [],
   temps:
@@ -466,10 +325,8 @@ Map<String, dynamic> _$MonitorHistoryPointToJson(
   'temperature': instance.temperature,
   'diskio_read_speed': instance.diskioReadSpeed,
   'diskio_write_speed': instance.diskioWriteSpeed,
-  'battery_percent': instance.batteryPercent,
   'mounts': instance.mounts.map((e) => e.toJson()).toList(),
   'ifaces': instance.ifaces.map((e) => e.toJson()).toList(),
-  'gpus': instance.gpus.map((e) => e.toJson()).toList(),
   'temps': instance.temps.map((e) => e.toJson()).toList(),
 };
 
@@ -502,24 +359,6 @@ Map<String, dynamic> _$MonitorHistoryIfaceToJson(
   'rx_bytes_per_sec': instance.rxBytesPerSec,
   'tx_bytes_per_sec': instance.txBytesPerSec,
 };
-
-MonitorHistoryGpu _$MonitorHistoryGpuFromJson(Map<String, dynamic> json) =>
-    MonitorHistoryGpu(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      usagePercent: (json['usage_percent'] as num?)?.toDouble(),
-      memoryUsed: (json['memory_used'] as num?)?.toInt(),
-      memoryTotal: (json['memory_total'] as num?)?.toInt(),
-    );
-
-Map<String, dynamic> _$MonitorHistoryGpuToJson(MonitorHistoryGpu instance) =>
-    <String, dynamic>{
-      'id': instance.id,
-      'name': instance.name,
-      'usage_percent': instance.usagePercent,
-      'memory_used': instance.memoryUsed,
-      'memory_total': instance.memoryTotal,
-    };
 
 MonitorHistoryTemp _$MonitorHistoryTempFromJson(Map<String, dynamic> json) =>
     MonitorHistoryTemp(

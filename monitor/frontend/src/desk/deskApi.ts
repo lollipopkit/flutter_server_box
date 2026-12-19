@@ -9,6 +9,24 @@ import type { JobView as AppJobView } from '../../../sdk/serverbox-desk/src/prot
 import type { ServerEntry } from '../lib/servers.svelte'
 import type { StoredWindow } from './windows.svelte'
 
+export interface PluginMetricValue {
+  kind: 'gauge' | 'counter' | 'ratio' | 'text' | 'state'
+  value: number | string
+}
+
+export interface PluginMetricSample {
+  key: string
+  labels?: [string, string][]
+  value: PluginMetricValue
+  tsMs: number
+  unit?: string | null
+}
+
+export interface PluginSeriesPoint {
+  tsMs: number
+  value: number
+}
+
 /// sudo's password for one call or job, from the desk's dialog: empty uses
 /// the one the agent remembers.
 export interface AppSudo {
@@ -230,6 +248,32 @@ export const deskApi = {
       70_000,
     ),
 
+  /// Fetches a reactive plugin's `ui.spec` definition (`{ spec }`).
+  appUiSpec: (entry: ServerEntry, id: string, args: unknown = {}, sudo?: AppSudo) =>
+    requestFor<{ spec: unknown }>(
+      entry,
+      `/apps/${encodeURIComponent(id)}/ui`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ function: 'spec', args, sudo }),
+      },
+      undefined,
+      70_000,
+    ),
+
+  /// Executes a reactive plugin's `ui.action` handler (`{ result: { patch, effects } }`).
+  appUiAction: (entry: ServerEntry, id: string, args: unknown, sudo?: AppSudo) =>
+    requestFor<{ result: unknown }>(
+      entry,
+      `/apps/${encodeURIComponent(id)}/ui`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ function: 'action', args, sudo }),
+      },
+      undefined,
+      70_000,
+    ),
+
   /// Starts one of its `jobs`; its view.
   startAppJob: (entry: ServerEntry, id: string, fn: string, args: unknown, sudo?: AppSudo) =>
     requestFor<AppJobView>(entry, `/apps/${encodeURIComponent(id)}/jobs`, {
@@ -332,6 +376,29 @@ export const deskApi = {
       headers: { 'content-type': 'application/json' },
     })
     return themeAnswer(res)
+  },
+
+  appMetricsLatest(
+    entry: ServerEntry,
+    prefix = '',
+    signal?: AbortSignal,
+  ): Promise<{ revision: number; samples: PluginMetricSample[] }> {
+    const q = prefix ? `?prefix=${encodeURIComponent(prefix)}` : ''
+    return requestFor(entry, `/apps/metrics${q}`, {}, signal)
+  },
+
+  appMetricsSeries(
+    entry: ServerEntry,
+    key: string,
+    labels: [string, string][] = [],
+    windowSecs = 300,
+    signal?: AbortSignal,
+  ): Promise<{ revision: number; points: PluginSeriesPoint[] }> {
+    const params = new URLSearchParams({ key, window_secs: String(windowSecs) })
+    if (labels.length > 0) {
+      params.set('labels', JSON.stringify(labels))
+    }
+    return requestFor(entry, `/apps/metrics/series?${params.toString()}`, {}, signal)
   },
 }
 

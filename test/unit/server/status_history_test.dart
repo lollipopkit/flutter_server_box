@@ -93,15 +93,6 @@ void main() {
     });
   });
 
-  test('GPU load is kept like any other percentage', () {
-    final h = StatusHistory();
-
-    h.add(StatusHistorySample(timeMs: 1, gpu: 41));
-    h.add(StatusHistorySample(timeMs: 2));
-
-    expect(h.gpu, [41, null]);
-  });
-
   group('seed', () {
     test('fills an empty buffer', () {
       final h = StatusHistory();

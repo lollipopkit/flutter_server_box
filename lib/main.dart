@@ -47,6 +47,7 @@ import 'package:server_box/data/res/terminal.dart';
 import 'package:server_box/data/store/migrations/all.dart';
 import 'package:server_box/data/store/migrations/build_features.dart';
 import 'package:server_box/data/store/migrations/m003_hive_to_sqlite.dart';
+import 'package:server_box/data/store/migrations/m055_drop_benchmark_run.dart';
 import 'package:server_box/data/store/schema.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/store/sync_recorder.dart';
@@ -643,6 +644,10 @@ Future<void> _migrateStorage({bool enableCloudSync = true}) async {
   // behind on a database it then declined to touch — so a downgrade destroyed
   // exactly the settings the refusal exists to protect.
   await SchemaVersion.migrate(kSchemaMigrations);
+  // TODO: remove once no pre-merge `plugin-system` dev builds remain.
+  if (!SchemaVersion.readsAhead) {
+    await DropBenchmarkRunMigration.repairSkippedNodeMigrations();
+  }
   Diag.tag(SbDiagTag.schema, '${SchemaVersion.current}');
   SyncedStores.install();
   // TODO: remove with `StoreCredentials.adoptKeychain`.

@@ -1,0 +1,15 @@
+package example:native-demo;
+
+interface api {
+  use sbm:app/types@0.1.0.{error};
+
+  /// Returns a brief host summary for AI Agent or direct API calls.
+  ping: func() -> result<string, error>;
+}
+
+world native-demo {
+  include sbm:app/imports@0.1.0;
+  export api;
+  export sbm:app/ui@0.1.0;
+  export sbm:app/hooks@0.1.0;
+}

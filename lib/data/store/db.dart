@@ -652,65 +652,6 @@ class ServerDists extends Table {
   Set<Column> get primaryKey => {serverId};
 }
 
-/// One yabs benchmark, from the moment it was started.
-///
-/// A row is written when the run *starts*, not when it finishes: a benchmark
-/// takes ten to twenty minutes and is deliberately detached from the connection
-/// that launched it, so the record is what lets the app find a run again after
-/// the phone changed network or the app was closed. [runDir] is part of that —
-/// it is where the far side keeps the run, and it follows the user's chosen
-/// working directory, so it cannot be recomputed from the server id alone.
-///
-/// `options` and `resultJson` stay JSON for opposite reasons. Options are read
-/// only ever whole, to say what produced a result and to seed the next run.
-/// `resultJson` is yabs' own output kept verbatim, so a field this build did
-/// not understand — or one a later yabs adds — is still on the device instead of
-/// having been dropped at parse time; it is worth more than the fifteen minutes
-/// it would take to collect again.
-///
-/// No sync columns, and deliberately not a sync root, for `conn_stat`'s reason:
-/// a measurement is not an edit anyone made. It is also bulky and specific to
-/// one machine at one moment, which is not something to push at every other
-/// device the user owns.
-@DataClassName('BenchmarkRunRow')
-class BenchmarkRuns extends Table {
-  @override
-  String get tableName => 'benchmark_run';
-  @override
-  bool get withoutRowId => true;
-
-  TextColumn get id => text()();
-  TextColumn get serverId =>
-      text().references(Servers, #id, onDelete: KeyAction.cascade)();
-  IntColumn get startedAt => integer()();
-  IntColumn get finishedAt => integer().nullable()();
-
-  /// A `BenchmarkStatus` name — by name, never by index, for `server_dist`'s
-  /// reason: these rows outlive the build that wrote them.
-  TextColumn get status => text()();
-
-  /// [YabsOptions] as JSON.
-  TextColumn get options => text()();
-
-  /// Where the run lives on the far side, so it can be polled, cancelled and
-  /// cleaned up by a later launch of the app.
-  TextColumn get runDir => text()();
-
-  /// yabs' `-w` output, verbatim. Null until the run produced one.
-  TextColumn get resultJson => text().nullable()();
-
-  /// What the run printed. Kept because it is the only record of a phase yabs
-  /// skipped and why — "less than 2GB of space available" appears here and
-  /// nowhere in the JSON.
-  TextColumn get log => text().withDefault(const Constant(''))();
-
-  IntColumn get exitCode => integer().nullable()();
-  TextColumn get error => text().withDefault(const Constant(''))();
-
-  @override
-  Set<Column> get primaryKey => {id};
-}
-
 /// A delete has to be a fact that can travel. Without this the peer that still
 /// holds the row reads its absence as an addition and puts it back, which is
 /// how a deleted server returns on the next sync.
@@ -879,7 +820,6 @@ class BmcTargetTags extends Table {
     ServerPves,
     ConnStats,
     ServerDists,
-    BenchmarkRuns,
     Tombstones,
     SyncStates,
     SyncRecords,
@@ -1046,15 +986,6 @@ class AppDb extends _$AppDb {
       table: 'conn_stat',
       column: null,
       sql: 'CREATE INDEX IF NOT EXISTS idx_conn_stat_ts ON conn_stat(timestamp);',
-    ),
-    // The history list is per server, newest first, and that is the only way
-    // this table is ever read.
-    (
-      table: 'benchmark_run',
-      column: null,
-      sql:
-          'CREATE INDEX IF NOT EXISTS idx_benchmark_run_server_started '
-          'ON benchmark_run(server_id, started_at DESC);',
     ),
     (
       table: 'tombstone',

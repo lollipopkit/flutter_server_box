@@ -1,21 +1,25 @@
 //! Desk apps' backends run by the agent (`docs/src/content/docs/development/desk-app-reference.md`): the
 //! compiled components by package, and each app's job.
 
+pub mod background;
 pub mod catalog;
+pub mod probes;
 pub mod runtime;
-pub mod sign;
-pub mod value;
+pub mod store;
+pub use sbm_app_runtime::{sign, value};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::stacks::job::{Job, JobSlot, JobView};
 use crate::utils::lock::LockExt;
-use runtime::Backend;
+use runtime::{Backend, LoadError};
 
 /// Calls running at once, across apps: each holds an instance (up to
 /// `runtime::MAX_MEMORY`) until it ends.
@@ -23,6 +27,8 @@ const MAX_CALLS: usize = 8;
 /// Jobs running at once, across apps (one per app): each holds an instance
 /// for as long as it runs, so apart from the calls'.
 const MAX_JOBS: usize = 4;
+/// Background watches/scheduled tasks running at once across apps.
+const MAX_BACKGROUND_RUNS: usize = 4;
 
 /// How a job ended, beside its lines: the function's value or its error.
 #[derive(Clone, Serialize)]
@@ -96,6 +102,33 @@ pub struct Apps {
     jobs: Mutex<HashMap<String, Slot>>,
     pub calls: Arc<tokio::sync::Semaphore>,
     pub job_slots: Arc<tokio::sync::Semaphore>,
+    /// Concurrency cap for background watches and scheduled maintenance tasks.
+    pub background_slots: Arc<tokio::sync::Semaphore>,
+    /// Shared per-host metric data plane (`sbm:app/metrics`).
+    pub metrics: Arc<sbm_app_runtime::metrics::MetricStore>,
+    /// Isolated per-plugin SQLite stores (`apps/stores/<app_id>/store.db`).
+    pub stores: Arc<store::PluginStoreManager>,
+    /// Unified probe scheduler for approved wasm apps.
+    pub probe_scheduler: Mutex<sbm_app_runtime::probes::ProbeScheduler>,
+    /// Validated `probes.spec()` cache keyed by component `sha256`.
+    pub probe_specs: Mutex<HashMap<String, Vec<sbm_app_runtime::probes::ProbeDef>>>,
+    /// Validated `background.spec()` cache keyed by component `sha256`.
+    pub background_specs: Mutex<HashMap<String, sbm_app_runtime::background::BackgroundSpec>>,
+    /// Last execution timestamp per `(app_id, watch_id)` for interval pacing.
+    pub watch_last_run: Mutex<HashMap<(String, String), Instant>>,
+    /// In-flight guard preventing overlapping executions of the same watch or task.
+    pub background_in_flight: Mutex<HashSet<(String, String)>>,
+    /// Sliding-window rate limiter for `sbm:monitor/notify`.
+    pub notice_limiter: Mutex<sbm_app_runtime::background::NoticeRateLimiter>,
+    /// Per-app monotonic epoch bumped on install/upgrade/remove/approval so
+    /// in-flight probe/background runs never write orphan state.
+    pub probe_app_epochs: Mutex<HashMap<String, u64>>,
+    /// Per-app cancellation signal sent when an app is removed, replaced, or
+    /// re-approved so in-flight background watches/tasks stop immediately.
+    background_cancels: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
+    /// Guards the background probe worker so monitoring ticks never overlap
+    /// or block core telemetry collection.
+    pub probe_running: Arc<AtomicBool>,
     /// One pass over the shipped apps at a time (`api::apps::keep_first_party`).
     pub first_party: tokio::sync::Mutex<()>,
 }
@@ -108,24 +141,48 @@ impl Apps {
     pub fn new(db_file: Option<&Path>) -> Self {
         let dir = match db_file {
             Some(f) => std::path::absolute(Self::dir_beside(f)).unwrap_or_else(|_| Self::dir_beside(f)),
-            None => std::env::temp_dir().join(format!("sbm-apps-{}", std::process::id())),
+            None => {
+                static NEXT_EPHEMERAL_DIR: AtomicU64 = AtomicU64::new(0);
+                let seq = NEXT_EPHEMERAL_DIR.fetch_add(1, Ordering::Relaxed);
+                std::env::temp_dir().join(format!("sbm-apps-{}-{seq}", std::process::id()))
+            }
         };
-        Self { cache: dir.join("cache"), data: dir.join("data"), backends: Mutex::default(), jobs: Mutex::default(), calls: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)), job_slots: Arc::new(tokio::sync::Semaphore::new(MAX_JOBS)), first_party: tokio::sync::Mutex::const_new(()) }
+        Self {
+            cache: dir.join("cache"),
+            data: dir.join("data"),
+            backends: Mutex::default(),
+            jobs: Mutex::default(),
+            calls: Arc::new(tokio::sync::Semaphore::new(MAX_CALLS)),
+            job_slots: Arc::new(tokio::sync::Semaphore::new(MAX_JOBS)),
+            background_slots: Arc::new(tokio::sync::Semaphore::new(MAX_BACKGROUND_RUNS)),
+            metrics: Arc::new(sbm_app_runtime::metrics::MetricStore::new()),
+            stores: Arc::new(store::PluginStoreManager::new(dir.join("stores"))),
+            probe_scheduler: Mutex::new(sbm_app_runtime::probes::ProbeScheduler::new()),
+            probe_specs: Mutex::default(),
+            background_specs: Mutex::default(),
+            watch_last_run: Mutex::default(),
+            background_in_flight: Mutex::default(),
+            notice_limiter: Mutex::default(),
+            probe_app_epochs: Mutex::default(),
+            background_cancels: Mutex::default(),
+            probe_running: Arc::new(AtomicBool::new(false)),
+            first_party: tokio::sync::Mutex::const_new(()),
+        }
     }
 
     /// The backend whose component's digest is [sha256], compiled from
     /// [bytes] (read only when it is not loaded yet) off the executor.
-    pub async fn backend(&self, sha256: &str, bytes: impl FnOnce() -> Option<Vec<u8>> + Send + 'static) -> Result<Arc<Backend>, String> {
+    pub async fn backend(&self, sha256: &str, bytes: impl FnOnce() -> Option<Vec<u8>> + Send + 'static) -> Result<Arc<Backend>, LoadError> {
         let cell = self.backends.locked().entry(sha256.to_string()).or_default().clone();
         let (sha, cache) = (sha256.to_string(), self.cache.clone());
         let result = cell
             .get_or_try_init(|| async move {
                 let backend = tokio::task::spawn_blocking(move || {
-                    let bytes = bytes().ok_or("missing")?;
+                    let bytes = bytes().ok_or_else(|| LoadError::Invalid("missing".into()))?;
                     Backend::load(&bytes, &sha, &cache)
                 })
                 .await
-                .map_err(|e| e.to_string())??;
+                .map_err(|e| LoadError::Invalid(e.to_string()))??;
                 Ok(Arc::new(backend))
             })
             .await
@@ -145,8 +202,65 @@ impl Apps {
 
     /// A package went (removed or replaced): its compiled component too.
     pub fn forget(&self, sha256: &str) {
-        self.backends.locked().remove(sha256);
-        let _ = std::fs::remove_file(self.cache.join(format!("{sha256}.cwasm")));
+        let removed = self.backends.locked().remove(sha256);
+        self.probe_specs.locked().remove(sha256);
+        self.background_specs.locked().remove(sha256);
+        if let Some(cell) = removed
+            && let Some(backend) = cell.get()
+        {
+            backend.trim_idle(std::time::Duration::ZERO);
+        }
+        sbm_app_runtime::engine::remove_cached_component(sha256, &self.cache);
+    }
+
+    /// Evicts idle resident Wasmtime Stores older than [max_age] across all
+    /// loaded app backends.
+    pub fn trim_idle_instances(&self, max_age: std::time::Duration) -> usize {
+        let backends: Vec<Arc<Backend>> = self
+            .backends
+            .locked()
+            .values()
+            .filter_map(|c| c.get().cloned())
+            .collect();
+        backends.iter().map(|b| b.trim_idle(max_age)).sum()
+    }
+
+    /// Removes all metric series published by [app_id].
+    pub fn remove_plugin_metrics(&self, app_id: &str) {
+        self.metrics.remove_plugin(app_id);
+    }
+
+    /// Closes and removes [app_id]'s isolated persistent store (`apps/stores/<app_id>`).
+    pub async fn remove_plugin_store(&self, app_id: &str) {
+        self.stores.remove_plugin(app_id).await;
+    }
+
+    /// Drops cached probe and background state for [app_id], cancels any
+    /// in-flight background runs, and bumps its epoch so finishing runs never
+    /// commit orphan state.
+    pub fn remove_plugin_probes(&self, app_id: &str) {
+        self.probe_scheduler.locked().remove_plugin(app_id);
+        self.watch_last_run.locked().retain(|(id, _), _| id != app_id);
+        self.notice_limiter.locked().remove_plugin(app_id);
+        if let Some(tx) = self.background_cancels.locked().remove(app_id) {
+            let _ = tx.send(true);
+        }
+        let mut epochs = self.probe_app_epochs.locked();
+        let entry = epochs.entry(app_id.to_string()).or_insert(0);
+        *entry = entry.wrapping_add(1);
+    }
+
+    /// Subscribes to the cancellation signal for [app_id]'s background runs.
+    pub fn background_cancel_rx(&self, app_id: &str) -> tokio::sync::watch::Receiver<bool> {
+        let mut map = self.background_cancels.locked();
+        map.entry(app_id.to_string())
+            .or_insert_with(|| tokio::sync::watch::channel(false).0)
+            .subscribe()
+    }
+
+    /// Returns the current lifecycle epoch for [app_id]'s probes.
+    pub fn probe_app_epoch(&self, app_id: &str) -> u64 {
+        self.probe_app_epochs.locked().get(app_id).copied().unwrap_or(0)
     }
 
     /// [app]'s own folder, made (0700) when it is not there.

@@ -107,6 +107,10 @@ extension on _ServerDetailPageState {
               child: ServerFuncBar(
                 spi: srv.spi,
                 btns: serverDetailFuncBtns(srv).entries,
+                hasShellAccess: ServerCapabilities.ofSpi(
+                  srv.spi,
+                  granted: srv.agentAccess,
+                ).shell,
               ),
             ),
         ],

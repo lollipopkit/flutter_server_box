@@ -6,38 +6,30 @@
 import 'api/agent_pipe.dart';
 import 'api/app_mcp.dart';
 import 'api/backup.dart';
-import 'api/bench.dart';
 import 'api/bmc.dart';
 import 'api/cloudflare.dart';
 import 'api/container.dart';
 import 'api/control_master.dart';
 import 'api/create.dart';
-import 'api/cron.dart';
 import 'api/desktop.dart';
 import 'api/digest.dart';
 import 'api/exec_session.dart';
 import 'api/file.dart';
 import 'api/files.dart';
-import 'api/firewall.dart';
 import 'api/hardware.dart';
-import 'api/iperf.dart';
 import 'api/mosh.dart';
 import 'api/parser.dart';
-import 'api/proc.dart';
+import 'api/plugin.dart';
 import 'api/protocol.dart';
 import 'api/pve.dart';
 import 'api/remote_desktop.dart';
 import 'api/resource.dart';
 import 'api/script.dart';
-import 'api/service.dart';
-import 'api/shares.dart';
 import 'api/snippet.dart';
 import 'api/ssh_asym.dart';
 import 'api/ssh_crypto.dart';
-import 'api/storage.dart';
 import 'api/tailscale.dart';
 import 'api/tmux.dart';
-import 'api/users.dart';
 import 'api/virt.dart';
 import 'api/virt_libvirt.dart';
 import 'api/virt_model.dart';
@@ -86,6 +78,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_MuxForwardPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForwardPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_PluginCancelTokenPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelTokenPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_PluginEventCursorPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursorPtr;
+
+  CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_PluginProbeBatchPtr => wire
+      ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatchPtr;
 
   CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_PowerWatchPtr => wire
@@ -157,6 +161,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   MuxForward
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
+    dynamic raw,
+  );
+
+  @protected
+  PluginCancelToken
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    dynamic raw,
+  );
+
+  @protected
+  PluginEventCursor
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    dynamic raw,
+  );
+
+  @protected
+  PluginProbeBatch
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     dynamic raw,
   );
 
@@ -257,6 +279,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginCancelToken
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    dynamic raw,
+  );
+
+  @protected
+  PluginEventCursor
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    dynamic raw,
+  );
+
+  @protected
+  PluginProbeBatch
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    dynamic raw,
+  );
+
+  @protected
   PveConsoleChannel
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPveConsoleChannel(
     dynamic raw,
@@ -302,8 +342,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  FutureOr<PluginHostReply> Function(String, PluginHostCall)
+  dco_decode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
   FutureOr<AppMcpRan> Function(AppMcpRun)
   dco_decode_DartFn_Inputs_app_mcp_run_Output_app_mcp_ran_AnyhowException(
+    dynamic raw,
+  );
+
+  @protected
+  FutureOr<PluginHostReply> Function(PluginHostCall)
+  dco_decode_DartFn_Inputs_plugin_host_call_Output_plugin_host_reply_AnyhowException(
     dynamic raw,
   );
 
@@ -312,18 +364,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Map<String, String> dco_decode_Map_String_String_None(dynamic raw);
-
-  @protected
-  Map<String, List<String>> dco_decode_Map_String_list_String_None(dynamic raw);
-
-  @protected
-  Map<String, List<FirewalldPort>>
-  dco_decode_Map_String_list_firewalld_port_None(dynamic raw);
-
-  @protected
-  Map<UfwChain, UfwPolicy> dco_decode_Map_ufw_chain_ufw_policy_None(
-    dynamic raw,
-  );
 
   @protected
   AgentPipe
@@ -364,6 +404,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   MuxForward
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
+    dynamic raw,
+  );
+
+  @protected
+  PluginCancelToken
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    dynamic raw,
+  );
+
+  @protected
+  PluginEventCursor
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    dynamic raw,
+  );
+
+  @protected
+  PluginProbeBatch
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     dynamic raw,
   );
 
@@ -464,21 +522,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRequest dco_decode_backup_request(dynamic raw);
 
   @protected
-  Battery dco_decode_battery(dynamic raw);
-
-  @protected
-  BatteryStatus dco_decode_battery_status(dynamic raw);
-
-  @protected
-  BenchOptions dco_decode_bench_options(dynamic raw);
-
-  @protected
-  BenchPoll dco_decode_bench_poll(dynamic raw);
-
-  @protected
-  BlockDevice dco_decode_block_device(dynamic raw);
-
-  @protected
   BmcError dco_decode_bmc_error(dynamic raw);
 
   @protected
@@ -512,6 +555,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginProbeBatch
+  dco_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    dynamic raw,
+  );
+
+  @protected
   AppMcpCall dco_decode_box_autoadd_app_mcp_call(dynamic raw);
 
   @protected
@@ -537,9 +586,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BackupRequest dco_decode_box_autoadd_backup_request(dynamic raw);
-
-  @protected
-  BenchOptions dco_decode_box_autoadd_bench_options(dynamic raw);
 
   @protected
   bool dco_decode_box_autoadd_bool(dynamic raw);
@@ -592,46 +638,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CreateSpec dco_decode_box_autoadd_create_spec(dynamic raw);
 
   @protected
-  CronScheduleFields dco_decode_box_autoadd_cron_schedule_fields(dynamic raw);
-
-  @protected
-  CronServerClock dco_decode_box_autoadd_cron_server_clock(dynamic raw);
-
-  @protected
-  CronWall dco_decode_box_autoadd_cron_wall(dynamic raw);
-
-  @protected
   Display dco_decode_box_autoadd_display(dynamic raw);
 
   @protected
   double dco_decode_box_autoadd_f_64(dynamic raw);
 
   @protected
-  FirewallAccess dco_decode_box_autoadd_firewall_access(dynamic raw);
-
-  @protected
-  FirewallKind dco_decode_box_autoadd_firewall_kind(dynamic raw);
-
-  @protected
-  FirewallProbeResult dco_decode_box_autoadd_firewall_probe_result(dynamic raw);
-
-  @protected
-  FirewalldChange dco_decode_box_autoadd_firewalld_change(dynamic raw);
-
-  @protected
-  FirewalldPort dco_decode_box_autoadd_firewalld_port(dynamic raw);
-
-  @protected
-  FirewalldSnapshot dco_decode_box_autoadd_firewalld_snapshot(dynamic raw);
-
-  @protected
   Firmware dco_decode_box_autoadd_firmware(dynamic raw);
-
-  @protected
-  GpuMem dco_decode_box_autoadd_gpu_mem(dynamic raw);
-
-  @protected
-  GroupDraft dco_decode_box_autoadd_group_draft(dynamic raw);
 
   @protected
   GuestKind dco_decode_box_autoadd_guest_kind(dynamic raw);
@@ -670,9 +683,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LogService dco_decode_box_autoadd_log_service(dynamic raw);
 
   @protected
-  MdSync dco_decode_box_autoadd_md_sync(dynamic raw);
-
-  @protected
   MediaSlot dco_decode_box_autoadd_media_slot(dynamic raw);
 
   @protected
@@ -690,31 +700,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  PasswordState dco_decode_box_autoadd_password_state(dynamic raw);
+  PluginHookEvent dco_decode_box_autoadd_plugin_hook_event(dynamic raw);
 
   @protected
-  Plan dco_decode_box_autoadd_plan(dynamic raw);
+  PluginInvokeRequest dco_decode_box_autoadd_plugin_invoke_request(dynamic raw);
 
   @protected
-  ProcLoad dco_decode_box_autoadd_proc_load(dynamic raw);
+  PluginScheduleCadence dco_decode_box_autoadd_plugin_schedule_cadence(
+    dynamic raw,
+  );
+
+  @protected
+  PluginWatchEvent dco_decode_box_autoadd_plugin_watch_event(dynamic raw);
 
   @protected
   ProcSample dco_decode_box_autoadd_proc_sample(dynamic raw);
-
-  @protected
-  ProcSortMode dco_decode_box_autoadd_proc_sort_mode(dynamic raw);
 
   @protected
   ProfileError dco_decode_box_autoadd_profile_error(dynamic raw);
 
   @protected
   ProfileInput dco_decode_box_autoadd_profile_input(dynamic raw);
-
-  @protected
-  PsParseIssue dco_decode_box_autoadd_ps_parse_issue(dynamic raw);
-
-  @protected
-  PsView dco_decode_box_autoadd_ps_view(dynamic raw);
 
   @protected
   PveConsoleTicket dco_decode_box_autoadd_pve_console_ticket(dynamic raw);
@@ -744,9 +750,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RedfishTopology dco_decode_box_autoadd_redfish_topology(dynamic raw);
 
   @protected
-  Refusal dco_decode_box_autoadd_refusal(dynamic raw);
-
-  @protected
   RemoteDesktopEvent dco_decode_box_autoadd_remote_desktop_event(dynamic raw);
 
   @protected
@@ -767,23 +770,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ResourcePool dco_decode_box_autoadd_resource_pool(dynamic raw);
 
   @protected
-  SelfTest dco_decode_box_autoadd_self_test(dynamic raw);
-
-  @protected
-  ServiceListingNotice dco_decode_box_autoadd_service_listing_notice(
-    dynamic raw,
-  );
-
-  @protected
-  ServiceLog dco_decode_box_autoadd_service_log(dynamic raw);
-
-  @protected
-  ServiceManagerType dco_decode_box_autoadd_service_manager_type(dynamic raw);
-
-  @protected
-  ServiceUnit dco_decode_box_autoadd_service_unit(dynamic raw);
-
-  @protected
   SessionMarker dco_decode_box_autoadd_session_marker(dynamic raw);
 
   @protected
@@ -796,22 +782,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SnippetContext dco_decode_box_autoadd_snippet_context(dynamic raw);
 
   @protected
-  StorageAction dco_decode_box_autoadd_storage_action(dynamic raw);
-
-  @protected
-  StorageView dco_decode_box_autoadd_storage_view(dynamic raw);
-
-  @protected
   Swap dco_decode_box_autoadd_swap(dynamic raw);
 
   @protected
-  SystemGroup dco_decode_box_autoadd_system_group(dynamic raw);
-
-  @protected
   SystemType dco_decode_box_autoadd_system_type(dynamic raw);
-
-  @protected
-  SystemUser dco_decode_box_autoadd_system_user(dynamic raw);
 
   @protected
   TmuxSessionListingItem dco_decode_box_autoadd_tmux_session_listing_item(
@@ -829,30 +803,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int dco_decode_box_autoadd_u_8(dynamic raw);
-
-  @protected
-  UfwChange dco_decode_box_autoadd_ufw_change(dynamic raw);
-
-  @protected
-  UfwDraftIssue dco_decode_box_autoadd_ufw_draft_issue(dynamic raw);
-
-  @protected
-  UfwLog dco_decode_box_autoadd_ufw_log(dynamic raw);
-
-  @protected
-  UfwLogLevel dco_decode_box_autoadd_ufw_log_level(dynamic raw);
-
-  @protected
-  UfwRuleDraft dco_decode_box_autoadd_ufw_rule_draft(dynamic raw);
-
-  @protected
-  UfwSnapshot dco_decode_box_autoadd_ufw_snapshot(dynamic raw);
-
-  @protected
-  UserDraft dco_decode_box_autoadd_user_draft(dynamic raw);
-
-  @protected
-  UserError dco_decode_box_autoadd_user_error(dynamic raw);
 
   @protected
   VirtCiIpv4 dco_decode_box_autoadd_virt_ci_ipv_4(dynamic raw);
@@ -963,9 +913,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChainFile dco_decode_chain_file(dynamic raw);
 
   @protected
-  ChangeError dco_decode_change_error(dynamic raw);
-
-  @protected
   CloneRequest dco_decode_clone_request(dynamic raw);
 
   @protected
@@ -994,9 +941,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Conn dco_decode_conn(dynamic raw);
-
-  @protected
-  Connections dco_decode_connections(dynamic raw);
 
   @protected
   ConsoleKind dco_decode_console_kind(dynamic raw);
@@ -1040,30 +984,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Created dco_decode_created(dynamic raw);
 
   @protected
-  CronDocumentData dco_decode_cron_document_data(dynamic raw);
-
-  @protected
-  CronEditError dco_decode_cron_edit_error(dynamic raw);
-
-  @protected
-  CronFfiError dco_decode_cron_ffi_error(dynamic raw);
-
-  @protected
-  CronJobLine dco_decode_cron_job_line(dynamic raw);
-
-  @protected
-  CronListing dco_decode_cron_listing(dynamic raw);
-
-  @protected
-  CronScheduleFields dco_decode_cron_schedule_fields(dynamic raw);
-
-  @protected
-  CronServerClock dco_decode_cron_server_clock(dynamic raw);
-
-  @protected
-  CronWall dco_decode_cron_wall(dynamic raw);
-
-  @protected
   CustomCmd dco_decode_custom_cmd(dynamic raw);
 
   @protected
@@ -1080,9 +1000,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disk dco_decode_disk(dynamic raw);
-
-  @protected
-  DiskHealth dco_decode_disk_health(dynamic raw);
 
   @protected
   DiskIoPiece dco_decode_disk_io_piece(dynamic raw);
@@ -1103,55 +1020,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EcdsaSignature dco_decode_ecdsa_signature(dynamic raw);
 
   @protected
-  Effect dco_decode_effect(dynamic raw);
-
-  @protected
   double dco_decode_f_64(dynamic raw);
 
   @protected
   FilesStatMarkers dco_decode_files_stat_markers(dynamic raw);
-
-  @protected
-  FirewallAccess dco_decode_firewall_access(dynamic raw);
-
-  @protected
-  FirewallAccessVia dco_decode_firewall_access_via(dynamic raw);
-
-  @protected
-  FirewallKind dco_decode_firewall_kind(dynamic raw);
-
-  @protected
-  FirewallProbeResult dco_decode_firewall_probe_result(dynamic raw);
-
-  @protected
-  FirewallReach dco_decode_firewall_reach(dynamic raw);
-
-  @protected
-  FirewalldChange dco_decode_firewalld_change(dynamic raw);
-
-  @protected
-  FirewalldInputIssue dco_decode_firewalld_input_issue(dynamic raw);
-
-  @protected
-  FirewalldItem dco_decode_firewalld_item(dynamic raw);
-
-  @protected
-  FirewalldPolicy dco_decode_firewalld_policy(dynamic raw);
-
-  @protected
-  FirewalldPort dco_decode_firewalld_port(dynamic raw);
-
-  @protected
-  FirewalldRichRule dco_decode_firewalld_rich_rule(dynamic raw);
-
-  @protected
-  FirewalldSnapshot dco_decode_firewalld_snapshot(dynamic raw);
-
-  @protected
-  FirewalldTarget dco_decode_firewalld_target(dynamic raw);
-
-  @protected
-  FirewalldZone dco_decode_firewalld_zone(dynamic raw);
 
   @protected
   Firmware dco_decode_firmware(dynamic raw);
@@ -1160,25 +1032,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FirmwareDescriptor dco_decode_firmware_descriptor(dynamic raw);
 
   @protected
-  GeekbenchVersion dco_decode_geekbench_version(dynamic raw);
-
-  @protected
-  GpuItem dco_decode_gpu_item(dynamic raw);
-
-  @protected
-  GpuMem dco_decode_gpu_mem(dynamic raw);
-
-  @protected
-  GpuMemProcess dco_decode_gpu_mem_process(dynamic raw);
-
-  @protected
   GrantPermissionCommands dco_decode_grant_permission_commands(dynamic raw);
 
   @protected
   Graphics dco_decode_graphics(dynamic raw);
-
-  @protected
-  GroupDraft dco_decode_group_draft(dynamic raw);
 
   @protected
   GuestKind dco_decode_guest_kind(dynamic raw);
@@ -1191,9 +1048,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Hardware dco_decode_hardware(dynamic raw);
-
-  @protected
-  HealthVerdict dco_decode_health_verdict(dynamic raw);
 
   @protected
   Host dco_decode_host(dynamic raw);
@@ -1262,12 +1116,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BackupJob> dco_decode_list_backup_job(dynamic raw);
 
   @protected
-  List<Battery> dco_decode_list_battery(dynamic raw);
-
-  @protected
-  List<BlockDevice> dco_decode_list_block_device(dynamic raw);
-
-  @protected
   List<BmcReading> dco_decode_list_bmc_reading(dynamic raw);
 
   @protected
@@ -1295,9 +1143,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CpuCore> dco_decode_list_cpu_core(dynamic raw);
 
   @protected
-  List<CronJobLine> dco_decode_list_cron_job_line(dynamic raw);
-
-  @protected
   List<CustomCmd> dco_decode_list_custom_cmd(dynamic raw);
 
   @protected
@@ -1307,40 +1152,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Disk> dco_decode_list_disk(dynamic raw);
 
   @protected
-  List<DiskHealth> dco_decode_list_disk_health(dynamic raw);
-
-  @protected
   List<DiskIoPiece> dco_decode_list_disk_io_piece(dynamic raw);
 
   @protected
   List<Drive> dco_decode_list_drive(dynamic raw);
 
   @protected
-  List<Effect> dco_decode_list_effect(dynamic raw);
-
-  @protected
-  List<FirewallAccess> dco_decode_list_firewall_access(dynamic raw);
-
-  @protected
-  List<FirewalldPolicy> dco_decode_list_firewalld_policy(dynamic raw);
-
-  @protected
-  List<FirewalldPort> dco_decode_list_firewalld_port(dynamic raw);
-
-  @protected
-  List<FirewalldRichRule> dco_decode_list_firewalld_rich_rule(dynamic raw);
-
-  @protected
-  List<FirewalldZone> dco_decode_list_firewalld_zone(dynamic raw);
-
-  @protected
   List<FirmwareDescriptor> dco_decode_list_firmware_descriptor(dynamic raw);
-
-  @protected
-  List<GpuItem> dco_decode_list_gpu_item(dynamic raw);
-
-  @protected
-  List<GpuMemProcess> dco_decode_list_gpu_mem_process(dynamic raw);
 
   @protected
   List<Graphics> dco_decode_list_graphics(dynamic raw);
@@ -1370,12 +1188,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LogService> dco_decode_list_log_service(dynamic raw);
 
   @protected
-  List<MdArray> dco_decode_list_md_array(dynamic raw);
-
-  @protected
-  List<MdMember> dco_decode_list_md_member(dynamic raw);
-
-  @protected
   List<MediaSlot> dco_decode_list_media_slot(dynamic raw);
 
   @protected
@@ -1394,12 +1206,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NetworkChanges> dco_decode_list_network_changes(dynamic raw);
 
   @protected
-  List<NfsClient> dco_decode_list_nfs_client(dynamic raw);
-
-  @protected
-  List<NfsExport> dco_decode_list_nfs_export(dynamic raw);
-
-  @protected
   List<Nic> dco_decode_list_nic(dynamic raw);
 
   @protected
@@ -1409,13 +1215,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PendingField> dco_decode_list_pending_field(dynamic raw);
 
   @protected
-  List<PlanNote> dco_decode_list_plan_note(dynamic raw);
+  List<PluginHookKind> dco_decode_list_plugin_hook_kind(dynamic raw);
 
   @protected
-  List<Pool> dco_decode_list_pool(dynamic raw);
+  List<PluginInfo> dco_decode_list_plugin_info(dynamic raw);
 
   @protected
-  List<PoolLayoutChoice> dco_decode_list_pool_layout_choice(dynamic raw);
+  List<PluginMethodInfo> dco_decode_list_plugin_method_info(dynamic raw);
+
+  @protected
+  List<PluginMetricSample> dco_decode_list_plugin_metric_sample(dynamic raw);
+
+  @protected
+  List<PluginProbeTiming> dco_decode_list_plugin_probe_timing(dynamic raw);
+
+  @protected
+  List<PluginSeriesPoint> dco_decode_list_plugin_series_point(dynamic raw);
+
+  @protected
+  List<PluginStoreEntry> dco_decode_list_plugin_store_entry(dynamic raw);
 
   @protected
   List<PowerAction> dco_decode_list_power_action(dynamic raw);
@@ -1439,34 +1257,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
-  List<ProcRow> dco_decode_list_proc_row(dynamic raw);
-
-  @protected
-  List<ProcSignal> dco_decode_list_proc_signal(dynamic raw);
-
-  @protected
-  List<ProcSortMode> dco_decode_list_proc_sort_mode(dynamic raw);
-
-  @protected
   List<ProcTicks> dco_decode_list_proc_ticks(dynamic raw);
 
   @protected
   List<PveHeader> dco_decode_list_pve_header(dynamic raw);
 
   @protected
-  List<RaidLevelChoice> dco_decode_list_raid_level_choice(dynamic raw);
-
-  @protected
   List<(String, double)> dco_decode_list_record_string_f_64(dynamic raw);
-
-  @protected
-  List<(String, List<FirewalldPort>)>
-  dco_decode_list_record_string_list_firewalld_port(dynamic raw);
-
-  @protected
-  List<(String, List<String>)> dco_decode_list_record_string_list_string(
-    dynamic raw,
-  );
 
   @protected
   List<(String, Stats)> dco_decode_list_record_string_stats(dynamic raw);
@@ -1481,56 +1278,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<(String, BigInt)> dco_decode_list_record_string_u_64(dynamic raw);
 
   @protected
-  List<(UfwChain, UfwPolicy)> dco_decode_list_record_ufw_chain_ufw_policy(
-    dynamic raw,
-  );
-
-  @protected
   List<ResourcePool> dco_decode_list_resource_pool(dynamic raw);
 
   @protected
   List<ScriptSegment> dco_decode_list_script_segment(dynamic raw);
 
   @protected
-  List<SelfTest> dco_decode_list_self_test(dynamic raw);
-
-  @protected
-  List<SensorItem> dco_decode_list_sensor_item(dynamic raw);
-
-  @protected
-  List<ServiceAction> dco_decode_list_service_action(dynamic raw);
-
-  @protected
-  List<ServiceCommand> dco_decode_list_service_command(dynamic raw);
-
-  @protected
-  List<ServiceCommandOutput> dco_decode_list_service_command_output(
-    dynamic raw,
-  );
-
-  @protected
-  List<ServiceLogLine> dco_decode_list_service_log_line(dynamic raw);
-
-  @protected
-  List<ServiceUnit> dco_decode_list_service_unit(dynamic raw);
-
-  @protected
   List<ShellFileRecord> dco_decode_list_shell_file_record(dynamic raw);
-
-  @protected
-  List<SmartAttribute> dco_decode_list_smart_attribute(dynamic raw);
-
-  @protected
-  List<SmartReading> dco_decode_list_smart_reading(dynamic raw);
-
-  @protected
-  List<SmartReport> dco_decode_list_smart_report(dynamic raw);
-
-  @protected
-  List<SmbConnection> dco_decode_list_smb_connection(dynamic raw);
-
-  @protected
-  List<SmbShare> dco_decode_list_smb_share(dynamic raw);
 
   @protected
   List<Snapshot> dco_decode_list_snapshot(dynamic raw);
@@ -1551,12 +1305,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SwapArea> dco_decode_list_swap_area(dynamic raw);
 
   @protected
-  List<SystemGroup> dco_decode_list_system_group(dynamic raw);
-
-  @protected
-  List<SystemUser> dco_decode_list_system_user(dynamic raw);
-
-  @protected
   List<TailscalePeerItem> dco_decode_list_tailscale_peer_item(dynamic raw);
 
   @protected
@@ -1567,18 +1315,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TopProcess> dco_decode_list_top_process(dynamic raw);
-
-  @protected
-  List<UfwApp> dco_decode_list_ufw_app(dynamic raw);
-
-  @protected
-  List<UfwAppPort> dco_decode_list_ufw_app_port(dynamic raw);
-
-  @protected
-  List<UfwRule> dco_decode_list_ufw_rule(dynamic raw);
-
-  @protected
-  List<Vdev> dco_decode_list_vdev(dynamic raw);
 
   @protected
   List<VirtActionKind> dco_decode_list_virt_action_kind(dynamic raw);
@@ -1653,15 +1389,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LogService dco_decode_log_service(dynamic raw);
 
   @protected
-  MdArray dco_decode_md_array(dynamic raw);
-
-  @protected
-  MdMember dco_decode_md_member(dynamic raw);
-
-  @protected
-  MdSync dco_decode_md_sync(dynamic raw);
-
-  @protected
   MediaSlot dco_decode_media_slot(dynamic raw);
 
   @protected
@@ -1716,12 +1443,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NetworkChanges dco_decode_network_changes(dynamic raw);
 
   @protected
-  NfsClient dco_decode_nfs_client(dynamic raw);
-
-  @protected
-  NfsExport dco_decode_nfs_export(dynamic raw);
-
-  @protected
   Nic dco_decode_nic(dynamic raw);
 
   @protected
@@ -1733,6 +1454,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CloudflareLoginSession?
   dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    dynamic raw,
+  );
+
+  @protected
+  PluginProbeBatch?
+  dco_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     dynamic raw,
   );
 
@@ -1782,33 +1509,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CreateIssue? dco_decode_opt_box_autoadd_create_issue(dynamic raw);
 
   @protected
-  CronScheduleFields? dco_decode_opt_box_autoadd_cron_schedule_fields(
-    dynamic raw,
-  );
-
-  @protected
-  CronServerClock? dco_decode_opt_box_autoadd_cron_server_clock(dynamic raw);
-
-  @protected
-  CronWall? dco_decode_opt_box_autoadd_cron_wall(dynamic raw);
-
-  @protected
   Display? dco_decode_opt_box_autoadd_display(dynamic raw);
 
   @protected
   double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
 
   @protected
-  FirewallAccess? dco_decode_opt_box_autoadd_firewall_access(dynamic raw);
-
-  @protected
-  FirewallKind? dco_decode_opt_box_autoadd_firewall_kind(dynamic raw);
-
-  @protected
   Firmware? dco_decode_opt_box_autoadd_firmware(dynamic raw);
-
-  @protected
-  GpuMem? dco_decode_opt_box_autoadd_gpu_mem(dynamic raw);
 
   @protected
   GuestKind? dco_decode_opt_box_autoadd_guest_kind(dynamic raw);
@@ -1832,9 +1539,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Locator? dco_decode_opt_box_autoadd_locator(dynamic raw);
 
   @protected
-  MdSync? dco_decode_opt_box_autoadd_md_sync(dynamic raw);
-
-  @protected
   Memory? dco_decode_opt_box_autoadd_memory(dynamic raw);
 
   @protected
@@ -1844,25 +1548,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MoshConnectData? dco_decode_opt_box_autoadd_mosh_connect_data(dynamic raw);
 
   @protected
-  PasswordState? dco_decode_opt_box_autoadd_password_state(dynamic raw);
+  PluginScheduleCadence? dco_decode_opt_box_autoadd_plugin_schedule_cadence(
+    dynamic raw,
+  );
 
   @protected
-  ProcLoad? dco_decode_opt_box_autoadd_proc_load(dynamic raw);
+  PluginWatchEvent? dco_decode_opt_box_autoadd_plugin_watch_event(dynamic raw);
 
   @protected
   ProcSample? dco_decode_opt_box_autoadd_proc_sample(dynamic raw);
 
   @protected
-  ProcSortMode? dco_decode_opt_box_autoadd_proc_sort_mode(dynamic raw);
-
-  @protected
   ProfileError? dco_decode_opt_box_autoadd_profile_error(dynamic raw);
-
-  @protected
-  PsParseIssue? dco_decode_opt_box_autoadd_ps_parse_issue(dynamic raw);
-
-  @protected
-  PsView? dco_decode_opt_box_autoadd_ps_view(dynamic raw);
 
   @protected
   RedfishChassis? dco_decode_opt_box_autoadd_redfish_chassis(dynamic raw);
@@ -1875,9 +1572,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RedfishTopology? dco_decode_opt_box_autoadd_redfish_topology(dynamic raw);
-
-  @protected
-  Refusal? dco_decode_opt_box_autoadd_refusal(dynamic raw);
 
   @protected
   RemoteDesktopEvent? dco_decode_opt_box_autoadd_remote_desktop_event(
@@ -1896,22 +1590,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ResourceIssue? dco_decode_opt_box_autoadd_resource_issue(dynamic raw);
 
   @protected
-  SelfTest? dco_decode_opt_box_autoadd_self_test(dynamic raw);
-
-  @protected
-  ServiceListingNotice? dco_decode_opt_box_autoadd_service_listing_notice(
-    dynamic raw,
-  );
-
-  @protected
-  ServiceLog? dco_decode_opt_box_autoadd_service_log(dynamic raw);
-
-  @protected
-  ServiceManagerType? dco_decode_opt_box_autoadd_service_manager_type(
-    dynamic raw,
-  );
-
-  @protected
   SessionMarker? dco_decode_opt_box_autoadd_session_marker(dynamic raw);
 
   @protected
@@ -1923,13 +1601,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  StorageView? dco_decode_opt_box_autoadd_storage_view(dynamic raw);
-
-  @protected
   Swap? dco_decode_opt_box_autoadd_swap(dynamic raw);
-
-  @protected
-  SystemGroup? dco_decode_opt_box_autoadd_system_group(dynamic raw);
 
   @protected
   SystemType? dco_decode_opt_box_autoadd_system_type(dynamic raw);
@@ -1950,18 +1622,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
-
-  @protected
-  UfwDraftIssue? dco_decode_opt_box_autoadd_ufw_draft_issue(dynamic raw);
-
-  @protected
-  UfwLog? dco_decode_opt_box_autoadd_ufw_log(dynamic raw);
-
-  @protected
-  UfwLogLevel? dco_decode_opt_box_autoadd_ufw_log_level(dynamic raw);
-
-  @protected
-  UserError? dco_decode_opt_box_autoadd_user_error(dynamic raw);
 
   @protected
   VirtCiIpv4? dco_decode_opt_box_autoadd_virt_ci_ipv_4(dynamic raw);
@@ -2015,9 +1675,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CustomCmd>? dco_decode_opt_list_custom_cmd(dynamic raw);
 
   @protected
-  List<FirewalldZone>? dco_decode_opt_list_firewalld_zone(dynamic raw);
-
-  @protected
   Float64List? dco_decode_opt_list_prim_f_64_strict(dynamic raw);
 
   @protected
@@ -2036,25 +1693,67 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Outcome dco_decode_outcome(dynamic raw);
 
   @protected
-  PasswordState dco_decode_password_state(dynamic raw);
-
-  @protected
   PendingField dco_decode_pending_field(dynamic raw);
-
-  @protected
-  Plan dco_decode_plan(dynamic raw);
 
   @protected
   PlanError dco_decode_plan_error(dynamic raw);
 
   @protected
-  PlanNote dco_decode_plan_note(dynamic raw);
+  PluginBridgeError dco_decode_plugin_bridge_error(dynamic raw);
 
   @protected
-  Pool dco_decode_pool(dynamic raw);
+  PluginExportKind dco_decode_plugin_export_kind(dynamic raw);
 
   @protected
-  PoolLayoutChoice dco_decode_pool_layout_choice(dynamic raw);
+  PluginHookEvent dco_decode_plugin_hook_event(dynamic raw);
+
+  @protected
+  PluginHookKind dco_decode_plugin_hook_kind(dynamic raw);
+
+  @protected
+  PluginHostCall dco_decode_plugin_host_call(dynamic raw);
+
+  @protected
+  PluginHostReply dco_decode_plugin_host_reply(dynamic raw);
+
+  @protected
+  PluginInfo dco_decode_plugin_info(dynamic raw);
+
+  @protected
+  PluginInvokeRequest dco_decode_plugin_invoke_request(dynamic raw);
+
+  @protected
+  PluginLogLevel dco_decode_plugin_log_level(dynamic raw);
+
+  @protected
+  PluginMethodInfo dco_decode_plugin_method_info(dynamic raw);
+
+  @protected
+  PluginMetricSample dco_decode_plugin_metric_sample(dynamic raw);
+
+  @protected
+  PluginMetricValue dco_decode_plugin_metric_value(dynamic raw);
+
+  @protected
+  PluginPreview dco_decode_plugin_preview(dynamic raw);
+
+  @protected
+  PluginProbeRunSummary dco_decode_plugin_probe_run_summary(dynamic raw);
+
+  @protected
+  PluginProbeTiming dco_decode_plugin_probe_timing(dynamic raw);
+
+  @protected
+  PluginScheduleCadence dco_decode_plugin_schedule_cadence(dynamic raw);
+
+  @protected
+  PluginSeriesPoint dco_decode_plugin_series_point(dynamic raw);
+
+  @protected
+  PluginStoreEntry dco_decode_plugin_store_entry(dynamic raw);
+
+  @protected
+  PluginWatchEvent dco_decode_plugin_watch_event(dynamic raw);
 
   @protected
   PowerAction dco_decode_power_action(dynamic raw);
@@ -2066,28 +1765,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PowerState dco_decode_power_state(dynamic raw);
 
   @protected
-  Proc dco_decode_proc(dynamic raw);
-
-  @protected
-  ProcColumns dco_decode_proc_columns(dynamic raw);
-
-  @protected
-  ProcKillOutcome dco_decode_proc_kill_outcome(dynamic raw);
-
-  @protected
-  ProcLoad dco_decode_proc_load(dynamic raw);
-
-  @protected
-  ProcRow dco_decode_proc_row(dynamic raw);
-
-  @protected
   ProcSample dco_decode_proc_sample(dynamic raw);
-
-  @protected
-  ProcSignal dco_decode_proc_signal(dynamic raw);
-
-  @protected
-  ProcSortMode dco_decode_proc_sort_mode(dynamic raw);
 
   @protected
   ProcTicks dco_decode_proc_ticks(dynamic raw);
@@ -2100,15 +1778,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProtocolCompat dco_decode_protocol_compat(dynamic raw);
-
-  @protected
-  PsParseFailure dco_decode_ps_parse_failure(dynamic raw);
-
-  @protected
-  PsParseIssue dco_decode_ps_parse_issue(dynamic raw);
-
-  @protected
-  PsView dco_decode_ps_view(dynamic raw);
 
   @protected
   PveConsoleKind dco_decode_pve_console_kind(dynamic raw);
@@ -2135,21 +1804,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PveTiming dco_decode_pve_timing(dynamic raw);
 
   @protected
-  RaidLevelChoice dco_decode_raid_level_choice(dynamic raw);
-
-  @protected
   RdpSessionParams dco_decode_rdp_session_params(dynamic raw);
 
   @protected
   (String, double) dco_decode_record_string_f_64(dynamic raw);
-
-  @protected
-  (String, List<FirewalldPort>) dco_decode_record_string_list_firewalld_port(
-    dynamic raw,
-  );
-
-  @protected
-  (String, List<String>) dco_decode_record_string_list_string(dynamic raw);
 
   @protected
   (String, Stats) dco_decode_record_string_stats(dynamic raw);
@@ -2162,9 +1820,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   (String, BigInt) dco_decode_record_string_u_64(dynamic raw);
-
-  @protected
-  (UfwChain, UfwPolicy) dco_decode_record_ufw_chain_ufw_policy(dynamic raw);
 
   @protected
   RedfishChassis dco_decode_redfish_chassis(dynamic raw);
@@ -2183,12 +1838,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RedfishTopology dco_decode_redfish_topology(dynamic raw);
-
-  @protected
-  Refusal dco_decode_refusal(dynamic raw);
-
-  @protected
-  RefusalCode dco_decode_refusal_code(dynamic raw);
 
   @protected
   RemoteDesktopBridgeError dco_decode_remote_desktop_bridge_error(dynamic raw);
@@ -2235,82 +1884,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ScriptSegment dco_decode_script_segment(dynamic raw);
 
   @protected
-  SelfTest dco_decode_self_test(dynamic raw);
-
-  @protected
-  SensorItem dco_decode_sensor_item(dynamic raw);
-
-  @protected
-  ServiceAction dco_decode_service_action(dynamic raw);
-
-  @protected
-  ServiceCommand dco_decode_service_command(dynamic raw);
-
-  @protected
-  ServiceCommandOutput dco_decode_service_command_output(dynamic raw);
-
-  @protected
-  ServiceListing dco_decode_service_listing(dynamic raw);
-
-  @protected
-  ServiceListingNotice dco_decode_service_listing_notice(dynamic raw);
-
-  @protected
-  ServiceLog dco_decode_service_log(dynamic raw);
-
-  @protected
-  ServiceLogLine dco_decode_service_log_line(dynamic raw);
-
-  @protected
-  ServiceManagerType dco_decode_service_manager_type(dynamic raw);
-
-  @protected
-  ServiceProbe dco_decode_service_probe(dynamic raw);
-
-  @protected
-  ServiceScope dco_decode_service_scope(dynamic raw);
-
-  @protected
-  ServiceState dco_decode_service_state(dynamic raw);
-
-  @protected
-  ServiceUnit dco_decode_service_unit(dynamic raw);
-
-  @protected
-  ServiceUnitType dco_decode_service_unit_type(dynamic raw);
-
-  @protected
   SessionMarker dco_decode_session_marker(dynamic raw);
-
-  @protected
-  ShareError dco_decode_share_error(dynamic raw);
-
-  @protected
-  Shares dco_decode_shares(dynamic raw);
 
   @protected
   ShellFileRecord dco_decode_shell_file_record(dynamic raw);
 
   @protected
   ShellFuncKind dco_decode_shell_func_kind(dynamic raw);
-
-  @protected
-  SmartAttribute dco_decode_smart_attribute(dynamic raw);
-
-  @protected
-  SmartAttributeFlags dco_decode_smart_attribute_flags(dynamic raw);
-
-  @protected
-  SmartReading dco_decode_smart_reading(dynamic raw);
-
-  @protected
-  SmartReport dco_decode_smart_report(dynamic raw);
-
-  @protected
-  SmbConnection dco_decode_smb_connection(dynamic raw);
-
-  @protected
-  SmbShare dco_decode_smb_share(dynamic raw);
 
   @protected
   Snapshot dco_decode_snapshot(dynamic raw);
@@ -2346,16 +1926,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Step dco_decode_step(dynamic raw);
 
   @protected
-  StorageAction dco_decode_storage_action(dynamic raw);
-
-  @protected
-  StorageError dco_decode_storage_error(dynamic raw);
-
-  @protected
   StorageReport dco_decode_storage_report(dynamic raw);
-
-  @protected
-  StorageView dco_decode_storage_view(dynamic raw);
 
   @protected
   SudoEntry dco_decode_sudo_entry(dynamic raw);
@@ -2370,13 +1941,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SwapArea dco_decode_swap_area(dynamic raw);
 
   @protected
-  SystemGroup dco_decode_system_group(dynamic raw);
-
-  @protected
   SystemType dco_decode_system_type(dynamic raw);
-
-  @protected
-  SystemUser dco_decode_system_user(dynamic raw);
 
   @protected
   TailscalePeerItem dco_decode_tailscale_peer_item(dynamic raw);
@@ -2409,76 +1974,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_u_8(dynamic raw);
 
   @protected
-  UfwAction dco_decode_ufw_action(dynamic raw);
-
-  @protected
-  UfwApp dco_decode_ufw_app(dynamic raw);
-
-  @protected
-  UfwAppPort dco_decode_ufw_app_port(dynamic raw);
-
-  @protected
-  UfwChain dco_decode_ufw_chain(dynamic raw);
-
-  @protected
-  UfwChange dco_decode_ufw_change(dynamic raw);
-
-  @protected
-  UfwDirection dco_decode_ufw_direction(dynamic raw);
-
-  @protected
-  UfwDraftIssue dco_decode_ufw_draft_issue(dynamic raw);
-
-  @protected
-  UfwEndpoint dco_decode_ufw_endpoint(dynamic raw);
-
-  @protected
-  UfwIpVersion dco_decode_ufw_ip_version(dynamic raw);
-
-  @protected
-  UfwLog dco_decode_ufw_log(dynamic raw);
-
-  @protected
-  UfwLogLevel dco_decode_ufw_log_level(dynamic raw);
-
-  @protected
-  UfwPolicy dco_decode_ufw_policy(dynamic raw);
-
-  @protected
-  UfwRule dco_decode_ufw_rule(dynamic raw);
-
-  @protected
-  UfwRuleDraft dco_decode_ufw_rule_draft(dynamic raw);
-
-  @protected
-  UfwSnapshot dco_decode_ufw_snapshot(dynamic raw);
-
-  @protected
   void dco_decode_unit(dynamic raw);
 
   @protected
   UsbNaming dco_decode_usb_naming(dynamic raw);
 
   @protected
-  UserCatalog dco_decode_user_catalog(dynamic raw);
-
-  @protected
-  UserDetail dco_decode_user_detail(dynamic raw);
-
-  @protected
-  UserDraft dco_decode_user_draft(dynamic raw);
-
-  @protected
-  UserError dco_decode_user_error(dynamic raw);
-
-  @protected
   BigInt dco_decode_usize(dynamic raw);
-
-  @protected
-  Vdev dco_decode_vdev(dynamic raw);
-
-  @protected
-  VdevActions dco_decode_vdev_actions(dynamic raw);
 
   @protected
   VirtActionKind dco_decode_virt_action_kind(dynamic raw);
@@ -2700,6 +2202,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginCancelToken
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginEventCursor
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginProbeBatch
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PowerWatch
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPowerWatch(
     SseDeserializer deserializer,
@@ -2796,6 +2316,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PluginCancelToken
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginEventCursor
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginProbeBatch
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PveConsoleChannel
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPveConsoleChannel(
     SseDeserializer deserializer,
@@ -2843,20 +2381,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  Map<String, List<String>> sse_decode_Map_String_list_String_None(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  Map<String, List<FirewalldPort>>
-  sse_decode_Map_String_list_firewalld_port_None(SseDeserializer deserializer);
-
-  @protected
-  Map<UfwChain, UfwPolicy> sse_decode_Map_ufw_chain_ufw_policy_None(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   AgentPipe
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerAgentPipe(
     SseDeserializer deserializer,
@@ -2895,6 +2419,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   MuxForward
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginCancelToken
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginEventCursor
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginProbeBatch
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     SseDeserializer deserializer,
   );
 
@@ -2995,21 +2537,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRequest sse_decode_backup_request(SseDeserializer deserializer);
 
   @protected
-  Battery sse_decode_battery(SseDeserializer deserializer);
-
-  @protected
-  BatteryStatus sse_decode_battery_status(SseDeserializer deserializer);
-
-  @protected
-  BenchOptions sse_decode_bench_options(SseDeserializer deserializer);
-
-  @protected
-  BenchPoll sse_decode_bench_poll(SseDeserializer deserializer);
-
-  @protected
-  BlockDevice sse_decode_block_device(SseDeserializer deserializer);
-
-  @protected
   BmcError sse_decode_bmc_error(SseDeserializer deserializer);
 
   @protected
@@ -3039,6 +2566,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CloudflareLoginSession
   sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginProbeBatch
+  sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     SseDeserializer deserializer,
   );
 
@@ -3074,11 +2607,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BackupRequest sse_decode_box_autoadd_backup_request(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BenchOptions sse_decode_box_autoadd_bench_options(
     SseDeserializer deserializer,
   );
 
@@ -3149,62 +2677,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CreateSpec sse_decode_box_autoadd_create_spec(SseDeserializer deserializer);
 
   @protected
-  CronScheduleFields sse_decode_box_autoadd_cron_schedule_fields(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronServerClock sse_decode_box_autoadd_cron_server_clock(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronWall sse_decode_box_autoadd_cron_wall(SseDeserializer deserializer);
-
-  @protected
   Display sse_decode_box_autoadd_display(SseDeserializer deserializer);
 
   @protected
   double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
-  FirewallAccess sse_decode_box_autoadd_firewall_access(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallKind sse_decode_box_autoadd_firewall_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallProbeResult sse_decode_box_autoadd_firewall_probe_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldChange sse_decode_box_autoadd_firewalld_change(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldPort sse_decode_box_autoadd_firewalld_port(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldSnapshot sse_decode_box_autoadd_firewalld_snapshot(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   Firmware sse_decode_box_autoadd_firmware(SseDeserializer deserializer);
-
-  @protected
-  GpuMem sse_decode_box_autoadd_gpu_mem(SseDeserializer deserializer);
-
-  @protected
-  GroupDraft sse_decode_box_autoadd_group_draft(SseDeserializer deserializer);
 
   @protected
   GuestKind sse_decode_box_autoadd_guest_kind(SseDeserializer deserializer);
@@ -3245,9 +2724,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LogService sse_decode_box_autoadd_log_service(SseDeserializer deserializer);
 
   @protected
-  MdSync sse_decode_box_autoadd_md_sync(SseDeserializer deserializer);
-
-  @protected
   MediaSlot sse_decode_box_autoadd_media_slot(SseDeserializer deserializer);
 
   @protected
@@ -3269,23 +2745,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  PasswordState sse_decode_box_autoadd_password_state(
+  PluginHookEvent sse_decode_box_autoadd_plugin_hook_event(
     SseDeserializer deserializer,
   );
 
   @protected
-  Plan sse_decode_box_autoadd_plan(SseDeserializer deserializer);
+  PluginInvokeRequest sse_decode_box_autoadd_plugin_invoke_request(
+    SseDeserializer deserializer,
+  );
 
   @protected
-  ProcLoad sse_decode_box_autoadd_proc_load(SseDeserializer deserializer);
+  PluginScheduleCadence sse_decode_box_autoadd_plugin_schedule_cadence(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginWatchEvent sse_decode_box_autoadd_plugin_watch_event(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ProcSample sse_decode_box_autoadd_proc_sample(SseDeserializer deserializer);
-
-  @protected
-  ProcSortMode sse_decode_box_autoadd_proc_sort_mode(
-    SseDeserializer deserializer,
-  );
 
   @protected
   ProfileError sse_decode_box_autoadd_profile_error(
@@ -3296,14 +2776,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProfileInput sse_decode_box_autoadd_profile_input(
     SseDeserializer deserializer,
   );
-
-  @protected
-  PsParseIssue sse_decode_box_autoadd_ps_parse_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  PsView sse_decode_box_autoadd_ps_view(SseDeserializer deserializer);
 
   @protected
   PveConsoleTicket sse_decode_box_autoadd_pve_console_ticket(
@@ -3347,9 +2819,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  Refusal sse_decode_box_autoadd_refusal(SseDeserializer deserializer);
-
-  @protected
   RemoteDesktopEvent sse_decode_box_autoadd_remote_desktop_event(
     SseDeserializer deserializer,
   );
@@ -3380,25 +2849,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  SelfTest sse_decode_box_autoadd_self_test(SseDeserializer deserializer);
-
-  @protected
-  ServiceListingNotice sse_decode_box_autoadd_service_listing_notice(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceLog sse_decode_box_autoadd_service_log(SseDeserializer deserializer);
-
-  @protected
-  ServiceManagerType sse_decode_box_autoadd_service_manager_type(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceUnit sse_decode_box_autoadd_service_unit(SseDeserializer deserializer);
-
-  @protected
   SessionMarker sse_decode_box_autoadd_session_marker(
     SseDeserializer deserializer,
   );
@@ -3419,24 +2869,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  StorageAction sse_decode_box_autoadd_storage_action(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  StorageView sse_decode_box_autoadd_storage_view(SseDeserializer deserializer);
-
-  @protected
   Swap sse_decode_box_autoadd_swap(SseDeserializer deserializer);
 
   @protected
-  SystemGroup sse_decode_box_autoadd_system_group(SseDeserializer deserializer);
-
-  @protected
   SystemType sse_decode_box_autoadd_system_type(SseDeserializer deserializer);
-
-  @protected
-  SystemUser sse_decode_box_autoadd_system_user(SseDeserializer deserializer);
 
   @protected
   TmuxSessionListingItem sse_decode_box_autoadd_tmux_session_listing_item(
@@ -3454,36 +2890,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
-
-  @protected
-  UfwChange sse_decode_box_autoadd_ufw_change(SseDeserializer deserializer);
-
-  @protected
-  UfwDraftIssue sse_decode_box_autoadd_ufw_draft_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UfwLog sse_decode_box_autoadd_ufw_log(SseDeserializer deserializer);
-
-  @protected
-  UfwLogLevel sse_decode_box_autoadd_ufw_log_level(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UfwRuleDraft sse_decode_box_autoadd_ufw_rule_draft(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UfwSnapshot sse_decode_box_autoadd_ufw_snapshot(SseDeserializer deserializer);
-
-  @protected
-  UserDraft sse_decode_box_autoadd_user_draft(SseDeserializer deserializer);
-
-  @protected
-  UserError sse_decode_box_autoadd_user_error(SseDeserializer deserializer);
 
   @protected
   VirtCiIpv4 sse_decode_box_autoadd_virt_ci_ipv_4(SseDeserializer deserializer);
@@ -3632,9 +3038,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ChainFile sse_decode_chain_file(SseDeserializer deserializer);
 
   @protected
-  ChangeError sse_decode_change_error(SseDeserializer deserializer);
-
-  @protected
   CloneRequest sse_decode_clone_request(SseDeserializer deserializer);
 
   @protected
@@ -3667,9 +3070,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Conn sse_decode_conn(SseDeserializer deserializer);
-
-  @protected
-  Connections sse_decode_connections(SseDeserializer deserializer);
 
   @protected
   ConsoleKind sse_decode_console_kind(SseDeserializer deserializer);
@@ -3721,32 +3121,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Created sse_decode_created(SseDeserializer deserializer);
 
   @protected
-  CronDocumentData sse_decode_cron_document_data(SseDeserializer deserializer);
-
-  @protected
-  CronEditError sse_decode_cron_edit_error(SseDeserializer deserializer);
-
-  @protected
-  CronFfiError sse_decode_cron_ffi_error(SseDeserializer deserializer);
-
-  @protected
-  CronJobLine sse_decode_cron_job_line(SseDeserializer deserializer);
-
-  @protected
-  CronListing sse_decode_cron_listing(SseDeserializer deserializer);
-
-  @protected
-  CronScheduleFields sse_decode_cron_schedule_fields(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronServerClock sse_decode_cron_server_clock(SseDeserializer deserializer);
-
-  @protected
-  CronWall sse_decode_cron_wall(SseDeserializer deserializer);
-
-  @protected
   CustomCmd sse_decode_custom_cmd(SseDeserializer deserializer);
 
   @protected
@@ -3763,9 +3137,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Disk sse_decode_disk(SseDeserializer deserializer);
-
-  @protected
-  DiskHealth sse_decode_disk_health(SseDeserializer deserializer);
 
   @protected
   DiskIoPiece sse_decode_disk_io_piece(SseDeserializer deserializer);
@@ -3786,63 +3157,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EcdsaSignature sse_decode_ecdsa_signature(SseDeserializer deserializer);
 
   @protected
-  Effect sse_decode_effect(SseDeserializer deserializer);
-
-  @protected
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
   FilesStatMarkers sse_decode_files_stat_markers(SseDeserializer deserializer);
-
-  @protected
-  FirewallAccess sse_decode_firewall_access(SseDeserializer deserializer);
-
-  @protected
-  FirewallAccessVia sse_decode_firewall_access_via(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallKind sse_decode_firewall_kind(SseDeserializer deserializer);
-
-  @protected
-  FirewallProbeResult sse_decode_firewall_probe_result(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallReach sse_decode_firewall_reach(SseDeserializer deserializer);
-
-  @protected
-  FirewalldChange sse_decode_firewalld_change(SseDeserializer deserializer);
-
-  @protected
-  FirewalldInputIssue sse_decode_firewalld_input_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldItem sse_decode_firewalld_item(SseDeserializer deserializer);
-
-  @protected
-  FirewalldPolicy sse_decode_firewalld_policy(SseDeserializer deserializer);
-
-  @protected
-  FirewalldPort sse_decode_firewalld_port(SseDeserializer deserializer);
-
-  @protected
-  FirewalldRichRule sse_decode_firewalld_rich_rule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewalldSnapshot sse_decode_firewalld_snapshot(SseDeserializer deserializer);
-
-  @protected
-  FirewalldTarget sse_decode_firewalld_target(SseDeserializer deserializer);
-
-  @protected
-  FirewalldZone sse_decode_firewalld_zone(SseDeserializer deserializer);
 
   @protected
   Firmware sse_decode_firmware(SseDeserializer deserializer);
@@ -3853,27 +3171,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  GeekbenchVersion sse_decode_geekbench_version(SseDeserializer deserializer);
-
-  @protected
-  GpuItem sse_decode_gpu_item(SseDeserializer deserializer);
-
-  @protected
-  GpuMem sse_decode_gpu_mem(SseDeserializer deserializer);
-
-  @protected
-  GpuMemProcess sse_decode_gpu_mem_process(SseDeserializer deserializer);
-
-  @protected
   GrantPermissionCommands sse_decode_grant_permission_commands(
     SseDeserializer deserializer,
   );
 
   @protected
   Graphics sse_decode_graphics(SseDeserializer deserializer);
-
-  @protected
-  GroupDraft sse_decode_group_draft(SseDeserializer deserializer);
 
   @protected
   GuestKind sse_decode_guest_kind(SseDeserializer deserializer);
@@ -3886,9 +3189,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Hardware sse_decode_hardware(SseDeserializer deserializer);
-
-  @protected
-  HealthVerdict sse_decode_health_verdict(SseDeserializer deserializer);
 
   @protected
   Host sse_decode_host(SseDeserializer deserializer);
@@ -3957,12 +3257,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BackupJob> sse_decode_list_backup_job(SseDeserializer deserializer);
 
   @protected
-  List<Battery> sse_decode_list_battery(SseDeserializer deserializer);
-
-  @protected
-  List<BlockDevice> sse_decode_list_block_device(SseDeserializer deserializer);
-
-  @protected
   List<BmcReading> sse_decode_list_bmc_reading(SseDeserializer deserializer);
 
   @protected
@@ -3996,9 +3290,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CpuCore> sse_decode_list_cpu_core(SseDeserializer deserializer);
 
   @protected
-  List<CronJobLine> sse_decode_list_cron_job_line(SseDeserializer deserializer);
-
-  @protected
   List<CustomCmd> sse_decode_list_custom_cmd(SseDeserializer deserializer);
 
   @protected
@@ -4008,52 +3299,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<Disk> sse_decode_list_disk(SseDeserializer deserializer);
 
   @protected
-  List<DiskHealth> sse_decode_list_disk_health(SseDeserializer deserializer);
-
-  @protected
   List<DiskIoPiece> sse_decode_list_disk_io_piece(SseDeserializer deserializer);
 
   @protected
   List<Drive> sse_decode_list_drive(SseDeserializer deserializer);
 
   @protected
-  List<Effect> sse_decode_list_effect(SseDeserializer deserializer);
-
-  @protected
-  List<FirewallAccess> sse_decode_list_firewall_access(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FirewalldPolicy> sse_decode_list_firewalld_policy(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FirewalldPort> sse_decode_list_firewalld_port(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FirewalldRichRule> sse_decode_list_firewalld_rich_rule(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<FirewalldZone> sse_decode_list_firewalld_zone(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<FirmwareDescriptor> sse_decode_list_firmware_descriptor(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<GpuItem> sse_decode_list_gpu_item(SseDeserializer deserializer);
-
-  @protected
-  List<GpuMemProcess> sse_decode_list_gpu_mem_process(
     SseDeserializer deserializer,
   );
 
@@ -4087,12 +3339,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<LogService> sse_decode_list_log_service(SseDeserializer deserializer);
 
   @protected
-  List<MdArray> sse_decode_list_md_array(SseDeserializer deserializer);
-
-  @protected
-  List<MdMember> sse_decode_list_md_member(SseDeserializer deserializer);
-
-  @protected
   List<MediaSlot> sse_decode_list_media_slot(SseDeserializer deserializer);
 
   @protected
@@ -4115,12 +3361,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<NfsClient> sse_decode_list_nfs_client(SseDeserializer deserializer);
-
-  @protected
-  List<NfsExport> sse_decode_list_nfs_export(SseDeserializer deserializer);
-
-  @protected
   List<Nic> sse_decode_list_nic(SseDeserializer deserializer);
 
   @protected
@@ -4132,13 +3372,35 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<PlanNote> sse_decode_list_plan_note(SseDeserializer deserializer);
+  List<PluginHookKind> sse_decode_list_plugin_hook_kind(
+    SseDeserializer deserializer,
+  );
 
   @protected
-  List<Pool> sse_decode_list_pool(SseDeserializer deserializer);
+  List<PluginInfo> sse_decode_list_plugin_info(SseDeserializer deserializer);
 
   @protected
-  List<PoolLayoutChoice> sse_decode_list_pool_layout_choice(
+  List<PluginMethodInfo> sse_decode_list_plugin_method_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PluginMetricSample> sse_decode_list_plugin_metric_sample(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PluginProbeTiming> sse_decode_list_plugin_probe_timing(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PluginSeriesPoint> sse_decode_list_plugin_series_point(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<PluginStoreEntry> sse_decode_list_plugin_store_entry(
     SseDeserializer deserializer,
   );
 
@@ -4164,40 +3426,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
-  List<ProcRow> sse_decode_list_proc_row(SseDeserializer deserializer);
-
-  @protected
-  List<ProcSignal> sse_decode_list_proc_signal(SseDeserializer deserializer);
-
-  @protected
-  List<ProcSortMode> sse_decode_list_proc_sort_mode(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<ProcTicks> sse_decode_list_proc_ticks(SseDeserializer deserializer);
 
   @protected
   List<PveHeader> sse_decode_list_pve_header(SseDeserializer deserializer);
 
   @protected
-  List<RaidLevelChoice> sse_decode_list_raid_level_choice(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<(String, double)> sse_decode_list_record_string_f_64(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<(String, List<FirewalldPort>)>
-  sse_decode_list_record_string_list_firewalld_port(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<(String, List<String>)> sse_decode_list_record_string_list_string(
     SseDeserializer deserializer,
   );
 
@@ -4222,11 +3457,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<(UfwChain, UfwPolicy)> sse_decode_list_record_ufw_chain_ufw_policy(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<ResourcePool> sse_decode_list_resource_pool(
     SseDeserializer deserializer,
   );
@@ -4237,59 +3467,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<SelfTest> sse_decode_list_self_test(SseDeserializer deserializer);
-
-  @protected
-  List<SensorItem> sse_decode_list_sensor_item(SseDeserializer deserializer);
-
-  @protected
-  List<ServiceAction> sse_decode_list_service_action(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ServiceCommand> sse_decode_list_service_command(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ServiceCommandOutput> sse_decode_list_service_command_output(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ServiceLogLine> sse_decode_list_service_log_line(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<ServiceUnit> sse_decode_list_service_unit(SseDeserializer deserializer);
-
-  @protected
   List<ShellFileRecord> sse_decode_list_shell_file_record(
     SseDeserializer deserializer,
   );
-
-  @protected
-  List<SmartAttribute> sse_decode_list_smart_attribute(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<SmartReading> sse_decode_list_smart_reading(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<SmartReport> sse_decode_list_smart_report(SseDeserializer deserializer);
-
-  @protected
-  List<SmbConnection> sse_decode_list_smb_connection(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<SmbShare> sse_decode_list_smb_share(SseDeserializer deserializer);
 
   @protected
   List<Snapshot> sse_decode_list_snapshot(SseDeserializer deserializer);
@@ -4314,12 +3494,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<SwapArea> sse_decode_list_swap_area(SseDeserializer deserializer);
 
   @protected
-  List<SystemGroup> sse_decode_list_system_group(SseDeserializer deserializer);
-
-  @protected
-  List<SystemUser> sse_decode_list_system_user(SseDeserializer deserializer);
-
-  @protected
   List<TailscalePeerItem> sse_decode_list_tailscale_peer_item(
     SseDeserializer deserializer,
   );
@@ -4336,18 +3510,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<TopProcess> sse_decode_list_top_process(SseDeserializer deserializer);
-
-  @protected
-  List<UfwApp> sse_decode_list_ufw_app(SseDeserializer deserializer);
-
-  @protected
-  List<UfwAppPort> sse_decode_list_ufw_app_port(SseDeserializer deserializer);
-
-  @protected
-  List<UfwRule> sse_decode_list_ufw_rule(SseDeserializer deserializer);
-
-  @protected
-  List<Vdev> sse_decode_list_vdev(SseDeserializer deserializer);
 
   @protected
   List<VirtActionKind> sse_decode_list_virt_action_kind(
@@ -4440,15 +3602,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LogService sse_decode_log_service(SseDeserializer deserializer);
 
   @protected
-  MdArray sse_decode_md_array(SseDeserializer deserializer);
-
-  @protected
-  MdMember sse_decode_md_member(SseDeserializer deserializer);
-
-  @protected
-  MdSync sse_decode_md_sync(SseDeserializer deserializer);
-
-  @protected
   MediaSlot sse_decode_media_slot(SseDeserializer deserializer);
 
   @protected
@@ -4517,12 +3670,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NetworkChanges sse_decode_network_changes(SseDeserializer deserializer);
 
   @protected
-  NfsClient sse_decode_nfs_client(SseDeserializer deserializer);
-
-  @protected
-  NfsExport sse_decode_nfs_export(SseDeserializer deserializer);
-
-  @protected
   Nic sse_decode_nic(SseDeserializer deserializer);
 
   @protected
@@ -4534,6 +3681,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   CloudflareLoginSession?
   sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginProbeBatch?
+  sse_decode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
     SseDeserializer deserializer,
   );
 
@@ -4597,39 +3750,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  CronScheduleFields? sse_decode_opt_box_autoadd_cron_schedule_fields(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronServerClock? sse_decode_opt_box_autoadd_cron_server_clock(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  CronWall? sse_decode_opt_box_autoadd_cron_wall(SseDeserializer deserializer);
-
-  @protected
   Display? sse_decode_opt_box_autoadd_display(SseDeserializer deserializer);
 
   @protected
   double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
 
   @protected
-  FirewallAccess? sse_decode_opt_box_autoadd_firewall_access(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  FirewallKind? sse_decode_opt_box_autoadd_firewall_kind(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   Firmware? sse_decode_opt_box_autoadd_firmware(SseDeserializer deserializer);
-
-  @protected
-  GpuMem? sse_decode_opt_box_autoadd_gpu_mem(SseDeserializer deserializer);
 
   @protected
   GuestKind? sse_decode_opt_box_autoadd_guest_kind(
@@ -4659,9 +3786,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Locator? sse_decode_opt_box_autoadd_locator(SseDeserializer deserializer);
 
   @protected
-  MdSync? sse_decode_opt_box_autoadd_md_sync(SseDeserializer deserializer);
-
-  @protected
   Memory? sse_decode_opt_box_autoadd_memory(SseDeserializer deserializer);
 
   @protected
@@ -4675,12 +3799,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  PasswordState? sse_decode_opt_box_autoadd_password_state(
+  PluginScheduleCadence? sse_decode_opt_box_autoadd_plugin_schedule_cadence(
     SseDeserializer deserializer,
   );
 
   @protected
-  ProcLoad? sse_decode_opt_box_autoadd_proc_load(SseDeserializer deserializer);
+  PluginWatchEvent? sse_decode_opt_box_autoadd_plugin_watch_event(
+    SseDeserializer deserializer,
+  );
 
   @protected
   ProcSample? sse_decode_opt_box_autoadd_proc_sample(
@@ -4688,22 +3814,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  ProcSortMode? sse_decode_opt_box_autoadd_proc_sort_mode(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   ProfileError? sse_decode_opt_box_autoadd_profile_error(
     SseDeserializer deserializer,
   );
-
-  @protected
-  PsParseIssue? sse_decode_opt_box_autoadd_ps_parse_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  PsView? sse_decode_opt_box_autoadd_ps_view(SseDeserializer deserializer);
 
   @protected
   RedfishChassis? sse_decode_opt_box_autoadd_redfish_chassis(
@@ -4726,9 +3839,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  Refusal? sse_decode_opt_box_autoadd_refusal(SseDeserializer deserializer);
-
-  @protected
   RemoteDesktopEvent? sse_decode_opt_box_autoadd_remote_desktop_event(
     SseDeserializer deserializer,
   );
@@ -4749,24 +3859,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  SelfTest? sse_decode_opt_box_autoadd_self_test(SseDeserializer deserializer);
-
-  @protected
-  ServiceListingNotice? sse_decode_opt_box_autoadd_service_listing_notice(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceLog? sse_decode_opt_box_autoadd_service_log(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceManagerType? sse_decode_opt_box_autoadd_service_manager_type(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   SessionMarker? sse_decode_opt_box_autoadd_session_marker(
     SseDeserializer deserializer,
   );
@@ -4782,17 +3874,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  StorageView? sse_decode_opt_box_autoadd_storage_view(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   Swap? sse_decode_opt_box_autoadd_swap(SseDeserializer deserializer);
-
-  @protected
-  SystemGroup? sse_decode_opt_box_autoadd_system_group(
-    SseDeserializer deserializer,
-  );
 
   @protected
   SystemType? sse_decode_opt_box_autoadd_system_type(
@@ -4815,24 +3897,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
-
-  @protected
-  UfwDraftIssue? sse_decode_opt_box_autoadd_ufw_draft_issue(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UfwLog? sse_decode_opt_box_autoadd_ufw_log(SseDeserializer deserializer);
-
-  @protected
-  UfwLogLevel? sse_decode_opt_box_autoadd_ufw_log_level(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  UserError? sse_decode_opt_box_autoadd_user_error(
-    SseDeserializer deserializer,
-  );
 
   @protected
   VirtCiIpv4? sse_decode_opt_box_autoadd_virt_ci_ipv_4(
@@ -4910,11 +3974,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<CustomCmd>? sse_decode_opt_list_custom_cmd(SseDeserializer deserializer);
 
   @protected
-  List<FirewalldZone>? sse_decode_opt_list_firewalld_zone(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   Float64List? sse_decode_opt_list_prim_f_64_strict(
     SseDeserializer deserializer,
   );
@@ -4941,25 +4000,83 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Outcome sse_decode_outcome(SseDeserializer deserializer);
 
   @protected
-  PasswordState sse_decode_password_state(SseDeserializer deserializer);
-
-  @protected
   PendingField sse_decode_pending_field(SseDeserializer deserializer);
-
-  @protected
-  Plan sse_decode_plan(SseDeserializer deserializer);
 
   @protected
   PlanError sse_decode_plan_error(SseDeserializer deserializer);
 
   @protected
-  PlanNote sse_decode_plan_note(SseDeserializer deserializer);
+  PluginBridgeError sse_decode_plugin_bridge_error(
+    SseDeserializer deserializer,
+  );
 
   @protected
-  Pool sse_decode_pool(SseDeserializer deserializer);
+  PluginExportKind sse_decode_plugin_export_kind(SseDeserializer deserializer);
 
   @protected
-  PoolLayoutChoice sse_decode_pool_layout_choice(SseDeserializer deserializer);
+  PluginHookEvent sse_decode_plugin_hook_event(SseDeserializer deserializer);
+
+  @protected
+  PluginHookKind sse_decode_plugin_hook_kind(SseDeserializer deserializer);
+
+  @protected
+  PluginHostCall sse_decode_plugin_host_call(SseDeserializer deserializer);
+
+  @protected
+  PluginHostReply sse_decode_plugin_host_reply(SseDeserializer deserializer);
+
+  @protected
+  PluginInfo sse_decode_plugin_info(SseDeserializer deserializer);
+
+  @protected
+  PluginInvokeRequest sse_decode_plugin_invoke_request(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginLogLevel sse_decode_plugin_log_level(SseDeserializer deserializer);
+
+  @protected
+  PluginMethodInfo sse_decode_plugin_method_info(SseDeserializer deserializer);
+
+  @protected
+  PluginMetricSample sse_decode_plugin_metric_sample(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginMetricValue sse_decode_plugin_metric_value(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginPreview sse_decode_plugin_preview(SseDeserializer deserializer);
+
+  @protected
+  PluginProbeRunSummary sse_decode_plugin_probe_run_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginProbeTiming sse_decode_plugin_probe_timing(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginScheduleCadence sse_decode_plugin_schedule_cadence(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginSeriesPoint sse_decode_plugin_series_point(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginStoreEntry sse_decode_plugin_store_entry(SseDeserializer deserializer);
+
+  @protected
+  PluginWatchEvent sse_decode_plugin_watch_event(SseDeserializer deserializer);
 
   @protected
   PowerAction sse_decode_power_action(SseDeserializer deserializer);
@@ -4971,28 +4088,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PowerState sse_decode_power_state(SseDeserializer deserializer);
 
   @protected
-  Proc sse_decode_proc(SseDeserializer deserializer);
-
-  @protected
-  ProcColumns sse_decode_proc_columns(SseDeserializer deserializer);
-
-  @protected
-  ProcKillOutcome sse_decode_proc_kill_outcome(SseDeserializer deserializer);
-
-  @protected
-  ProcLoad sse_decode_proc_load(SseDeserializer deserializer);
-
-  @protected
-  ProcRow sse_decode_proc_row(SseDeserializer deserializer);
-
-  @protected
   ProcSample sse_decode_proc_sample(SseDeserializer deserializer);
-
-  @protected
-  ProcSignal sse_decode_proc_signal(SseDeserializer deserializer);
-
-  @protected
-  ProcSortMode sse_decode_proc_sort_mode(SseDeserializer deserializer);
 
   @protected
   ProcTicks sse_decode_proc_ticks(SseDeserializer deserializer);
@@ -5005,15 +4101,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProtocolCompat sse_decode_protocol_compat(SseDeserializer deserializer);
-
-  @protected
-  PsParseFailure sse_decode_ps_parse_failure(SseDeserializer deserializer);
-
-  @protected
-  PsParseIssue sse_decode_ps_parse_issue(SseDeserializer deserializer);
-
-  @protected
-  PsView sse_decode_ps_view(SseDeserializer deserializer);
 
   @protected
   PveConsoleKind sse_decode_pve_console_kind(SseDeserializer deserializer);
@@ -5040,23 +4127,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PveTiming sse_decode_pve_timing(SseDeserializer deserializer);
 
   @protected
-  RaidLevelChoice sse_decode_raid_level_choice(SseDeserializer deserializer);
-
-  @protected
   RdpSessionParams sse_decode_rdp_session_params(SseDeserializer deserializer);
 
   @protected
   (String, double) sse_decode_record_string_f_64(SseDeserializer deserializer);
-
-  @protected
-  (String, List<FirewalldPort>) sse_decode_record_string_list_firewalld_port(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  (String, List<String>) sse_decode_record_string_list_string(
-    SseDeserializer deserializer,
-  );
 
   @protected
   (String, Stats) sse_decode_record_string_stats(SseDeserializer deserializer);
@@ -5071,11 +4145,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   (String, BigInt) sse_decode_record_string_u_64(SseDeserializer deserializer);
-
-  @protected
-  (UfwChain, UfwPolicy) sse_decode_record_ufw_chain_ufw_policy(
-    SseDeserializer deserializer,
-  );
 
   @protected
   RedfishChassis sse_decode_redfish_chassis(SseDeserializer deserializer);
@@ -5094,12 +4163,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RedfishTopology sse_decode_redfish_topology(SseDeserializer deserializer);
-
-  @protected
-  Refusal sse_decode_refusal(SseDeserializer deserializer);
-
-  @protected
-  RefusalCode sse_decode_refusal_code(SseDeserializer deserializer);
 
   @protected
   RemoteDesktopBridgeError sse_decode_remote_desktop_bridge_error(
@@ -5158,90 +4221,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ScriptSegment sse_decode_script_segment(SseDeserializer deserializer);
 
   @protected
-  SelfTest sse_decode_self_test(SseDeserializer deserializer);
-
-  @protected
-  SensorItem sse_decode_sensor_item(SseDeserializer deserializer);
-
-  @protected
-  ServiceAction sse_decode_service_action(SseDeserializer deserializer);
-
-  @protected
-  ServiceCommand sse_decode_service_command(SseDeserializer deserializer);
-
-  @protected
-  ServiceCommandOutput sse_decode_service_command_output(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceListing sse_decode_service_listing(SseDeserializer deserializer);
-
-  @protected
-  ServiceListingNotice sse_decode_service_listing_notice(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceLog sse_decode_service_log(SseDeserializer deserializer);
-
-  @protected
-  ServiceLogLine sse_decode_service_log_line(SseDeserializer deserializer);
-
-  @protected
-  ServiceManagerType sse_decode_service_manager_type(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  ServiceProbe sse_decode_service_probe(SseDeserializer deserializer);
-
-  @protected
-  ServiceScope sse_decode_service_scope(SseDeserializer deserializer);
-
-  @protected
-  ServiceState sse_decode_service_state(SseDeserializer deserializer);
-
-  @protected
-  ServiceUnit sse_decode_service_unit(SseDeserializer deserializer);
-
-  @protected
-  ServiceUnitType sse_decode_service_unit_type(SseDeserializer deserializer);
-
-  @protected
   SessionMarker sse_decode_session_marker(SseDeserializer deserializer);
-
-  @protected
-  ShareError sse_decode_share_error(SseDeserializer deserializer);
-
-  @protected
-  Shares sse_decode_shares(SseDeserializer deserializer);
 
   @protected
   ShellFileRecord sse_decode_shell_file_record(SseDeserializer deserializer);
 
   @protected
   ShellFuncKind sse_decode_shell_func_kind(SseDeserializer deserializer);
-
-  @protected
-  SmartAttribute sse_decode_smart_attribute(SseDeserializer deserializer);
-
-  @protected
-  SmartAttributeFlags sse_decode_smart_attribute_flags(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  SmartReading sse_decode_smart_reading(SseDeserializer deserializer);
-
-  @protected
-  SmartReport sse_decode_smart_report(SseDeserializer deserializer);
-
-  @protected
-  SmbConnection sse_decode_smb_connection(SseDeserializer deserializer);
-
-  @protected
-  SmbShare sse_decode_smb_share(SseDeserializer deserializer);
 
   @protected
   Snapshot sse_decode_snapshot(SseDeserializer deserializer);
@@ -5285,16 +4271,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Step sse_decode_step(SseDeserializer deserializer);
 
   @protected
-  StorageAction sse_decode_storage_action(SseDeserializer deserializer);
-
-  @protected
-  StorageError sse_decode_storage_error(SseDeserializer deserializer);
-
-  @protected
   StorageReport sse_decode_storage_report(SseDeserializer deserializer);
-
-  @protected
-  StorageView sse_decode_storage_view(SseDeserializer deserializer);
 
   @protected
   SudoEntry sse_decode_sudo_entry(SseDeserializer deserializer);
@@ -5309,13 +4286,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   SwapArea sse_decode_swap_area(SseDeserializer deserializer);
 
   @protected
-  SystemGroup sse_decode_system_group(SseDeserializer deserializer);
-
-  @protected
   SystemType sse_decode_system_type(SseDeserializer deserializer);
-
-  @protected
-  SystemUser sse_decode_system_user(SseDeserializer deserializer);
 
   @protected
   TailscalePeerItem sse_decode_tailscale_peer_item(
@@ -5354,76 +4325,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_u_8(SseDeserializer deserializer);
 
   @protected
-  UfwAction sse_decode_ufw_action(SseDeserializer deserializer);
-
-  @protected
-  UfwApp sse_decode_ufw_app(SseDeserializer deserializer);
-
-  @protected
-  UfwAppPort sse_decode_ufw_app_port(SseDeserializer deserializer);
-
-  @protected
-  UfwChain sse_decode_ufw_chain(SseDeserializer deserializer);
-
-  @protected
-  UfwChange sse_decode_ufw_change(SseDeserializer deserializer);
-
-  @protected
-  UfwDirection sse_decode_ufw_direction(SseDeserializer deserializer);
-
-  @protected
-  UfwDraftIssue sse_decode_ufw_draft_issue(SseDeserializer deserializer);
-
-  @protected
-  UfwEndpoint sse_decode_ufw_endpoint(SseDeserializer deserializer);
-
-  @protected
-  UfwIpVersion sse_decode_ufw_ip_version(SseDeserializer deserializer);
-
-  @protected
-  UfwLog sse_decode_ufw_log(SseDeserializer deserializer);
-
-  @protected
-  UfwLogLevel sse_decode_ufw_log_level(SseDeserializer deserializer);
-
-  @protected
-  UfwPolicy sse_decode_ufw_policy(SseDeserializer deserializer);
-
-  @protected
-  UfwRule sse_decode_ufw_rule(SseDeserializer deserializer);
-
-  @protected
-  UfwRuleDraft sse_decode_ufw_rule_draft(SseDeserializer deserializer);
-
-  @protected
-  UfwSnapshot sse_decode_ufw_snapshot(SseDeserializer deserializer);
-
-  @protected
   void sse_decode_unit(SseDeserializer deserializer);
 
   @protected
   UsbNaming sse_decode_usb_naming(SseDeserializer deserializer);
 
   @protected
-  UserCatalog sse_decode_user_catalog(SseDeserializer deserializer);
-
-  @protected
-  UserDetail sse_decode_user_detail(SseDeserializer deserializer);
-
-  @protected
-  UserDraft sse_decode_user_draft(SseDeserializer deserializer);
-
-  @protected
-  UserError sse_decode_user_error(SseDeserializer deserializer);
-
-  @protected
   BigInt sse_decode_usize(SseDeserializer deserializer);
-
-  @protected
-  Vdev sse_decode_vdev(SseDeserializer deserializer);
-
-  @protected
-  VdevActions sse_decode_vdev_actions(SseDeserializer deserializer);
 
   @protected
   VirtActionKind sse_decode_virt_action_kind(SseDeserializer deserializer);
@@ -5666,6 +4574,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    PluginCancelToken self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    PluginEventCursor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    PluginProbeBatch self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPowerWatch(
     PowerWatch self,
     SseSerializer serializer,
@@ -5778,6 +4707,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    PluginCancelToken self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    PluginEventCursor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    PluginProbeBatch self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPveConsoleChannel(
     PveConsoleChannel self,
     SseSerializer serializer,
@@ -5828,8 +4778,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void
+  sse_encode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(
+    FutureOr<PluginHostReply> Function(String, PluginHostCall) self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_DartFn_Inputs_app_mcp_run_Output_app_mcp_ran_AnyhowException(
     FutureOr<AppMcpRan> Function(AppMcpRun) self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_DartFn_Inputs_plugin_host_call_Output_plugin_host_reply_AnyhowException(
+    FutureOr<PluginHostReply> Function(PluginHostCall) self,
     SseSerializer serializer,
   );
 
@@ -5839,24 +4803,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_Map_String_String_None(
     Map<String, String> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_Map_String_list_String_None(
-    Map<String, List<String>> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_Map_String_list_firewalld_port_None(
-    Map<String, List<FirewalldPort>> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_Map_ufw_chain_ufw_policy_None(
-    Map<UfwChain, UfwPolicy> self,
     SseSerializer serializer,
   );
 
@@ -5906,6 +4852,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward(
     MuxForward self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    PluginCancelToken self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    PluginEventCursor self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    PluginProbeBatch self,
     SseSerializer serializer,
   );
 
@@ -6019,21 +4986,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_backup_request(BackupRequest self, SseSerializer serializer);
 
   @protected
-  void sse_encode_battery(Battery self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_battery_status(BatteryStatus self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bench_options(BenchOptions self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_bench_poll(BenchPoll self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_block_device(BlockDevice self, SseSerializer serializer);
-
-  @protected
   void sse_encode_bmc_error(BmcError self, SseSerializer serializer);
 
   @protected
@@ -6064,6 +5016,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
     CloudflareLoginSession self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    PluginProbeBatch self,
     SseSerializer serializer,
   );
 
@@ -6115,12 +5074,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_backup_request(
     BackupRequest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bench_options(
-    BenchOptions self,
     SseSerializer serializer,
   );
 
@@ -6215,76 +5168,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_cron_schedule_fields(
-    CronScheduleFields self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_cron_server_clock(
-    CronServerClock self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_cron_wall(
-    CronWall self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_display(Display self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_firewall_access(
-    FirewallAccess self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewall_kind(
-    FirewallKind self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewall_probe_result(
-    FirewallProbeResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewalld_change(
-    FirewalldChange self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewalld_port(
-    FirewalldPort self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_firewalld_snapshot(
-    FirewalldSnapshot self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_firmware(Firmware self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_gpu_mem(GpuMem self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_group_draft(
-    GroupDraft self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_box_autoadd_guest_kind(
@@ -6344,9 +5234,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_md_sync(MdSync self, SseSerializer serializer);
-
-  @protected
   void sse_encode_box_autoadd_media_slot(
     MediaSlot self,
     SseSerializer serializer,
@@ -6374,29 +5261,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_password_state(
-    PasswordState self,
+  void sse_encode_box_autoadd_plugin_hook_event(
+    PluginHookEvent self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_box_autoadd_plan(Plan self, SseSerializer serializer);
+  void sse_encode_box_autoadd_plugin_invoke_request(
+    PluginInvokeRequest self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_box_autoadd_proc_load(
-    ProcLoad self,
+  void sse_encode_box_autoadd_plugin_schedule_cadence(
+    PluginScheduleCadence self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_plugin_watch_event(
+    PluginWatchEvent self,
     SseSerializer serializer,
   );
 
   @protected
   void sse_encode_box_autoadd_proc_sample(
     ProcSample self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_proc_sort_mode(
-    ProcSortMode self,
     SseSerializer serializer,
   );
 
@@ -6411,15 +5301,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ProfileInput self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_box_autoadd_ps_parse_issue(
-    PsParseIssue self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ps_view(PsView self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_pve_console_ticket(
@@ -6476,9 +5357,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_refusal(Refusal self, SseSerializer serializer);
-
-  @protected
   void sse_encode_box_autoadd_remote_desktop_event(
     RemoteDesktopEvent self,
     SseSerializer serializer,
@@ -6515,36 +5393,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_self_test(
-    SelfTest self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_service_listing_notice(
-    ServiceListingNotice self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_service_log(
-    ServiceLog self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_service_manager_type(
-    ServiceManagerType self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_service_unit(
-    ServiceUnit self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_session_marker(
     SessionMarker self,
     SseSerializer serializer,
@@ -6569,35 +5417,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_storage_action(
-    StorageAction self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_storage_view(
-    StorageView self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_swap(Swap self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_system_group(
-    SystemGroup self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_box_autoadd_system_type(
     SystemType self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_system_user(
-    SystemUser self,
     SseSerializer serializer,
   );
 
@@ -6618,51 +5442,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_ufw_change(
-    UfwChange self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ufw_draft_issue(
-    UfwDraftIssue self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ufw_log(UfwLog self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_box_autoadd_ufw_log_level(
-    UfwLogLevel self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ufw_rule_draft(
-    UfwRuleDraft self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_ufw_snapshot(
-    UfwSnapshot self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_user_draft(
-    UserDraft self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_user_error(
-    UserError self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_box_autoadd_virt_ci_ipv_4(
@@ -6854,9 +5633,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_chain_file(ChainFile self, SseSerializer serializer);
 
   @protected
-  void sse_encode_change_error(ChangeError self, SseSerializer serializer);
-
-  @protected
   void sse_encode_clone_request(CloneRequest self, SseSerializer serializer);
 
   @protected
@@ -6900,9 +5676,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_conn(Conn self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_connections(Connections self, SseSerializer serializer);
 
   @protected
   void sse_encode_console_kind(ConsoleKind self, SseSerializer serializer);
@@ -6959,39 +5732,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_created(Created self, SseSerializer serializer);
 
   @protected
-  void sse_encode_cron_document_data(
-    CronDocumentData self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_cron_edit_error(CronEditError self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_cron_ffi_error(CronFfiError self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_cron_job_line(CronJobLine self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_cron_listing(CronListing self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_cron_schedule_fields(
-    CronScheduleFields self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_cron_server_clock(
-    CronServerClock self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_cron_wall(CronWall self, SseSerializer serializer);
-
-  @protected
   void sse_encode_custom_cmd(CustomCmd self, SseSerializer serializer);
 
   @protected
@@ -7008,9 +5748,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_disk(Disk self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_disk_health(DiskHealth self, SseSerializer serializer);
 
   @protected
   void sse_encode_disk_io_piece(DiskIoPiece self, SseSerializer serializer);
@@ -7034,9 +5771,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_effect(Effect self, SseSerializer serializer);
-
-  @protected
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
@@ -7044,75 +5778,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     FilesStatMarkers self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_firewall_access(
-    FirewallAccess self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewall_access_via(
-    FirewallAccessVia self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewall_kind(FirewallKind self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_firewall_probe_result(
-    FirewallProbeResult self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewall_reach(FirewallReach self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_firewalld_change(
-    FirewalldChange self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_input_issue(
-    FirewalldInputIssue self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_item(FirewalldItem self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_firewalld_policy(
-    FirewalldPolicy self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_port(FirewalldPort self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_firewalld_rich_rule(
-    FirewalldRichRule self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_snapshot(
-    FirewalldSnapshot self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_target(
-    FirewalldTarget self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_firewalld_zone(FirewalldZone self, SseSerializer serializer);
 
   @protected
   void sse_encode_firmware(Firmware self, SseSerializer serializer);
@@ -7124,21 +5789,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_geekbench_version(
-    GeekbenchVersion self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_gpu_item(GpuItem self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_gpu_mem(GpuMem self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_gpu_mem_process(GpuMemProcess self, SseSerializer serializer);
-
-  @protected
   void sse_encode_grant_permission_commands(
     GrantPermissionCommands self,
     SseSerializer serializer,
@@ -7146,9 +5796,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_graphics(Graphics self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_group_draft(GroupDraft self, SseSerializer serializer);
 
   @protected
   void sse_encode_guest_kind(GuestKind self, SseSerializer serializer);
@@ -7161,9 +5808,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_hardware(Hardware self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_health_verdict(HealthVerdict self, SseSerializer serializer);
 
   @protected
   void sse_encode_host(Host self, SseSerializer serializer);
@@ -7244,15 +5888,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_battery(List<Battery> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_block_device(
-    List<BlockDevice> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_bmc_reading(
     List<BmcReading> self,
     SseSerializer serializer,
@@ -7304,12 +5939,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_cpu_core(List<CpuCore> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_cron_job_line(
-    List<CronJobLine> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_custom_cmd(
     List<CustomCmd> self,
     SseSerializer serializer,
@@ -7322,12 +5951,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_disk(List<Disk> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_disk_health(
-    List<DiskHealth> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_disk_io_piece(
     List<DiskIoPiece> self,
     SseSerializer serializer,
@@ -7337,50 +5960,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_drive(List<Drive> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_effect(List<Effect> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_firewall_access(
-    List<FirewallAccess> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_firewalld_policy(
-    List<FirewalldPolicy> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_firewalld_port(
-    List<FirewalldPort> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_firewalld_rich_rule(
-    List<FirewalldRichRule> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_firewalld_zone(
-    List<FirewalldZone> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_firmware_descriptor(
     List<FirmwareDescriptor> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_gpu_item(List<GpuItem> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_gpu_mem_process(
-    List<GpuMemProcess> self,
     SseSerializer serializer,
   );
 
@@ -7421,12 +6002,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_md_array(List<MdArray> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_md_member(List<MdMember> self, SseSerializer serializer);
-
-  @protected
   void sse_encode_list_media_slot(
     List<MediaSlot> self,
     SseSerializer serializer,
@@ -7454,18 +6029,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_nfs_client(
-    List<NfsClient> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_nfs_export(
-    List<NfsExport> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_nic(List<Nic> self, SseSerializer serializer);
 
   @protected
@@ -7478,14 +6041,44 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_plan_note(List<PlanNote> self, SseSerializer serializer);
+  void sse_encode_list_plugin_hook_kind(
+    List<PluginHookKind> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_pool(List<Pool> self, SseSerializer serializer);
+  void sse_encode_list_plugin_info(
+    List<PluginInfo> self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_list_pool_layout_choice(
-    List<PoolLayoutChoice> self,
+  void sse_encode_list_plugin_method_info(
+    List<PluginMethodInfo> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plugin_metric_sample(
+    List<PluginMetricSample> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plugin_probe_timing(
+    List<PluginProbeTiming> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plugin_series_point(
+    List<PluginSeriesPoint> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_plugin_store_entry(
+    List<PluginStoreEntry> self,
     SseSerializer serializer,
   );
 
@@ -7529,21 +6122,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_proc_row(List<ProcRow> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_proc_signal(
-    List<ProcSignal> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_proc_sort_mode(
-    List<ProcSortMode> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_proc_ticks(
     List<ProcTicks> self,
     SseSerializer serializer,
@@ -7556,26 +6134,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_raid_level_choice(
-    List<RaidLevelChoice> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_record_string_f_64(
     List<(String, double)> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_record_string_list_firewalld_port(
-    List<(String, List<FirewalldPort>)> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_record_string_list_string(
-    List<(String, List<String>)> self,
     SseSerializer serializer,
   );
 
@@ -7604,12 +6164,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_record_ufw_chain_ufw_policy(
-    List<(UfwChain, UfwPolicy)> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_resource_pool(
     List<ResourcePool> self,
     SseSerializer serializer,
@@ -7622,76 +6176,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_self_test(List<SelfTest> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_sensor_item(
-    List<SensorItem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_service_action(
-    List<ServiceAction> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_service_command(
-    List<ServiceCommand> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_service_command_output(
-    List<ServiceCommandOutput> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_service_log_line(
-    List<ServiceLogLine> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_service_unit(
-    List<ServiceUnit> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_shell_file_record(
     List<ShellFileRecord> self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_list_smart_attribute(
-    List<SmartAttribute> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_smart_reading(
-    List<SmartReading> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_smart_report(
-    List<SmartReport> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_smb_connection(
-    List<SmbConnection> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_smb_share(List<SmbShare> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_snapshot(List<Snapshot> self, SseSerializer serializer);
@@ -7718,18 +6206,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_swap_area(List<SwapArea> self, SseSerializer serializer);
 
   @protected
-  void sse_encode_list_system_group(
-    List<SystemGroup> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_system_user(
-    List<SystemUser> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_tailscale_peer_item(
     List<TailscalePeerItem> self,
     SseSerializer serializer,
@@ -7752,21 +6228,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     List<TopProcess> self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_list_ufw_app(List<UfwApp> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_ufw_app_port(
-    List<UfwAppPort> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_ufw_rule(List<UfwRule> self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_list_vdev(List<Vdev> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_virt_action_kind(
@@ -7886,15 +6347,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_log_service(LogService self, SseSerializer serializer);
 
   @protected
-  void sse_encode_md_array(MdArray self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_md_member(MdMember self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_md_sync(MdSync self, SseSerializer serializer);
-
-  @protected
   void sse_encode_media_slot(MediaSlot self, SseSerializer serializer);
 
   @protected
@@ -7985,12 +6437,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_nfs_client(NfsClient self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_nfs_export(NfsExport self, SseSerializer serializer);
-
-  @protected
   void sse_encode_nic(Nic self, SseSerializer serializer);
 
   @protected
@@ -8003,6 +6449,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCloudflareLoginSession(
     CloudflareLoginSession? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    PluginProbeBatch? self,
     SseSerializer serializer,
   );
 
@@ -8079,24 +6532,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_cron_schedule_fields(
-    CronScheduleFields? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_cron_server_clock(
-    CronServerClock? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_cron_wall(
-    CronWall? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_display(
     Display? self,
     SseSerializer serializer,
@@ -8106,26 +6541,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_firewall_access(
-    FirewallAccess? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_firewall_kind(
-    FirewallKind? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_firmware(
     Firmware? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_gpu_mem(
-    GpuMem? self,
     SseSerializer serializer,
   );
 
@@ -8169,12 +6586,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_md_sync(
-    MdSync? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_memory(
     Memory? self,
     SseSerializer serializer,
@@ -8193,14 +6604,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_password_state(
-    PasswordState? self,
+  void sse_encode_opt_box_autoadd_plugin_schedule_cadence(
+    PluginScheduleCadence? self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_proc_load(
-    ProcLoad? self,
+  void sse_encode_opt_box_autoadd_plugin_watch_event(
+    PluginWatchEvent? self,
     SseSerializer serializer,
   );
 
@@ -8211,26 +6622,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_proc_sort_mode(
-    ProcSortMode? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_profile_error(
     ProfileError? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_ps_parse_issue(
-    PsParseIssue? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_ps_view(
-    PsView? self,
     SseSerializer serializer,
   );
 
@@ -8259,12 +6652,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_refusal(
-    Refusal? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_remote_desktop_event(
     RemoteDesktopEvent? self,
     SseSerializer serializer,
@@ -8289,30 +6676,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_self_test(
-    SelfTest? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_service_listing_notice(
-    ServiceListingNotice? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_service_log(
-    ServiceLog? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_service_manager_type(
-    ServiceManagerType? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_session_marker(
     SessionMarker? self,
     SseSerializer serializer,
@@ -8331,19 +6694,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_storage_view(
-    StorageView? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_swap(Swap? self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_opt_box_autoadd_system_group(
-    SystemGroup? self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_opt_box_autoadd_system_type(
@@ -8368,30 +6719,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_opt_box_autoadd_ufw_draft_issue(
-    UfwDraftIssue? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_ufw_log(
-    UfwLog? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_ufw_log_level(
-    UfwLogLevel? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_user_error(
-    UserError? self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_opt_box_autoadd_virt_ci_ipv_4(
@@ -8487,12 +6814,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_list_firewalld_zone(
-    List<FirewalldZone>? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_list_prim_f_64_strict(
     Float64List? self,
     SseSerializer serializer,
@@ -8526,26 +6847,116 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_outcome(Outcome self, SseSerializer serializer);
 
   @protected
-  void sse_encode_password_state(PasswordState self, SseSerializer serializer);
-
-  @protected
   void sse_encode_pending_field(PendingField self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_plan(Plan self, SseSerializer serializer);
 
   @protected
   void sse_encode_plan_error(PlanError self, SseSerializer serializer);
 
   @protected
-  void sse_encode_plan_note(PlanNote self, SseSerializer serializer);
+  void sse_encode_plugin_bridge_error(
+    PluginBridgeError self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_pool(Pool self, SseSerializer serializer);
+  void sse_encode_plugin_export_kind(
+    PluginExportKind self,
+    SseSerializer serializer,
+  );
 
   @protected
-  void sse_encode_pool_layout_choice(
-    PoolLayoutChoice self,
+  void sse_encode_plugin_hook_event(
+    PluginHookEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_hook_kind(
+    PluginHookKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_host_call(
+    PluginHostCall self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_host_reply(
+    PluginHostReply self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_info(PluginInfo self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_plugin_invoke_request(
+    PluginInvokeRequest self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_log_level(
+    PluginLogLevel self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_method_info(
+    PluginMethodInfo self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_metric_sample(
+    PluginMetricSample self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_metric_value(
+    PluginMetricValue self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_preview(PluginPreview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_plugin_probe_run_summary(
+    PluginProbeRunSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_probe_timing(
+    PluginProbeTiming self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_schedule_cadence(
+    PluginScheduleCadence self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_series_point(
+    PluginSeriesPoint self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_store_entry(
+    PluginStoreEntry self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_watch_event(
+    PluginWatchEvent self,
     SseSerializer serializer,
   );
 
@@ -8559,31 +6970,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_power_state(PowerState self, SseSerializer serializer);
 
   @protected
-  void sse_encode_proc(Proc self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_proc_columns(ProcColumns self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_proc_kill_outcome(
-    ProcKillOutcome self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_proc_load(ProcLoad self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_proc_row(ProcRow self, SseSerializer serializer);
-
-  @protected
   void sse_encode_proc_sample(ProcSample self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_proc_signal(ProcSignal self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_proc_sort_mode(ProcSortMode self, SseSerializer serializer);
 
   @protected
   void sse_encode_proc_ticks(ProcTicks self, SseSerializer serializer);
@@ -8599,18 +6986,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ProtocolCompat self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_ps_parse_failure(
-    PsParseFailure self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_ps_parse_issue(PsParseIssue self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ps_view(PsView self, SseSerializer serializer);
 
   @protected
   void sse_encode_pve_console_kind(
@@ -8646,12 +7021,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_pve_timing(PveTiming self, SseSerializer serializer);
 
   @protected
-  void sse_encode_raid_level_choice(
-    RaidLevelChoice self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_rdp_session_params(
     RdpSessionParams self,
     SseSerializer serializer,
@@ -8660,18 +7029,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_string_f_64(
     (String, double) self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_record_string_list_firewalld_port(
-    (String, List<FirewalldPort>) self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_record_string_list_string(
-    (String, List<String>) self,
     SseSerializer serializer,
   );
 
@@ -8696,12 +7053,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_record_string_u_64(
     (String, BigInt) self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_record_ufw_chain_ufw_policy(
-    (UfwChain, UfwPolicy) self,
     SseSerializer serializer,
   );
 
@@ -8734,12 +7085,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     RedfishTopology self,
     SseSerializer serializer,
   );
-
-  @protected
-  void sse_encode_refusal(Refusal self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_refusal_code(RefusalCode self, SseSerializer serializer);
 
   @protected
   void sse_encode_remote_desktop_bridge_error(
@@ -8808,79 +7153,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_script_segment(ScriptSegment self, SseSerializer serializer);
 
   @protected
-  void sse_encode_self_test(SelfTest self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_sensor_item(SensorItem self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_action(ServiceAction self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_command(
-    ServiceCommand self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_command_output(
-    ServiceCommandOutput self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_listing(
-    ServiceListing self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_listing_notice(
-    ServiceListingNotice self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_log(ServiceLog self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_log_line(
-    ServiceLogLine self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_manager_type(
-    ServiceManagerType self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_service_probe(ServiceProbe self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_scope(ServiceScope self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_state(ServiceState self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_unit(ServiceUnit self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_service_unit_type(
-    ServiceUnitType self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_session_marker(SessionMarker self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_share_error(ShareError self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_shares(Shares self, SseSerializer serializer);
 
   @protected
   void sse_encode_shell_file_record(
@@ -8890,30 +7163,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_shell_func_kind(ShellFuncKind self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_smart_attribute(
-    SmartAttribute self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_smart_attribute_flags(
-    SmartAttributeFlags self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_smart_reading(SmartReading self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_smart_report(SmartReport self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_smb_connection(SmbConnection self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_smb_share(SmbShare self, SseSerializer serializer);
 
   @protected
   void sse_encode_snapshot(Snapshot self, SseSerializer serializer);
@@ -8967,16 +7216,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_step(Step self, SseSerializer serializer);
 
   @protected
-  void sse_encode_storage_action(StorageAction self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_storage_error(StorageError self, SseSerializer serializer);
-
-  @protected
   void sse_encode_storage_report(StorageReport self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_storage_view(StorageView self, SseSerializer serializer);
 
   @protected
   void sse_encode_sudo_entry(SudoEntry self, SseSerializer serializer);
@@ -8991,13 +7231,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_swap_area(SwapArea self, SseSerializer serializer);
 
   @protected
-  void sse_encode_system_group(SystemGroup self, SseSerializer serializer);
-
-  @protected
   void sse_encode_system_type(SystemType self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_system_user(SystemUser self, SseSerializer serializer);
 
   @protected
   void sse_encode_tailscale_peer_item(
@@ -9045,76 +7279,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
-  void sse_encode_ufw_action(UfwAction self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_app(UfwApp self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_app_port(UfwAppPort self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_chain(UfwChain self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_change(UfwChange self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_direction(UfwDirection self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_draft_issue(UfwDraftIssue self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_endpoint(UfwEndpoint self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_ip_version(UfwIpVersion self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_log(UfwLog self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_log_level(UfwLogLevel self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_policy(UfwPolicy self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_rule(UfwRule self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_rule_draft(UfwRuleDraft self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_ufw_snapshot(UfwSnapshot self, SseSerializer serializer);
-
-  @protected
   void sse_encode_unit(void self, SseSerializer serializer);
 
   @protected
   void sse_encode_usb_naming(UsbNaming self, SseSerializer serializer);
 
   @protected
-  void sse_encode_user_catalog(UserCatalog self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_user_detail(UserDetail self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_user_draft(UserDraft self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_user_error(UserError self, SseSerializer serializer);
-
-  @protected
   void sse_encode_usize(BigInt self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_vdev(Vdev self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_vdev_actions(VdevActions self, SseSerializer serializer);
 
   @protected
   void sse_encode_virt_action_kind(
@@ -9607,6 +7778,108 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForward =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerMuxForwardPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelTokenPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_server_box_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelTokenPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelTokenPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_server_box_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelToken =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginCancelTokenPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursorPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_server_box_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursorPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursorPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_server_box_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursor =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginEventCursorPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatchPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_server_box_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatchPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatchPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_server_box_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatch =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPluginProbeBatchPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

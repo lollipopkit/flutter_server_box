@@ -965,9 +965,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get back => 'Kembali';
 
   @override
-  String get history => 'Riwayat';
-
-  @override
   String get homeDir => 'Beranda';
 
   @override
@@ -1447,49 +1444,6 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get processParseUnsupportedOutput =>
-      'Format daftar proses tidak didukung.';
-
-  @override
-  String get processParseInvalidRows =>
-      'Beberapa entri proses tidak dapat dibaca.';
-
-  @override
-  String get processParseInvalidWindowsJson =>
-      'Respons proses Windows tidak dapat dibaca.';
-
-  @override
-  String get processParseInvalidWindowsRows =>
-      'Beberapa entri proses Windows tidak dapat dibaca.';
-
-  @override
-  String get processKillTargetChanged =>
-      'Proses telah berubah atau berhenti. Segarkan daftar lalu coba lagi.';
-
-  @override
-  String get processSearchHint => 'Nama, pengguna, atau PID';
-
-  @override
-  String processShowKernelThreads(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: 'Tampilkan $count thread kernel',
-      one: 'Tampilkan 1 thread kernel',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get processForceKill => 'Paksa hentikan';
-
-  @override
-  String get processStarted => 'Dimulai';
-
-  @override
-  String get processThreads => 'Thread';
-
-  @override
   String get watchServers => 'Server di jam tangan';
 
   @override
@@ -1523,113 +1477,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get starting => 'Memulai';
 
   @override
-  String get stopping => 'Menghentikan';
-
-  @override
-  String get serviceManagerUnsupported => 'Pengelola layanan tidak didukung';
-
-  @override
-  String get serviceManagerUnsupportedTip =>
-      'Server ini menggunakan pengelola layanan yang belum didukung ServerBox. Pengelola yang didukung: systemd, procd, dan OpenRC.';
-
-  @override
-  String serviceManagerFmt(String manager) {
-    return 'Dikelola oleh $manager';
-  }
-
-  @override
-  String get serviceListFailed => 'Tidak dapat menampilkan daftar layanan';
-
-  @override
-  String get serviceDetailsUnavailable =>
-      'Beberapa detail layanan tidak tersedia';
-
-  @override
-  String get serviceDetailsUnavailableTip =>
-      'Daftar layanan dapat digunakan, tetapi pengelola tidak memberikan semua informasi status atau mulai otomatis.';
-
-  @override
-  String get systemdUserScopeMissing => 'Unit pengguna tidak ditampilkan';
-
-  @override
-  String get systemdUserScopeMissingTip =>
-      'Akun ini tidak memiliki bus sesi pengguna di server, jadi hanya unit sistem yang ditampilkan.';
-
-  @override
-  String get serviceSearchHint => 'Nama unit';
-
-  @override
-  String get serviceNeedsAttention => 'Perlu perhatian';
-
-  @override
-  String serviceOtherUnits(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count unit lainnya',
-      one: '1 unit lainnya',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceUnit => 'Unit';
-
-  @override
-  String get serviceUnitType => 'Tipe';
-
-  @override
-  String get serviceScope => 'Cakupan';
-
-  @override
-  String get serviceStartup => 'Mulai';
-
-  @override
-  String serviceUpFor(String duration) {
-    return 'Aktif selama $duration';
-  }
-
-  @override
-  String serviceDownFor(String duration) {
-    return 'Berhenti selama $duration';
-  }
-
-  @override
-  String serviceNextIn(String duration) {
-    return 'Eksekusi berikutnya dalam $duration';
-  }
-
-  @override
-  String serviceStoppedAgo(String duration) {
-    return 'Berhenti $duration lalu';
-  }
-
-  @override
-  String serviceExitStatus(int code) {
-    return 'status keluar $code';
-  }
-
-  @override
-  String get serviceFullJournal => 'Jurnal lengkap';
-
-  @override
-  String get serviceUnitFile => 'File unit';
-
-  @override
-  String serviceJournalRecent(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count baris terakhir',
-      one: 'Baris terakhir',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get serviceJournalUnreadable => 'Akun ini tidak dapat membaca journal';
-
-  @override
   String get serverUnreachable =>
       'Tidak dapat menjalankan perintah di server ini';
 
@@ -1646,15 +1493,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get power => 'Daya';
-
-  @override
-  String get fan => 'Kipas';
-
-  @override
-  String get clockSpeed => 'Frekuensi';
-
-  @override
-  String get vendor => 'Vendor';
 
   @override
   String get continueInTerminal => 'Lanjutkan di terminal';
@@ -1772,190 +1610,8 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get benchmark => 'Uji performa';
-
-  @override
-  String get benchmarkNoRuns => 'Belum ada uji performa.';
-
-  @override
-  String get benchmarkRunning => 'Uji performa sedang berjalan';
-
-  @override
-  String get benchmarkStartFailed => 'Tidak dapat memulai uji performa';
-
-  @override
-  String get benchmarkCancelConfirm =>
-      'Hentikan pengujian ini? Semua hasil pengukuran sejauh ini akan hilang.';
-
-  @override
-  String get benchmarkDeleteConfirm => 'Hapus hasil pengujian ini?';
-
-  @override
-  String get benchmarkNothingSelected =>
-      'Semua tahap dinonaktifkan. Pengujian hanya akan mengumpulkan informasi sistem dan selesai dalam beberapa detik.';
-
-  @override
-  String get benchmarkDiskTip =>
-      'fio dengan empat ukuran blok; sekitar 3 menit. Menulis file uji 2 GB ke direktori kerja dan memerlukan ruang kosong sebesar itu.';
-
-  @override
-  String get benchmarkNetworkTip =>
-      'iperf3 terhadap server publik; sekitar 4 menit.';
-
-  @override
-  String get benchmarkReducedNetwork => 'Lebih sedikit lokasi';
-
-  @override
-  String benchmarkReducedNetworkTip(String full, String reduced) {
-    return 'Tiga lokasi, bukan tujuh. Perkiraan lalu lintas berkurang dari $full menjadi $reduced.';
-  }
-
-  @override
-  String get benchmarkCpuTip =>
-      'Mengunduh Geekbench, program berpemilik, lalu menerbitkan hasilnya pada halaman publik di geekbench.com, termasuk model CPU, jumlah inti, dan memori.';
-
-  @override
-  String get benchmarkIpInfoTip =>
-      'Mengirim alamat publik server ini ke ip-api.com melalui HTTP tanpa enkripsi.';
-
-  @override
-  String get benchmarkIpInfo => 'Cari pemilik IP';
-
-  @override
-  String get benchmarkPreferBin => 'Unduh fio dan iperf3';
-
-  @override
-  String get benchmarkPreferBinTip =>
-      'Mengunduh keduanya dari GitHub alih-alih menggunakan paket milik host. Aktifkan hanya jika keduanya tidak terpasang di host.';
-
-  @override
-  String get benchmarkWorkDir => 'Direktori kerja';
-
-  @override
-  String get benchmarkWorkDirTip =>
-      'Menentukan sistem file yang diukur oleh pengujian disk. Jika kosong, direktori home akun masuk akan digunakan.';
-
-  @override
-  String get benchmarkAdvanced => 'Lanjutan';
-
-  @override
-  String get benchmarkCompare => 'Bandingkan';
-
-  @override
-  String get benchmarkRerun => 'Jalankan ulang';
-
-  @override
-  String get benchmarkThroughput => 'Laju data';
-
-  @override
-  String get benchmarkBlockSize => 'Blok';
-
-  @override
-  String get benchmarkPeakDisk => 'Puncak disk';
-
-  @override
-  String get benchmarkBestDown => 'Unduhan terbaik';
-
-  @override
-  String get benchmarkPublicBadge => 'Publik di geekbench.com';
-
-  @override
-  String get benchmarkPlainHttpBadge => 'HTTP biasa';
-
-  @override
-  String get benchmarkPublic => 'Publik';
-
-  @override
-  String get benchmarkCopySummary => 'Ringkasan Markdown';
-
-  @override
-  String get benchmarkCopyJson => 'JSON mentah';
-
-  @override
-  String get benchmarkFilterIssues => 'Masalah';
-
-  @override
-  String get benchmarkPickCompare => 'Pilih hasil untuk dibandingkan';
-
-  @override
-  String get benchmarkNoComparable =>
-      'Perlu setidaknya dua pengujian selesai untuk dibandingkan.';
-
-  @override
-  String benchmarkEstimatedTime(int minutes) {
-    return 'Sekitar $minutes menit';
-  }
-
-  @override
-  String benchmarkEstimatedTraffic(String size) {
-    return 'Sekitar $size lalu lintas';
-  }
-
-  @override
-  String get benchmarkPhaseSystem => 'Membaca informasi sistem';
-
-  @override
-  String get benchmarkPhaseDisk => 'Menguji disk';
-
-  @override
-  String get benchmarkPhaseNetwork => 'Menguji jaringan';
-
-  @override
-  String get benchmarkPhaseCpu => 'Menguji CPU';
-
-  @override
-  String get benchmarkPhaseDone => 'Menyelesaikan';
-
-  @override
-  String get benchmarkResultUnreadable =>
-      'Hasil ini tidak dapat dibaca sebagai JSON. Teks mentah ditampilkan di bawah.';
-
-  @override
-  String get benchmarkViewOnGeekbench => 'Lihat di Geekbench';
-
-  @override
-  String get benchmarkSingleCore => 'Inti tunggal';
-
-  @override
-  String get benchmarkMultiCore => 'Multi-inti';
-
-  @override
-  String get benchmarkIops => 'IOPS';
-
-  @override
-  String get benchmarkSend => 'Unggah';
-
-  @override
-  String get benchmarkRecv => 'Unduh';
-
-  @override
-  String get benchmarkLatency => 'Latensi';
-
-  @override
-  String get benchmarkVirt => 'Virtualisasi';
-
-  @override
-  String get benchmarkRawLog => 'Log pengujian';
-
-  @override
-  String benchmarkUpstream(String version) {
-    return 'Didukung oleh Yet Another Bench Script ($version)';
-  }
-
-  @override
-  String get benchmarkPhaseStarting => 'Memulai';
-
-  @override
-  String get benchmarkNoOutputYet =>
-      'Belum ada keluaran. Sebelum menampilkan baris pertama, YABS memeriksa apakah google.com dan icanhazip.com dapat dijangkau. Pada jaringan yang memblokir salah satu situs tersebut, proses ini dapat memerlukan beberapa menit.';
-
-  @override
   String get tagsEmptyTip =>
       'Belum ada tag. Tambahkan tag saat mengedit server, dan tag tersebut akan muncul di sini.';
-
-  @override
-  String get benchmarkNoServers =>
-      'Tambahkan server terlebih dahulu, lalu kembali untuk menjalankan benchmark.';
 
   @override
   String get schemaTooNewTitle => 'Data ini lebih baru daripada aplikasi';
@@ -1991,93 +1647,10 @@ class AppLocalizationsId extends AppLocalizations {
       'Sebagian data tidak dapat dihapus, dan versi ini masih tidak dapat membuka data yang tersisa. Instal kembali versi yang lebih baru untuk mengaksesnya.';
 
   @override
-  String get systemUsers => 'Pengguna';
-
-  @override
-  String get userManagerLinuxOnly =>
-      'Pengelolaan pengguna sistem saat ini hanya mendukung server Linux.';
-
-  @override
-  String get userRegularAccount => 'Reguler';
-
-  @override
-  String get userCurrentAccount => 'Akun saat ini';
-
-  @override
-  String get userSystemAccount => 'Akun sistem';
-
-  @override
-  String get userUid => 'UID';
-
-  @override
-  String get userLoginStatus => 'Status';
-
-  @override
-  String get userLoginEnabled => 'Login diaktifkan';
-
-  @override
-  String get userDetailAccount => 'Akun';
-
-  @override
-  String get userDetailSecurity => 'Keamanan';
-
-  @override
-  String get userSshKeys => 'Kunci SSH';
-
-  @override
-  String get userExpires => 'Kedaluwarsa';
-
-  @override
   String get userNever => 'Tidak pernah';
 
   @override
-  String get userPasswordSet => 'Terisi';
-
-  @override
-  String get userPasswordLocked => 'Terkunci';
-
-  @override
-  String get userPasswordNone => 'Tidak ada';
-
-  @override
-  String get userSuperuser => 'Pengguna super';
-
-  @override
   String get userOpenShell => 'Buka shell';
-
-  @override
-  String get userRootChangesWarning =>
-      'Perubahan pada root langsung berlaku di semua sesi.';
-
-  @override
-  String get userComment => 'Komentar';
-
-  @override
-  String get userPrimaryGroup => 'Grup utama';
-
-  @override
-  String get userSupplementaryGroups => 'Grup tambahan';
-
-  @override
-  String get userLoginShell => 'Shell login';
-
-  @override
-  String get userCreateHome => 'Buat direktori home';
-
-  @override
-  String get userMoveHome =>
-      'Pindahkan direktori home yang ada saat path berubah';
-
-  @override
-  String get userRemoveHome => 'Hapus direktori home';
-
-  @override
-  String get userPasswordCreateTip =>
-      'Kosongkan kata sandi untuk membuat akun yang tidak dapat masuk dengan kata sandi.';
-
-  @override
-  String get userPasswordEditTip =>
-      'Kosongkan kata sandi untuk mempertahankan kata sandi yang ada.';
 
   @override
   String funcUnavailableFmt(String func) {
@@ -2159,10 +1732,6 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get agentVirtToolsTip =>
       'Membaca VM dan kontainer yang dimuat tab Virtualisasi.';
-
-  @override
-  String get agentBenchmarkToolsTip =>
-      'Membaca hasil benchmark; menjalankan atau menghentikan benchmark dengan persetujuanmu.';
 
   @override
   String get agentRemoteDesktopToolsTip =>
@@ -2288,83 +1857,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get notMounted => 'Tidak di-mount';
 
   @override
-  String get unitDevices => 'perangkat';
-
-  @override
-  String get unitBatteries => 'baterai';
-
-  @override
   String get unitCommands => 'perintah';
-
-  @override
-  String get hottest => 'paling panas';
-
-  @override
-  String get oldest => 'paling lama';
-
-  @override
-  String get notApplicable => 'tidak berlaku';
-
-  @override
-  String get attributes => 'atribut';
-
-  @override
-  String get powerOnHours => 'Jam menyala';
-
-  @override
-  String get powerCycles => 'Siklus daya';
-
-  @override
-  String get lifeLeft => 'Sisa umur';
-
-  @override
-  String get lifetimeWrite => 'Total tulis';
-
-  @override
-  String get lifetimeRead => 'Total baca';
-
-  @override
-  String get averageErase => 'Rata-rata hapus';
-
-  @override
-  String get unsafeShutdowns => 'Mati tidak aman';
-
-  @override
-  String get diskAllPassed => 'semua PASSED';
-
-  @override
-  String diskWarningFmt(int count) {
-    return '$count peringatan';
-  }
-
-  @override
-  String diskWrongOfFmt(int total, int wrong) {
-    return '$wrong dari $total perangkat';
-  }
-
-  @override
-  String get diskSmartSortedTip => 'Terburuk lebih dulu';
-
-  @override
-  String readAgoFmt(String ago) {
-    return 'dibaca $ago';
-  }
-
-  @override
-  String processesFmt(int count) {
-    return '$count proses';
-  }
-
-  @override
-  String diskFailingFmt(int count) {
-    return '$count bermasalah';
-  }
-
-  @override
-  String get diskSmartOpenTip => 'Ketuk untuk melihat atributnya';
-
-  @override
-  String get cycle => 'Siklus';
 
   @override
   String get window => 'jendela';
@@ -2444,145 +1937,6 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get scheduledTasks => 'Tugas terjadwal';
-
-  @override
-  String get scheduledTaskLinuxOnly =>
-      'Pengelolaan tugas terjadwal saat ini hanya mendukung server Linux.';
-
-  @override
-  String get scheduledTaskUnavailable =>
-      'crontab tidak tersedia di server ini.';
-
-  @override
-  String get scheduledTaskPreserveTip =>
-      'Komentar, environment variable, dan baris yang tidak dikenali dalam crontab ini akan dipertahankan.';
-
-  @override
-  String get scheduledTaskSchedule => 'Jadwal';
-
-  @override
-  String get scheduledTaskAdd => 'Tambah tugas';
-
-  @override
-  String get scheduledTaskNextRun => 'Jalan berikutnya';
-
-  @override
-  String scheduledTaskNextInFmt(String time) {
-    return 'dalam $time';
-  }
-
-  @override
-  String get scheduledTaskEnabled => 'Aktif';
-
-  @override
-  String get scheduledTaskCommentedOut => 'Dikomentari';
-
-  @override
-  String scheduledTaskSummaryFmt(int enabled, int total) {
-    return '$total tugas · $enabled aktif';
-  }
-
-  @override
-  String get scheduledTaskFilterHint => 'Filter tugas';
-
-  @override
-  String get scheduledTaskPreserved => 'Baris dipertahankan';
-
-  @override
-  String get scheduledTaskRaw => 'Crontab mentah';
-
-  @override
-  String get scheduledTaskEnableNow => 'Aktifkan sekarang';
-
-  @override
-  String get scheduledTaskEnableNowTip =>
-      'Jika dimatikan, baris akan ditulis sebagai komentar.';
-
-  @override
-  String scheduledTaskEmptyFmt(String user) {
-    return 'Tidak ada tugas terjadwal untuk $user. Yang ditambahkan di sini akan ditulis ke crontab akun tersebut.';
-  }
-
-  @override
-  String get scheduledTaskFieldMinute => 'Menit';
-
-  @override
-  String get scheduledTaskFieldHour => 'Jam';
-
-  @override
-  String get scheduledTaskFieldDayOfMonth => 'Tanggal dalam bulan';
-
-  @override
-  String get scheduledTaskFieldMonth => 'Bulan';
-
-  @override
-  String get scheduledTaskFieldDayOfWeek => 'Hari dalam minggu';
-
-  @override
-  String get cronErrScheduleEmpty => 'Jadwal wajib diisi.';
-
-  @override
-  String get cronErrCommandEmpty => 'Perintah wajib diisi.';
-
-  @override
-  String get cronErrLineBreak =>
-      'Baris crontab tidak boleh berisi pergantian baris.';
-
-  @override
-  String get cronErrMacro => 'Macro terdiri dari satu kata, seperti @reboot.';
-
-  @override
-  String get cronErrFieldCount =>
-      'Jadwal cron memiliki lima kolom, atau macro seperti @reboot.';
-
-  @override
-  String get cronAtBoot => 'Saat boot';
-
-  @override
-  String get cronEveryMin => 'Setiap menit';
-
-  @override
-  String cronEveryMinsFmt(int minutes) {
-    return 'Setiap $minutes menit';
-  }
-
-  @override
-  String cronHourlyAtFmt(String minute) {
-    return 'Setiap jam pada menit $minute';
-  }
-
-  @override
-  String cronEveryHoursFmt(int hours) {
-    return 'Setiap $hours jam';
-  }
-
-  @override
-  String cronEveryHoursAtFmt(int hours, String minute) {
-    return 'Setiap $hours jam pada menit $minute';
-  }
-
-  @override
-  String cronDailyAtFmt(String time) {
-    return 'Setiap hari pukul $time';
-  }
-
-  @override
-  String cronWeekdaysAtFmt(String time) {
-    return 'Pada hari kerja pukul $time';
-  }
-
-  @override
-  String cronWeekdayAtFmt(String day, String time) {
-    return 'Setiap $day pukul $time';
-  }
-
-  @override
-  String cronMonthlyAtFmt(int day, String time) {
-    return 'Tanggal $day setiap bulan pukul $time';
-  }
-
-  @override
   String get monitorSettings => 'Pengaturan Monitor';
 
   @override
@@ -2602,7 +1956,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get idlePauseTip =>
-      'Siklus lanjutan menjalankan smartctl, sensors, dan amd-smi. Menjedanya saat tidak ada client yang meminta data mencegah disk dibangunkan untuk data yang tidak dibaca siapa pun.';
+      'Siklus lanjutan menyegarkan probe yang lebih lambat dan perintah khusus. Menjedanya saat tidak ada client yang meminta data mencegah kerja latar belakang yang tidak perlu dan membangunkan disk.';
 
   @override
   String get idlePauseThreshold => 'Menganggur setelah';
@@ -5088,230 +4442,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Kata sandi sudah diubah di Monitor, tetapi aplikasi gagal menyimpannya. Perbarui kata sandi Monitor di pengaturan server ini.';
 
   @override
-  String get firewall => 'Firewall';
-
-  @override
-  String get firewallLinuxOnly =>
-      'Pengelolaan firewall mendukung server Linux dengan ufw atau firewalld.';
-
-  @override
-  String get firewallNeedsRoot =>
-      'Membaca aturan firewall memerlukan root. Masukkan kata sandi sudo untuk melanjutkan.';
-
-  @override
-  String get firewallIncoming => 'Masuk';
-
-  @override
-  String get firewallOutgoing => 'Keluar';
-
-  @override
-  String get firewallRouted => 'Diteruskan';
-
-  @override
-  String get firewallDefaultPolicy => 'Kebijakan bawaan';
-
-  @override
-  String get firewallLogging => 'Pencatatan';
-
-  @override
-  String get firewallRules => 'Aturan';
-
-  @override
-  String get firewallRule => 'Aturan';
-
-  @override
-  String get firewallAddRule => 'Tambah aturan';
-
-  @override
-  String get firewallAnywhere => 'Di mana saja';
-
-  @override
-  String firewallFromFmt(String source) {
-    return 'dari $source';
-  }
-
-  @override
-  String get firewallFrom => 'Dari';
-
-  @override
-  String get firewallTo => 'Ke';
-
-  @override
-  String get firewallProtocol => 'Protokol';
-
-  @override
-  String get firewallInterface => 'Antarmuka';
-
-  @override
-  String get firewallComment => 'Komentar';
-
-  @override
-  String get firewallAppProfile => 'Profil aplikasi';
-
-  @override
-  String get firewallPrepend => 'Letakkan sebelum semua aturan lain';
-
-  @override
-  String get firewallIpv6Off =>
-      'IPv6 nonaktif (IPV6=no): aturan v6 tidak dimuat.';
-
-  @override
-  String get firewallReload => 'Muat ulang';
-
-  @override
-  String get firewallNothingMatched =>
-      'Masukkan port, profil aplikasi, alamat, atau antarmuka.';
-
-  @override
-  String get firewallInvalidPort =>
-      'Port tidak valid. Gunakan 22, 80,443, atau 6000:6010.';
-
-  @override
-  String get firewallTooManyPorts =>
-      'Paling banyak 15 port; satu rentang dihitung dua.';
-
-  @override
-  String get firewallPortsNeedProtocol =>
-      'Daftar atau rentang port memerlukan tcp atau udp.';
-
-  @override
-  String get firewallInvalidAddress =>
-      'Alamat tidak valid. Gunakan alamat IP atau jaringan seperti 192.168.1.0/24.';
-
-  @override
-  String get firewallMixedIpVersions =>
-      'Dari dan Ke harus sama-sama IPv4 atau sama-sama IPv6.';
-
-  @override
-  String get firewallInvalidInterface => 'Nama antarmuka tidak valid.';
-
-  @override
-  String get firewallInvalidComment =>
-      'Komentar tidak boleh berisi \' atau baris baru.';
-
-  @override
-  String get firewallInvalidProtocol => 'Protokol tidak didukung.';
-
-  @override
-  String get firewallInterfaceIn => 'Antarmuka masuk';
-
-  @override
-  String get firewallInterfaceOut => 'Antarmuka keluar';
-
-  @override
-  String get firewallSourcePort => 'Port sumber';
-
-  @override
-  String get firewallMoreOptions => 'Opsi lainnya';
-
-  @override
-  String get firewallNoneInstalled =>
-      'ufw maupun firewalld tidak terpasang di server ini. Pasang salah satunya dengan pengelola paket sistem, misalnya `apt install ufw` atau `dnf install firewalld`.';
-
-  @override
-  String get firewallKeepAccess =>
-      'Biarkan port aplikasi ini tetap terbuka terlebih dahulu';
-
-  @override
-  String firewallWillRefuseFmt(String access) {
-    return '$access: koneksi baru dari aplikasi ini akan ditolak. Koneksi yang sedang dipakai tetap berjalan sampai terputus.';
-  }
-
-  @override
-  String firewallMayRefuseFmt(String access) {
-    return '$access: koneksi baru ke aplikasi ini mungkin ditolak, bergantung pada IP sumber atau antarmuka jaringan yang digunakan untuk masuk; aplikasi tidak dapat mengetahuinya lebih awal.';
-  }
-
-  @override
-  String firewallRateLimitedFmt(String access) {
-    return '$access: koneksi akan dibatasi lajunya. Alamat yang membuka 6 koneksi atau lebih dalam 30 detik akan ditolak, dan aplikasi ini mungkin menyambung ulang sesering itu.';
-  }
-
-  @override
-  String get firewallConflict =>
-      'ufw dan firewalld sama-sama aktif. Keduanya menulis aturan kernel, dan yang dimuat terakhir menentukan apa yang lolos.';
-
-  @override
-  String get firewallDefaultZone => 'Zone bawaan';
-
-  @override
-  String get firewallZone => 'Zone';
-
-  @override
-  String get firewallTarget => 'Target';
-
-  @override
-  String get firewallMasquerade => 'Penyamaran IP';
-
-  @override
-  String get firewallServices => 'Layanan';
-
-  @override
-  String get firewallPorts => 'Port';
-
-  @override
-  String get firewallSources => 'Sumber';
-
-  @override
-  String get firewallInterfaces => 'Antarmuka';
-
-  @override
-  String get firewallRichRules => 'Aturan lanjutan';
-
-  @override
-  String get firewallForwardPorts => 'Port yang diteruskan';
-
-  @override
-  String get firewallRuntimeOnly => 'hanya runtime';
-
-  @override
-  String get firewallPermanentOnly => 'hanya permanent';
-
-  @override
-  String get firewallThisConnection => 'koneksi ini';
-
-  @override
-  String get firewallDefaultTag => 'bawaan';
-
-  @override
-  String get firewallDrift =>
-      'Konfigurasi yang berlaku berbeda dari yang tersimpan. Reload atau boot ulang akan menggantinya dengan konfigurasi tersimpan.';
-
-  @override
-  String firewallDriftLockoutFmt(String access) {
-    return 'Setelah reload atau boot ulang, $access akan ditolak: konfigurasi tersimpan tidak mengizinkannya.';
-  }
-
-  @override
-  String get firewallSaveRuntime => 'Simpan sebagai permanent';
-
-  @override
-  String get firewallReloadLoses =>
-      'Perubahan yang tidak disimpan sebagai permanent akan hilang.';
-
-  @override
-  String get firewallPanic => 'Mode panic aktif: semua paket dibuang.';
-
-  @override
-  String get firewallPanicOff => 'Matikan mode panic';
-
-  @override
-  String get firewallStoppedNote =>
-      'firewalld berhenti. Perubahan disimpan dan berlaku saat dijalankan.';
-
-  @override
-  String get firewallInvalidSource =>
-      'Sumber tidak valid. Gunakan alamat, jaringan seperti 192.168.1.0/24, ipset:NAMA, atau alamat MAC.';
-
-  @override
-  String get firewallInvalidRichRule =>
-      'Rich rule diawali \"rule\" dan hanya satu baris.';
-
-  @override
-  String get firewallInvalidForwardPort =>
-      'Gunakan port=80:proto=tcp:toport=8080, dengan toport, toaddr, atau keduanya.';
-
-  @override
   String get virtCreateVmidInvalid => 'VMID dari 100 sampai 999999999.';
 
   @override
@@ -5853,698 +4983,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get kbServerClose => 'Server: tutup detail';
 
   @override
-  String get storageTitle => 'Penyimpanan';
-
-  @override
-  String get storageLinuxOnly =>
-      'Manajemen penyimpanan saat ini mendukung server Linux.';
-
-  @override
-  String get storageDisks => 'Disk';
-
-  @override
-  String get storageRaid => 'Array RAID';
-
-  @override
-  String get storagePools => 'Pool ZFS';
-
-  @override
-  String get storageNoFilesystem => 'Tidak ada sistem berkas';
-
-  @override
-  String storageUsage(Object total, Object used) {
-    return '$used dari $total';
-  }
-
-  @override
-  String storageFree(Object size) {
-    return '$size kosong';
-  }
-
-  @override
-  String get storageBusyMounted => 'Sedang digunakan';
-
-  @override
-  String get storageBusySwap => 'Memori swap';
-
-  @override
-  String get storageBusyRaid => 'Dalam array RAID';
-
-  @override
-  String get storageBusyPool => 'Dalam pool';
-
-  @override
-  String get storageBusyVolume => 'Memuat volume';
-
-  @override
-  String get storageBusyReadOnly => 'Hanya baca';
-
-  @override
-  String get storageBusySystem => 'Partisi sistem';
-
-  @override
-  String get storageSystemMount =>
-      'Sistem menggunakan titik kait ini; titik kait tetap terpasang.';
-
-  @override
-  String get storageNotMounted => 'Tidak ada lagi yang terpasang di sana.';
-
-  @override
-  String get storageMount => 'Pasang';
-
-  @override
-  String get storageUnmount => 'Lepas';
-
-  @override
-  String get storageFormat => 'Format disk';
-
-  @override
-  String get storageInitialize => 'Inisialisasi';
-
-  @override
-  String get storageSmartTest => 'Tes SMART';
-
-  @override
-  String get storageFilesystem => 'Sistem berkas';
-
-  @override
-  String get storageLabel => 'Label volume';
-
-  @override
-  String get storageMountpoint => 'Titik kait';
-
-  @override
-  String get storageMountPersist =>
-      'Pasang kembali setiap kali mulai (/etc/fstab)';
-
-  @override
-  String get storageMountOwn =>
-      'Izinkan ServerBox menulis di sini (untuk cadangan)';
-
-  @override
-  String get storageName => 'Nama';
-
-  @override
-  String get storageLevel => 'Tingkat RAID';
-
-  @override
-  String get storageLayout => 'Tata letak';
-
-  @override
-  String storagePickDevices(Object count) {
-    return 'Pilih sedikitnya $count perangkat. Isinya akan hilang.';
-  }
-
-  @override
-  String get storageCreateRaid => 'Buat array RAID';
-
-  @override
-  String storageCreateRaidBody(Object devices, Object level, Object name) {
-    return 'Membuat /dev/$name (RAID $level) dari $devices. Semua data di dalamnya akan hilang.';
-  }
-
-  @override
-  String get storageCreatePool => 'Buat pool';
-
-  @override
-  String storageCreatePoolBody(Object devices, Object layout, Object name) {
-    return 'Membuat pool $name ($layout) dari $devices. Semua data di dalamnya akan hilang.';
-  }
-
-  @override
-  String storageFormatBody(Object device) {
-    return 'Membuat sistem berkas baru di $device. Semua datanya akan hilang.';
-  }
-
-  @override
-  String storageInitializeBody(Object device) {
-    return 'Menghapus $device dan membuat satu partisi yang menggunakan seluruh disk. Semua datanya akan hilang.';
-  }
-
-  @override
-  String storageMountBody(Object device, Object mountpoint) {
-    return 'Memasang $device di $mountpoint.';
-  }
-
-  @override
-  String storageUnmountBody(Object mountpoint) {
-    return 'Melepas $mountpoint dan menghentikan pemasangan saat mulai.';
-  }
-
-  @override
-  String storageSmartTestBody(Object device) {
-    return 'Memulai uji mandiri singkat pada $device. Prosesnya perlu beberapa menit; progres dan hasilnya muncul di sini.';
-  }
-
-  @override
-  String get storageAddMember => 'Tambah disk';
-
-  @override
-  String storageAddMemberBody(Object array, Object device) {
-    return 'Menambahkan $device ke /dev/$array: menggantikan anggota yang gagal atau menunggu sebagai cadangan. Isinya akan hilang.';
-  }
-
-  @override
-  String get storageRemoveMember => 'Hapus';
-
-  @override
-  String storageRemoveMemberBody(Object array, Object device) {
-    return 'Menandai $device gagal dan mengeluarkannya dari /dev/$array. Array tetap berjalan tanpanya; statusnya degraded jika perangkat itu anggota aktif.';
-  }
-
-  @override
-  String get storageDeleteRaid => 'Hapus array RAID';
-
-  @override
-  String storageDeleteRaidBody(Object array) {
-    return 'Menghentikan /dev/$array dan menghapus tanda RAID pada anggotanya. Datanya akan hilang.';
-  }
-
-  @override
-  String get storageDestroyPool => 'Hancurkan pool';
-
-  @override
-  String storageDestroyPoolBody(Object name) {
-    return 'Menghancurkan pool $name dan semua isinya.';
-  }
-
-  @override
-  String get storageScrub => 'Pemeriksaan dan perbaikan';
-
-  @override
-  String storageScrubBody(Object name) {
-    return 'Membaca seluruh pool $name dan memperbaiki bagian yang dapat diperbaiki. Berjalan di latar belakang.';
-  }
-
-  @override
-  String get storageState => 'Status';
-
-  @override
-  String get storageHealthy => 'Sehat';
-
-  @override
-  String get storageDegraded => 'Menurun';
-
-  @override
-  String storageSync(Object action) {
-    return 'Sinkronisasi ($action)';
-  }
-
-  @override
-  String get storageFaulty => 'Gagal';
-
-  @override
-  String get storageSpare => 'Cadangan';
-
-  @override
-  String get storageActive => 'Aktif';
-
-  @override
-  String get storageScan => 'Pemindaian terakhir';
-
-  @override
-  String storageErrors(Object count) {
-    return '$count kesalahan';
-  }
-
-  @override
-  String get storageNoDisks => 'Tidak ada disk';
-
-  @override
-  String get storageNoArrays => 'Tidak ada array';
-
-  @override
-  String get storageNoPools => 'Tidak ada pool';
-
-  @override
-  String get storageNoMdadm =>
-      'mdadm belum dipasang: array tidak dapat dibuat atau diubah di sini.';
-
-  @override
-  String get storageNoZfs => 'ZFS (zfsutils) belum dipasang.';
-
-  @override
-  String storageTypeToConfirm(Object word) {
-    return 'Ketik $word untuk mengonfirmasi';
-  }
-
-  @override
-  String get storageConfirmationMismatch => 'Teks konfirmasi tidak cocok.';
-
-  @override
-  String storageInUse(Object device) {
-    return '$device sedang digunakan.';
-  }
-
-  @override
-  String get storageHealthRead => 'Baca kesehatan disk';
-
-  @override
-  String get storageHealthWearing => 'Aus';
-
-  @override
-  String get storageHealthFailing => 'Bermasalah';
-
-  @override
-  String get storageHealthAsleep => 'Tidur';
-
-  @override
-  String get storageHealthUnsupported => 'Tanpa SMART';
-
-  @override
-  String storageTemperature(Object value) {
-    return '$value °C';
-  }
-
-  @override
-  String storagePowerOn(Object hours) {
-    return 'Menyala selama $hours jam';
-  }
-
-  @override
-  String storageBadSectors(Object count) {
-    return '$count sektor rusak';
-  }
-
-  @override
-  String storageTesting(Object percent) {
-    return 'Uji mandiri: tersisa $percent%';
-  }
-
-  @override
-  String get storageGrowPartition => 'Perbesar partisi';
-
-  @override
-  String storageGrowPartitionBody(Object device) {
-    return 'Perbesar $device ke ruang kosong setelahnya. Perbesar sistem berkasnya setelah itu.';
-  }
-
-  @override
-  String get storageEncrypt => 'Enkripsi (LUKS)';
-
-  @override
-  String get storagePassphrase => 'Frasa sandi';
-
-  @override
-  String get storagePassphraseAgain => 'Ulangi';
-
-  @override
-  String get storagePassphraseHint =>
-      'Minimal 8 karakter. Tanpanya data tidak dapat dibaca: simpan dengan aman.';
-
-  @override
-  String get storageInvalidPassphrase =>
-      'Frasa sandi harus terdiri dari 8 hingga 512 karakter dalam satu baris.';
-
-  @override
-  String get storagePassphrasesDiffer => 'Frasa sandi tidak sama.';
-
-  @override
-  String get storageEncrypted => 'Terenkripsi';
-
-  @override
-  String get storageLocked => 'Terkunci';
-
-  @override
-  String get storageUnlock => 'Buka kunci';
-
-  @override
-  String storageUnlockBody(Object device) {
-    return 'Buka $device dengan frasa sandinya.';
-  }
-
-  @override
-  String get storageLock => 'Kunci';
-
-  @override
-  String storageLockBody(Object device) {
-    return 'Tutup $device. Sistem berkasnya harus dilepas terlebih dahulu.';
-  }
-
-  @override
-  String get storageReplace => 'Ganti';
-
-  @override
-  String storageReplaceBody(Object name, Object old, Object replacement) {
-    return 'Ganti $old di pool $name dengan $replacement. Pool menyalin data ke sana; isi $replacement akan hilang.';
-  }
-
-  @override
-  String get storageAttach => 'Cerminkan';
-
-  @override
-  String storageAttachBody(Object existing, Object replacement) {
-    return 'Cerminkan $existing ke $replacement. Isi $replacement akan hilang.';
-  }
-
-  @override
-  String get storageAddSpare => 'Tambah cadangan';
-
-  @override
-  String storageAddSpareBody(Object devices, Object name) {
-    return 'Tambahkan $devices ke pool $name sebagai perangkat cadangan. Isinya akan hilang.';
-  }
-
-  @override
-  String get storageRemoveDevice => 'Hapus';
-
-  @override
-  String storageRemoveDeviceBody(Object device, Object name) {
-    return 'Keluarkan $device dari pool $name.';
-  }
-
-  @override
-  String get storageOnline => 'Aktifkan kembali';
-
-  @override
-  String storageOnlineBody(Object device, Object name) {
-    return 'Masukkan $device kembali ke pool $name, lalu perluas hingga seluruh disk.';
-  }
-
-  @override
-  String get storageDetails => 'Detail';
-
-  @override
-  String get storageAttributes => 'Atribut';
-
-  @override
-  String get storageAttrValue => 'Nilai';
-
-  @override
-  String get storageAttrWorst => 'Terburuk';
-
-  @override
-  String get storageAttrThresh => 'Ambang';
-
-  @override
-  String get storageSelfTests => 'Uji mandiri';
-
-  @override
-  String get storageTestShort => 'Singkat';
-
-  @override
-  String get storageTestLong => 'Panjang';
-
-  @override
-  String get storageTestPassed => 'Lulus';
-
-  @override
-  String get storageTestFailed => 'Gagal';
-
-  @override
-  String get storageTestAborted => 'Dihentikan';
-
-  @override
-  String storageAtHours(Object hours) {
-    return 'pada $hours jam';
-  }
-
-  @override
-  String get storageNothingToShow => 'Tidak ada yang ditampilkan';
-
-  @override
-  String get storageLongTest => 'Uji panjang';
-
-  @override
-  String storageSmartLongTestBody(Object device) {
-    return 'Mulai uji mandiri panjang pada $device. Uji membaca seluruh disk: dapat memakan waktu berjam-jam.';
-  }
-
-  @override
-  String get storageMountedInside => 'Lepas sistem berkasnya terlebih dahulu.';
-
-  @override
-  String get storageNotRemovable =>
-      'Hanya perangkat cadangan atau cache yang dapat dilepas di sini.';
-
-  @override
-  String get storageNotGrowable =>
-      'Perangkat ini tidak dapat diperbesar di sini.';
-
-  @override
-  String get storageOverlapping => 'Pilih perangkat yang tidak tumpang tindih.';
-
-  @override
-  String get storageInvalidDevice =>
-      'Perangkat tidak valid atau tidak tersedia lagi.';
-
-  @override
-  String get storageInvalidMountpoint => 'Titik kait tidak valid.';
-
-  @override
-  String get storageInvalidName => 'Nama tidak valid.';
-
-  @override
-  String get storageInvalidFilesystem => 'Sistem berkas tidak didukung.';
-
-  @override
-  String get storageInvalidLabel => 'Label tidak valid.';
-
-  @override
-  String get storageInvalidLevel =>
-      'Level RAID atau tata letak pool tidak valid.';
-
-  @override
-  String get storageTooFewDevices =>
-      'Perangkat valid yang dipilih tidak cukup.';
-
-  @override
-  String get storageKeyRequired => 'Frasa sandi diperlukan.';
-
-  @override
-  String get storageExpand => 'Perluas';
-
-  @override
-  String storageExpandBody(Object device) {
-    return 'Memperluas sistem berkas pada $device hingga memenuhi seluruh perangkat. Perangkat tetap terpasang.';
-  }
-
-  @override
-  String get storageGrowRaid => 'Perbesar';
-
-  @override
-  String storageGrowRaidBody(Object array, Object device) {
-    return 'Menambahkan $device ke /dev/$array sebagai anggota aktif tambahan. RAID 1 mendapat satu cermin lagi; RAID 5 dan 6 mendapat ruang tambahan setelah proses penyusunan ulang selesai, yang dapat memerlukan waktu berjam-jam. Setelah itu, perluas sistem berkasnya. Isi $device akan hilang.';
-  }
-
-  @override
-  String get storageAddToPool => 'Tambah disk';
-
-  @override
-  String storageAddToPoolBody(Object devices, Object layout, Object name) {
-    return 'Menambahkan $devices dengan tata letak $layout ke pool $name untuk menambah ruang. Disk tidak dapat dilepas lagi dan isinya akan hilang.';
-  }
-
-  @override
-  String get sharingTitle => 'Berbagi';
-
-  @override
-  String get sharingSmb => 'SMB';
-
-  @override
-  String get sharingNfs => 'NFS';
-
-  @override
-  String get sharingService => 'Layanan';
-
-  @override
-  String get sharingRunning => 'Berjalan';
-
-  @override
-  String get sharingStopped => 'Berhenti';
-
-  @override
-  String get sharingNfsServer => 'Server NFS';
-
-  @override
-  String get sharingNoSamba =>
-      'Samba belum dipasang. Windows, macOS, dan Linux dapat membuka berbagi SMB.';
-
-  @override
-  String get sharingNoNfs =>
-      'Server NFS belum dipasang. Linux dan macOS dapat memasang ekspor NFS.';
-
-  @override
-  String get sharingInstallSamba => 'Pasang Samba';
-
-  @override
-  String get sharingInstallSambaBody =>
-      'Memasang Samba dengan pengelola paket mesin.';
-
-  @override
-  String get sharingInstallNfs => 'Pasang server NFS';
-
-  @override
-  String get sharingInstallNfsBody =>
-      'Memasang server NFS dengan pengelola paket mesin.';
-
-  @override
-  String get sharingAddShare => 'Tambah berbagi';
-
-  @override
-  String get sharingAddExport => 'Tambah ekspor';
-
-  @override
-  String get sharingEdit => 'Ubah';
-
-  @override
-  String get sharingRemove => 'Hapus';
-
-  @override
-  String get sharingSave => 'Simpan';
-
-  @override
-  String sharingSaveSmbBody(Object name, Object path) {
-    return 'Membagikan $path melalui SMB dengan nama $name, lalu memuat ulang Samba.';
-  }
-
-  @override
-  String sharingSaveNfsBody(Object path) {
-    return 'Mengekspor $path melalui NFS, lalu memuat ulang daftar ekspor.';
-  }
-
-  @override
-  String sharingRemoveSmbBody(Object name) {
-    return 'Berhenti membagikan $name. Folder dan berkasnya tetap ada.';
-  }
-
-  @override
-  String sharingRemoveNfsBody(Object path) {
-    return 'Berhenti mengekspor $path. Folder dan berkasnya tetap ada.';
-  }
-
-  @override
-  String get sharingElsewhere => 'Atur di luar ServerBox';
-
-  @override
-  String get sharingNoShares => 'Tidak ada berbagi SMB';
-
-  @override
-  String get sharingNoExports => 'Tidak ada ekspor NFS';
-
-  @override
-  String get sharingReadOnly => 'Hanya baca';
-
-  @override
-  String get sharingReadWrite => 'Baca dan tulis';
-
-  @override
-  String get sharingGuest => 'Tamu';
-
-  @override
-  String get sharingGuestLabel =>
-      'Izinkan siapa pun di jaringan mengakses tanpa akun';
-
-  @override
-  String get sharingUsersHint =>
-      'Akun yang diizinkan (tidak ada yang dicentang: semua akun dengan kata sandi SMB):';
-
-  @override
-  String get sharingFolder => 'Folder penyimpanan';
-
-  @override
-  String get sharingFolderHint =>
-      'Folder di server, misalnya disk yang dipasang melalui Storage.';
-
-  @override
-  String get sharingComment => 'Deskripsi';
-
-  @override
-  String get sharingPasswords => 'Kata sandi SMB';
-
-  @override
-  String get sharingPasswordsBody =>
-      'Samba menyimpan kata sandinya sendiri: tetapkan satu kata sandi untuk setiap akun yang terhubung.';
-
-  @override
-  String get sharingSetPassword => 'Tetapkan kata sandi';
-
-  @override
-  String get sharingNewPassword => 'Kata sandi SMB baru';
-
-  @override
-  String get sharingNewPasswordAgain => 'Ulangi kata sandi';
-
-  @override
-  String get sharingPasswordsDiffer => 'Kedua kata sandi berbeda.';
-
-  @override
-  String get sharingClientsHint =>
-      'Siapa yang boleh memasangnya: * untuk siapa pun, host, alamat, atau jaringan seperti 192.168.1.0/24.';
-
-  @override
-  String get sharingClient => 'Klien';
-
-  @override
-  String get sharingAddClient => 'Tambah klien';
-
-  @override
-  String get sharingSquashRoot => 'root menjadi nobody';
-
-  @override
-  String get sharingSquashAll => 'Semua orang menjadi nobody';
-
-  @override
-  String get sharingSquashNone => 'root tetap root';
-
-  @override
-  String sharingNotAFolder(Object path) {
-    return '$path bukan folder di server.';
-  }
-
-  @override
-  String sharingRefused(Object detail) {
-    return 'Konfigurasi ditolak dan konfigurasi sebelumnya dipulihkan: $detail';
-  }
-
-  @override
-  String get sharingDuplicate =>
-      'Berbagi lain sudah menggunakan nama atau folder ini.';
-
-  @override
-  String get sharingInvalidName =>
-      'Nama hanya boleh berisi huruf, angka, dan _ . - (maksimal 32 karakter).';
-
-  @override
-  String get sharingInvalidPath =>
-      'Folder harus berupa jalur absolut tanpa tanda kutip, garis miring terbalik, atau ..';
-
-  @override
-  String get sharingInvalidClient =>
-      'Klien dapat berupa *, host, alamat, atau jaringan.';
-
-  @override
-  String get sharingInvalidPassword => 'Kata sandi ini tidak dapat digunakan.';
-
-  @override
-  String get sharingTimeMachineOption => 'Cadangan Time Machine (Mac)';
-
-  @override
-  String get sharingRecycleOption => 'Simpan berkas yang dihapus di .recycle';
-
-  @override
-  String get sharingTimeMachine => 'Time Machine';
-
-  @override
-  String get sharingRecycle => 'Tempat sampah';
-
-  @override
-  String get sharingConnectedNow => 'Terhubung sekarang';
-
-  @override
-  String get sharingNobodyConnected => 'Tidak ada yang terhubung';
-
-  @override
-  String get sharingShowConnections => 'Tampilkan koneksi';
-
-  @override
-  String get sharingShowConnectionsBody => 'Membaca koneksi sebagai root.';
-
-  @override
-  String get sharingConnectionsLinuxOnly =>
-      'Manajemen berbagi saat ini mendukung server Linux.';
-
-  @override
   String get agentThisDevice => 'Perangkat ini';
 
   @override
@@ -7074,27 +5512,6 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get systemGroups => 'Grup';
-
-  @override
-  String get userGid => 'GID';
-
-  @override
-  String get userGroupMembers => 'Anggota';
-
-  @override
-  String get userPrimaryMembers => 'Anggota utama';
-
-  @override
-  String get userSystemGroup => 'Grup sistem';
-
-  @override
-  String get userMembersHint => 'alice,bob';
-
-  @override
-  String get userRegularGroup => 'Reguler';
-
-  @override
   String get termMetricsBar => 'Pembacaan server di bawah terminal';
 
   @override
@@ -7494,16 +5911,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get monitorMcpScopeExec => 'Jalankan perintah';
 
   @override
-  String get monitorMcpScopeProcess => 'Proses';
-
-  @override
-  String get monitorMcpScopeService => 'Layanan';
-
-  @override
   String get monitorMcpScopeContainer => 'Kontainer';
-
-  @override
-  String get monitorMcpScopeCron => 'Cron';
 
   @override
   String get monitorMcpScopeVirt => 'Virtualisasi';
@@ -7701,9 +6109,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get sshProxy => 'Proksi';
 
   @override
-  String get sshProxies => 'Proksi';
-
-  @override
   String get sshRouteDirect => 'Langsung';
 
   @override
@@ -7735,10 +6140,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get shareOmittedTailscale => 'Ikatan jaringan Tailscale.';
-
-  @override
-  String get shareOmittedCloudflareToken =>
-      'Token layanan Cloudflare, karena belum disinkronkan ke perangkat ini.';
 
   @override
   String get settingsCredentials => 'Kredensial';
@@ -8058,57 +6459,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get settingsGroupConnections => 'Koneksi';
 
   @override
-  String get smartNoPerm => 'Izin diperlukan';
-
-  @override
-  String get smartStopSudo => 'Matikan sudo tanpa kata sandi';
-
-  @override
-  String get smartConfigure => 'Atur';
-
-  @override
-  String get smartPermSheetTitle => 'Atur akses S.M.A.R.T.';
-
-  @override
-  String get smartPermSheetSub =>
-      'smartctl perlu membaca perangkat blok. Pilih cara memberi izin tanpa memicu email peringatan sudo:';
-
-  @override
-  String get smartPermTabDisk => 'grup disk';
-
-  @override
-  String get smartPermTabSudo => 'NOPASSWD';
-
-  @override
-  String get smartPermDiskNote =>
-      'Menambahkan akun ke grup disk dan menyambungkan ulang SSH agar grup baru langsung berlaku.';
-
-  @override
-  String get smartPermMonitorDiskNote =>
-      'Tambahkan akun layanan Monitor ke grup disk (hanya SATA/SCSI) dan mulai ulang layanan Monitor agar grup baru berlaku.';
-
-  @override
-  String get smartPermSudoNote =>
-      'Menulis berkas sudoers tersendiri (/etc/sudoers.d/zz-serverbox-smartctl, 0440) dan menyalakan sudo tanpa kata sandi untuk smartctl.';
-
-  @override
-  String get smartPermMonitorSudoNote =>
-      'Setelah sudoers ditulis, atur SBM_SMARTCTL_SUDO=1 pada layanan Monitor lalu mulai ulang.';
-
-  @override
   String get smartPermApply => 'Atur sekarang';
 
   @override
   String get smartPermApplying => 'Mengatur…';
 
   @override
-  String get smartPermApplied => 'Akses S.M.A.R.T. sudah diatur';
-
-  @override
   String get smartPermFailed => 'Gagal mengatur';
-
-  @override
-  String get smartPermEnableRecheck => 'Nyalakan dan periksa ulang';
 
   @override
   String get smartPermRecheck => 'Periksa ulang';
@@ -8392,6 +6749,55 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
+  String get plugins => 'Plugin';
+
+  @override
+  String get pluginInstallPackage => 'Pasang .fsba';
+
+  @override
+  String get pluginMountDevDir => 'Kaitkan folder dev';
+
+  @override
+  String get pluginReload => 'Muat ulang';
+
+  @override
+  String get pluginPermissions => 'Izin';
+
+  @override
+  String get pluginPermissionsPending => 'Izin diperlukan';
+
+  @override
+  String get pluginGrant => 'Izinkan';
+
+  @override
+  String get pluginPermProcess =>
+      'Menjalankan perintah shell apa pun sebagai pengguna server';
+
+  @override
+  String get pluginPermRoot =>
+      'Menjalankan perintah apa pun sebagai root (mungkin meminta konfirmasi sudo)';
+
+  @override
+  String get pluginPermStatus => 'Membaca status dan metrik server';
+
+  @override
+  String get pluginPermMetrics => 'Menerbitkan metrik server kustom';
+
+  @override
+  String get pluginPermNetwork => 'Melakukan permintaan jaringan keluar';
+
+  @override
+  String get pluginPermNotifications => 'Mengirim notifikasi';
+
+  @override
+  String get pluginPermBackground =>
+      'Menjalankan tugas dan jadwal latar belakang';
+
+  @override
+  String get pluginPermProviders =>
+      'Mengakses penyedia model AI beserta kuncinya';
+
+  @override
   String get resolved => 'Terselesaikan';
 
   @override
@@ -8438,6 +6844,10 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get termTitleEmptyTrack => 'Ketuk bidang di bawah untuk menambah';
+
+  @override
+  String get shareOmittedCloudflareToken =>
+      'Token layanan Cloudflare, karena belum disinkronkan ke perangkat ini.';
 
   @override
   String get sshRouteCloudflare => 'Cloudflare';
@@ -8545,6 +6955,208 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Deteksi';
+
+  @override
+  String get pluginCatalog => 'Katalog';
+
+  @override
+  String get pluginInstallFromUrl => 'Pasang dari URL';
+
+  @override
+  String get pluginJobs => 'Tugas';
+
+  @override
+  String get pluginServerUnavailable => 'Server target tidak lagi tersedia';
+
+  @override
+  String get pluginUnsigned => 'Tanpa tanda tangan';
+
+  @override
+  String get pluginBuiltIn => 'Bawaan';
+
+  @override
+  String pluginExitCode(int code) {
+    return 'Keluar $code';
+  }
+
+  @override
+  String get pluginErrNotInitialized => 'Runtime plugin belum diinisialisasi';
+
+  @override
+  String get pluginErrPackageTooLarge => 'Paket melebihi batas ukuran';
+
+  @override
+  String pluginErrInvalidArchive(String detail) {
+    return 'Arsip tidak valid: $detail';
+  }
+
+  @override
+  String pluginErrUnsafePath(String path) {
+    return 'Jalur tidak aman: $path';
+  }
+
+  @override
+  String pluginErrDuplicateEntry(String path) {
+    return 'Entri arsip duplikat: $path';
+  }
+
+  @override
+  String pluginErrMissingFile(String name) {
+    return 'Berkas tidak ditemukan: $name';
+  }
+
+  @override
+  String pluginErrInvalidManifest(String detail) {
+    return 'Manifes tidak valid: $detail';
+  }
+
+  @override
+  String pluginErrUnsupportedKind(String kind) {
+    return 'Jenis tidak didukung: $kind';
+  }
+
+  @override
+  String pluginErrUnsupportedApi(String version) {
+    return 'Versi API tidak didukung: $version';
+  }
+
+  @override
+  String get pluginErrBadSignature => 'Tanda tangan paket tidak valid';
+
+  @override
+  String get pluginErrReservedPublisher =>
+      'Penerbit khusus memerlukan tanda tangan resmi';
+
+  @override
+  String get pluginErrPublisherChanged =>
+      'Plugin bertanda tangan tidak dapat diganti oleh penerbit lain';
+
+  @override
+  String pluginErrIdMismatch(String actual, String expected) {
+    return 'ID manifes `$actual` tidak cocok dengan `$expected`';
+  }
+
+  @override
+  String pluginErrCompileFailed(String detail) {
+    return 'Kompilasi gagal: $detail';
+  }
+
+  @override
+  String pluginErrNotFound(String id) {
+    return 'Plugin tidak ditemukan: $id';
+  }
+
+  @override
+  String pluginErrDisabled(String id) {
+    return 'Plugin dinonaktifkan: $id';
+  }
+
+  @override
+  String pluginErrUnknownMethod(String method) {
+    return 'Metode tidak dikenal: $method';
+  }
+
+  @override
+  String pluginErrInvalidArguments(String detail) {
+    return 'Argumen tidak valid: $detail';
+  }
+
+  @override
+  String pluginErrPermissionDenied(String permission) {
+    return 'Izin ditolak: $permission';
+  }
+
+  @override
+  String pluginErrTrap(String detail) {
+    return 'Plugin berhenti tak terduga: $detail';
+  }
+
+  @override
+  String get pluginErrDeadlineExceeded => 'Eksekusi melewati batas waktu';
+
+  @override
+  String get pluginErrCancelled => 'Eksekusi dibatalkan';
+
+  @override
+  String pluginErrInvalidUiTree(String detail) {
+    return 'Struktur antarmuka tidak valid: $detail';
+  }
+
+  @override
+  String get pluginErrPermissionsChanged =>
+      'Izin plugin berubah saat peninjauan; tinjau kembali';
+
+  @override
+  String pluginErrSuperseded(String id) {
+    return 'Pembaruan plugin tergantikan oleh perubahan yang lebih baru: $id';
+  }
+
+  @override
+  String pluginErrIo(String detail) {
+    return 'Kesalahan I/O: $detail';
+  }
+
+  @override
+  String get pluginPlacementInline => 'Sebaris';
+
+  @override
+  String get pluginPlacementCard => 'Kartu';
+
+  @override
+  String get pluginPlacementHidden => 'Sembunyikan';
+
+  @override
+  String get pluginSmartOk => 'SMART normal';
+
+  @override
+  String pluginSmartWarnCount(int count) {
+    return '$count peringatan SMART';
+  }
+
+  @override
+  String pluginSmartFailCount(int count) {
+    return '$count kegagalan SMART';
+  }
+
+  @override
+  String pluginLoadFmt(String value) {
+    return 'beban $value';
+  }
+
+  @override
+  String get pluginSortFrequent => 'Sering dipakai';
+
+  @override
+  String get pluginSortInstalled => 'Urutan pasang';
+
+  @override
+  String get pluginServerScope => 'Cakupan server';
+
+  @override
+  String get pluginDiagnostics => 'Diagnostik';
+
+  @override
+  String get pluginExecAudit => 'Audit perintah';
+
+  @override
+  String get pluginAllServers => 'Semua server';
+
+  @override
+  String get pluginDiagCalls => 'Panggilan';
+
+  @override
+  String get pluginDiagAvg => 'Rata-rata';
+
+  @override
+  String get pluginDiagErrors => 'Galat';
+
+  @override
+  String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'keluar $code';
+  }
 
   @override
   String get viewConnectionTrace => 'Lihat jejak';

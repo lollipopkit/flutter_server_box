@@ -41,14 +41,7 @@ import 'package:server_box/data/res/build_data.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/main.dart' as app_main;
 import 'package:server_box/view/page/container/container.dart';
-import 'package:server_box/view/page/firewall/firewall.dart';
 import 'package:server_box/view/page/port_forward.dart';
-import 'package:server_box/view/page/process/process.dart';
-import 'package:server_box/view/page/scheduled_tasks/scheduled_tasks.dart';
-import 'package:server_box/view/page/services/services.dart';
-import 'package:server_box/view/page/shares/page.dart';
-import 'package:server_box/view/page/storage/page.dart';
-import 'package:server_box/view/page/users/users.dart';
 import 'package:xterm_plus/ui.dart' hide TerminalThemes;
 
 /// Optional comma-separated subset of feature names to capture; empty = all.
@@ -89,7 +82,6 @@ const kAllScreenshotFeatures = <String>[
   'files',
   'container',
   'process',
-  'services',
   'users',
   'agent',
   'bench',
@@ -100,7 +92,6 @@ const kAllScreenshotFeatures = <String>[
   'workspace',
   'remote-desktop',
   'storage',
-  'firewall',
   'shares',
   'scheduled-tasks',
   'snippets',
@@ -1191,27 +1182,7 @@ void main() {
         (ctx, spi) => ContainerPage.route.go(ctx, SpiRequiredArgs(spi)),
       );
 
-      // 6. process
-      await pushAndSnap(
-        'process',
-        secondary,
-        (ctx, spi) => ProcessPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 7. services (systemd host)
-      await pushAndSnap(
-        'services',
-        primary,
-        (ctx, spi) => ServicesPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 8. users
-      await pushAndSnap(
-        'users',
-        primary,
-        (ctx, spi) => UsersPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
+      // 6. process, 7. services & 8. users migrated to plugins (serverbox.process, serverbox.services, serverbox.users)
       // 9. agent
       if (wanted.contains('agent')) {
         await goTab(AppTab.agent);
@@ -1227,20 +1198,7 @@ void main() {
         await snap('agent');
       }
 
-      // 10. bench
-      if (wanted.contains('bench')) {
-        await goTab(AppTab.benchmark);
-        await _pumpFor(tester, const Duration(seconds: 1));
-        if (isWide() && primary != null) {
-          final savedBench = find.text(primary.name);
-          if (savedBench.evaluate().isNotEmpty) {
-            await tester.tap(savedBench.first);
-            await _pumpFor(tester, const Duration(seconds: 1));
-          }
-        }
-        await snap('bench');
-      }
-
+      // 10. bench migrated to plugin (serverbox.benchmark)
       // 11. virt (PVE node)
       if (wanted.contains('virt')) {
         await goTab(AppTab.virt);
@@ -1484,34 +1442,7 @@ void main() {
         await snap('remote-desktop');
       }
 
-      // 17. storage
-      await pushAndSnap(
-        'storage',
-        primary,
-        (ctx, spi) => StoragePage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 18. firewall (ufw host with in-memory sudo password)
-      await pushAndSnap(
-        'firewall',
-        secondary,
-        (ctx, spi) => FirewallPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 19. shares
-      await pushAndSnap(
-        'shares',
-        primary,
-        (ctx, spi) => SharesPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
-      // 20. scheduled-tasks
-      await pushAndSnap(
-        'scheduled-tasks',
-        primary,
-        (ctx, spi) => ScheduledTasksPage.route.go(ctx, SpiRequiredArgs(spi)),
-      );
-
+      // 17. storage & 19. shares migrated to plugins (serverbox.storage, serverbox.shares)
       // 21. snippets
       if (wanted.contains('snippets')) {
         await goTab(AppTab.snippet);

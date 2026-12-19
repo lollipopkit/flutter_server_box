@@ -13,8 +13,11 @@ containers, processes, systemd. The repository is a monorepo:
 |---|---|
 | `lib/` | The Flutter app |
 | `crates/sbm_parser` | Shared status parser — one source of truth for the command manifest and the parsing, used by the app over FFI and by the monitor |
+| `crates/sbm_app_runtime` | Shared WebAssembly Component Model (`wasmtime`) plugin runtime and `sbm:app@0.1.0` / `sbm:monitor@0.1.0` WIT contracts used by both App and Monitor |
+| `crates/sbm_plugin_sdk` | Zero-host-dependency Rust guest SDK for declarative reactive plugin UI (`UiSpec`, `UiNode`) and isolated `store` helpers |
 | `crates/sbm_ffi` | flutter_rust_bridge binding crate, built into the app by `hook/build.dart` |
 | `crates/sbm_native` | Native per-platform sampler, monitor only |
+| `plugins/` | First-party bundled `.fsba` plugins (`cron`, `users`, `services`, `firewall`, `storage`, `sensors`, `gpu`, `battery`, `shares`, `iperf`, `process`, `benchmark`) |
 | `monitor/` | ServerBox Monitor: a Rust program installed on a server, plus its Svelte panel |
 | `packages/` | Vendored Dart forks, each a submodule, referenced by path from `pubspec.yaml` |
 | `docs/` | The documentation site (Astro Starlight), English with a `zh/` mirror |
@@ -34,6 +37,7 @@ all of them.
 |---|---|
 | Build and run the project from source, or contribute | `references/dev-setup.md` |
 | Understand how something works, or why it was built that way | `references/principles.md` |
+| Write, hot-reload, or package a ServerBox plugin (`.fsba`) | the `serverbox-plugin` skill |
 | Install or use the app, or deploy and configure the Monitor | the `serverbox-help` skill |
 
 Mixed asks are common and the wording rarely says which is which. "The
@@ -74,13 +78,15 @@ make run         # flutter run
 make gen         # build_runner + gen-l10n — after touching any annotated model
 make analyze     # flutter analyze lib test integration_test
 make test        # flutter test
-cargo test --workspace          # parser, native sampler, FFI, monitor
+cargo test --workspace          # parser, plugin runtime, SDK, native sampler, FFI, monitor
+python3 scripts/plugin-dev.py build-bundled --docker   # build & verify bundled .fsba plugins into assets/plugins/
+python3 scripts/plugin-dev.py build-desk --docker      # build & verify Monitor desk apps into store/desk/
 make monitor-dev                # Monitor API on :3770 + panel dev server on :3000
 make build PLATFORM=<android|ios|macos|linux|windows>
 ```
 
 Values as of writing: Flutter >= 3.50.0, Dart SDK >= 3.11.0, Rust pinned to
-1.98.1 for the FFI crate, Node 24 for the monitor panel and the docs site.
+1.100.1 for the FFI crate, Node 24 for the monitor panel and the docs site.
 
 ## What costs people an afternoon
 

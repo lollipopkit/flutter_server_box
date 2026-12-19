@@ -1,0 +1,15 @@
+package serverbox:benchmark@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Returns stored benchmark runs and live active run state as JSON.
+    get-state: func() -> result<string, error>;
+}
+
+
+world benchmark {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export sbm:app/ui@0.1.0;
+}

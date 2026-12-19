@@ -8,7 +8,7 @@ loadAllLocales()
 /// Every permission the agent lets a package ask for (`api::apps`,
 /// `WEB_PERMISSIONS` and `WASM_PERMISSIONS`): the approval dialog says what
 /// each allows, never its bare name.
-const PERMISSIONS = ['notifications', 'background', 'status', 'process', 'root']
+const PERMISSIONS = ['notifications', 'background', 'status', 'metrics', 'process', 'root', 'providers', 'network']
 
 describe('installed app permissions', () => {
   it('are described in every locale', () => {

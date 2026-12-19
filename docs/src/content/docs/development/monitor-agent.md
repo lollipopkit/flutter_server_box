@@ -192,7 +192,7 @@ controls this machine through `POST /api/v1/mcp` with an **API token** (`sbt_`
 | `GET /api/v1/api-tokens/policy` | Global MCP ceiling (`scopes`, `commands`, `config_scopes`) |
 | `PUT /api/v1/api-tokens/policy` | Updates global `scopes` and `commands`, live without restart. Audited |
 
-Permissions default open — all 11 scopes enabled and `allow_all` commands — and
+Permissions default open — all scopes enabled and `allow_all` commands — and
 can be narrowed at three intersected layers: `config.toml` (`[mcp]`), the
 UI-managed global policy (`mcp_policy`), and each token's own permissions.
 There is no scope for managing tokens or the account itself. A token requires
@@ -200,7 +200,7 @@ TLS or a loopback caller as acting does; a password change deletes every token,
 and the list records each token's last use (at most once a minute).
 
 The protocol, the token format, the scopes, the tool catalog and the tools any
-machine reached through a shell answers (processes, services, containers,
+machine reached through a shell answers (processes, containers,
 tmux, `run_command` and the actions) are `crates/sbm_mcp`, shared with the
 app's own MCP server.
 
@@ -221,14 +221,12 @@ argument or value), and `fs_*` tools record `fs` audit rows.
 
 | Scope | Tools |
 |---|---|
-| `read` | `machine_status`, `machine_metrics`, `machine_capabilities`, `processes`, `services`, `containers`, `cron`, `tmux`, `firewall`, `storage`, `virt`, `stacks`, `system_users` |
+| `read` | `machine_status`, `machine_metrics`, `machine_capabilities`, `processes`, `containers`, `tmux`, `firewall`, `storage`, `virt`, `stacks` |
 | `fs_read` | `fs_roots`, `fs_list`, `fs_stat`, `fs_read` |
 | `fs_write` | `fs_write`, `fs_mkdir`, `fs_rename`, `fs_chmod`, `fs_remove` |
 | `exec` | `run_command` |
 | `process` | `kill_process` |
-| `service` | `service_action` |
 | `container` | `container_action` |
-| `cron` | `cron_edit` |
 | `virt` | `virt_power` |
 | `stacks` | `stack_action` |
 | `power` | `power` |

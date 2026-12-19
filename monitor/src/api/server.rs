@@ -129,40 +129,11 @@ pub fn configure_api(cfg: &mut web::ServiceConfig<Agent>) {
             )
             .service(web::resource("/power").route(web::post().to(crate::api::power::power)))
             .service(
-                web::resource("/process")
-                    .route(web::get().to(crate::api::process::list))
-                    .route(web::post().to(crate::api::process::kill)),
-            )
-            .service(
-                web::resource("/services")
-                    .route(web::get().to(crate::api::service::list))
-                    .route(web::post().to(crate::api::service::act)),
-            )
-            .service(
-                web::resource("/cron")
-                    .route(web::get().to(crate::api::cron::list))
-                    .route(web::put().to(crate::api::cron::edit)),
-            )
-            .service(
                 web::resource("/containers")
                     .route(web::get().to(crate::api::containers::list))
                     .route(web::post().to(crate::api::containers::act)),
             )
             .service(web::resource("/tmux").route(web::get().to(crate::api::tmux::list)))
-            .service(
-                web::resource("/benchmark")
-                    .route(web::get().to(crate::api::benchmark::get))
-                    .route(web::post().to(crate::api::benchmark::act))
-                    .route(web::delete().to(crate::api::benchmark::remove)),
-            )
-            .service(web::resource("/firewall").route(web::post().to(crate::api::firewall::read)))
-            .service(web::resource("/firewall/plan").route(web::post().to(crate::api::firewall::plan)))
-            .service(web::resource("/firewall/act").route(web::post().to(crate::api::firewall::act)))
-            .service(
-                web::resource("/system-users")
-                    .route(web::get().to(crate::api::system_users::list))
-                    .route(web::post().to(crate::api::system_users::act)),
-            )
             .service(
                 // Its own payload limit (`api::json`), like `/custom-cmds`: a write is
                 // the whole library at once.
@@ -356,6 +327,8 @@ pub fn configure_api(cfg: &mut web::ServiceConfig<Agent>) {
                     .route(web::post().to(crate::api::apps::install)),
             )
             .service(web::resource("/apps/sudo").route(web::get().to(crate::api::app_backend::sudo)))
+            .service(web::resource("/apps/metrics").route(web::get().to(crate::api::app_backend::metrics_latest)))
+            .service(web::resource("/apps/metrics/series").route(web::get().to(crate::api::app_backend::metrics_series)))
             .service(web::resource("/apps/catalog").route(web::get().to(crate::api::apps::catalog)))
             .service(web::resource("/apps/catalog/{id}/install").route(web::post().to(crate::api::apps::install_offered)))
             .service(web::resource("/apps/{id}").route(web::delete().to(crate::api::apps::remove)))
@@ -366,25 +339,25 @@ pub fn configure_api(cfg: &mut web::ServiceConfig<Agent>) {
                     .route(web::post().to(crate::api::app_backend::call)),
             )
             .service(
+                web::resource("/apps/{id}/ui")
+                    .route(web::post().to(crate::api::app_backend::ui)),
+            )
+            .service(
                 web::resource("/apps/{id}/jobs")
                     .route(web::get().to(crate::api::app_backend::job))
                     .route(web::post().to(crate::api::app_backend::start_job)),
             )
             .service(web::resource("/apps/{id}/jobs/cancel").route(web::post().to(crate::api::app_backend::cancel_job)))
+            .service(
+                web::resource("/apps/{id}/schedules")
+                    .route(web::get().to(crate::api::app_backend::list_schedules))
+                    .route(web::put().to(crate::api::app_backend::set_schedule)),
+            )
+            .service(
+                web::resource("/apps/{id}/schedules/{task_id}/run")
+                    .route(web::post().to(crate::api::app_backend::run_schedule_now)),
+            )
             .service(web::resource("/apps/{id}/ui/{ticket}/{path}*").route(web::get().to(crate::api::apps::ui)))
-            .service(web::resource("/storage").route(web::get().to(crate::api::storage::view)))
-            .service(web::resource("/storage/health").route(web::post().to(crate::api::storage::health)))
-            .service(web::resource("/storage/maintenance").route(web::put().to(crate::api::storage::set_maintenance)))
-            .service(web::resource("/storage/maintenance/{task}/run").route(web::post().to(crate::api::storage::run_maintenance)))
-            .service(web::resource("/storage/act").route(web::post().to(crate::api::storage::act)))
-            .service(web::resource("/shares").route(web::get().to(crate::api::shares::view)))
-            .service(web::resource("/shares/smb").route(web::put().to(crate::api::shares::set_smb)))
-            .service(web::resource("/shares/nfs").route(web::put().to(crate::api::shares::set_nfs)))
-            .service(web::resource("/shares/smb/password").route(web::post().to(crate::api::shares::smb_password)))
-            .service(web::resource("/shares/connections").route(web::post().to(crate::api::shares::connections)))
-            .service(web::resource("/shares/install").route(web::post().to(crate::api::shares::install)))
-            .service(web::resource("/shares/job").route(web::get().to(crate::api::shares::job)))
-            .service(web::resource("/storage/job").route(web::get().to(crate::api::storage::job)))
             .service(
                 web::resource("/container-backups")
                     .route(web::get().to(crate::api::container_backups::list))
@@ -653,11 +626,7 @@ async fn get_capabilities(req: HttpRequest, app_state: Arc<AppState>) -> Result<
     if caller.is_some() && !app_state.remote_access.transport_ok(secure) {
         authz::log_insecure_transport(&req, &app_state);
     }
-    let mut body = capabilities_view(&app_state, caller, secure).await;
-    // TODO: remove when MIN_CLIENT_PROTOCOL reaches 2.
-    if crate::api::compat_v1::applies(&req) {
-        crate::api::compat_v1::capabilities(&mut body);
-    }
+    let body = capabilities_view(&app_state, caller, secure).await;
     Ok(HttpResponse::Ok().json(&body))
 }
 

@@ -11,7 +11,10 @@ Rust workspace, Monitor, documentation site, and project website.
 ```text
 ServerBox/
 ├── lib/               # Flutter App
+├── plugins/           # First-party Wasm plugins (process, services, storage, firewall, etc.)
 ├── crates/
+│   ├── sbm_app_runtime/ # Shared Wasmtime Component Model runtime & WIT contracts
+│   ├── sbm_plugin_sdk/  # Standalone Rust SDK for Wasm plugins (UiSpec, store, helpers)
 │   ├── sbm_parser/    # Shared status parser for App and Monitor
 │   ├── sbm_ffi/       # flutter_rust_bridge binding crate
 │   └── sbm_native/    # Native sampler used by the Monitor
@@ -100,6 +103,9 @@ Svelte package provides UI primitives and design tokens.
 
 ## Rust workspace
 
+- `crates/sbm_app_runtime/` hosts the shared Wasmtime Component Model plugin runtime (`sbm:app/*` and `sbm:monitor/*` WIT contracts, `.fsba` validation/signing, resident pool, probe scheduler, and `MetricStore`) used by both the App and Monitor.
+- `crates/sbm_plugin_sdk/` provides the standalone Rust SDK for Wasm plugins (`UiSpec`/`UiNode` schema, `define_store!`, shell/text/payload helpers).
+- `plugins/` contains the bundled first-party Wasm plugins (`battery`, `benchmark`, `cron`, `firewall`, `gpu`, `iperf`, `process`, `sensors`, `services`, `shares`, `storage`, `users`).
 - `crates/sbm_parser/` parses command output into structured server status. The App calls it through FFI; Monitor uses it in its script collection path.
 - `crates/sbm_native/` samples metrics on the host running Monitor, using syscalls, procfs, or sysfs. The App collects remote data over SSH and does not call this crate on a remote host.
 - `crates/sbm_ffi/` exposes Rust APIs to Flutter, including the parser and native SSH cryptography. Generated Dart bindings are in `lib/src/rust/`.

@@ -588,7 +588,6 @@ async fn migration_032_keeps_the_oldest_admin_and_moves_the_others_work_to_it() 
         ("stack", "license_accepted_by"),
         ("desk_app_package", "installed_by"),
         ("container_backup_schedule", "created_by"),
-        ("storage_maintenance", "updated_by"),
     ] {
         let columns: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT name FROM pragma_table_info('{table}')")))
             .fetch_all(&pool)
@@ -596,6 +595,14 @@ async fn migration_032_keeps_the_oldest_admin_and_moves_the_others_work_to_it() 
             .unwrap();
         assert!(!columns.contains(&column.to_string()), "{table}.{column}");
     }
+    // Migration 046 moves `storage_maintenance` into `plugin_task_schedule` and drops the legacy table.
+    let legacy_storage_maint: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'storage_maintenance'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(legacy_storage_maint, 0);
     let roles: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE name = 'roles'")
         .fetch_one(&pool)
         .await
@@ -721,6 +728,9 @@ fn shipped_migrations_keep_their_checksums() {
         (43, "5228911ff9dd6f666f1448846c68e22e2badfc2ce7b8f775ab9ca6de883069e400998b25b0e39788a1fdf7021a9b7fbf"),
         (44, "ed4e3c76599a32b99c3d76ae9a9da16853442302f31ff66e259c0d60c9a0858df6f9b91cd0ee3a1143e985177bbd1fc0"),
         (45, "96c9f1fe5b830f8c381533f59336e303b5bdd98576bad74d40a9803f049333ccb657efeee7c3a4bb6a2f8a6e8bf0063e"),
+        (46, "3b2188b89a8c3c98154c2ccda75daf2286eb968769b5787daae5e904a043384b29fe1dd172893215fddf625c47c8ac20"),
+        (47, "0317778630d51b457b66b0df7a4c45326b6b316330c9e20922a8590373f49156af3498277d7757cc1d67a0eadebb000f"),
+        (48, "de9a48a5cbc139c8ae363090bf9bd6ad5d5f62f6cd96c731400b68ede7e86cec6aac4c1413526b918313ba5a3bcd8190"),
     ];
     let migrator = sqlx::migrate!("./migrations");
     let mut seen = std::collections::BTreeMap::new();
@@ -772,4 +782,96 @@ async fn push_credentials_are_escaped_only_where_an_older_agent_stored_them() {
     sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 40").execute(&pool).await.unwrap();
     sqlx::migrate!("./migrations").run(&pool).await.unwrap();
     assert_eq!(pending().await, 1);
+}
+
+#[tokio::test]
+async fn migration_048_renames_lk_desk_references_without_conflicts() {
+    let pool = pool().await;
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+
+    sqlx::query("INSERT INTO users (id, password_hash) VALUES (1, 'hash')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO desk_session (user_id, device_id, revision, updated_at) VALUES (1, 'dev-1', 1, '2026-01-01T00:00:00Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO desk_dock (user_id, position, app_id) VALUES (1, 0, 'lk.cron'), (1, 1, 'lk.gpu'), (1, 2, 'serverbox.gpu'), (1, 3, 'acme.other')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO desk_icon (user_id, id, kind, app_id, label, position) VALUES (1, 'i1', 'app', 'lk.services', 'Services', 0), (1, 'i2', 'app', 'acme.other', 'Other', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO desk_window (user_id, device_id, window_id, app_id, x, y, width, height, z, minimized, maximized) VALUES (1, 'dev-1', 'w1', 'lk.process', 0, 0, 600, 400, 1, 0, 0), (1, 'dev-1', 'w2', 'acme.other', 0, 0, 600, 400, 2, 0, 0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO desk_background_denied (user_id, app_id) VALUES (1, 'lk.cron'), (1, 'lk.gpu'), (1, 'serverbox.gpu'), (1, 'acme.other')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 48").execute(&pool).await.unwrap();
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+
+    let dock: Vec<(i64, String)> = sqlx::query_as("SELECT position, app_id FROM desk_dock ORDER BY position")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        dock,
+        vec![
+            (0, "serverbox.cron".to_string()),
+            (2, "serverbox.gpu".to_string()),
+            (3, "acme.other".to_string()),
+        ]
+    );
+
+    let icons: Vec<(String, String)> = sqlx::query_as("SELECT id, app_id FROM desk_icon ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        icons,
+        vec![
+            ("i1".to_string(), "serverbox.services".to_string()),
+            ("i2".to_string(), "acme.other".to_string()),
+        ]
+    );
+
+    let windows: Vec<(String, String)> = sqlx::query_as("SELECT window_id, app_id FROM desk_window ORDER BY window_id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        windows,
+        vec![
+            ("w1".to_string(), "serverbox.process".to_string()),
+            ("w2".to_string(), "acme.other".to_string()),
+        ]
+    );
+
+    let denied: Vec<String> = sqlx::query_scalar("SELECT app_id FROM desk_background_denied ORDER BY app_id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        denied,
+        vec![
+            "acme.other".to_string(),
+            "serverbox.cron".to_string(),
+            "serverbox.gpu".to_string(),
+        ]
+    );
 }

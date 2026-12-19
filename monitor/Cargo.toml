@@ -1,6 +1,6 @@
 [package]
 name = "server_box_monitor"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 
 [lib]
@@ -10,6 +10,7 @@ path = "src/lib.rs"
 [dependencies]
 # Shared status parser (monorepo-wide)
 sbm_parser = { path = "../crates/sbm_parser" }
+sbm_app_runtime = { path = "../crates/sbm_app_runtime" }
 sbm_fs = { path = "../crates/sbm_fs" }
 # Theme packages and the theme store, the same reader the app runs through
 # fl_lib (its own Cargo workspace, in the fl_lib submodule).
@@ -80,8 +81,7 @@ flate2 = "1"
 aws-lc-rs = { version = "1", features = ["prebuilt-nasm"] }
 # Desk app backends as components (`apps::runtime`): Cranelift, async with
 # epoch interruption, so a call yields and a loop is cut off.
-wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "async", "std", "pooling-allocator", "call-hook"] }
-wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
+# Shared Wasmtime runtime is provided by `sbm_app_runtime`.
 base64 = "0.23"
 hex = "0.4"
 semver = "1.0"

@@ -13,8 +13,6 @@
 //! - `SBM_E2E_SSH_HOST`: a Unix remote (Linux or BSD/macOS)
 //! - `SBM_E2E_SSH_HOST_WINDOWS`: a Windows remote (OpenSSH server; both
 //!   cmd.exe and PowerShell default shells are supported)
-//! - `SBM_E2E_SSH_HOST_JOURNAL`: a disposable systemd machine laid out by
-//!   `scripts/service-log-e2e.sh`, which sets it
 //! - `SBM_E2E_SSH_CONFIG`: an `ssh_config` to read instead of `~/.ssh/config`
 //!
 //! Run with `cargo test -p sbm_parser --test ssh_e2e -- --ignored`.
@@ -23,8 +21,7 @@
 //! against real hosts — they are covered by text assertions in script_compat.
 
 use sbm_parser::commands;
-use sbm_parser::output::CommandOutput;
-use sbm_parser::{bench, container, cron, files, service, tmux};
+use sbm_parser::{container, files, tmux};
 use sbm_parser::script::{self, ScriptOptions, ShellFunc};
 use sbm_parser::SystemType;
 use std::io::{Read, Write};
@@ -47,10 +44,6 @@ fn ssh_host() -> Option<String> {
 
 fn windows_host() -> Option<String> {
     env_host("SBM_E2E_SSH_HOST_WINDOWS")
-}
-
-fn journal_host() -> Option<String> {
-    env_host("SBM_E2E_SSH_HOST_JOURNAL")
 }
 
 /// Put back whatever the account had in the custom-command directory before
@@ -280,7 +273,7 @@ fn ssh_e2e_script_parse_matches_direct_commands() {
     );
     let segments_ext = script::parse_script_output(&raw_ext);
     assert!(
-        segments_ext.contains_key(commands::DISK_SMART),
+        segments_ext.contains_key(commands::IP),
         "no extended segments parsed; raw output: {raw_ext:?}"
     );
     segments.extend(segments_ext);
@@ -402,104 +395,6 @@ fn ssh_e2e_script_parse_matches_direct_commands() {
         );
     }
 
-    // On-demand segments (GPU/sensors/SMART/battery): what the test asserts
-    // adapts to what the remote actually has — presence means the segment must
-    // parse into data, absence means graceful degradation to empty.
-    let has = |probe: &str| {
-        ssh(&host, probe, None)
-            .map(|s| s.trim() == "yes")
-            .unwrap_or(false)
-    };
-
-    if system == SystemType::Linux {
-        // A GPU the status command's own `nvidia-smi` can talk to (the one on
-        // PATH, else WSL's): one whose NVML does not initialise has nothing to
-        // report, and the segment is rightly empty.
-        let has_nvidia = has(
-            "if command -v nvidia-smi >/dev/null 2>&1; then smi=nvidia-smi; else smi=/usr/lib/wsl/lib/nvidia-smi; fi; if [ -n \"$(command -v $smi)\" ] && $smi -L >/dev/null 2>&1; then echo yes; else echo no; fi",
-        );
-        if has_nvidia {
-            assert!(
-                !status.nvidia.is_empty(),
-                "nvidia-smi available on the remote but no GPU parsed; segment: {:?}",
-                segments.get(commands::NVIDIA)
-            );
-            let direct =
-                ssh(&host, manifest_cmd(system, commands::NVIDIA), None).expect("direct nvidia");
-            let direct = sbm_parser::gpu::nvidia_from_xml(&direct);
-            let script_names: Vec<_> = status.nvidia.iter().map(|g| &g.name).collect();
-            let direct_names: Vec<_> = direct.iter().map(|g| &g.name).collect();
-            assert_eq!(script_names, direct_names, "GPU names: script vs direct");
-        } else {
-            assert!(status.nvidia.is_empty(), "no nvidia-smi yet GPUs parsed");
-        }
-
-        let has_amd = has(
-            "if command -v amd-smi >/dev/null 2>&1 || command -v rocm-smi >/dev/null 2>&1; then echo yes; else echo no; fi",
-        );
-        if !has_amd {
-            assert!(status.amd.is_empty(), "no AMD tools yet AMD GPUs parsed");
-        }
-
-        // Tool presence does not imply data (e.g. sensors on a VM/WSL finds no
-        // chips and exits 1 with empty stdout) — the contract is that the
-        // script-transported parse equals the direct parse, empty or not
-        let has_sensors =
-            has("if command -v sensors >/dev/null 2>&1; then echo yes; else echo no; fi");
-        if has_sensors {
-            let direct = sbm_parser::linux::parse_sensors(&ssh_stdout(
-                &host,
-                manifest_cmd(system, commands::SENSORS),
-            ));
-            let script_devices: Vec<_> = status.sensors.iter().map(|s| &s.device).collect();
-            let direct_devices: Vec<_> = direct.iter().map(|s| &s.device).collect();
-            assert_eq!(
-                script_devices, direct_devices,
-                "sensor devices: script vs direct"
-            );
-        } else {
-            assert!(status.sensors.is_empty());
-        }
-
-        let has_smart =
-            has("if command -v smartctl >/dev/null 2>&1; then echo yes; else echo no; fi");
-        if has_smart {
-            let direct = sbm_parser::smart::parse(&ssh_stdout(
-                &host,
-                manifest_cmd(system, commands::DISK_SMART),
-            ));
-            let script_devices: Vec<_> = status.disk_smart.iter().map(|d| &d.device).collect();
-            let direct_devices: Vec<_> = direct.iter().map(|d| &d.device).collect();
-            assert_eq!(
-                script_devices, direct_devices,
-                "SMART devices: script vs direct"
-            );
-        } else {
-            assert!(status.disk_smart.is_empty());
-        }
-
-        // Batteries: the parser keeps Li-poly only, so presence of power
-        // supplies does not imply non-empty output — assert only the reverse
-        let has_power = has(
-            "if [ -n \"$(ls /sys/class/power_supply/ 2>/dev/null)\" ]; then echo yes; else echo no; fi",
-        );
-        if !has_power {
-            assert!(status.batteries.is_empty());
-        }
-
-        eprintln!(
-            "on-demand: nvidia={} ({} GPUs) amd={} sensors={} ({}) smartctl={} ({}) power_supply={}",
-            has_nvidia,
-            status.nvidia.len(),
-            has_amd,
-            has_sensors,
-            status.sensors.len(),
-            has_smart,
-            status.disk_smart.len(),
-            has_power
-        );
-    }
-
     eprintln!(
         "ssh e2e ok: host={:?} system={system:?} cores={} mem_total={}KiB disks={}",
         status.host,
@@ -605,221 +500,6 @@ fn ssh_e2e_unix_custom_and_disabled() {
         segments.contains_key(commands::MEM),
         "non-disabled segments still present"
     );
-}
-
-/// The process function (`-p`) on a real remote — the most complex generated
-/// body (busybox detection, /proc/<pid>/io loop). Read-only, safe to execute.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST and a reachable SSH server"]
-fn ssh_e2e_unix_process_function() {
-    let host =
-        ssh_host().expect("SBM_E2E_SSH_HOST must be set in the environment or workspace-root .env");
-
-    const DIR: &str = "/tmp/server_box_e2e_proc";
-    let content = script::build_script(
-        SystemType::Linux,
-        &ScriptOptions {
-            build_number: "e2e".into(),
-            ..Default::default()
-        },
-    );
-    let path = format!("{DIR}/status.sh");
-    let payload = script::install_payload(SystemType::Linux, &content);
-    ssh(
-        &host,
-        &script::install_command(SystemType::Linux, DIR, &path),
-        Some(&payload),
-    )
-    .expect("install script");
-    let raw = ssh(
-        &host,
-        &script::exec_command(SystemType::Linux, &path, ShellFunc::Process),
-        None,
-    )
-    .expect("run process function");
-    let _ = ssh(&host, &format!("rm -rf {DIR}"), None);
-
-    // The load average comes first where the machine has one; the table's
-    // header is the first line after it.
-    let lines: Vec<&str> = raw
-        .lines()
-        .skip_while(|l| l.starts_with(script::PROCESS_LOAD_MARKER))
-        .collect();
-    assert!(
-        lines.len() > 3,
-        "expected a process list, got {} lines",
-        lines.len()
-    );
-    assert!(
-        lines[0].contains("PID") && lines[0].contains("START_ID"),
-        "first line should be the process table's header, got: {:?}",
-        lines[0]
-    );
-}
-
-/// The services page on a real machine, run the way the app runs it: the
-/// detector through `sh`, then every command a listing is read from handed
-/// to the account's login shell as it is (fish on some test machines), read
-/// by `parse_listing`. Read-only: no unit is acted on.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST and a reachable SSH server"]
-fn ssh_e2e_unix_service_listing() {
-    let host =
-        ssh_host().expect("SBM_E2E_SSH_HOST must be set in the environment or workspace-root .env");
-    let probe = service::parse_probe(&ssh(&host, service::DETECT_SCRIPT, None).expect("run the detector"));
-    let manager = probe
-        .manager_type
-        .unwrap_or_else(|| panic!("no manager this build lists: {:?}", probe.description()));
-
-    let outputs: std::collections::HashMap<String, CommandOutput> = service::listing_commands(manager)
-        .into_iter()
-        .map(|(name, command)| {
-            let output = match command {
-                Some(command) => match run_ssh(&host, &command, None) {
-                    Ok(out) => CommandOutput {
-                        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-                        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-                        succeeded: out.status.success(),
-                    },
-                    Err(e) => CommandOutput::failed(e),
-                },
-                None => CommandOutput::failed("no such command"),
-            };
-            (name.to_string(), output)
-        })
-        .collect();
-    let listing = service::parse_listing(manager, &outputs).unwrap_or_else(|e| panic!("listing: {}", e.detail));
-    assert!(!listing.units.is_empty(), "a machine with no units: {:?}", listing.notice);
-    if manager == service::ServiceManagerType::Systemd {
-        assert!(listing.sampled_at_millis.is_some(), "the machine's clock comes with the timestamps");
-        assert!(
-            listing.units.iter().any(|u| u.state == service::ServiceState::Running),
-            "a systemd machine runs something"
-        );
-    }
-    // The commands for a unit are built from it, and its log reads.
-    let unit = &listing.units[0];
-    if let Some(command) = manager.recent_log_command(unit, 3) {
-        let out = run_ssh(&host, &command, None).expect("read a log");
-        let output = CommandOutput {
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            succeeded: out.status.success(),
-        };
-        let _ = service::parse_recent_log(manager, &output);
-    }
-}
-
-/// A unit's recent log on a real systemd machine, read as accounts that can,
-/// partly can and cannot read the journal, the way the app reads it.
-///
-/// The machine is `scripts/service-log-e2e.sh`'s: `e2e-logger.service` has
-/// logged, `ownlog` has a journal file of its own, `nojournal` has none and is
-/// in neither `adm` nor `systemd-journal`.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST_JOURNAL (scripts/service-log-e2e.sh)"]
-fn ssh_e2e_unix_service_log() {
-    use service::{ServiceManagerType::Systemd, ServiceScope, ServiceState, ServiceUnit, ServiceUnitType};
-    let host = journal_host().expect("SBM_E2E_SSH_HOST_JOURNAL must be set");
-    let unit = |name: &str| ServiceUnit::new(name, ServiceUnitType::Service, ServiceScope::System, ServiceState::Running);
-    let read = |user: &str, unit: &ServiceUnit, shell: &str| {
-        let command = Systemd.recent_log_command(unit, 5).expect("systemd reads by unit");
-        let quoted = format!("{shell} -c '{}'", command.replace('\'', r"'\''"));
-        let out = run_ssh(&format!("{user}@{host}"), &quoted, None).expect("ssh");
-        let output = CommandOutput {
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            succeeded: out.status.success(),
-        };
-        (service::parse_recent_log(Systemd, &output), output)
-    };
-    let logger = unit("e2e-logger");
-
-    let (log, output) = read("root", &logger, "sh");
-    let log = log.unwrap_or_else(|| panic!("root reads the log: {output:?}"));
-    assert!(log.lines.iter().any(|l| l.text.ends_with("hello from e2e")), "{log:?}");
-    assert!(!log.unreadable);
-
-    let (log, output) = read("root", &unit("never-ran"), "sh");
-    let log = log.unwrap_or_else(|| panic!("a unit that never ran has a log: {output:?}"));
-    assert!(log.lines.is_empty() && !log.unreadable, "{log:?}");
-
-    // Not one journal file opened: journalctl fails, and that is the hint.
-    let (log, output) = read("nojournal", &logger, "sh");
-    assert!(!output.succeeded, "{output:?}");
-    let log = log.unwrap_or_else(|| panic!("no permission is an answer: {output:?}"));
-    assert!(log.lines.is_empty() && log.unreadable, "{log:?}");
-
-    // Its own file opened, the system's not: journalctl succeeds, same hint.
-    let (log, output) = read("ownlog", &logger, "sh");
-    assert!(output.succeeded, "{output:?}");
-    let log = log.unwrap_or_else(|| panic!("hidden entries are an answer: {output:?}"));
-    assert!(log.lines.is_empty() && log.unreadable, "{log:?}");
-
-    // A systemd machine whose journalctl is gone has no log to read by unit.
-    let (log, output) = read("root", &logger, "env PATH=/var/empty /bin/sh");
-    assert!(!output.succeeded, "{output:?}");
-    assert_eq!(log, None, "{output:?}");
-}
-
-/// The benchmark's install and poll on a real machine, as the app runs them
-/// (each command is its own `sh -c`, handed to the login shell), under a
-/// throwaway `HOME` so the account's own copy is not touched. Nothing is
-/// benchmarked.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST and a reachable SSH server"]
-fn ssh_e2e_unix_bench_install_and_poll() {
-    let host =
-        ssh_host().expect("SBM_E2E_SSH_HOST must be set in the environment or workspace-root .env");
-    const HOME: &str = "/tmp/server_box_e2e_bench";
-    let at_home = |command: &str| format!("env HOME={HOME} {command}");
-    let run = |command: &str, stdin: Option<&str>| {
-        let out = run_ssh(&host, &at_home(command), stdin).expect("ssh");
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    };
-    let _ = ssh(&host, &format!("rm -rf {HOME} && mkdir -p {HOME}"), None);
-
-    assert!(run(&bench::probe_command(), None).contains(bench::SCRIPT_MISSING));
-    let installed = run(&bench::install_entry(), Some("#!/bin/sh\nexit 0\n"));
-    assert!(installed.contains(bench::SCRIPT_INSTALLED), "{installed}");
-    assert!(run(&bench::probe_command(), None).contains(bench::SCRIPT_PRESENT));
-
-    // No run there: answered, and absent.
-    let poll = bench::BenchPollState::parse(&run(&bench::poll_command(&bench::run_dir("")), None));
-    assert!(poll.answered, "{poll:?}");
-    assert!(!poll.dir_exists, "{poll:?}");
-
-    let _ = ssh(&host, &format!("rm -rf {HOME}"), None);
-}
-
-/// The account's crontab, read as the app reads it, and written back by
-/// nobody: the check is that the document renders back to exactly what
-/// `crontab -l` printed, which is what a save would send.
-#[test]
-#[ignore = "requires SBM_E2E_SSH_HOST and a reachable SSH server"]
-fn ssh_e2e_unix_cron_listing() {
-    let host =
-        ssh_host().expect("SBM_E2E_SSH_HOST must be set in the environment or workspace-root .env");
-    let quoted = format!("sh -c '{}'", cron::LIST_SCRIPT.replace('\'', r"'\''"));
-    let out = run_ssh(&host, &quoted, None).expect("ssh");
-    let (stdout, stderr) = (
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        String::from_utf8_lossy(&out.stderr).into_owned(),
-    );
-    let catalog = match cron::read_listing(&stdout, &stderr, out.status.code(), out.status.success()) {
-        Ok(catalog) => catalog,
-        Err(failure) if failure.not_installed => {
-            eprintln!("skipped: crontab is not installed on {host}");
-            return;
-        }
-        Err(failure) => panic!("listing: {failure:?}"),
-    };
-    assert!(!catalog.user.is_empty());
-    assert!(catalog.clock.is_some(), "a date that knows %z: {stdout}");
-
-    let raw = ssh_stdout(&host, "crontab -l 2>/dev/null").replace("\r\n", "\n");
-    let expected = if raw.is_empty() || raw.ends_with('\n') { raw } else { format!("{raw}\n") };
-    assert_eq!(catalog.document.render(), expected);
 }
 
 /// Docker and Podman, each the host has, listed the way the app refreshes
@@ -1130,22 +810,13 @@ fn ssh_e2e_windows_script_parse_matches_direct_commands() {
     );
     assert_eq!(status.sys, direct_sys, "sys: script vs direct");
 
-    // GPU contract: script parse equals direct parse (either may be empty)
-    let direct_nvidia = sbm_parser::gpu::nvidia_from_xml(
-        &direct(manifest_cmd(SystemType::Windows, commands::NVIDIA)).unwrap_or_default(),
-    );
-    let script_names: Vec<_> = status.nvidia.iter().map(|g| &g.name).collect();
-    let direct_names: Vec<_> = direct_nvidia.iter().map(|g| &g.name).collect();
-    assert_eq!(script_names, direct_names, "GPU names: script vs direct");
-
     eprintln!(
-        "windows ssh e2e ok: host={:?} sys={:?} cores={} mem_total={}KiB disks={} net_ifaces={:?} gpus={}",
+        "windows ssh e2e ok: host={:?} sys={:?} cores={} mem_total={}KiB disks={} net_ifaces={:?}",
         status.host,
         status.sys,
         status.cpu.len(),
         mem.total,
         status.disks.len(),
         status.net.iter().map(|n| &n.device).collect::<Vec<_>>(),
-        status.nvidia.len()
     );
 }

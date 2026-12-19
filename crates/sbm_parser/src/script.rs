@@ -21,7 +21,7 @@ use std::collections::HashMap;
 /// changes: the name is what decides whether a server reuses the copy it
 /// already has. Two builds writing different scripts under one name is the
 /// failure this exists to prevent.
-pub const SCRIPT_VERSION: u32 = 95;
+pub const SCRIPT_VERSION: u32 = 97;
 
 pub const SCRIPT_DIR_TMP_UNIX: &str = "/tmp/server_box";
 pub const SCRIPT_DIR_HOME_UNIX: &str = "~/.config/server_box";
@@ -256,17 +256,15 @@ pub enum ShellFunc {
     /// The `commands::EXTENDED` subset, split out of [`ShellFunc::Status`] so
     /// callers can run it on a slower cadence than the status poll
     StatusExt,
-    Process,
     Shutdown,
     Reboot,
     Suspend,
 }
 
 impl ShellFunc {
-    pub const ALL: [ShellFunc; 6] = [
+    pub const ALL: [ShellFunc; 5] = [
         ShellFunc::Status,
         ShellFunc::StatusExt,
-        ShellFunc::Process,
         ShellFunc::Shutdown,
         ShellFunc::Reboot,
         ShellFunc::Suspend,
@@ -276,7 +274,6 @@ impl ShellFunc {
         match self {
             ShellFunc::Status => "SbStatus",
             ShellFunc::StatusExt => "SbStatusExt",
-            ShellFunc::Process => "SbProcess",
             ShellFunc::Shutdown => "SbShutdown",
             ShellFunc::Reboot => "SbReboot",
             ShellFunc::Suspend => "SbSuspend",
@@ -287,7 +284,6 @@ impl ShellFunc {
         match self {
             ShellFunc::Status => "s",
             ShellFunc::StatusExt => "e",
-            ShellFunc::Process => "p",
             ShellFunc::Shutdown => "sd",
             ShellFunc::Reboot => "r",
             ShellFunc::Suspend => "sp",
@@ -563,6 +559,11 @@ pub const WINDOWS_INSTALL_EOF: &str = "SrvBoxSep.__install_eof__";
 /// same client the app uses.
 pub fn shell_quote_unix(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// Hands `script` to POSIX `sh`, rather than whatever login shell the account uses.
+pub fn posix(script: &str) -> String {
+    format!("sh -c {}", shell_quote_unix(script))
 }
 /// Whether PowerShell's lexer treats `ch` as a single-quote delimiter.
 ///
@@ -1002,171 +1003,6 @@ fn or_noop(segments: String) -> String {
     }
 }
 
-/// First line of the process function's output when the machine reports a
-/// load average: `SrvBoxProc.Load <1m> <5m> <15m>`. The table follows it, so
-/// a reader that does not know the line has to skip it before the header.
-pub const PROCESS_LOAD_MARKER: &str = "SrvBoxProc.Load";
-
-/// The process table, one header line and one row per process, read by column
-/// name rather than position.
-///
-/// **Every row is built with shell builtins.** The loop runs once per process
-/// on every refresh, and the version this replaced spawned two `awk`s per row
-/// to read `/proc/<pid>/io` — four hundred processes cost eight hundred
-/// spawns a poll. `read`, `set --` and parameter expansion cost none.
-///
-/// `START_ID` is `/proc/<pid>/stat`'s `starttime` (Linux) or `lstart` (BSD):
-/// what stopping a process checks before it signals, so a PID the kernel
-/// handed to something else in the meantime is refused rather than killed.
-/// Without it the app has no way to stop a process at all. It was dropped
-/// once already, when this script moved here from Dart, and every stop on
-/// Linux answered "not available" until it came back.
-///
-/// `PPID`, `NI` and `NLWP` come out of the same `stat` line on Linux, which is
-/// also what makes the busybox branch able to report them: busybox `ps` knows
-/// none of the three. A kernel thread is a child of `kthreadd` (PID 2), which
-/// is how the app tells one apart without a column of its own.
-///
-/// Which Linux branch runs is asked of `ps` itself, not of `/bin/sh`. Alpine
-/// with procps installed has a busybox shell and a procps `ps`, whose `ps w`
-/// lists only processes attached to a terminal — none, for a script run over
-/// SSH — so the page was empty there. Busybox `ps` has no `%cpu` field.
-///
-/// `vm.loadavg` is `{ 1.42 0.98 0.71 }` on macOS and FreeBSD and the bare
-/// three numbers on OpenBSD and NetBSD.
-///
-/// `COMMAND` keeps its own spacing: `srvbox_tail` strips the leading fields
-/// from the line rather than re-joining the words `set --` split it into.
-const UNIX_PROCESS: &str = r#"srvbox_tail() {
-	srvbox_rest=$1
-	srvbox_count=$2
-	while [ "$srvbox_count" -gt 0 ]; do
-		srvbox_rest=${srvbox_rest#"${srvbox_rest%%[![:space:]]*}"}
-		srvbox_rest=${srvbox_rest#"${srvbox_rest%%[[:space:]]*}"}
-		srvbox_count=$((srvbox_count - 1))
-	done
-	srvbox_rest=${srvbox_rest#"${srvbox_rest%%[![:space:]]*}"}
-}
-srvbox_proc_extra() {
-	ppid='-'; nice='-'; threads='-'; start_id='-'; read_bytes='-'; write_bytes='-'
-	srvbox_io=/proc/$1/io
-	srvbox_stat=
-	[ -r "/proc/$1/stat" ] && IFS= read -r srvbox_stat < "/proc/$1/stat"
-	if [ -n "$srvbox_stat" ]; then
-		set -f
-		set -- ${srvbox_stat##*") "}
-		set +f
-		if [ "$#" -ge 20 ]; then
-			ppid=$2; nice=${17}; threads=${18}; start_id=${20}
-		fi
-	fi
-	if [ -r "$srvbox_io" ]; then
-		while read -r srvbox_key srvbox_value; do
-			case $srvbox_key in
-			read_bytes:) read_bytes=$srvbox_value ;;
-			write_bytes:) write_bytes=$srvbox_value ;;
-			esac
-		done < "$srvbox_io"
-	fi
-}
-
-if [ "$macSign" = "" ] && [ "$bsdSign" = "" ]; then
-	if [ -r /proc/loadavg ] && read -r srvbox_l1 srvbox_l5 srvbox_l15 srvbox_rest < /proc/loadavg; then
-		printf 'SrvBoxProc.Load %s %s %s\n' "$srvbox_l1" "$srvbox_l5" "$srvbox_l15"
-	fi
-	if ! ps -o %cpu= -p $$ >/dev/null; then
-		ps w | {
-			IFS= read -r srvbox_header
-			set -f
-			set -- $srvbox_header
-			set +f
-			srvbox_cols=$(($# - 1))
-			printf '%s PPID NI NLWP START_ID READ_BYTES WRITE_BYTES COMMAND\n' "${srvbox_header%COMMAND*}"
-			while IFS= read -r line; do
-				set -f
-				set -- $line
-				set +f
-				[ "$#" -gt "$srvbox_cols" ] || continue
-				pid=$1
-				srvbox_tail "$line" "$srvbox_cols"
-				srvbox_head=${line%"$srvbox_rest"}
-				srvbox_proc_extra "$pid"
-				printf '%s %s %s %s %s %s %s %s\n' "$srvbox_head" "$ppid" "$nice" "$threads" "$start_id" "$read_bytes" "$write_bytes" "$srvbox_rest"
-			done
-		}
-	else
-		printf 'PID PPID USER %%CPU %%MEM VSZ RSS TTY STAT NI NLWP TIME ELAPSED START_ID READ_BYTES WRITE_BYTES COMMAND\n'
-		ps -axo pid=,user=,%cpu=,%mem=,vsz=,rss=,tty=,stat=,time=,etime=,args= | while IFS= read -r line; do
-			set -f
-			set -- $line
-			set +f
-			[ "$#" -ge 11 ] || continue
-			pid=$1; user=$2; cpu=$3; mem=$4; vsz=$5; rss=$6; tty=$7; stat=$8; time=$9; elapsed=${10}
-			srvbox_tail "$line" 10
-			srvbox_proc_extra "$pid"
-			printf '%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s\n' "$pid" "$ppid" "$user" "$cpu" "$mem" "$vsz" "$rss" "$tty" "$stat" "$nice" "$threads" "$time" "$elapsed" "$start_id" "$read_bytes" "$write_bytes" "$srvbox_rest"
-		done
-	fi
-else
-	if srvbox_load=$(sysctl -n vm.loadavg); then
-		set -f
-		set -- $srvbox_load
-		set +f
-		[ "$1" = "{" ] && shift
-		[ "$#" -ge 3 ] && printf 'SrvBoxProc.Load %s %s %s\n' "$1" "$2" "$3"
-	fi
-	printf 'PID PPID USER %%CPU %%MEM VSZ RSS TTY STAT NI TIME ELAPSED START_ID COMMAND\n'
-	ps -axo pid=,ppid=,user=,%cpu=,%mem=,vsz=,rss=,tty=,state=,nice=,time=,etime=,lstart=,command= | while IFS= read -r line; do
-		set -f
-		set -- $line
-		set +f
-		[ "$#" -ge 18 ] || continue
-		srvbox_tail "$line" 17
-		printf '%s %s %s %s %s %s %s %s %s %s %s %s %s_%s_%s_%s_%s %s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$8" "$9" "${10}" "${11}" "${12}" "${13}" "${14}" "${15}" "${16}" "${17}" "$srvbox_rest"
-	done
-fi"#;
-
-/// Win32_Process rather than `Get-Process`: the latter has no command line and
-/// no parent, and its `CPU` is seconds of processor time since the process
-/// started rather than a share of anything.
-///
-/// `StartId` is the creation time in UTC ticks, which the stop command compares
-/// before it terminates — the same guard `START_ID` is on Unix.
-/// `PercentProcessorTime` counts every core, like `ps`'s `%CPU`.
-const WINDOWS_PROCESS: &str = r#"$cpuByPid = @{}
-try {
-    Get-CimInstance Win32_PerfFormattedData_PerfProc_Process -ErrorAction Stop |
-        Where-Object { $_.IDProcess -gt 0 } |
-        ForEach-Object { $cpuByPid[[int]$_.IDProcess] = [double]$_.PercentProcessorTime }
-} catch {}
-$now = Get-Date
-$processes = @()
-try {
-    $processes = @(Get-CimInstance Win32_Process -ErrorAction Stop | ForEach-Object {
-        $process = $_
-        $startId = $null
-        $elapsed = $null
-        try {
-            $startId = $process.CreationDate.ToUniversalTime().Ticks
-            $elapsed = [long]($now - $process.CreationDate).TotalSeconds
-        } catch {}
-        [PSCustomObject]@{
-            ProcessName = $process.Name
-            Id = $process.ProcessId
-            ParentId = $process.ParentProcessId
-            CPUPercent = $cpuByPid[[int]$process.ProcessId]
-            WorkingSet = $process.WorkingSetSize
-            IOReadBytes = $process.ReadTransferCount
-            IOWriteBytes = $process.WriteTransferCount
-            Threads = $process.ThreadCount
-            StartId = $startId
-            ElapsedSeconds = $elapsed
-            CommandLine = $process.CommandLine
-        }
-    })
-} catch {}
-ConvertTo-Json -InputObject $processes -Compress"#;
-
 fn unix_command(func: ShellFunc, opts: &ScriptOptions) -> String {
     match func {
         ShellFunc::Status | ShellFunc::StatusExt => {
@@ -1180,9 +1016,8 @@ fn unix_command(func: ShellFunc, opts: &ScriptOptions) -> String {
             // that command's own segment — attribution by construction, with no
             // second channel to interleave and nothing to guess from the text.
             //
-            // Only these two functions. The process table redirects stderr to
-            // /dev/null because it is read by column position, and the power
-            // functions keep stderr intact so sudo rejection and failures surface.
+            // Only these two functions. Power functions keep stderr intact so
+            // sudo rejection and failures surface.
             //
             // A command whose failure is routine keeps its own `2>/dev/null` in
             // the manifest and is unaffected — see the thermal zones.
@@ -1190,7 +1025,6 @@ fn unix_command(func: ShellFunc, opts: &ScriptOptions) -> String {
                 "exec 2>&1\nif [ \"$macSign\" = \"\" ] && [ \"$bsdSign\" = \"\" ]; then\n\t{linux}\nelse\n\t{bsd}\nfi"
             )
         }
-        ShellFunc::Process => format!("exec 2>/dev/null\n{UNIX_PROCESS}"),
         ShellFunc::Shutdown => format!(
             "PATH=\"$PATH:/usr/sbin:/sbin\"\nif [ \"$userId\" = \"0\" ]; then\n\tshutdown -h now\nelse\n\t{}\nfi",
             SudoEntry::SudoPassword.wrap("shutdown -h now"),
@@ -1321,7 +1155,6 @@ fn windows_command(func: ShellFunc, opts: &ScriptOptions) -> String {
             func == ShellFunc::StatusExt,
             |key| format!("\n    Write-Host \"{}\"\n    ", cmd_marker(key)),
         ),
-        ShellFunc::Process => WINDOWS_PROCESS.to_string(),
         ShellFunc::Shutdown => "Stop-Computer -Force".to_string(),
         ShellFunc::Reboot => "Restart-Computer -Force".to_string(),
         ShellFunc::Suspend => {
@@ -1353,6 +1186,77 @@ pub fn replace_file_script(file: &str, content: &str, check: &str, tag: &str, re
     )
 }
 
+/// Pair of commands for granting a Linux permission: `script` runs as root via
+/// `PrivilegedExec` (`sudo -S sh`), while `display` is shown for copying or
+/// pasting into an interactive SSH terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrantPermissionCommands {
+    pub display: String,
+    pub script: String,
+}
+
+fn is_safe_shell_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn format_shell_user(user: Option<&str>) -> (String, bool) {
+    let trimmed = user.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        ("$USER".to_string(), true)
+    } else if is_safe_shell_ident(trimmed) {
+        (trimmed.to_string(), false)
+    } else {
+        (shell_quote_unix(trimmed), false)
+    }
+}
+
+/// Builds the privileged script and interactive display command that adds
+/// `user` to `group` (`usermod` or Alpine `addgroup`, with `/usr/sbin:/sbin`
+/// on `PATH`).
+pub fn grant_group_commands(user: Option<&str>, group: &str) -> GrantPermissionCommands {
+    let (u, is_env_var) = format_shell_user(user);
+    let g = if is_safe_shell_ident(group) {
+        group.to_string()
+    } else {
+        shell_quote_unix(group)
+    };
+    let script = if is_env_var {
+        format!(
+            "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             TARGET_USER=\"${{SUDO_USER:-}}\"; \
+             if [ -z \"$TARGET_USER\" ]; then echo \"target user required\" >&2; exit 1; fi; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG {g} \"$TARGET_USER\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$TARGET_USER\" {g}; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi"
+        )
+    } else {
+        format!(
+            "PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG {g} {u}; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup {u} {g}; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi"
+        )
+    };
+    let display = if is_env_var {
+        format!(
+            "TARGET_USER=\"$USER\" && sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG \"$2\" \"$1\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" \"$2\"; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh \"$TARGET_USER\" {g}"
+        )
+    } else {
+        format!(
+            "sudo sh -c 'PATH=\"$PATH:/usr/sbin:/sbin\"; \
+             if command -v usermod >/dev/null 2>&1; then usermod -aG \"$2\" \"$1\"; \
+             elif command -v addgroup >/dev/null 2>&1; then addgroup \"$1\" \"$2\"; \
+             else echo \"usermod/addgroup not found\" >&2; exit 1; fi' sh {u} {g}"
+        )
+    };
+    GrantPermissionCommands { display, script }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1380,5 +1284,14 @@ mod tests {
             script_path(SystemType::Windows, r"$env:TEMP/server_box\\"),
             format!(r"$env:TEMP/server_box\srvboxm_v{SCRIPT_VERSION}.ps1")
         );
+    }
+
+    #[test]
+    fn grant_group_commands_quotes_group_and_avoids_root_fallback() {
+        let cmds = grant_group_commands(None, "DOMAIN\\ops team");
+        assert!(cmds.script.contains("SUDO_USER"));
+        assert!(!cmds.script.contains("$USER"));
+        assert!(cmds.display.contains("usermod -aG \"$2\" \"$1\""));
+        assert!(cmds.display.ends_with(" 'DOMAIN\\ops team'"));
     }
 }

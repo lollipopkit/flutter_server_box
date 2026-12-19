@@ -1,30 +1,5 @@
 // The sampling service's tests, beside it rather than in it.
 
-#[test]
-fn a_gpus_processes_reach_the_metrics() {
-    use sbm_parser::types::{GpuItem, GpuMem, GpuMemProcess};
-    let process = GpuMemProcess { pid: 42, name: "/python3.12".to_string(), memory: 0 };
-    let metrics = super::GpuMetrics::from(GpuItem {
-        id: "nvidia:0".to_string(),
-        vendor: "nvidia".to_string(),
-        name: "Tesla T10".to_string(),
-        utilization: Some(91.0),
-        temperature: Some(86),
-        power: None,
-        memory: Some(GpuMem {
-            total: 16384,
-            used: 9493,
-            unit: "MiB".to_string(),
-            processes: vec![process.clone()],
-        }),
-        fan_speed: None,
-        clock_speed: None,
-    });
-    assert_eq!(metrics.processes, vec![process]);
-    let json = serde_json::to_value(&metrics).unwrap();
-    assert_eq!(json["processes"][0]["name"], "/python3.12");
-}
-
 #[tokio::test]
 async fn the_native_sampler_keeps_its_state_across_samples() {
     let mut sampler = super::NativeSampler::default();
@@ -46,6 +21,7 @@ async fn the_native_sampler_keeps_its_state_across_samples() {
 
 use super::*;
 use sbm_parser::types::Disk;
+use tokio::process::Command as TokioCommand;
 
 #[test]
 fn ensure_script_writes_and_rewrites() {
@@ -496,28 +472,7 @@ fn adapt_status_uses_fresh_extended_fields_when_present() {
         sectors_read: 100,
         sectors_write: 50,
     }];
-    status.batteries = vec![sbm_parser::types::Battery {
-        percent: Some(80),
-        status: sbm_parser::types::BatteryStatus::Charging,
-        name: None,
-        cycle: None,
-        tech: None,
-    }];
-    status.sensors = vec![sbm_parser::types::SensorItem {
-        device: "coretemp".to_string(),
-        adapter: "ISA".to_string(),
-        details: vec![],
-    }];
-    status.disk_smart = vec![sbm_parser::types::DiskSmart {
-        device: "sda".to_string(),
-        healthy: Some(true),
-        temperature: Some(35.0),
-        model: None,
-        serial: None,
-        power_on_hours: None,
-        power_cycle_count: None,
-        smart_attributes: Default::default(),
-    }];
+    status.ips = vec!["10.0.0.5".to_string()];
 
     let metrics = adapt_status(
         SystemType::Linux,
@@ -532,43 +487,7 @@ fn adapt_status_uses_fresh_extended_fields_when_present() {
     assert_eq!(metrics.uptime.as_deref(), Some("up 1 day"));
     assert_eq!(metrics.conn.unwrap().max_conn, 10);
     assert_eq!(metrics.diskio.len(), 1);
-    assert_eq!(metrics.batteries.len(), 1);
-    assert_eq!(metrics.sensors.len(), 1);
-    assert_eq!(metrics.disk_smart.len(), 1);
-}
-
-#[test]
-fn adapt_status_preserves_per_device_gpu_identity_and_optional_metrics() {
-    let mut status = empty_status();
-    status.gpus = vec![sbm_parser::types::GpuItem {
-        id: "0000:00:02.0".to_string(),
-        vendor: "intel".to_string(),
-        name: "Intel Integrated Graphics".to_string(),
-        utilization: Some(68.25),
-        temperature: None,
-        power: Some("1.50 W".to_string()),
-        memory: None,
-        fan_speed: None,
-        clock_speed: Some(750),
-    }];
-
-    let metrics = adapt_status(
-        SystemType::Linux,
-        status,
-        &Config::default(),
-        None,
-        None,
-        false,
-        false,
-    );
-
-    let gpu = &metrics.gpus[0];
-    assert_eq!(gpu.id, "0000:00:02.0");
-    assert_eq!(gpu.vendor, "intel");
-    assert_eq!(gpu.usage_percent, Some(68.25));
-    assert_eq!(gpu.temperature, None);
-    assert_eq!(gpu.memory_used, None);
-    assert_eq!(gpu.clock_speed, Some(750));
+    assert_eq!(metrics.ips, vec!["10.0.0.5".to_string()]);
 }
 
 #[test]
@@ -583,13 +502,7 @@ fn adapt_status_carries_forward_when_extended_fields_absent() {
                 sectors_read: 100,
                 sectors_write: 50,
             }];
-            s.batteries = vec![sbm_parser::types::Battery {
-                percent: Some(80),
-                status: sbm_parser::types::BatteryStatus::Charging,
-                name: None,
-                cycle: None,
-                tech: None,
-            }];
+            s.ips = vec!["10.0.0.5".to_string()];
             s
         },
         &Config::default(),
@@ -612,7 +525,7 @@ fn adapt_status_carries_forward_when_extended_fields_absent() {
 
     assert_eq!(metrics.uptime.as_deref(), Some("up 1 day"));
     assert!(metrics.diskio.is_empty());
-    assert_eq!(metrics.batteries.len(), 1);
+    assert_eq!(metrics.ips, vec!["10.0.0.5".to_string()]);
     // The non-extended cycle didn't refresh extended data — freshness
     // timestamp carries over from the extended cycle, not bumped to now
     assert_eq!(metrics.extended_updated_at, prev.extended_updated_at);
@@ -626,13 +539,7 @@ fn failed_extended_command_keeps_previous_extended_metrics() {
         SystemType::Linux,
         {
             let mut status = empty_status();
-            status.batteries = vec![sbm_parser::types::Battery {
-                percent: Some(80),
-                status: sbm_parser::types::BatteryStatus::Charging,
-                name: None,
-                cycle: None,
-                tech: None,
-            }];
+            status.ips = vec!["10.0.0.5".to_string()];
             status
         },
         &Config::default(),
@@ -650,7 +557,7 @@ fn failed_extended_command_keeps_previous_extended_metrics() {
     execution.record(
         &ShellFunc::StatusExt,
         false,
-        format!("{}\npartial", cmd_marker("battery")).as_bytes(),
+        format!("{}\npartial", cmd_marker("ip")).as_bytes(),
     );
     execution.record(
         &ShellFunc::Status,
@@ -661,7 +568,7 @@ fn failed_extended_command_keeps_previous_extended_metrics() {
     assert!(execution.status_succeeded);
     assert!(!execution.extended_succeeded);
     assert!(execution.segments.iter().any(|(key, _)| key == "cpu"));
-    assert!(!execution.segments.iter().any(|(key, _)| key == "battery"));
+    assert!(!execution.segments.iter().any(|(key, _)| key == "ip"));
 
     let raw = execution.segments.into_iter().collect::<HashMap<_, _>>();
     let status = sbm_parser::parse_status(SystemType::Linux, &raw);
@@ -675,7 +582,7 @@ fn failed_extended_command_keeps_previous_extended_metrics() {
         false,
     );
 
-    assert_eq!(metrics.batteries, prev.batteries);
+    assert_eq!(metrics.ips, prev.ips);
     assert_eq!(metrics.extended_updated_at, prev.extended_updated_at);
     let custom_cmds = refreshed_custom_cmds(Vec::new(), Some(&prev), false);
     assert_eq!(custom_cmds.len(), 1);
@@ -689,13 +596,7 @@ fn fresh_empty_extended_fields_clear_removed_devices() {
         SystemType::Linux,
         {
             let mut status = empty_status();
-            status.batteries = vec![sbm_parser::types::Battery {
-                percent: Some(80),
-                status: sbm_parser::types::BatteryStatus::Charging,
-                name: None,
-                cycle: None,
-                tech: None,
-            }];
+            status.ips = vec!["10.0.0.5".to_string()];
             status
         },
         &Config::default(),
@@ -715,7 +616,7 @@ fn fresh_empty_extended_fields_clear_removed_devices() {
         false,
     );
 
-    assert!(metrics.batteries.is_empty());
+    assert!(metrics.ips.is_empty());
 }
 
 #[test]
@@ -803,10 +704,10 @@ fn diskio_counter_reset_has_no_rate_sample() {
 
 #[test]
 fn monitor_script_keeps_only_non_native_manifest_commands() {
-    use sbm_parser::commands::{AMD, BATTERY, CONN, DISK_SMART, IP, SENSORS};
+    use sbm_parser::commands::{CONN, IP};
     use sbm_parser::script::{ShellFunc, cmd_marker};
 
-    let bsd_native = [DISK_SMART, IP];
+    let bsd_native = [IP];
     let bsd_all = sbm_parser::commands::commands(SystemType::Bsd)
         .iter()
         .map(|spec| spec.key)
@@ -817,12 +718,9 @@ fn monitor_script_keeps_only_non_native_manifest_commands() {
         &bsd_all[..]
     };
     let cases: [(SystemType, &[&str]); 3] = [
-        (SystemType::Linux, &[BATTERY, AMD, SENSORS, DISK_SMART, IP]),
+        (SystemType::Linux, &[IP]),
         (SystemType::Bsd, bsd_expected),
-        (
-            SystemType::Windows,
-            &[CONN, BATTERY, AMD, SENSORS, DISK_SMART, IP],
-        ),
+        (SystemType::Windows, &[CONN, IP]),
     ];
     for (system, expected) in cases {
         let enabled: Vec<&str> = sbm_parser::commands::commands(system)
@@ -891,8 +789,8 @@ async fn execute_commands_via_script_smoke() {
     assert!(execution.status_succeeded);
     assert!(execution.extended_succeeded);
     let keys: Vec<&str> = execution.segments.iter().map(|(k, _)| k.as_str()).collect();
-    assert!(keys.contains(&"diskSmart"), "extended half missing");
-    for redundant in ["echo", "time", "net", "cpu", "mem", "disk", "nvidia"] {
+    assert!(keys.contains(&"ip"), "extended half missing");
+    for redundant in ["echo", "time", "net", "cpu", "mem", "disk", "nvidia", "sensors", "diskSmart"] {
         assert!(
             !keys.contains(&redundant),
             "redundant {redundant} in {keys:?}"

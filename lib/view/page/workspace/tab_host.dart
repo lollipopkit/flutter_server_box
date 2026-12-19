@@ -2,12 +2,15 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/workspace/workspace.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/connections.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/server/try_limiter.dart';
@@ -19,9 +22,8 @@ import 'package:server_box/view/agent/screen.dart';
 import 'package:server_box/view/page/agent/view.dart';
 import 'package:server_box/view/page/container/container.dart';
 import 'package:server_box/view/page/file/server_file.dart';
-import 'package:server_box/view/page/process/process.dart';
+import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
-import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/workspace/view_meta.dart';
@@ -149,9 +151,27 @@ class WsTabHost extends ConsumerWidget {
       }
       return _Dormant(tab: tab, spi: spi);
     }
+    final plugins = tab.view.pluginId != null
+        ? ref.watch(pluginsProvider.select((s) => s.asData?.value))
+        : null;
+    final (:access, :targetOs) = ref.watch(
+      serverProvider(tab.serverId).select(
+        (s) => (
+          access: s.agentAccess,
+          targetOs: tab.view.pluginId != null
+              ? knownServerOs(
+                  s.status,
+                  isLocal: SpiRouteQuery.isLocalServer(spi),
+                )
+              : null,
+        ),
+      ),
+    );
     final reason = tab.view.unavailableOn(
       spi,
-      ref.watch(serverProvider(tab.serverId).select((s) => s.agentAccess)),
+      access,
+      plugins: plugins,
+      targetOs: targetOs,
     );
     if (reason != null) {
       return Center(
@@ -208,12 +228,12 @@ class WsTabHost extends ConsumerWidget {
         args: args,
         actionsSink: runtime.actions,
       ),
-      WorkspaceView.proc => ProcessPage(
-        args: args,
+      WorkspaceView.proc => PluginRunPage(
+        args: PluginRunArgs('serverbox.process', initialServerId: spi.id),
         actionsSink: runtime.actions,
       ),
-      WorkspaceView.systemd => ServicesPage(
-        args: args,
+      WorkspaceView.systemd => PluginRunPage(
+        args: PluginRunArgs('serverbox.services', initialServerId: spi.id),
         actionsSink: runtime.actions,
       ),
       WorkspaceView.snippet => _SnippetView(spi: spi, paneId: paneId),

@@ -1,0 +1,23 @@
+package serverbox:services@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Lists detected service manager metadata and parsed units as JSON.
+    list-services: func() -> result<string, error>;
+}
+
+interface jobs {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Streams live log output (`journalctl -f` or `logread -f`) for a verified unit key.
+    tail-logs: func(unit: string) -> result<s32, error>;
+}
+
+
+world services {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export jobs;
+    export sbm:app/ui@0.1.0;
+}

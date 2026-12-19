@@ -2,15 +2,11 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/block_device.dart';
 import 'package:server_box/data/model/server/dist.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/status/swap_area.dart';
 import 'package:server_box/data/model/server/status/temp.dart';
@@ -34,29 +30,17 @@ class ServerStatus {
   SystemType system;
   Err? err;
   DiskIO diskIO;
-  List<DiskSmart> diskSmart;
-
-  /// When [diskSmart] was last read.
-  ///
-  /// SMART is on the extended cadence — minutes apart, because asking at poll
-  /// frequency keeps a disk from spinning down — so a reading here is older
-  /// than everything else on the page, and by an amount worth saying.
-  DateTime? diskSmartAt;
-  bool diskSmartNoPerm = false;
-  List<GpuItem> gpus;
-  final List<Battery> batteries = [];
   final Map<StatusCmdType, String> more = {};
 
   /// What a section of the status said instead of a reading, by the section
   /// name both mappers use.
   ///
   /// A status is a dozen independent readings, and one of them failing is not
-  /// the page failing: a host with no `sensors` installed still has a CPU. The
-  /// row that has no number says why it has none, and the rest are unaffected
-  /// — which is only possible if the failure is recorded against the section
-  /// it happened in rather than against the whole status.
+  /// the page failing: the row that has no number says why it has none, and
+  /// the rest are unaffected — which is only possible if the failure is
+  /// recorded against the section it happened in rather than against the whole
+  /// status.
   final Map<String, String> sectionErrs = {};
-  final List<SensorItem> sensors = [];
 
   /// The disk total, as its source summed [disk]: `sbm_parser`'s
   /// `disk_usage` on the SSH path, the agent's own over its — the figure its
@@ -157,11 +141,8 @@ class ServerStatus {
     required this.temps,
     required this.system,
     required this.diskIO,
-    this.diskSmart = const [],
-    this.diskSmartAt,
     this.lastSampleAt,
     this.err,
-    this.gpus = const [],
     StatusHistory? history,
   }) : history = history ?? StatusHistory();
 }

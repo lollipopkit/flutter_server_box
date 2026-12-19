@@ -1,7 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:flutter/foundation.dart';
-import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/picked_files.dart';
 import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -30,8 +29,9 @@ enum SyncCategory {
   /// Imported fonts, background images and the Agent's skills.
   files,
 
-  /// Benchmark results.
-  benchmarks;
+  /// Installed plugin metadata, placement, catalog URL, and non-sensitive KV
+  /// state. High-risk permissions (`process`, `root`) are never synced.
+  plugins;
 
   /// This device's switch; all default on. [passphrases] also requires
   /// `rememberKeyPassphrase` to be enabled (see [group]).
@@ -41,7 +41,7 @@ enum SyncCategory {
     secrets => const PrefPropDefault('sync_secrets', true, updateLastUpdateTsOnSetProp: false),
     passphrases => const PrefPropDefault('sync_passphrases', true, updateLastUpdateTsOnSetProp: false),
     files => const PrefPropDefault('sync_files', true, updateLastUpdateTsOnSetProp: false),
-    benchmarks => const PrefPropDefault('sync_benchmarks', true, updateLastUpdateTsOnSetProp: false),
+    plugins => const PrefPropDefault('sync_plugins', true, updateLastUpdateTsOnSetProp: false),
   };
 
   /// Its group, as the engines ask it: the one place what decides [on] is
@@ -88,7 +88,6 @@ enum SyncCategory {
     SyncThemes.c: settings,
     PickedFiles.c: files,
     SyncSkills.c: files,
-    BenchmarkStore.c: benchmarks,
     for (final store in [LlmStores.llm, LlmStores.tool, LlmStores.memory]) 'kv:${store.name}': ai,
     for (final store in [LlmStores.credential, LlmStores.mcpSecret]) 'kv:${store.name}': secrets,
     'kv:sudoPassword': secrets,

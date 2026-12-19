@@ -95,12 +95,13 @@ pub fn capabilities(system: SystemType) -> Capabilities {
         sys: from_commands(system, &[commands::SYS]),
         host: from_commands(system, &[commands::HOST]),
         diskio: from_commands(system, &[commands::DISKIO]),
-        batteries: hw_from_commands(system, &[commands::BATTERY]),
-        sensors: hw_from_commands(system, &[commands::SENSORS]),
-        nvidia: hw_from_commands(system, &[commands::NVIDIA]),
-        amd: hw_from_commands(system, &[commands::AMD]),
-        gpu: hw_from_commands(system, &[commands::GPU, commands::NVIDIA, commands::AMD]),
-        disk_smart: hw_from_commands(system, &[commands::DISK_SMART]),
+        // TODO: remove once all clients migrate to `serverbox.sensors`, `serverbox.storage`, `serverbox.gpu`, and `serverbox.battery` plugins.
+        batteries: FieldSupport::NotImplemented,
+        sensors: FieldSupport::NotImplemented,
+        nvidia: FieldSupport::NotImplemented,
+        amd: FieldSupport::NotImplemented,
+        gpu: FieldSupport::NotImplemented,
+        disk_smart: FieldSupport::NotImplemented,
     }
 }
 
@@ -124,12 +125,12 @@ mod tests {
         assert_eq!(c.sys, Yes);
         assert_eq!(c.host, Yes);
         assert_eq!(c.diskio, Yes);
-        assert_eq!(c.batteries, Hw);
-        assert_eq!(c.sensors, Hw);
-        assert_eq!(c.nvidia, Hw);
-        assert_eq!(c.amd, Hw);
-        assert_eq!(c.gpu, Hw);
-        assert_eq!(c.disk_smart, Hw);
+        assert_eq!(c.batteries, No);
+        assert_eq!(c.sensors, No);
+        assert_eq!(c.nvidia, No);
+        assert_eq!(c.amd, No);
+        assert_eq!(c.gpu, No);
+        assert_eq!(c.disk_smart, No);
     }
 
     #[test]
@@ -152,7 +153,7 @@ mod tests {
         assert_eq!(c.nvidia, No);
         assert_eq!(c.amd, No);
         assert_eq!(c.gpu, No);
-        assert_eq!(c.disk_smart, Hw);
+        assert_eq!(c.disk_smart, No);
     }
 
     #[test]
@@ -170,14 +171,11 @@ mod tests {
         assert_eq!(c.sys, Yes);
         assert_eq!(c.host, Yes);
         assert_eq!(c.diskio, Yes);
-        assert_eq!(c.batteries, Hw);
-        // Command exists (Win32_TemperatureProbe / Get-StorageReliabilityCounter);
-        // whether the dispatch actually consumes it is a separate concern (see
-        // module docs) — fixed in the windows::parse_sensors/parse_disk_smart change
-        assert_eq!(c.sensors, Hw);
-        assert_eq!(c.nvidia, Hw);
-        assert_eq!(c.amd, Hw);
-        assert_eq!(c.gpu, Hw);
-        assert_eq!(c.disk_smart, Hw);
+        assert_eq!(c.batteries, No);
+        assert_eq!(c.sensors, No);
+        assert_eq!(c.nvidia, No);
+        assert_eq!(c.amd, No);
+        assert_eq!(c.gpu, No);
+        assert_eq!(c.disk_smart, No);
     }
 }

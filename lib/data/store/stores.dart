@@ -1,7 +1,6 @@
 import 'package:fl_lib/fl_lib.dart';
 import 'package:fl_pi_llm_ui/fl_pi_llm_ui.dart' show LlmStores;
 import 'package:get_it/get_it.dart';
-import 'package:server_box/data/store/benchmark.dart';
 import 'package:server_box/data/store/bmc_credential.dart';
 import 'package:server_box/data/store/bmc_target.dart';
 import 'package:server_box/data/store/cloudflare_token.dart';
@@ -76,7 +75,6 @@ abstract final class Stores {
   /// which public address is assigned to one of its interfaces, so nothing
   /// here can work it out again.
   static SelfAddrStore get selfAddr => getIt<SelfAddrStore>();
-  static BenchmarkStore get benchmark => getIt<BenchmarkStore>();
 
   /// Saved sudo passwords, key passphrases and where the backup syncs to:
   /// the secrets this app keeps beside the data they open.
@@ -168,7 +166,6 @@ abstract final class Stores {
     getIt.registerLazySingleton<PortForwardStore>(PortForwardStore.new);
     getIt.registerLazySingleton<RemoteDesktopStore>(RemoteDesktopStore.new);
     getIt.registerLazySingleton<SelfAddrStore>(SelfAddrStore.new);
-    getIt.registerLazySingleton<BenchmarkStore>(BenchmarkStore.new);
     getIt.registerLazySingleton<SudoPasswordStore>(SudoPasswordStore.new);
     getIt.registerLazySingleton<KeyPassphraseStore>(KeyPassphraseStore.new);
     getIt.registerLazySingleton<SyncRemoteStore>(SyncRemoteStore.new);

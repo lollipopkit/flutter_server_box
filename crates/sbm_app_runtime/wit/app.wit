@@ -1,0 +1,341 @@
+/// Cross-client capabilities offered to every ServerBox plugin (both Flutter
+/// App and ServerBox Monitor) (`docs/src/content/docs/development/desk-app-reference.md`).
+///
+/// A plugin's own package names its custom `api` / `jobs` services, while
+/// standard UI, lifecycle hooks, and telemetry probes export the shared
+/// `sbm:app/*` interfaces:
+///
+///     package acme:notes@0.1.0;
+///     interface api { list: func(folder: string) -> result<list<note>, error>; }
+///     interface jobs { reindex: func() -> result<u32, error>; }
+///     world notes {
+///       include sbm:app/imports@0.1.0;
+///       export api;
+///       export jobs;
+///       export sbm:app/ui@0.1.0;
+///     }
+///
+/// Every exported function returns `result<T, error>`. Persistent state goes
+/// through `sbm:app/store`. Monitor-only capabilities live in `sbm:monitor@0.1.0`.
+package sbm:app@0.1.0;
+
+interface types {
+  /// gRPC canonical status codes exchanged between host and plugin.
+  variant error {
+    invalid-argument(string),
+    not-found(string),
+    already-exists(string),
+    /// The plugin does not hold the permission, or no sudo password was given.
+    permission-denied(string),
+    /// The machine is not in the state this needs (not scanned, changed since).
+    failed-precondition(string),
+    /// Quota or rate limit exceeded (e.g. store byte cap, notice rate limit).
+    resource-exhausted(string),
+    /// Capability is not supported by this host or transport.
+    unimplemented(string),
+    /// Temporarily busy, unreachable, or missing a required remote tool.
+    unavailable(string),
+    deadline-exceeded,
+    cancelled,
+    internal(string),
+  }
+
+  /// Target operating system family for declarative probes and background tasks.
+  enum os {
+    linux,
+    darwin,
+    windows,
+    freebsd,
+    other,
+  }
+
+  record output {
+    status: s32,
+    stdout: list<u8>,
+    stderr: list<u8>,
+  }
+}
+
+/// Core host primitives available to every plugin without extra permissions.
+interface host {
+  enum level { debug, info, warn, error }
+
+  log: func(level: level, message: string);
+
+  /// Current host UI locale as a BCP 47 tag (e.g. `en`, `zh`, `zh-TW`, `ja`).
+  locale: func() -> string;
+}
+
+/// Unprivileged shell execution (`process` permission).
+interface shell {
+  use types.{error, output};
+
+  /// Runs [script] via `sh -c` as the target account (`process`); optional
+  /// [stdin] is passed through as raw bytes.
+  exec: func(script: string, stdin: option<list<u8>>) -> result<output, error>;
+}
+
+/// Privileged shell execution (`root` permission).
+interface root {
+  use types.{error, output};
+
+  /// Runs [script] as root (`root`), using the sudo password confirmed by the
+  /// user for this call or job; the plugin never sees the password.
+  exec: func(script: string) -> result<output, error>;
+}
+
+/// Outbound HTTP (`network` permission): loopback reached directly, anything
+/// else through host proxy settings.
+interface http {
+  use types.{error};
+
+  record request {
+    method: string,
+    /// `http` or `https`.
+    url: string,
+    headers: list<tuple<string, string>>,
+    body: option<list<u8>>,
+    /// 0 uses host default (30 s).
+    timeout-secs: u32,
+  }
+
+  record response {
+    status: u16,
+    /// At most 8 MiB.
+    body: list<u8>,
+  }
+
+  fetch: func(request: request) -> result<response, error>;
+}
+
+/// Streaming job context: only usable while executing an exported `jobs` call.
+interface job {
+  use types.{error};
+
+  /// Appends a line to the job log streamed to the caller.
+  line: func(text: string);
+
+  /// Runs [script] as root (`root`), streaming output to the job log; returns
+  /// the exit status.
+  run-root: func(script: string) -> result<s32, error>;
+
+  /// Runs [script] as the target account (`process`), streaming output to the
+  /// job log; returns the exit status.
+  run: func(script: string) -> result<s32, error>;
+}
+
+/// Standard metric data plane shared across the host and plugins.
+interface metrics {
+  use types.{error};
+
+  variant metric-value {
+    gauge(f64),
+    counter(u64),
+    /// Normalized fraction in `0.0..=1.0`.
+    ratio(f64),
+    text(string),
+    state(string),
+  }
+
+  record metric-sample {
+    /// Namespaced key: host core metrics & host metadata use `core.*`;
+    /// plugins publish under `plugin.<publisher>.<name>.*`.
+    key: string,
+    /// Optional key-value labels (e.g. `dev=nvme0n1`, `core=0`).
+    labels: list<tuple<string, string>>,
+    value: metric-value,
+    /// Unix epoch timestamp in milliseconds; `0` uses host current time.
+    ts-ms: u64,
+    unit: option<string>,
+  }
+
+  record series-point {
+    ts-ms: u64,
+    value: f64,
+  }
+
+  /// Publishes a batch of samples into the host metric store for the current
+  /// target server (`metrics` permission). Every key must fall under
+  /// `plugin.<self-id>.*`.
+  publish: func(samples: list<metric-sample>) -> result<_, error>;
+
+  /// Queries latest samples matching [prefix]. Own `plugin.<self-id>.*`
+  /// metrics are always readable; reading `core.*` or other namespaces
+  /// requires the `status` permission.
+  query-latest: func(prefix: string) -> result<list<metric-sample>, error>;
+
+  /// Queries time-series points for numeric metric [key] within the last
+  /// [window-secs] seconds (`0` returns all retained points).
+  query-series: func(
+    key: string,
+    label-filter: list<tuple<string, string>>,
+    window-secs: u32,
+  ) -> result<list<series-point>, error>;
+}
+
+/// Isolated per-plugin persistent key-value store (bounded in size, read/write
+/// timed). Both Flutter App and ServerBox Monitor implement every operation.
+interface store {
+  use types.{error};
+
+  record store-entry {
+    key: string,
+    value: list<u8>,
+    updated-at-ms: u64,
+    expires-at-ms: option<u64>,
+  }
+
+  record store-usage {
+    used-bytes: u64,
+    max-bytes: u64,
+  }
+
+  /// Reads [key] from [bucket]; expired or missing entries return none.
+  get: func(bucket: string, key: string) -> result<option<list<u8>>, error>;
+
+  /// Writes [value] to [bucket]/[key] with optional relative TTL in seconds
+  /// (`none` = no expiry). Fails with `resource-exhausted` when over the
+  /// plugin's byte quota or `deadline-exceeded` on timeout.
+  set: func(
+    bucket: string,
+    key: string,
+    value: list<u8>,
+    ttl-secs: option<u32>,
+  ) -> result<_, error>;
+
+  /// Deletes [key] from [bucket].
+  delete: func(bucket: string, key: string) -> result<_, error>;
+
+  /// Deletes every key in [bucket], returning the number of entries removed.
+  clear-bucket: func(bucket: string) -> result<u64, error>;
+
+  /// Lists up to [limit] non-expired entries in [bucket], optionally matching
+  /// [prefix] (capped by host max limit).
+  list-entries: func(
+    bucket: string,
+    prefix: option<string>,
+    limit: u32,
+  ) -> result<list<store-entry>, error>;
+
+  /// Returns current used bytes and hard byte quota for this plugin's store.
+  usage: func() -> result<store-usage, error>;
+}
+
+/// Declarative reactive UI exported by cross-platform plugins
+/// (`export sbm:app/ui@0.1.0;`).
+interface ui {
+  use types.{error};
+
+  /// Reactive declarative UI specification (`sbm_plugin_sdk::UiSpec` JSON).
+  spec: func() -> result<string, error>;
+
+  /// Async state-mutation handler returning `sbm_plugin_sdk::UiActionResult` JSON.
+  action: func(action-id: string, payload: string) -> result<string, error>;
+
+  /// Compact server-detail card (`sbm_plugin_sdk::UiNode` JSON).
+  card: func() -> result<string, error>;
+}
+
+/// Typed host lifecycle hooks exported by plugins (`export sbm:app/hooks@0.1.0;`).
+interface hooks {
+  use types.{error};
+
+  enum hook-kind {
+    server-connected,
+    server-status,
+  }
+
+  record server-event {
+    server-id: string,
+    transport: string,
+  }
+
+  variant hook-event {
+    server-connected(server-event),
+    server-status(server-event),
+  }
+
+  /// Returns the hook kinds this plugin subscribes to (cached per generation).
+  subscribed: func() -> result<list<hook-kind>, error>;
+
+  /// Handles a subscribed lifecycle event.
+  on-event: func(event: hook-event) -> result<_, error>;
+}
+
+/// Declarative telemetry probes scheduled and batched by the host
+/// (`export sbm:app/probes@0.1.0;`).
+interface probes {
+  use types.{error, os, output};
+
+  enum probe-tier {
+    /// 1..3s on focused server; throttled in background.
+    fast,
+    /// ~15s cadence.
+    medium,
+    /// ~60s cadence.
+    slow,
+    /// Triggered only on explicit user/UI demand.
+    on-demand,
+  }
+
+  variant probe-source {
+    /// Read one or more kernel/system files. Monitor reads via 0-fork
+    /// `std::fs::read` against a two-tier allowlist; SSH batches into one call.
+    read-files(list<string>),
+    /// Execute a read-only shell snippet in an isolated subshell with timeout.
+    exec-cmd(string),
+  }
+
+  record probe-def {
+    /// Stable probe identifier within this plugin (e.g. `proc-load`, `mdstat`).
+    id: string,
+    /// Target OS families; empty = all OSes.
+    os: list<os>,
+    /// Data acquisition source.
+    source: probe-source,
+    /// Scheduling frequency bucket.
+    tier: probe-tier,
+    /// Priority `0..=255` (higher runs first and survives backpressure).
+    priority: u8,
+    /// Optional cross-plugin deduplication key (e.g. `linux:proc-loadavg`).
+    dedup-key: option<string>,
+    /// When true, never scheduled in background batches.
+    requires-root: bool,
+    /// Optional per-probe timeout in milliseconds (`0` = host default).
+    timeout-ms: u32,
+  }
+
+  record file-blob {
+    path: string,
+    content: option<list<u8>>,
+    error: option<error>,
+  }
+
+  variant probe-payload {
+    files(list<file-blob>),
+    cmd-output(output),
+    failed(error),
+  }
+
+  record probe-result {
+    probe-id: string,
+    payload: probe-payload,
+  }
+
+  /// Returns the plugin's declared probe definitions (cached per generation).
+  spec: func() -> result<list<probe-def>, error>;
+
+  /// Parses host-collected payloads and publishes metrics via `sbm:app/metrics`.
+  parse: func(results: list<probe-result>) -> result<_, error>;
+}
+
+/// Standard cross-client imports included by plugins.
+world imports {
+  import host;
+  import shell;
+  import root;
+  import http;
+  import job;
+  import metrics;
+  import store;
+}

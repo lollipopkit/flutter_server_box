@@ -1,9 +1,10 @@
-wit_bindgen::generate!({ path: ["../../../wit", "wit"], world: "test:probe/probe", generate_all });
+wit_bindgen::generate!({ path: ["../../../wit", "../../../wit-monitor", "wit"], world: "test:probe/probe", generate_all });
 
 use exports::test::probe::api::{self, Echoed, Shade, Shape};
 use exports::test::probe::jobs;
 use sbm::app::types::Error;
-use sbm::app::{agent, host, http, job};
+use sbm::app::{http, job, metrics, root, shell, store};
+use sbm::monitor::{agent, http as monitor_http};
 
 struct Probe;
 
@@ -36,21 +37,26 @@ impl api::Guest for Probe {
     }
 
     fn run(script: String) -> Result<String, Error> {
-        let out = host::exec(&script, None)?;
+        let out = shell::exec(&script, None)?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     fn as_root(script: String) -> Result<String, Error> {
-        let out = host::exec_root(&script)?;
+        let out = root::exec(&script)?;
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     fn put(key: String, value: String) -> Result<(), Error> {
-        host::kv_set(&key, &value)
+        store::set("default", &key, value.as_bytes(), None)
     }
 
     fn get(key: String) -> Result<Option<String>, Error> {
-        Ok(host::kv_get(&key))
+        match store::get("default", &key)? {
+            Some(bytes) => String::from_utf8(bytes)
+                .map(Some)
+                .map_err(|e| Error::Internal(e.to_string())),
+            None => Ok(None),
+        }
     }
 
     fn line_outside() -> Result<(), Error> {
@@ -73,7 +79,7 @@ impl api::Guest for Probe {
     }
 
     fn count_lines(url: String) -> Result<u32, Error> {
-        let (_, lines) = http::fetch_lines(&get(url))?;
+        let (_, lines) = monitor_http::fetch_lines(&get(url))?;
         let mut n = 0;
         while lines.next()?.is_some() {
             n += 1;
@@ -82,11 +88,60 @@ impl api::Guest for Probe {
     }
 
     fn save(url: String, sha256: String, name: String) -> Result<String, Error> {
-        http::download(&url, &sha256, &name)
+        monitor_http::download(&url, &sha256, &name)
     }
 
     fn own_dir() -> Result<String, Error> {
-        host::data_dir()
+        agent::data_dir()
+    }
+
+    fn publish_metric(
+        key: String,
+        label_key: Option<String>,
+        label_val: Option<String>,
+        value: f64,
+        unit: Option<String>,
+    ) -> Result<(), Error> {
+        let labels = match (label_key, label_val) {
+            (Some(k), Some(v)) => vec![(k, v)],
+            _ => vec![],
+        };
+        metrics::publish(&[metrics::MetricSample {
+            key,
+            labels,
+            value: metrics::MetricValue::Gauge(value),
+            ts_ms: 0,
+            unit,
+        }])
+    }
+
+    fn query_metrics(prefix: String) -> Result<Vec<(String, f64)>, Error> {
+        let samples = metrics::query_latest(&prefix)?;
+        Ok(samples
+            .into_iter()
+            .filter_map(|s| {
+                let v = match s.value {
+                    metrics::MetricValue::Gauge(v) | metrics::MetricValue::Ratio(v) => v,
+                    metrics::MetricValue::Counter(v) => v as f64,
+                    metrics::MetricValue::Text(_) | metrics::MetricValue::State(_) => return None,
+                };
+                Some((s.key, v))
+            })
+            .collect())
+    }
+
+    fn query_metric_series(
+        key: String,
+        label_key: Option<String>,
+        label_val: Option<String>,
+        window_secs: u32,
+    ) -> Result<Vec<(u64, f64)>, Error> {
+        let labels = match (label_key, label_val) {
+            (Some(k), Some(v)) => vec![(k, v)],
+            _ => vec![],
+        };
+        let pts = metrics::query_series(&key, &labels, window_secs)?;
+        Ok(pts.into_iter().map(|p| (p.ts_ms, p.value)).collect())
     }
 }
 

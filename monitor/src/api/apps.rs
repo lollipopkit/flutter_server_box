@@ -30,7 +30,7 @@
 
 use crate::api::WebError;
 use crate::api::json::{Body, Max};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::sync::Arc;
 
@@ -70,7 +70,7 @@ const WASM_API: u32 = 2;
 /// password the desk asks for each time), Agent mode's providers and keys,
 /// HTTP from the agent.
 const WEB_PERMISSIONS: &[&str] = &["notifications", "background"];
-const WASM_PERMISSIONS: &[&str] = &["notifications", "background", "status", "process", "root", "providers", "network"];
+const WASM_PERMISSIONS: &[&str] = &["notifications", "background", "status", "process", "root", "providers", "network", "metrics"];
 const TONES: &[&str] = &["berry", "soft", "ink", "sky", "teal", "violet", "amber", "leaf", "pale", "bright", "mist"];
 
 // -----------------------------------------------------------------------------
@@ -114,13 +114,30 @@ pub struct Manifest {
     /// on its own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub os: Vec<String>,
+    /// Target host runtimes (`app`, `monitor`). Empty keeps backward
+    /// compatibility with manifests that predate the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
+    /// Optional server-detail host card slot (`card`, `compute`, `storage`,
+    /// `network`, `hardware`, `system`) used by the App to blend `ui.card`.
+    #[serde(default, rename = "cardSlot", skip_serializing_if = "Option::is_none")]
+    pub card_slot: Option<String>,
 }
 
 impl Manifest {
+    pub fn supports_host(&self, host: &str) -> bool {
+        sbm_app_runtime::package::supports_host(&self.hosts, &self.kind, host)
+    }
+
     /// Whether it is for a machine that is [systems]
     /// (`api::machine::systems`).
     pub fn for_os(&self, systems: &[String]) -> bool {
-        self.os.is_empty() || self.os.iter().any(|o| systems.contains(o))
+        self.os.is_empty()
+            || self.os.iter().any(|o| {
+                systems.contains(o)
+                    || (o == "darwin" && systems.iter().any(|s| s == "macos"))
+                    || (o == "macos" && systems.iter().any(|s| s == "darwin"))
+            })
     }
 }
 
@@ -240,6 +257,15 @@ pub fn check_manifest(m: &Manifest, first_party: bool) -> Result<(), Refusal> {
     if m.os.len() > 16 || !m.os.iter().all(|o| (1..=32).contains(&o.len()) && o.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))) {
         return Err(refused("invalidOs"));
     }
+    if m.card_slot.as_deref().is_some_and(|s| !sbm_app_runtime::package::KNOWN_CARD_SLOTS.contains(&s)) {
+        return Err(refused("invalidCardSlot"));
+    }
+    if sbm_app_runtime::package::validate_hosts(&m.hosts).is_err() {
+        return Err(refused("invalidHosts"));
+    }
+    if !m.supports_host("monitor") {
+        return Err(refused("unsupportedHost"));
+    }
     Ok(())
 }
 
@@ -277,49 +303,54 @@ pub fn read_package(bytes: &[u8]) -> Result<Package, Refusal> {
         return Err(refused("tooLarge"));
     }
     let sha256 = hex::encode(Sha256::digest(bytes));
-    // Everything inflated is bounded here, headers included: tar reads a
-    // long-name or PAX header whole, before any entry's own bound applies.
-    let inflated = flate2::read::GzDecoder::new(bytes).take(MAX_UNPACKED_BYTES + HEADER_ALLOWANCE);
+    // Everything inflated is bounded here, headers included (+1 byte sentinel so
+    // an archive ending right on a tar block boundary still fails `tooLarge`).
+    let inflated = flate2::read::GzDecoder::new(bytes).take(MAX_UNPACKED_BYTES + HEADER_ALLOWANCE + 1);
     let mut archive = tar::Archive::new(inflated);
     let mut files = BTreeMap::new();
     let mut total: u64 = 0;
     let mut seen = 0usize;
-    let entries = archive.entries().map_err(|_| refused("notAPackage"))?;
-    for entry in entries {
-        let mut entry = entry.map_err(|_| refused("notAPackage"))?;
-        // Directories and every other entry count too.
-        seen += 1;
-        if seen > MAX_FILES {
-            return Err(refused("tooManyFiles"));
+    {
+        let entries = archive.entries().map_err(|_| refused("notAPackage"))?;
+        for entry in entries {
+            let mut entry = entry.map_err(|_| refused("notAPackage"))?;
+            // Directories and every other entry count too.
+            seen += 1;
+            if seen > MAX_FILES {
+                return Err(refused("tooManyFiles"));
+            }
+            let raw = entry.path_bytes();
+            let path = std::str::from_utf8(&raw).map_err(|_| refused("invalidPath"))?.trim_start_matches("./").to_string();
+            let kind = entry.header().entry_type();
+            if kind.is_dir() {
+                continue;
+            }
+            if !kind.is_file() {
+                // Links, devices, and the rest.
+                return Err(refused_at("notAFile", &path));
+            }
+            if !valid_entry_path(&path) {
+                return Err(refused_at("invalidPath", &path));
+            }
+            if !allowed_top(&path) {
+                return Err(refused_at("unexpectedFile", &path));
+            }
+            // The header's size is a claim; the reader is bounded by what is
+            // left of the budget either way.
+            let left = MAX_UNPACKED_BYTES - total;
+            let mut data = Vec::new();
+            (&mut entry).take(left + 1).read_to_end(&mut data).map_err(|_| refused("notAPackage"))?;
+            total += data.len() as u64;
+            if total > MAX_UNPACKED_BYTES {
+                return Err(refused("tooLarge"));
+            }
+            if files.insert(path.clone(), data).is_some() {
+                return Err(refused_at("duplicateFile", &path));
+            }
         }
-        let raw = entry.path_bytes();
-        let path = std::str::from_utf8(&raw).map_err(|_| refused("invalidPath"))?.trim_start_matches("./").to_string();
-        let kind = entry.header().entry_type();
-        if kind.is_dir() {
-            continue;
-        }
-        if !kind.is_file() {
-            // Links, devices, and the rest.
-            return Err(refused_at("notAFile", &path));
-        }
-        if !valid_entry_path(&path) {
-            return Err(refused_at("invalidPath", &path));
-        }
-        if !allowed_top(&path) {
-            return Err(refused_at("unexpectedFile", &path));
-        }
-        // The header's size is a claim; the reader is bounded by what is
-        // left of the budget either way.
-        let left = MAX_UNPACKED_BYTES - total;
-        let mut data = Vec::new();
-        (&mut entry).take(left + 1).read_to_end(&mut data).map_err(|_| refused("notAPackage"))?;
-        total += data.len() as u64;
-        if total > MAX_UNPACKED_BYTES {
-            return Err(refused("tooLarge"));
-        }
-        if files.insert(path.clone(), data).is_some() {
-            return Err(refused_at("duplicateFile", &path));
-        }
+    }
+    if archive.into_inner().limit() == 0 {
+        return Err(refused("tooLarge"));
     }
     let raw = files.get("manifest.json").ok_or_else(|| refused("noManifest"))?;
     if raw.len() as u64 > MAX_MANIFEST_BYTES {
@@ -328,7 +359,7 @@ pub fn read_package(bytes: &[u8]) -> Result<Package, Refusal> {
     let manifest: Manifest = serde_json::from_slice(raw).map_err(|_| refused("invalidManifest"))?;
     let signed_by = crate::apps::sign::signer(&files).map_err(refused)?;
     check_manifest(&manifest, signed_by.is_some())?;
-    if !files.contains_key("ui/index.html") {
+    if manifest.kind != "wasm" && !files.contains_key("ui/index.html") {
         return Err(refused("noEntry"));
     }
     // A backend is what `wasm` means, and only `wasm` brings one.
@@ -336,6 +367,21 @@ pub fn read_package(bytes: &[u8]) -> Result<Package, Refusal> {
         return Err(refused("backendMismatch"));
     }
     Ok(Package { manifest, files, sha256, signed_by })
+}
+
+/// Evicts compiled backend cache for [sha] only if no installed app still
+/// references that `backend.wasm` digest.
+async fn forget_if_unused(state: &AppState, sha: &str) {
+    let still_used: bool = sqlx::query_scalar(
+        "SELECT COUNT(*) > 0 FROM desk_app_file WHERE path = 'backend.wasm' AND sha256 = ?",
+    )
+    .bind(sha)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(true);
+    if !still_used {
+        state.apps.forget(sha);
+    }
 }
 
 /// The digest of [package]'s `backend.wasm`, as the blob store names it.
@@ -421,12 +467,16 @@ pub struct Installed {
     /// The first-party key that signed the package; null for an unknown
     /// publisher.
     pub signed_by: Option<String>,
+    /// True when the package renders through the declarative native UI tree
+    /// (`POST /apps/{id}/ui`) rather than an iframe bundle (`ui/index.html`).
+    #[serde(default)]
+    pub native_ui: bool,
 }
 
-type Row = (String, String, String, String, Option<String>, String, Option<String>, Option<String>);
+type Row = (String, String, String, String, Option<String>, String, Option<String>, Option<String>, bool);
 
 fn installed(row: Row) -> Option<Installed> {
-    let (id, version, sha256, manifest, approved, installed_at, approved_at, signed_by) = row;
+    let (id, version, sha256, manifest, approved, installed_at, approved_at, signed_by, native_ui) = row;
     Some(Installed {
         id,
         version,
@@ -439,13 +489,15 @@ fn installed(row: Row) -> Option<Installed> {
         installed_at,
         approved_at,
         signed_by,
+        native_ui,
     })
 }
 
 macro_rules! select {
     ($tail:literal) => {
         concat!(
-            "SELECT app_id, version, sha256, manifest, approved_permissions, installed_at, approved_at, signed_by \
+            "SELECT app_id, version, sha256, manifest, approved_permissions, installed_at, approved_at, signed_by, \
+             NOT EXISTS (SELECT 1 FROM desk_app_file f WHERE f.app_id = desk_app_package.app_id AND f.path = 'ui/index.html') \
              FROM desk_app_package ",
             $tail
         )
@@ -455,6 +507,27 @@ macro_rules! select {
 async fn load(db: &sqlx::SqlitePool, id: &str) -> Result<Option<Installed>, sqlx::Error> {
     let row = sqlx::query_as::<_, Row>(select!("WHERE app_id = ?")).bind(id).fetch_optional(db).await?;
     Ok(row.and_then(installed))
+}
+
+/// Returns `(installed, has_metrics_permission)` for `[app_id]`.
+pub(crate) async fn app_metrics_state(db: &sqlx::SqlitePool, app_id: &str) -> (bool, bool) {
+    let row: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT approved_permissions FROM desk_app_package WHERE app_id = ?",
+    )
+    .bind(app_id)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten();
+    match row {
+        None => (false, false),
+        Some((approved,)) => {
+            let has_metrics = approved
+                .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
+                .is_some_and(|perms| perms.iter().any(|p| p == "metrics"));
+            (true, has_metrics)
+        }
+    }
 }
 
 /// Who stores a package, and so what it is granted.
@@ -618,29 +691,58 @@ async fn put(state: &AppState, package: &Package, how: Install) -> Result<Option
         .fetch_optional(&state.db)
         .await
         .map_err(|e| PutError::Internal(e.to_string()))?;
-    if let Some(Some(key)) = signed
-        && package.signed_by != Some(key.as_str())
-    {
+    let installed_signer = signed.flatten();
+    if !crate::apps::catalog::replaces(installed_signer.as_deref(), package.signed_by) {
         return Err(PutError::PublisherChanged);
     }
     let before = backend_sha(&state.db, &package.manifest.id()).await;
     // Compiled now (and kept once stored): a backend that is not a component of the
     // agent's world is refused here rather than at its first call.
-    if let (Some(sha), Some(bytes)) = (backend_sha_of(package), package.files.get("backend.wasm").cloned())
-        && let Err(e) = state.apps.backend(&sha, move || Some(bytes)).await
-    {
-        return Err(PutError::InvalidBackend(e));
+    if let (Some(sha), Some(bytes)) = (backend_sha_of(package), package.files.get("backend.wasm").cloned()) {
+        match state.apps.backend(&sha, move || Some(bytes)).await {
+            Err(e) => return Err(PutError::InvalidBackend(e.to_string())),
+            Ok(backend) => {
+                let missing = backend.missing_permissions(&package.manifest.permissions);
+                let no_ui = !package.files.contains_key("ui/index.html") && !backend.has_native_ui();
+                if !missing.is_empty() || no_ui {
+                    if before.as_deref() != Some(sha.as_str()) {
+                        forget_if_unused(state, &sha).await;
+                    }
+                    if !missing.is_empty() {
+                        return Err(PutError::InvalidBackend(format!(
+                            "missing permissions required by component imports: {}",
+                            missing.join(", ")
+                        )));
+                    }
+                    return Err(PutError::InvalidBackend(
+                        "no ui/index.html and no exported sbm:app/ui".into(),
+                    ));
+                }
+            }
+        }
     }
     match store(&state.db, &state.blobs, package, how).await {
         Ok(Some(app)) => {
-            if let Some(sha) = before.filter(|sha| backend_sha_of(package).as_deref() != Some(sha)) {
-                state.apps.forget(&sha);
+            if before.is_none() {
+                // Clear any leftover store dir from a prior crashed uninstall so a
+                // fresh install under the same id always starts clean.
+                state.apps.remove_plugin_store(&app.id).await;
             }
+            if let Some(sha) = before.filter(|sha| backend_sha_of(package).as_deref() != Some(sha)) {
+                forget_if_unused(state, &sha).await;
+            }
+            if !app.approved_permissions.as_deref().is_some_and(|p| p.iter().any(|x| x == "metrics")) {
+                state.apps.remove_plugin_metrics(&app.id);
+                if let Err(e) = state.apps.stores.delete_metric_series(&app.id).await {
+                    tracing::warn!(app = %app.id, "purge revoked metric series failed: {e:?}");
+                }
+            }
+            state.apps.remove_plugin_probes(&app.id);
             Ok(Some(app))
         }
         Ok(None) => {
             if let Some(sha) = backend_sha_of(package).filter(|sha| before.as_deref() != Some(sha)) {
-                state.apps.forget(&sha);
+                forget_if_unused(state, &sha).await;
             }
             Ok(None)
         }
@@ -692,23 +794,41 @@ fn later(a: &str, b: &str) -> bool {
     matches!((semver::Version::parse(a), semver::Version::parse(b)), (Ok(a), Ok(b)) if a > b)
 }
 
+/// Whether an offered package is a first-party app that Monitor installs and
+/// updates automatically (respecting explicit admin uninstall in
+/// `desk_app_declined`): any package signed with a trusted first-party key
+/// (`serverbox-2026`), whether shipped embedded or fetched from a store.
+fn is_first_party_auto_install(offered: &crate::apps::catalog::Offered) -> bool {
+    offered.package.signed_by.is_some()
+}
+
+/// Whether an already-installed app should be auto-upgraded to [package].
+///
+/// - Packages awaiting admin approval (`approved_permissions.is_none()`) are
+///   left for the admin to approve or remove.
+/// - Same trust class or one-way trust upgrade (`unsigned -> signed`) is
+///   permitted; downgrading from signed to unsigned or switching keys is
+///   rejected.
+fn should_auto_upgrade(installed: &Installed, package: &Package) -> bool {
+    if installed.approved_permissions.is_none() {
+        return false;
+    }
+    crate::apps::catalog::replaces(installed.signed_by.as_deref(), package.signed_by)
+        && installed.sha256 != package.sha256
+        && later(&package.manifest.version, &installed.version)
+}
+
 /// The desk apps the agent ships signed with a first-party key (and the
-/// store's later first-party versions of them) are part of the desk, as the
-/// panel's own apps were: installed and approved on their own, on the
-/// systems they are for, and kept at the latest version. One the admin
-/// removed (`desk_app_declined`) stays removed until installed again; an
-/// installed app of another signature, or a later version, is left alone.
+/// store's later first-party versions of them) are installed and approved on
+/// their own on the systems they are for, and kept at the latest version. One
+/// the admin removed (`desk_app_declined`) stays removed until installed again;
+/// an installed app of another signature, or a later version, is left alone.
 /// Run at start and after the catalog is read.
 pub async fn keep_first_party(state: &AppState) {
     let _one = state.apps.first_party.lock().await;
     let systems = super::machine::systems();
-    for offered in state.stacks.catalog.desk.all() {
-        let package = &offered.package;
-        let Some(key) = package.signed_by else { continue };
-        if !package.manifest.for_os(systems) {
-            continue;
-        }
-        let id = package.manifest.id();
+    let catalog = &state.stacks.catalog.desk;
+    for id in catalog.ids() {
         let installed = match load(&state.db, &id).await {
             Ok(i) => i,
             Err(e) => {
@@ -716,12 +836,19 @@ pub async fn keep_first_party(state: &AppState) {
                 continue;
             }
         };
-        // Not installed, or an earlier version of the same signature. A
-        // package waiting for approval (the admin's install, not yet
-        // approved with the password) is the admin's to approve.
+        let Some(offered) = catalog.resolve(&id, installed.as_ref().and_then(|i| i.signed_by.as_deref())) else {
+            continue;
+        };
+        if !is_first_party_auto_install(&offered) {
+            continue;
+        }
+        let package = &offered.package;
+        if !package.manifest.for_os(systems) {
+            continue;
+        }
         let wanted = match &installed {
             None => true,
-            Some(i) => i.signed_by.as_deref() == Some(key) && i.sha256 != package.sha256 && later(&package.manifest.version, &i.version),
+            Some(i) => should_auto_upgrade(i, package),
         };
         if !wanted {
             continue;
@@ -770,7 +897,21 @@ struct OfferedView<'a> {
 /// repositories again.
 pub async fn catalog(req: HttpRequest, state: Arc<AppState>) -> Result<HttpResponse, WebError> {
     require!(authz::jwt_caller(&req, &state).await);
-    let offered = state.stacks.catalog.desk.all();
+    let signers: HashMap<String, Option<String>> = match sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT app_id, signed_by FROM desk_app_package",
+    )
+    .fetch_all(&state.db)
+    .await
+    {
+        Ok(rows) => rows.into_iter().collect(),
+        Err(e) => return Ok(super::respond::internal(&e)),
+    };
+    let catalog = &state.stacks.catalog.desk;
+    let offered: Vec<_> = catalog
+        .ids()
+        .iter()
+        .filter_map(|id| catalog.resolve(id, signers.get(id).and_then(Option::as_deref)))
+        .collect();
     let os = super::machine::systems();
     let apps: Vec<OfferedView> = offered
         .iter()
@@ -809,7 +950,11 @@ pub async fn install_offered(
     state: Arc<AppState>,
 ) -> Result<HttpResponse, WebError> {
     require!(authz::acting_caller(&req, &state).await);
-    let Some(offered) = state.stacks.catalog.desk.get(&id) else { return Ok(not_found()) };
+    let signer = match load(&state.db, &id).await {
+        Ok(installed) => installed.and_then(|i| i.signed_by),
+        Err(e) => return Ok(super::respond::internal(&e)),
+    };
+    let Some(offered) = state.stacks.catalog.desk.resolve(&id, signer.as_deref()) else { return Ok(not_found()) };
     if !offered.package.manifest.for_os(super::machine::systems()) {
         return Ok(HttpResponse::Conflict().json(&refused("notForThisSystem")));
     }
@@ -849,6 +994,7 @@ pub async fn approve(
     }
     match grant(&state.db, &app).await {
         Ok(true) => {
+            state.apps.remove_plugin_probes(&app.id);
             audit(&req, &state, Action::Write, format!("app approve {} {} {}", app.id, app.version, app.sha256)).await;
             state.desk.send(DeskEvent::Apps);
             match load(&state.db, &app.id).await {
@@ -884,6 +1030,10 @@ pub async fn remove(
     if let Err(e) = kept {
         return Ok(super::respond::internal(&e));
     }
+    let schedules = sqlx::query("DELETE FROM plugin_task_schedule WHERE app_id = ?").bind(id.as_str()).execute(&mut *tx).await;
+    if let Err(e) = schedules {
+        return Ok(super::respond::internal(&e));
+    }
     let package = sqlx::query("DELETE FROM desk_app_package WHERE app_id = ?").bind(id.as_str()).execute(&mut *tx).await;
     match (files, package) {
         (Ok(_), Ok(r)) => {
@@ -891,7 +1041,11 @@ pub async fn remove(
                 return Ok(not_found());
             }
             // A first-party app the agent installs on its own stays removed.
-            if state.stacks.catalog.desk.get(&id).is_some_and(|o| o.package.signed_by.is_some()) {
+            // Check both the resolved catalog entry and the local bundled entry
+            // so a store entry cannot bypass decline tracking.
+            let is_auto = state.stacks.catalog.desk.get(&id).is_some_and(|o| is_first_party_auto_install(&o))
+                || state.stacks.catalog.desk.bundled(&id).is_some_and(|o| is_first_party_auto_install(&o));
+            if is_auto {
                 let declined = sqlx::query("INSERT INTO desk_app_declined (app_id, declined_at) VALUES (?, ?) ON CONFLICT(app_id) DO NOTHING")
                     .bind(id.as_str())
                     .bind(chrono::Utc::now().to_rfc3339())
@@ -906,9 +1060,10 @@ pub async fn remove(
             }
             state.blobs.collect_soon(&state.db);
             if let Some(sha) = backend {
-                state.apps.forget(&sha);
+                forget_if_unused(&state, &sha).await;
             }
-            // Its job ends before its folder goes: a script may be writing there.
+            // Its job ends before its folder and published metrics go so a
+            // finishing job cannot repopulate orphaned metric series.
             if let Some(job) = state.apps.end_jobs(&id) {
                 for _ in 0..50 {
                     if !job.job.running() {
@@ -917,6 +1072,9 @@ pub async fn remove(
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 }
             }
+            state.apps.remove_plugin_probes(&id);
+            state.apps.remove_plugin_metrics(&id);
+            state.apps.remove_plugin_store(&id).await;
             let (apps, app) = (state.apps.clone(), id.to_string());
             let _ = tokio::task::spawn_blocking(move || apps.forget_data(&app)).await;
             audit(&req, &state, Action::Write, format!("app remove {}", id.as_str())).await;
@@ -1021,6 +1179,8 @@ mod tests {
             opens: Some(Opens { dirs: false, ext: vec!["md".into(), "txt".into()] }),
             keywords: vec![],
             os: Vec::new(),
+            hosts: Vec::new(),
+            card_slot: None,
         }
     }
 
@@ -1068,6 +1228,9 @@ mod tests {
             (|m| m.size = Some(Size { width: 10, height: 10 }), "invalidSize"),
             (|m| m.opens = Some(Opens { dirs: false, ext: vec![".md".into()] }), "invalidOpens"),
             (|m| m.os = vec!["Ubuntu 26.04".into()], "invalidOs"),
+            (|m| m.hosts = vec!["cli".into()], "invalidHosts"),
+            (|m| m.hosts = vec!["monitor".into(), "monitor".into()], "invalidHosts"),
+            (|m| m.hosts = vec!["app".into()], "unsupportedHost"),
         ];
         for (change, code) in cases {
             let mut m = manifest();
@@ -1084,5 +1247,97 @@ mod tests {
         for bad in ["/etc/passwd", "ui/../x", "ui/./x", "ui//x", "ui\\x", "ui/.hidden", "", "ui/a b"] {
             assert!(!valid_entry_path(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn bundled_first_party_plugin_manifests_are_accepted() {
+        let plugins_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
+        let mut checked = 0usize;
+        for entry in std::fs::read_dir(&plugins_dir).unwrap().flatten() {
+            let manifest_path = entry.path().join("manifest.json");
+            if !manifest_path.is_file() {
+                continue;
+            }
+            let text = std::fs::read_to_string(&manifest_path).unwrap();
+            let m: Manifest = serde_json::from_str(&text)
+                .unwrap_or_else(|e| panic!("{}: {e}", manifest_path.display()));
+            assert_eq!(check_manifest(&m, true), Ok(()), "{}", manifest_path.display());
+            assert_eq!(
+                check_manifest(&m, false),
+                Err(refused("invalidId")),
+                "{}: unsigned serverbox.* manifest must be rejected",
+                manifest_path.display()
+            );
+            assert!(
+                !m.os.iter().any(|o| o == "darwin"),
+                "{}: use \"macos\" rather than \"darwin\" in os list",
+                manifest_path.display()
+            );
+            checked += 1;
+        }
+        assert!(checked >= 12, "expected bundled plugins under plugins/, found {checked}");
+    }
+
+    #[test]
+    fn first_party_auto_install_policy_rejects_unsigned_remote_store() {
+        use crate::apps::catalog::{Offered, Source};
+        let make = |publisher: &str, signed_by: Option<&'static str>, source: Source| {
+            let mut m = manifest();
+            m.publisher = publisher.into();
+            Offered {
+                bytes: Vec::new(),
+                package: Package {
+                    manifest: m,
+                    files: BTreeMap::new(),
+                    sha256: "0".repeat(64),
+                    signed_by,
+                },
+                source,
+                repo: None,
+            }
+        };
+        assert!(is_first_party_auto_install(&make("serverbox", Some("serverbox-2026"), Source::Store)));
+        assert!(!is_first_party_auto_install(&make("lk", None, Source::Bundled)));
+        assert!(!is_first_party_auto_install(&make("lk", None, Source::Store)));
+        assert!(!is_first_party_auto_install(&make("acme", None, Source::Bundled)));
+    }
+
+    #[test]
+    fn auto_upgrade_policy_respects_approval_and_trust_direction() {
+        let make_installed = |version: &str, signed_by: Option<&str>, approved: bool| Installed {
+            id: "serverbox.gpu".into(),
+            manifest: manifest(),
+            version: version.into(),
+            sha256: "a".repeat(64),
+            signed_by: signed_by.map(str::to_string),
+            approved_permissions: approved.then(Vec::new),
+            installed_at: String::new(),
+            approved_at: None,
+            native_ui: true,
+        };
+        let make_pkg = |version: &str, signed_by: Option<&'static str>| {
+            let mut m = manifest();
+            m.publisher = "serverbox".into();
+            m.name = "gpu".into();
+            m.version = version.into();
+            Package {
+                manifest: m,
+                files: BTreeMap::new(),
+                sha256: "b".repeat(64),
+                signed_by,
+            }
+        };
+        // Unapproved manual upload is never overwritten automatically.
+        assert!(!should_auto_upgrade(&make_installed("0.1.0", None, false), &make_pkg("0.2.0", None)));
+        assert!(!should_auto_upgrade(&make_installed("0.1.0", None, false), &make_pkg("0.2.0", Some("serverbox-2026"))));
+        // Approved unsigned upgrades to newer unsigned or one-way to signed.
+        assert!(should_auto_upgrade(&make_installed("0.1.0", None, true), &make_pkg("0.2.0", None)));
+        assert!(should_auto_upgrade(&make_installed("0.1.0", None, true), &make_pkg("0.2.0", Some("serverbox-2026"))));
+        // Signed never downgrades to unsigned or switches keys.
+        assert!(!should_auto_upgrade(&make_installed("0.1.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", None)));
+        assert!(!should_auto_upgrade(&make_installed("0.1.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", Some("other-key"))));
+        // Signed upgrades to newer same-key signed only.
+        assert!(should_auto_upgrade(&make_installed("0.1.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", Some("serverbox-2026"))));
+        assert!(!should_auto_upgrade(&make_installed("0.2.0", Some("serverbox-2026"), true), &make_pkg("0.2.0", Some("serverbox-2026"))));
     }
 }

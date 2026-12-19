@@ -1,0 +1,75 @@
+{
+  "publisher": "serverbox",
+  "name": "process",
+  "version": "0.2.2",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Processes",
+    "zh": "进程",
+    "zh-TW": "處理程序",
+    "az": "Proseslər",
+    "de": "Prozesse",
+    "es": "Procesos",
+    "fa": "فرآیندها",
+    "fr": "Processus",
+    "id": "Proses",
+    "it": "Processi",
+    "ja": "プロセス",
+    "ko": "프로세스",
+    "nl": "Processen",
+    "pt": "Processos",
+    "ru": "Процессы",
+    "tr": "Süreçler",
+    "uk": "Процеси"
+  },
+  "description": {
+    "en": "Inspect running processes, CPU/memory/I/O usage, load average, and send PID-reuse-safe signals.",
+    "zh": "查看运行中的进程、CPU/内存/I/O 占用与系统负载，并发送防 PID 复用误杀的安全信号。",
+    "zh-TW": "檢視執行中的處理程序、CPU/記憶體/I/O 佔用與系統負載，並發送防 PID 重用誤殺的安全信號。",
+    "az": "İşləyən proseslərə, CPU/yaddaş/I/O istifadəsinə baxın və PID təkrarına qarşı təhlükəsiz siqnallar göndərin.",
+    "de": "Laufende Prozesse, CPU-/Speicher-/I/O-Auslastung und Load Average einsehen sowie PID-sichere Signale senden.",
+    "es": "Inspecciona procesos activos, uso de CPU/memoria/I/O, carga y envía señales seguras frente a reutilización de PID.",
+    "fa": "بررسی فرآیندهای در حال اجرا، مصرف CPU/حافظه/I/O، بار سیستم و ارسال سیگنال‌های ایمن در برابر تکرار PID.",
+    "fr": "Inspecter les processus actifs, l'usage CPU/mémoire/I/O, la charge et envoyer des signaux sûrs contre la réutilisation de PID.",
+    "id": "Periksa proses aktif, penggunaan CPU/memori/I/O, beban rata-rata, dan kirim sinyal aman terhadap penggunaan ulang PID.",
+    "it": "Ispeziona i processi attivi, l'uso di CPU/memoria/I/O, il carico medio e invia segnali sicuri contro il riutilizzo del PID.",
+    "ja": "実行中のプロセス、CPU/メモリ/I/O 使用率、ロードアベレージを確認し、PID 再利用防止付きの安全なシグナルを送信します。",
+    "ko": "실행 중인 프로세스, CPU/메모리/I/O 사용량, 평균 부하를 조회하고 PID 재사용에 안전한 시그널을 보냅니다.",
+    "nl": "Bekijk actieve processen, CPU-/geheugen-/I/O-gebruik, belasting en stuur PID-veilige signalen.",
+    "pt": "Inspecione processos ativos, uso de CPU/memória/I/O, carga média e envie sinais seguros contra reutilização de PID.",
+    "ru": "Просмотр процессов, нагрузки CPU/памяти/I/O и отправка сигналов с защитой от повторного использования PID.",
+    "tr": "Çalışan süreçleri, CPU/bellek/I/O kullanımını ve yük ortalamasını inceleyin; PID yeniden kullanımına karşı güvenli sinyaller gönderin.",
+    "uk": "Перегляд процесів, навантаження CPU/пам'яті/I/O та надсилання сигналів із захистом від повторного використання PID."
+  },
+  "glyph": "list",
+  "tone": "sky",
+  "permissions": [
+    "process",
+    "root",
+    "status",
+    "metrics"
+  ],
+  "os": [
+    "linux",
+    "macos",
+    "freebsd",
+    "bsd"
+  ],
+  "keywords": [
+    "process",
+    "processes",
+    "ps",
+    "top",
+    "kill",
+    "signal",
+    "pid",
+    "cpu",
+    "memory"
+  ],
+  "cardSlot": "compute",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
+}

@@ -18,7 +18,6 @@ import 'package:server_box/data/model/app/tab.dart';
 import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
@@ -49,42 +48,10 @@ void main() {
 
   tearDown(closeTestDb);
 
-  DiskSmart drive(
-    String device, {
-    bool? healthy,
-    double? temperature,
-    int? reallocated,
-  }) => DiskSmart(
-    device: device,
-    healthy: healthy,
-    temperature: temperature,
-    smartAttributes: {
-      if (reallocated != null)
-        'Reallocated_Sector_Ct': SmartAttribute(
-          name: 'Reallocated_Sector_Ct',
-          rawValue: reallocated,
-          flags: const SmartAttributeFlags(),
-        ),
-    },
-  );
-
-  /// Eight drives, one of them failing and none of them the hottest by
-  /// accident: `sdh` is both the failure and the coolest, so a card that led
-  /// with the wrong one would be visible. `sdb` passes SMART's own verdict
-  /// while reporting reallocated sectors, which is the drive SMART calls fine
-  /// and a person does not.
   ServerStatus statusOf() {
     final status = InitStatus.status;
     status.more[StatusCmdType.host] = 'test-host';
-    status.diskSmart = [
-      for (var i = 0; i < 7; i++)
-        if (i == 1)
-          drive('sdb', healthy: true, temperature: 44, reallocated: 2)
-        else
-          drive('sd${String.fromCharCode(97 + i)}', healthy: true,
-              temperature: 30 + i.toDouble()),
-      drive('sdh', healthy: false, temperature: 22),
-    ];
+    status.temps.setAll({'coretemp': 48.5, 'nvme': 36.0});
     return status;
   }
 
@@ -122,106 +89,27 @@ void main() {
     }
   }
 
-  testWidgets('a card leads with its verdict and says what it left out', (
+  testWidgets('thermal zone card renders core probes and shares two-column width', (
     tester,
   ) async {
     await pump(tester);
 
     expect(tester.takeException(), isNull);
-    // The verdict, without opening anything.
-    expect(find.text(app_locale.l10n.diskFailingFmt(1)), findsOneWidget);
-    // The headline is the worst conclusion — how many drives are not fine and
-    // which one is the worst — not a count of drives.
-    expect(
-      find.text(app_locale.l10n.diskWrongOfFmt(8, 2)),
-      findsOneWidget,
-      reason: 'the failing drive and the one with reallocated sectors',
-    );
-    expect(find.textContaining('sdh · FAILING'), findsOneWidget);
-    // And the footer, which is what keeps six rows from reading as six drives.
-    expect(
-      find.textContaining(
-        app_locale.l10n.shownOfFmt(6, 8, app_locale.l10n.unitDevices),
-      ),
-      findsOneWidget,
-    );
-  });
-
-  /// SMART's own verdict stays PASSED until a drive is nearly gone, so a card
-  /// that only reads `healthy` calls a drive with reallocated sectors fine.
-  testWidgets('a drive that passes but reports reallocated sectors is a row '
-      'with its count', (tester) async {
-    await pump(tester);
-
-    expect(find.textContaining('2 reallocated · 44°C'), findsOneWidget);
-  });
-
-  testWidgets('a row opens the drive\'s attributes, and says where they came '
-      'from', (tester) async {
-    await pump(tester);
-
-    await tester.tap(find.text('sdb'));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-
-    expect(tester.takeException(), isNull);
-    expect(
-      find.text('sdb · ${app_locale.l10n.attributes}'),
-      findsOneWidget,
-    );
-    expect(find.text('Reallocated sectors'), findsOneWidget);
-    expect(find.text('smartctl -A /dev/sdb'), findsOneWidget);
-  });
-
-  /// Two cards fit side by side where there is room for two readable columns,
-  /// and the readings line up on the card's edge rather than wherever the name
-  /// beside them happened to end.
-  testWidgets('cards share the width, and their readings are flush right', (
-    tester,
-  ) async {
-    await pump(tester);
-
     final card = find.ancestor(
-      of: find.text(app_locale.l10n.diskHealth),
+      of: find.text('2 probes'),
       matching: find.byType(CardX),
     );
-    final cardBox = tester.getRect(card.first);
-    // Half of the full-width 1120pt workspace, shared cleanly across two
-    // subsystem columns.
-    expect(cardBox.width, lessThan(600));
-
-    // Two readings of different lengths, against each other rather than
-    // against an arithmetic of paddings: flush right means they end in the
-    // same place, and the layout this replaced ended each one wherever its own
-    // text ran out.
-    double rightOf(String text) => tester
-        .getRect(find.descendant(of: card, matching: find.text(text)).first)
-        .right;
-
+    expect(card, findsOneWidget);
     expect(
-      rightOf('FAILING · 22°C'),
-      closeTo(rightOf('PASSED · 30°C'), 0.5),
-      reason: 'the readings stopped short of the edge they line up on',
+      find.descendant(of: card, matching: find.text('coretemp')),
+      findsOneWidget,
     );
-  });
-
-  testWidgets('the worst drive is the first row, and only six are listed', (
-    tester,
-  ) async {
-    await pump(tester);
-
-    // Failing first, whatever order the host reported them in. The name on
-    // its own is a row; the headline's hottest drive carries its reading too.
-    final name = RegExp(r'^sd[a-z]$');
-    final rows = tester
-        .widgetList<Text>(find.byType(Text))
-        .map((e) => e.data)
-        .whereType<String>()
-        .where(name.hasMatch)
-        .toList();
-    expect(rows.first, 'sdh');
-    expect(rows, hasLength(6));
+    expect(
+      find.descendant(of: card, matching: find.text('nvme')),
+      findsOneWidget,
+    );
+    final cardBox = tester.getRect(card.first);
+    expect(cardBox.width, lessThan(600));
   });
 
   /// The PVE page is gone; its card is the way to the same server on the

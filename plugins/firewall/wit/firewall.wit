@@ -1,0 +1,15 @@
+package serverbox:firewall@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Probes and reads the active firewall (ufw or firewalld) state as JSON.
+    get-status: func(kind: option<string>) -> result<string, error>;
+}
+
+
+world firewall {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export sbm:app/ui@0.1.0;
+}

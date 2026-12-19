@@ -160,11 +160,6 @@ pub struct AppState {
     pub container_backups: Arc<crate::container_backups::ContainerBackups>,
     /// Backups of this agent's settings — see `monitor_backup`.
     pub monitor_backup: Arc<crate::monitor_backup::MonitorBackup>,
-    pub storage: Arc<crate::api::storage::StorageJobs>,
-    pub shares: Arc<crate::stacks::job::JobSlot>,
-    /// The last process table read, which the next one's read and write
-    /// speeds are differenced against — see `api::process`.
-    pub process_sample: Arc<tokio::sync::Mutex<Option<crate::api::process::ProcessSample>>>,
     /// The PVE session and the libvirt rate history kept between the
     /// Virtualization page's requests — see `api::virt`.
     pub virt: Arc<crate::api::virt::VirtState>,
@@ -306,15 +301,12 @@ impl AppState {
             sealer,
             container_backups: Arc::new(crate::container_backups::ContainerBackups::new(sqlite_file_of(&db).as_deref())),
             monitor_backup: Arc::new(crate::monitor_backup::MonitorBackup::new(sqlite_file_of(&db).as_deref())),
-            storage: Arc::default(),
-            shares: Arc::default(),
             stacks: Arc::new(crate::stacks::Stacks::new(
                 sqlite_file_of(&db).as_deref(),
                 config.get_stacks().local_apps.as_deref().map(std::path::Path::new),
                 config.get_stacks().shared_dir.as_deref().map(std::path::Path::new),
             )),
             apps: Arc::new(crate::apps::Apps::new(sqlite_file_of(&db).as_deref())),
-            process_sample: Arc::new(tokio::sync::Mutex::new(None)),
             virt: Arc::new(crate::api::virt::VirtState::default()),
             config,
             db,

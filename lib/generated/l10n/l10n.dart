@@ -1788,12 +1788,6 @@ abstract class AppLocalizations {
   /// **'Back'**
   String get back;
 
-  /// User-facing label or message for history.
-  ///
-  /// In en, this message translates to:
-  /// **'History'**
-  String get history;
-
   /// User-facing label or message for home dir.
   ///
   /// In en, this message translates to:
@@ -2592,66 +2586,6 @@ abstract class AppLocalizations {
   /// **'{count, plural, one{1 process} other{{count} processes}}'**
   String processCount(int count);
 
-  /// User-facing label or message for process parse unsupported output.
-  ///
-  /// In en, this message translates to:
-  /// **'The process list format is not supported.'**
-  String get processParseUnsupportedOutput;
-
-  /// User-facing label or message for process parse invalid rows.
-  ///
-  /// In en, this message translates to:
-  /// **'Some process entries could not be read.'**
-  String get processParseInvalidRows;
-
-  /// User-facing label or message for process parse invalid windows json.
-  ///
-  /// In en, this message translates to:
-  /// **'The Windows process response could not be read.'**
-  String get processParseInvalidWindowsJson;
-
-  /// User-facing label or message for process parse invalid windows rows.
-  ///
-  /// In en, this message translates to:
-  /// **'Some Windows process entries could not be read.'**
-  String get processParseInvalidWindowsRows;
-
-  /// User-facing label or message for process kill target changed.
-  ///
-  /// In en, this message translates to:
-  /// **'The process changed or exited. Refresh and try again.'**
-  String get processKillTargetChanged;
-
-  /// Hint shown in the process search field or section.
-  ///
-  /// In en, this message translates to:
-  /// **'Name, user or PID'**
-  String get processSearchHint;
-
-  /// User-facing label or message for process show kernel threads.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, one{Show 1 kernel thread} other{Show {count} kernel threads}}'**
-  String processShowKernelThreads(int count);
-
-  /// User-facing label or message for process force kill.
-  ///
-  /// In en, this message translates to:
-  /// **'Force kill'**
-  String get processForceKill;
-
-  /// User-facing label or message for process started.
-  ///
-  /// In en, this message translates to:
-  /// **'Started'**
-  String get processStarted;
-
-  /// User-facing label or message for process threads.
-  ///
-  /// In en, this message translates to:
-  /// **'Threads'**
-  String get processThreads;
-
   /// User-facing label or message for watch servers.
   ///
   /// In en, this message translates to:
@@ -2712,156 +2646,6 @@ abstract class AppLocalizations {
   /// **'Starting'**
   String get starting;
 
-  /// Action label for stopping.
-  ///
-  /// In en, this message translates to:
-  /// **'Stopping'**
-  String get stopping;
-
-  /// User-facing label or message for service manager unsupported.
-  ///
-  /// In en, this message translates to:
-  /// **'Unsupported service manager'**
-  String get serviceManagerUnsupported;
-
-  /// Help text for the service manager unsupported setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'This server uses a service manager that ServerBox does not support yet. Supported managers: systemd, procd, and OpenRC.'**
-  String get serviceManagerUnsupportedTip;
-
-  /// Formatted user-facing message for service manager; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Managed by {manager}'**
-  String serviceManagerFmt(String manager);
-
-  /// Error message shown when service list failed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not list services'**
-  String get serviceListFailed;
-
-  /// User-facing label or message for service details unavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Some service details are unavailable'**
-  String get serviceDetailsUnavailable;
-
-  /// Help text for the service details unavailable setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'The service list is usable, but the manager did not return all status or startup information.'**
-  String get serviceDetailsUnavailableTip;
-
-  /// User-facing label or message for systemd user scope missing.
-  ///
-  /// In en, this message translates to:
-  /// **'User units are not listed'**
-  String get systemdUserScopeMissing;
-
-  /// Help text for the systemd user scope missing setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'This account has no user session bus on the server, so only system units are shown.'**
-  String get systemdUserScopeMissingTip;
-
-  /// Hint shown in the service search field or section.
-  ///
-  /// In en, this message translates to:
-  /// **'Unit name'**
-  String get serviceSearchHint;
-
-  /// User-facing label or message for service needs attention.
-  ///
-  /// In en, this message translates to:
-  /// **'Needs attention'**
-  String get serviceNeedsAttention;
-
-  /// User-facing label or message for service other units.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, one{1 other unit} other{{count} other units}}'**
-  String serviceOtherUnits(int count);
-
-  /// User-facing label or message for service unit.
-  ///
-  /// In en, this message translates to:
-  /// **'Unit'**
-  String get serviceUnit;
-
-  /// User-facing label or message for service unit type.
-  ///
-  /// In en, this message translates to:
-  /// **'Type'**
-  String get serviceUnitType;
-
-  /// User-facing label or message for service scope.
-  ///
-  /// In en, this message translates to:
-  /// **'Scope'**
-  String get serviceScope;
-
-  /// User-facing label or message for service startup.
-  ///
-  /// In en, this message translates to:
-  /// **'Startup'**
-  String get serviceStartup;
-
-  /// User-facing label or message for service up for.
-  ///
-  /// In en, this message translates to:
-  /// **'up {duration}'**
-  String serviceUpFor(String duration);
-
-  /// User-facing label or message for service down for.
-  ///
-  /// In en, this message translates to:
-  /// **'down {duration}'**
-  String serviceDownFor(String duration);
-
-  /// User-facing label or message for service next in.
-  ///
-  /// In en, this message translates to:
-  /// **'next {duration}'**
-  String serviceNextIn(String duration);
-
-  /// User-facing label or message for service stopped ago.
-  ///
-  /// In en, this message translates to:
-  /// **'Stopped {duration} ago'**
-  String serviceStoppedAgo(String duration);
-
-  /// User-facing label or message for service exit status.
-  ///
-  /// In en, this message translates to:
-  /// **'exit status {code}'**
-  String serviceExitStatus(int code);
-
-  /// User-facing label or message for service full journal.
-  ///
-  /// In en, this message translates to:
-  /// **'Full journal'**
-  String get serviceFullJournal;
-
-  /// User-facing label or message for service unit file.
-  ///
-  /// In en, this message translates to:
-  /// **'Unit file'**
-  String get serviceUnitFile;
-
-  /// User-facing label or message for service journal recent.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, one{Last line} other{Last {count} lines}}'**
-  String serviceJournalRecent(int count);
-
-  /// User-facing label or message for service journal unreadable.
-  ///
-  /// In en, this message translates to:
-  /// **'This account cannot read the journal'**
-  String get serviceJournalUnreadable;
-
   /// User-facing label or message for server unreachable.
   ///
   /// In en, this message translates to:
@@ -2891,24 +2675,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Power'**
   String get power;
-
-  /// User-facing label or message for fan.
-  ///
-  /// In en, this message translates to:
-  /// **'Fan'**
-  String get fan;
-
-  /// User-facing label or message for clock speed.
-  ///
-  /// In en, this message translates to:
-  /// **'Clock'**
-  String get clockSpeed;
-
-  /// User-facing label or message for vendor.
-  ///
-  /// In en, this message translates to:
-  /// **'Vendor'**
-  String get vendor;
 
   /// User-facing label or message for continue in terminal.
   ///
@@ -3102,335 +2868,11 @@ abstract class AppLocalizations {
   /// **'**Download: {download} · On-device storage: {disk}.** The complete dataset is stored on this device, and every later geolocation lookup is performed locally. Server addresses and lookup activity are not sent to the download service.\n\nUpdated monthly. A newer version replaces the installed data without keeping an extra copy. You can delete it at any time.'**
   String geoDataConsent(String download, String disk);
 
-  /// User-facing label or message for benchmark.
-  ///
-  /// In en, this message translates to:
-  /// **'Benchmark'**
-  String get benchmark;
-
-  /// User-facing label or message for benchmark no runs.
-  ///
-  /// In en, this message translates to:
-  /// **'No benchmarks yet.'**
-  String get benchmarkNoRuns;
-
-  /// Status message shown while benchmark running.
-  ///
-  /// In en, this message translates to:
-  /// **'Benchmark running'**
-  String get benchmarkRunning;
-
-  /// Error message shown when benchmark start failed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not start the benchmark'**
-  String get benchmarkStartFailed;
-
-  /// Confirmation prompt for benchmark cancel confirm.
-  ///
-  /// In en, this message translates to:
-  /// **'Stop this benchmark? What it has measured so far is lost.'**
-  String get benchmarkCancelConfirm;
-
-  /// Confirmation prompt for benchmark delete confirm.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete this benchmark result?'**
-  String get benchmarkDeleteConfirm;
-
-  /// User-facing label or message for benchmark nothing selected.
-  ///
-  /// In en, this message translates to:
-  /// **'System info only · a few seconds'**
-  String get benchmarkNothingSelected;
-
-  /// Help text for the benchmark disk setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'fio · 4K/64K/512K/1M · 2 GB temp file'**
-  String get benchmarkDiskTip;
-
-  /// Help text for the benchmark network setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'iperf3 · public bidirectional nodes'**
-  String get benchmarkNetworkTip;
-
-  /// User-facing label or message for benchmark reduced network.
-  ///
-  /// In en, this message translates to:
-  /// **'Fewer locations'**
-  String get benchmarkReducedNetwork;
-
-  /// Help text for the benchmark reduced network setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'3 locations instead of 7 · {full} → {reduced}'**
-  String benchmarkReducedNetworkTip(String full, String reduced);
-
-  /// Help text for the benchmark CPU setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Geekbench proprietary binary'**
-  String get benchmarkCpuTip;
-
-  /// Help text for the benchmark IP info setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'ip-api.com'**
-  String get benchmarkIpInfoTip;
-
-  /// User-facing label or message for benchmark IP info.
-  ///
-  /// In en, this message translates to:
-  /// **'Look up IP owner'**
-  String get benchmarkIpInfo;
-
-  /// User-facing label or message for benchmark prefer bin.
-  ///
-  /// In en, this message translates to:
-  /// **'Download fio and iperf3'**
-  String get benchmarkPreferBin;
-
-  /// Help text for the benchmark prefer bin setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Fetch from GitHub instead of host packages'**
-  String get benchmarkPreferBinTip;
-
-  /// User-facing label or message for benchmark work dir.
-  ///
-  /// In en, this message translates to:
-  /// **'Working directory'**
-  String get benchmarkWorkDir;
-
-  /// Help text for the benchmark work dir setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Defaults to login home directory'**
-  String get benchmarkWorkDirTip;
-
-  /// Collapsible section label for advanced benchmark options.
-  ///
-  /// In en, this message translates to:
-  /// **'Advanced'**
-  String get benchmarkAdvanced;
-
-  /// Action label to compare two benchmark runs side by side.
-  ///
-  /// In en, this message translates to:
-  /// **'Compare'**
-  String get benchmarkCompare;
-
-  /// Action label to run a benchmark again with the same options.
-  ///
-  /// In en, this message translates to:
-  /// **'Re-run'**
-  String get benchmarkRerun;
-
-  /// Chart mode label for disk throughput.
-  ///
-  /// In en, this message translates to:
-  /// **'Throughput'**
-  String get benchmarkThroughput;
-
-  /// Table column header for fio block size.
-  ///
-  /// In en, this message translates to:
-  /// **'Block'**
-  String get benchmarkBlockSize;
-
-  /// KPI label for peak disk throughput.
-  ///
-  /// In en, this message translates to:
-  /// **'Peak disk'**
-  String get benchmarkPeakDisk;
-
-  /// KPI label for highest network download speed.
-  ///
-  /// In en, this message translates to:
-  /// **'Best down'**
-  String get benchmarkBestDown;
-
-  /// Inline badge warning that Geekbench publishes results publicly.
-  ///
-  /// In en, this message translates to:
-  /// **'Public on geekbench.com'**
-  String get benchmarkPublicBadge;
-
-  /// Inline badge warning that IP lookup uses unencrypted HTTP.
-  ///
-  /// In en, this message translates to:
-  /// **'Plain HTTP'**
-  String get benchmarkPlainHttpBadge;
-
-  /// Badge indicating a Geekbench result is public.
-  ///
-  /// In en, this message translates to:
-  /// **'Public'**
-  String get benchmarkPublic;
-
-  /// Copy option for formatted Markdown benchmark summary.
-  ///
-  /// In en, this message translates to:
-  /// **'Markdown summary'**
-  String get benchmarkCopySummary;
-
-  /// Copy option for raw YABS JSON output.
-  ///
-  /// In en, this message translates to:
-  /// **'Raw JSON'**
-  String get benchmarkCopyJson;
-
-  /// Filter chip for failed or cancelled benchmark runs.
-  ///
-  /// In en, this message translates to:
-  /// **'Issues'**
-  String get benchmarkFilterIssues;
-
-  /// Sheet title when choosing a benchmark run for comparison.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick run to compare'**
-  String get benchmarkPickCompare;
-
-  /// Message shown when fewer than two completed runs exist for comparison.
-  ///
-  /// In en, this message translates to:
-  /// **'Need at least two completed runs to compare.'**
-  String get benchmarkNoComparable;
-
-  /// User-facing label or message for benchmark estimated time.
-  ///
-  /// In en, this message translates to:
-  /// **'About {minutes} min'**
-  String benchmarkEstimatedTime(int minutes);
-
-  /// User-facing label or message for benchmark estimated traffic.
-  ///
-  /// In en, this message translates to:
-  /// **'About {size} of traffic'**
-  String benchmarkEstimatedTraffic(String size);
-
-  /// User-facing label or message for benchmark phase system.
-  ///
-  /// In en, this message translates to:
-  /// **'Reading system information'**
-  String get benchmarkPhaseSystem;
-
-  /// User-facing label or message for benchmark phase disk.
-  ///
-  /// In en, this message translates to:
-  /// **'Testing disk'**
-  String get benchmarkPhaseDisk;
-
-  /// User-facing label or message for benchmark phase network.
-  ///
-  /// In en, this message translates to:
-  /// **'Testing network'**
-  String get benchmarkPhaseNetwork;
-
-  /// User-facing label or message for benchmark phase CPU.
-  ///
-  /// In en, this message translates to:
-  /// **'Testing CPU'**
-  String get benchmarkPhaseCpu;
-
-  /// User-facing label or message for benchmark phase done.
-  ///
-  /// In en, this message translates to:
-  /// **'Finishing'**
-  String get benchmarkPhaseDone;
-
-  /// User-facing label or message for benchmark result unreadable.
-  ///
-  /// In en, this message translates to:
-  /// **'This result could not be read as JSON. The raw text is below.'**
-  String get benchmarkResultUnreadable;
-
-  /// User-facing label or message for benchmark view on geekbench.
-  ///
-  /// In en, this message translates to:
-  /// **'View on Geekbench'**
-  String get benchmarkViewOnGeekbench;
-
-  /// User-facing label or message for benchmark single core.
-  ///
-  /// In en, this message translates to:
-  /// **'Single core'**
-  String get benchmarkSingleCore;
-
-  /// User-facing label or message for benchmark multi core.
-  ///
-  /// In en, this message translates to:
-  /// **'Multi core'**
-  String get benchmarkMultiCore;
-
-  /// User-facing label or message for benchmark IOPS.
-  ///
-  /// In en, this message translates to:
-  /// **'IOPS'**
-  String get benchmarkIops;
-
-  /// User-facing label or message for benchmark send.
-  ///
-  /// In en, this message translates to:
-  /// **'Up'**
-  String get benchmarkSend;
-
-  /// User-facing label or message for benchmark recv.
-  ///
-  /// In en, this message translates to:
-  /// **'Down'**
-  String get benchmarkRecv;
-
-  /// User-facing label or message for benchmark latency.
-  ///
-  /// In en, this message translates to:
-  /// **'Latency'**
-  String get benchmarkLatency;
-
-  /// User-facing label or message for benchmark virt.
-  ///
-  /// In en, this message translates to:
-  /// **'Virtualization'**
-  String get benchmarkVirt;
-
-  /// User-facing label or message for benchmark raw log.
-  ///
-  /// In en, this message translates to:
-  /// **'Run log'**
-  String get benchmarkRawLog;
-
-  /// User-facing label or message for benchmark upstream.
-  ///
-  /// In en, this message translates to:
-  /// **'Powered by Yet Another Bench Script ({version})'**
-  String benchmarkUpstream(String version);
-
-  /// User-facing label or message for benchmark phase starting.
-  ///
-  /// In en, this message translates to:
-  /// **'Starting'**
-  String get benchmarkPhaseStarting;
-
-  /// User-facing label or message for benchmark no output yet.
-  ///
-  /// In en, this message translates to:
-  /// **'No output yet. Before printing its first line, YABS checks whether google.com and icanhazip.com are reachable. On networks that block either site, this can take several minutes.'**
-  String get benchmarkNoOutputYet;
-
   /// Help text for the tags empty setting or action.
   ///
   /// In en, this message translates to:
   /// **'No tags yet. Create one here or while editing a server.'**
   String get tagsEmptyTip;
-
-  /// User-facing label or message for benchmark no servers.
-  ///
-  /// In en, this message translates to:
-  /// **'Add a server first, then return here to benchmark it.'**
-  String get benchmarkNoServers;
 
   /// Title shown for the schema too new dialog or section.
   ///
@@ -3486,173 +2928,17 @@ abstract class AppLocalizations {
   /// **'Some of the data could not be deleted, and this build still cannot open what is left. Reinstall the newer version to reach it.'**
   String get schemaTooNewWipeFailed;
 
-  /// User-facing label or message for system users.
-  ///
-  /// In en, this message translates to:
-  /// **'Users'**
-  String get systemUsers;
-
-  /// User-facing label or message for user manager linux only.
-  ///
-  /// In en, this message translates to:
-  /// **'System user management currently supports Linux servers.'**
-  String get userManagerLinuxOnly;
-
-  /// User-facing label or message for user regular account.
-  ///
-  /// In en, this message translates to:
-  /// **'Regular'**
-  String get userRegularAccount;
-
-  /// User-facing label or message for user current account.
-  ///
-  /// In en, this message translates to:
-  /// **'Current account'**
-  String get userCurrentAccount;
-
-  /// User-facing label or message for user system account.
-  ///
-  /// In en, this message translates to:
-  /// **'System account'**
-  String get userSystemAccount;
-
-  /// User-facing label or message for user UID.
-  ///
-  /// In en, this message translates to:
-  /// **'UID'**
-  String get userUid;
-
-  /// User-facing label or message for user login status.
-  ///
-  /// In en, this message translates to:
-  /// **'Status'**
-  String get userLoginStatus;
-
-  /// User-facing label or message for user login enabled.
-  ///
-  /// In en, this message translates to:
-  /// **'Login enabled'**
-  String get userLoginEnabled;
-
-  /// User-facing label or message for user detail account.
-  ///
-  /// In en, this message translates to:
-  /// **'Account'**
-  String get userDetailAccount;
-
-  /// User-facing label or message for user detail security.
-  ///
-  /// In en, this message translates to:
-  /// **'Security'**
-  String get userDetailSecurity;
-
-  /// User-facing label or message for user SSH keys.
-  ///
-  /// In en, this message translates to:
-  /// **'SSH keys'**
-  String get userSshKeys;
-
-  /// User-facing label or message for user expires.
-  ///
-  /// In en, this message translates to:
-  /// **'Expires'**
-  String get userExpires;
-
   /// User-facing label or message for user never.
   ///
   /// In en, this message translates to:
   /// **'Never'**
   String get userNever;
 
-  /// User-facing label or message for user password set.
-  ///
-  /// In en, this message translates to:
-  /// **'Set'**
-  String get userPasswordSet;
-
-  /// User-facing label or message for user password locked.
-  ///
-  /// In en, this message translates to:
-  /// **'Locked'**
-  String get userPasswordLocked;
-
-  /// Empty-state message for user password none.
-  ///
-  /// In en, this message translates to:
-  /// **'None'**
-  String get userPasswordNone;
-
-  /// User-facing label or message for user superuser.
-  ///
-  /// In en, this message translates to:
-  /// **'Superuser'**
-  String get userSuperuser;
-
   /// User-facing label or message for user open shell.
   ///
   /// In en, this message translates to:
   /// **'Open shell'**
   String get userOpenShell;
-
-  /// User-facing label or message for user root changes warning.
-  ///
-  /// In en, this message translates to:
-  /// **'Changes to root take effect in every session at once.'**
-  String get userRootChangesWarning;
-
-  /// User-facing label or message for user comment.
-  ///
-  /// In en, this message translates to:
-  /// **'Comment'**
-  String get userComment;
-
-  /// User-facing label or message for user primary group.
-  ///
-  /// In en, this message translates to:
-  /// **'Primary group'**
-  String get userPrimaryGroup;
-
-  /// User-facing label or message for user supplementary groups.
-  ///
-  /// In en, this message translates to:
-  /// **'Supplementary groups'**
-  String get userSupplementaryGroups;
-
-  /// User-facing label or message for user login shell.
-  ///
-  /// In en, this message translates to:
-  /// **'Login shell'**
-  String get userLoginShell;
-
-  /// User-facing label or message for user create home.
-  ///
-  /// In en, this message translates to:
-  /// **'Create home directory'**
-  String get userCreateHome;
-
-  /// User-facing label or message for user move home.
-  ///
-  /// In en, this message translates to:
-  /// **'Move the existing home directory when the path changes'**
-  String get userMoveHome;
-
-  /// User-facing label or message for user remove home.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove the home directory'**
-  String get userRemoveHome;
-
-  /// Help text for the user password create setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Leave the password empty to create a password-locked account.'**
-  String get userPasswordCreateTip;
-
-  /// Help text for the user password edit setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Leave the password empty to keep the existing password.'**
-  String get userPasswordEditTip;
 
   /// Formatted user-facing message for func unavailable; runtime values are supplied by placeholders.
   ///
@@ -3791,12 +3077,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Read the VMs and containers the Virtualization tab has loaded.'**
   String get agentVirtToolsTip;
-
-  /// Agent: agentBenchmarkToolsTip.
-  ///
-  /// In en, this message translates to:
-  /// **'Read benchmark results, and run or stop a benchmark with your approval.'**
-  String get agentBenchmarkToolsTip;
 
   /// Agent: agentRemoteDesktopToolsTip.
   ///
@@ -3978,143 +3258,11 @@ abstract class AppLocalizations {
   /// **'Not mounted'**
   String get notMounted;
 
-  /// User-facing label or message for unit devices.
-  ///
-  /// In en, this message translates to:
-  /// **'devices'**
-  String get unitDevices;
-
-  /// User-facing label or message for unit batteries.
-  ///
-  /// In en, this message translates to:
-  /// **'batteries'**
-  String get unitBatteries;
-
   /// User-facing label or message for unit commands.
   ///
   /// In en, this message translates to:
   /// **'commands'**
   String get unitCommands;
-
-  /// User-facing label or message for hottest.
-  ///
-  /// In en, this message translates to:
-  /// **'hottest'**
-  String get hottest;
-
-  /// User-facing label or message for oldest.
-  ///
-  /// In en, this message translates to:
-  /// **'oldest'**
-  String get oldest;
-
-  /// User-facing label or message for not applicable.
-  ///
-  /// In en, this message translates to:
-  /// **'not applicable'**
-  String get notApplicable;
-
-  /// User-facing label or message for attributes.
-  ///
-  /// In en, this message translates to:
-  /// **'attributes'**
-  String get attributes;
-
-  /// User-facing label or message for power on hours.
-  ///
-  /// In en, this message translates to:
-  /// **'Power-on hours'**
-  String get powerOnHours;
-
-  /// User-facing label or message for power cycles.
-  ///
-  /// In en, this message translates to:
-  /// **'Power cycles'**
-  String get powerCycles;
-
-  /// User-facing label or message for life left.
-  ///
-  /// In en, this message translates to:
-  /// **'Life left'**
-  String get lifeLeft;
-
-  /// User-facing label or message for lifetime write.
-  ///
-  /// In en, this message translates to:
-  /// **'Lifetime write'**
-  String get lifetimeWrite;
-
-  /// User-facing label or message for lifetime read.
-  ///
-  /// In en, this message translates to:
-  /// **'Lifetime read'**
-  String get lifetimeRead;
-
-  /// User-facing label or message for average erase.
-  ///
-  /// In en, this message translates to:
-  /// **'Average erase'**
-  String get averageErase;
-
-  /// User-facing label or message for unsafe shutdowns.
-  ///
-  /// In en, this message translates to:
-  /// **'Unsafe shutdowns'**
-  String get unsafeShutdowns;
-
-  /// User-facing label or message for disk all passed.
-  ///
-  /// In en, this message translates to:
-  /// **'all PASSED'**
-  String get diskAllPassed;
-
-  /// Formatted user-facing message for disk warning; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 warning} other{{count} warnings}}'**
-  String diskWarningFmt(int count);
-
-  /// Formatted user-facing message for disk wrong of; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{wrong} of {total} devices'**
-  String diskWrongOfFmt(int total, int wrong);
-
-  /// Help text for the disk smart sorted setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Sorted worst first'**
-  String get diskSmartSortedTip;
-
-  /// Formatted user-facing message for read ago; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'read {ago}'**
-  String readAgoFmt(String ago);
-
-  /// Formatted user-facing message for processes; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} processes'**
-  String processesFmt(int count);
-
-  /// Formatted user-facing message for disk failing; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} failing'**
-  String diskFailingFmt(int count);
-
-  /// Help text for the disk smart open setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Open one for its attributes'**
-  String get diskSmartOpenTip;
-
-  /// User-facing label or message for cycle.
-  ///
-  /// In en, this message translates to:
-  /// **'Cycle'**
-  String get cycle;
 
   /// User-facing label or message for window.
   ///
@@ -4248,228 +3396,6 @@ abstract class AppLocalizations {
   /// **'Create #{tag}'**
   String tagCreateFmt(String tag);
 
-  /// User-facing label or message for scheduled tasks.
-  ///
-  /// In en, this message translates to:
-  /// **'Scheduled tasks'**
-  String get scheduledTasks;
-
-  /// User-facing label or message for scheduled task linux only.
-  ///
-  /// In en, this message translates to:
-  /// **'Scheduled task management currently supports Linux servers.'**
-  String get scheduledTaskLinuxOnly;
-
-  /// User-facing label or message for scheduled task unavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'crontab is not available on this server.'**
-  String get scheduledTaskUnavailable;
-
-  /// Help text for the scheduled task preserve setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Comments, environment variables, and unrecognized lines in this crontab are preserved.'**
-  String get scheduledTaskPreserveTip;
-
-  /// User-facing label or message for scheduled task schedule.
-  ///
-  /// In en, this message translates to:
-  /// **'Schedule'**
-  String get scheduledTaskSchedule;
-
-  /// User-facing label or message for scheduled task add.
-  ///
-  /// In en, this message translates to:
-  /// **'Add task'**
-  String get scheduledTaskAdd;
-
-  /// User-facing label or message for scheduled task next run.
-  ///
-  /// In en, this message translates to:
-  /// **'Next run'**
-  String get scheduledTaskNextRun;
-
-  /// Formatted user-facing message for scheduled task next in; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'in {time}'**
-  String scheduledTaskNextInFmt(String time);
-
-  /// User-facing label or message for scheduled task enabled.
-  ///
-  /// In en, this message translates to:
-  /// **'Enabled'**
-  String get scheduledTaskEnabled;
-
-  /// User-facing label or message for scheduled task commented out.
-  ///
-  /// In en, this message translates to:
-  /// **'Commented out'**
-  String get scheduledTaskCommentedOut;
-
-  /// Formatted user-facing message for scheduled task summary; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'{total} tasks · {enabled} enabled'**
-  String scheduledTaskSummaryFmt(int enabled, int total);
-
-  /// Hint shown in the scheduled task filter field or section.
-  ///
-  /// In en, this message translates to:
-  /// **'Filter tasks'**
-  String get scheduledTaskFilterHint;
-
-  /// User-facing label or message for scheduled task preserved.
-  ///
-  /// In en, this message translates to:
-  /// **'Preserved lines'**
-  String get scheduledTaskPreserved;
-
-  /// User-facing label or message for scheduled task raw.
-  ///
-  /// In en, this message translates to:
-  /// **'Raw crontab'**
-  String get scheduledTaskRaw;
-
-  /// User-facing label or message for scheduled task enable now.
-  ///
-  /// In en, this message translates to:
-  /// **'Enable now'**
-  String get scheduledTaskEnableNow;
-
-  /// Help text for the scheduled task enable now setting or action.
-  ///
-  /// In en, this message translates to:
-  /// **'Off writes the line commented out.'**
-  String get scheduledTaskEnableNowTip;
-
-  /// Formatted user-facing message for scheduled task empty; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'No scheduled tasks for {user}. What is added here is written into that account\'s crontab.'**
-  String scheduledTaskEmptyFmt(String user);
-
-  /// User-facing label or message for scheduled task field minute.
-  ///
-  /// In en, this message translates to:
-  /// **'Minute'**
-  String get scheduledTaskFieldMinute;
-
-  /// User-facing label or message for scheduled task field hour.
-  ///
-  /// In en, this message translates to:
-  /// **'Hour'**
-  String get scheduledTaskFieldHour;
-
-  /// User-facing label or message for scheduled task field day of month.
-  ///
-  /// In en, this message translates to:
-  /// **'Day of month'**
-  String get scheduledTaskFieldDayOfMonth;
-
-  /// User-facing label or message for scheduled task field month.
-  ///
-  /// In en, this message translates to:
-  /// **'Month'**
-  String get scheduledTaskFieldMonth;
-
-  /// User-facing label or message for scheduled task field day of week.
-  ///
-  /// In en, this message translates to:
-  /// **'Day of week'**
-  String get scheduledTaskFieldDayOfWeek;
-
-  /// Empty-state message for cron err schedule empty.
-  ///
-  /// In en, this message translates to:
-  /// **'A schedule is required.'**
-  String get cronErrScheduleEmpty;
-
-  /// Empty-state message for cron err command empty.
-  ///
-  /// In en, this message translates to:
-  /// **'A command is required.'**
-  String get cronErrCommandEmpty;
-
-  /// User-facing label or message for cron err line break.
-  ///
-  /// In en, this message translates to:
-  /// **'A crontab line cannot contain line breaks.'**
-  String get cronErrLineBreak;
-
-  /// User-facing label or message for cron err macro.
-  ///
-  /// In en, this message translates to:
-  /// **'A macro is one word, such as @reboot.'**
-  String get cronErrMacro;
-
-  /// User-facing label or message for cron err field count.
-  ///
-  /// In en, this message translates to:
-  /// **'A cron schedule has five fields, or a macro such as @reboot.'**
-  String get cronErrFieldCount;
-
-  /// User-facing label or message for cron at boot.
-  ///
-  /// In en, this message translates to:
-  /// **'At boot'**
-  String get cronAtBoot;
-
-  /// User-facing label or message for cron every min.
-  ///
-  /// In en, this message translates to:
-  /// **'Every minute'**
-  String get cronEveryMin;
-
-  /// Formatted user-facing message for cron every mins; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Every {minutes} minutes'**
-  String cronEveryMinsFmt(int minutes);
-
-  /// Formatted user-facing message for cron hourly at; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Every hour at :{minute}'**
-  String cronHourlyAtFmt(String minute);
-
-  /// Formatted user-facing message for cron every hours; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Every {hours} hours'**
-  String cronEveryHoursFmt(int hours);
-
-  /// Formatted user-facing message for cron every hours at; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Every {hours} hours at :{minute}'**
-  String cronEveryHoursAtFmt(int hours, String minute);
-
-  /// Formatted user-facing message for cron daily at; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Every day at {time}'**
-  String cronDailyAtFmt(String time);
-
-  /// Formatted user-facing message for cron weekdays at; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'On weekdays at {time}'**
-  String cronWeekdaysAtFmt(String time);
-
-  /// Formatted user-facing message for cron weekday at; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Every {day} at {time}'**
-  String cronWeekdayAtFmt(String day, String time);
-
-  /// Formatted user-facing message for cron monthly at; runtime values are supplied by placeholders.
-  ///
-  /// In en, this message translates to:
-  /// **'Day {day} of every month at {time}'**
-  String cronMonthlyAtFmt(int day, String time);
-
   /// User-facing label or message for monitor settings.
   ///
   /// In en, this message translates to:
@@ -4509,7 +3435,7 @@ abstract class AppLocalizations {
   /// Help text for the idle pause setting or action.
   ///
   /// In en, this message translates to:
-  /// **'The extended cycle runs smartctl, sensors and amd-smi. Pausing it while no client is polling keeps a disk from being woken for data nobody is reading.'**
+  /// **'The extended cycle refreshes slower probes and custom commands. Pausing it while no client is polling avoids unnecessary background work and disk wakeups.'**
   String get idlePauseTip;
 
   /// User-facing label or message for idle pause threshold.
@@ -8747,396 +7673,6 @@ abstract class AppLocalizations {
   /// **'The password was changed on the Monitor, but the app could not save it. Update this server\'s Monitor password in its settings.'**
   String get monitorPasswordNotSaved;
 
-  /// Server function that manages the server's firewall (ufw).
-  ///
-  /// In en, this message translates to:
-  /// **'Firewall'**
-  String get firewall;
-
-  /// Shown when the server is not Linux.
-  ///
-  /// In en, this message translates to:
-  /// **'Firewall management supports Linux servers with ufw or firewalld.'**
-  String get firewallLinuxOnly;
-
-  /// Shown when the user declined to enter a sudo password.
-  ///
-  /// In en, this message translates to:
-  /// **'Reading the firewall\'s rules needs root. Enter the sudo password to continue.'**
-  String get firewallNeedsRoot;
-
-  /// Default policy chain for incoming traffic.
-  ///
-  /// In en, this message translates to:
-  /// **'Incoming'**
-  String get firewallIncoming;
-
-  /// Default policy chain for outgoing traffic.
-  ///
-  /// In en, this message translates to:
-  /// **'Outgoing'**
-  String get firewallOutgoing;
-
-  /// Default policy chain for forwarded traffic.
-  ///
-  /// In en, this message translates to:
-  /// **'Routed'**
-  String get firewallRouted;
-
-  /// Section title for ufw's default policies.
-  ///
-  /// In en, this message translates to:
-  /// **'Default policy'**
-  String get firewallDefaultPolicy;
-
-  /// ufw log level.
-  ///
-  /// In en, this message translates to:
-  /// **'Logging'**
-  String get firewallLogging;
-
-  /// Section title for the firewall rule list.
-  ///
-  /// In en, this message translates to:
-  /// **'Rules'**
-  String get firewallRules;
-
-  /// One firewall rule, as the type in a delete confirmation.
-  ///
-  /// In en, this message translates to:
-  /// **'Rule'**
-  String get firewallRule;
-
-  /// Button and dialog title for adding a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'Add rule'**
-  String get firewallAddRule;
-
-  /// Any address or port in a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'Anywhere'**
-  String get firewallAnywhere;
-
-  /// Where the traffic a rule matches comes from.
-  ///
-  /// In en, this message translates to:
-  /// **'from {source}'**
-  String firewallFromFmt(String source);
-
-  /// Field label: the source address of a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'From'**
-  String get firewallFrom;
-
-  /// Field label: the destination address of a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'To'**
-  String get firewallTo;
-
-  /// Field label: tcp, udp or any.
-  ///
-  /// In en, this message translates to:
-  /// **'Protocol'**
-  String get firewallProtocol;
-
-  /// Field label: network interface name.
-  ///
-  /// In en, this message translates to:
-  /// **'Interface'**
-  String get firewallInterface;
-
-  /// Field label: comment stored with a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'Comment'**
-  String get firewallComment;
-
-  /// ufw application profile, which names the ports of an application.
-  ///
-  /// In en, this message translates to:
-  /// **'App profile'**
-  String get firewallAppProfile;
-
-  /// Switch: insert the rule first. ufw applies the first rule that matches.
-  ///
-  /// In en, this message translates to:
-  /// **'Put before all other rules'**
-  String get firewallPrepend;
-
-  /// Shown when ufw's IPv6 support is off.
-  ///
-  /// In en, this message translates to:
-  /// **'IPv6 is off (IPV6=no): v6 rules are not loaded.'**
-  String get firewallIpv6Off;
-
-  /// Reload ufw's rules.
-  ///
-  /// In en, this message translates to:
-  /// **'Reload'**
-  String get firewallReload;
-
-  /// Validation error for a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a port, an app profile, an address or an interface.'**
-  String get firewallNothingMatched;
-
-  /// Validation error for a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'Invalid port. Use 22, 80,443 or 6000:6010.'**
-  String get firewallInvalidPort;
-
-  /// Validation error for a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'At most 15 ports; a range counts as two.'**
-  String get firewallTooManyPorts;
-
-  /// Validation error for a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'A port list or range needs tcp or udp.'**
-  String get firewallPortsNeedProtocol;
-
-  /// Validation error for a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'Invalid address. Use an IP address or a network such as 192.168.1.0/24.'**
-  String get firewallInvalidAddress;
-
-  /// Validation error for a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'From and To must both be IPv4 or both be IPv6.'**
-  String get firewallMixedIpVersions;
-
-  /// Validation error for a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'Invalid interface name.'**
-  String get firewallInvalidInterface;
-
-  /// Validation error for a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'The comment cannot contain \' or line breaks.'**
-  String get firewallInvalidComment;
-
-  /// Validation error for a firewall rule.
-  ///
-  /// In en, this message translates to:
-  /// **'Unsupported protocol.'**
-  String get firewallInvalidProtocol;
-
-  /// Field label: the interface a packet arrives on.
-  ///
-  /// In en, this message translates to:
-  /// **'Incoming interface'**
-  String get firewallInterfaceIn;
-
-  /// Field label: the interface a packet leaves by.
-  ///
-  /// In en, this message translates to:
-  /// **'Outgoing interface'**
-  String get firewallInterfaceOut;
-
-  /// Field label: the port the traffic a rule matches comes from.
-  ///
-  /// In en, this message translates to:
-  /// **'Source port'**
-  String get firewallSourcePort;
-
-  /// Expands the less used fields of the add-rule form.
-  ///
-  /// In en, this message translates to:
-  /// **'More options'**
-  String get firewallMoreOptions;
-
-  /// Shown when neither firewall is found.
-  ///
-  /// In en, this message translates to:
-  /// **'Neither ufw nor firewalld is installed on this server. Install one with the system\'s package manager, for example `apt install ufw` or `dnf install firewalld`.'**
-  String get firewallNoneInstalled;
-
-  /// Checkbox: run commands that keep the app's own ports open before the change.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep this app\'s ports open first'**
-  String get firewallKeepAccess;
-
-  /// Warning: a firewall change blocks the app's own connection.
-  ///
-  /// In en, this message translates to:
-  /// **'{access}: new connections from this app will be refused. The connection in use stays up until it drops.'**
-  String firewallWillRefuseFmt(String access);
-
-  /// Warning: a firewall change may block the app's own connection.
-  ///
-  /// In en, this message translates to:
-  /// **'{access}: new connections from this app may be refused. It depends on the address or interface they arrive by, which this app cannot tell.'**
-  String firewallMayRefuseFmt(String access);
-
-  /// Warning: a firewall change rate-limits the app's own connection.
-  ///
-  /// In en, this message translates to:
-  /// **'{access}: connections will be rate-limited. An address that opens 6 or more within 30 seconds is refused, and this app may reconnect that often.'**
-  String firewallRateLimitedFmt(String access);
-
-  /// Shown when both firewalls are enabled.
-  ///
-  /// In en, this message translates to:
-  /// **'Both ufw and firewalld are on. Each writes the kernel\'s rules, and whichever loaded last decides what gets through.'**
-  String get firewallConflict;
-
-  /// firewalld's default zone.
-  ///
-  /// In en, this message translates to:
-  /// **'Default zone'**
-  String get firewallDefaultZone;
-
-  /// A firewalld zone.
-  ///
-  /// In en, this message translates to:
-  /// **'Zone'**
-  String get firewallZone;
-
-  /// What a firewalld zone does with traffic nothing else matched.
-  ///
-  /// In en, this message translates to:
-  /// **'Target'**
-  String get firewallTarget;
-
-  /// firewalld masquerading (NAT) of a zone.
-  ///
-  /// In en, this message translates to:
-  /// **'Masquerade'**
-  String get firewallMasquerade;
-
-  /// firewalld services allowed in a zone.
-  ///
-  /// In en, this message translates to:
-  /// **'Services'**
-  String get firewallServices;
-
-  /// Ports allowed in a zone.
-  ///
-  /// In en, this message translates to:
-  /// **'Ports'**
-  String get firewallPorts;
-
-  /// Source addresses bound to a zone.
-  ///
-  /// In en, this message translates to:
-  /// **'Sources'**
-  String get firewallSources;
-
-  /// Interfaces bound to a zone.
-  ///
-  /// In en, this message translates to:
-  /// **'Interfaces'**
-  String get firewallInterfaces;
-
-  /// firewalld rich rules.
-  ///
-  /// In en, this message translates to:
-  /// **'Rich rules'**
-  String get firewallRichRules;
-
-  /// firewalld forwarded ports.
-  ///
-  /// In en, this message translates to:
-  /// **'Forwarded ports'**
-  String get firewallForwardPorts;
-
-  /// Tag: in force now, but not saved; lost at a reload or reboot.
-  ///
-  /// In en, this message translates to:
-  /// **'runtime only'**
-  String get firewallRuntimeOnly;
-
-  /// Tag: saved, but not in force until a reload.
-  ///
-  /// In en, this message translates to:
-  /// **'permanent only'**
-  String get firewallPermanentOnly;
-
-  /// Tag: the zone this app's connection arrives in.
-  ///
-  /// In en, this message translates to:
-  /// **'this connection'**
-  String get firewallThisConnection;
-
-  /// Tag: the default zone.
-  ///
-  /// In en, this message translates to:
-  /// **'default'**
-  String get firewallDefaultTag;
-
-  /// Shown when firewalld's runtime differs from its permanent configuration.
-  ///
-  /// In en, this message translates to:
-  /// **'What is in force differs from what is saved. A reload or a reboot replaces it with the saved configuration.'**
-  String get firewallDrift;
-
-  /// Shown when the permanent configuration would block the app's connection.
-  ///
-  /// In en, this message translates to:
-  /// **'After a reload or a reboot, {access} will be refused: the saved configuration does not let it in.'**
-  String firewallDriftLockoutFmt(String access);
-
-  /// Save firewalld's runtime configuration as permanent.
-  ///
-  /// In en, this message translates to:
-  /// **'Save as permanent'**
-  String get firewallSaveRuntime;
-
-  /// Note before a reload of firewalld.
-  ///
-  /// In en, this message translates to:
-  /// **'Changes not saved as permanent will be lost.'**
-  String get firewallReloadLoses;
-
-  /// Shown when firewalld's panic mode is on.
-  ///
-  /// In en, this message translates to:
-  /// **'Panic mode is on: every packet is dropped.'**
-  String get firewallPanic;
-
-  /// Button: turn firewalld's panic mode off.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn off panic mode'**
-  String get firewallPanicOff;
-
-  /// Shown while firewalld is not running.
-  ///
-  /// In en, this message translates to:
-  /// **'firewalld is stopped. Changes are saved, and take effect when it starts.'**
-  String get firewallStoppedNote;
-
-  /// Validation error for a firewalld source.
-  ///
-  /// In en, this message translates to:
-  /// **'Invalid source. Use an address, a network such as 192.168.1.0/24, ipset:NAME or a MAC address.'**
-  String get firewallInvalidSource;
-
-  /// Validation error for a firewalld rich rule.
-  ///
-  /// In en, this message translates to:
-  /// **'A rich rule starts with \"rule\" and fits on one line.'**
-  String get firewallInvalidRichRule;
-
-  /// Validation error for a firewalld forwarded port.
-  ///
-  /// In en, this message translates to:
-  /// **'Use port=80:proto=tcp:toport=8080, with toport, toaddr or both.'**
-  String get firewallInvalidForwardPort;
-
   /// Create form: the VMID is outside the range PVE accepts.
   ///
   /// In en, this message translates to:
@@ -10055,1170 +8591,6 @@ abstract class AppLocalizations {
   /// **'Servers: close details'**
   String get kbServerClose;
 
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Storage'**
-  String get storageTitle;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Storage management currently supports Linux servers.'**
-  String get storageLinuxOnly;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Disks'**
-  String get storageDisks;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'RAID'**
-  String get storageRaid;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'ZFS pools'**
-  String get storagePools;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'No filesystem'**
-  String get storageNoFilesystem;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'{used} of {total}'**
-  String storageUsage(Object total, Object used);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'{size} free'**
-  String storageFree(Object size);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'In use'**
-  String get storageBusyMounted;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Swap'**
-  String get storageBusySwap;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'In an array'**
-  String get storageBusyRaid;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'In a pool'**
-  String get storageBusyPool;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Holds a volume'**
-  String get storageBusyVolume;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Read only'**
-  String get storageBusyReadOnly;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'System partition'**
-  String get storageBusySystem;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The system uses this mount; it stays mounted.'**
-  String get storageSystemMount;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Nothing is mounted there any more.'**
-  String get storageNotMounted;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Mount'**
-  String get storageMount;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Unmount'**
-  String get storageUnmount;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Format'**
-  String get storageFormat;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Initialize'**
-  String get storageInitialize;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'SMART test'**
-  String get storageSmartTest;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Filesystem'**
-  String get storageFilesystem;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Label'**
-  String get storageLabel;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Mount point'**
-  String get storageMountpoint;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Mount again at every start (/etc/fstab)'**
-  String get storageMountPersist;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Let ServerBox write here (for backups)'**
-  String get storageMountOwn;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Name'**
-  String get storageName;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Level'**
-  String get storageLevel;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Layout'**
-  String get storageLayout;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick at least {count} devices. What they hold is lost.'**
-  String storagePickDevices(Object count);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Create array'**
-  String get storageCreateRaid;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Builds /dev/{name} (RAID {level}) from {devices}. Everything on them is lost.'**
-  String storageCreateRaidBody(Object devices, Object level, Object name);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Create pool'**
-  String get storageCreatePool;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Builds pool {name} ({layout}) from {devices}. Everything on them is lost.'**
-  String storageCreatePoolBody(Object devices, Object layout, Object name);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Makes a new filesystem on {device}. Everything on it is lost.'**
-  String storageFormatBody(Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Wipes {device} and gives it one partition for the whole disk. Everything on it is lost.'**
-  String storageInitializeBody(Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Mounts {device} at {mountpoint}.'**
-  String storageMountBody(Object device, Object mountpoint);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Unmounts {mountpoint} and stops mounting it at start.'**
-  String storageUnmountBody(Object mountpoint);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Starts a short self-test on {device}. It takes a few minutes; its progress and result show here.'**
-  String storageSmartTestBody(Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Add disk'**
-  String get storageAddMember;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Adds {device} to /dev/{array}: it replaces a failed member, or waits as a spare. What it holds is lost.'**
-  String storageAddMemberBody(Object array, Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove'**
-  String get storageRemoveMember;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Marks {device} failed and takes it out of /dev/{array}. The array runs on without it, degraded if it was a working member.'**
-  String storageRemoveMemberBody(Object array, Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete array'**
-  String get storageDeleteRaid;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Stops /dev/{array} and wipes its members\' RAID signatures. Its data is lost.'**
-  String storageDeleteRaidBody(Object array);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Destroy pool'**
-  String get storageDestroyPool;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Destroys pool {name} and everything in it.'**
-  String storageDestroyPoolBody(Object name);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Scrub'**
-  String get storageScrub;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Reads all of pool {name} and repairs what it can. It runs in the background.'**
-  String storageScrubBody(Object name);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'State'**
-  String get storageState;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Healthy'**
-  String get storageHealthy;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Degraded'**
-  String get storageDegraded;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Sync ({action})'**
-  String storageSync(Object action);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed'**
-  String get storageFaulty;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Spare'**
-  String get storageSpare;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Working'**
-  String get storageActive;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Last scan'**
-  String get storageScan;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} errors'**
-  String storageErrors(Object count);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'No disks'**
-  String get storageNoDisks;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'No arrays'**
-  String get storageNoArrays;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'No pools'**
-  String get storageNoPools;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'mdadm is not installed: arrays cannot be built or changed here.'**
-  String get storageNoMdadm;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'ZFS is not installed (zfsutils).'**
-  String get storageNoZfs;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Type {word} to confirm'**
-  String storageTypeToConfirm(Object word);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The confirmation text did not match.'**
-  String get storageConfirmationMismatch;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'{device} is in use.'**
-  String storageInUse(Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Read disk health'**
-  String get storageHealthRead;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Wearing'**
-  String get storageHealthWearing;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Failing'**
-  String get storageHealthFailing;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Asleep'**
-  String get storageHealthAsleep;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'No SMART'**
-  String get storageHealthUnsupported;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'{value} °C'**
-  String storageTemperature(Object value);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'{hours} h powered on'**
-  String storagePowerOn(Object hours);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} bad sectors'**
-  String storageBadSectors(Object count);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Self-test: {percent}% left'**
-  String storageTesting(Object percent);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Grow partition'**
-  String get storageGrowPartition;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Grows {device} into the free space after it. Expand its filesystem after.'**
-  String storageGrowPartitionBody(Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Encrypt (LUKS)'**
-  String get storageEncrypt;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Passphrase'**
-  String get storagePassphrase;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The same again'**
-  String get storagePassphraseAgain;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'At least 8 characters. Without it the data cannot be read: keep it safe.'**
-  String get storagePassphraseHint;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The passphrase must be 8 to 512 characters, on one line.'**
-  String get storageInvalidPassphrase;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The two passphrases differ.'**
-  String get storagePassphrasesDiffer;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Encrypted'**
-  String get storageEncrypted;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Locked'**
-  String get storageLocked;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Unlock'**
-  String get storageUnlock;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Opens {device} with its passphrase.'**
-  String storageUnlockBody(Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Lock'**
-  String get storageLock;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Closes {device}. Its filesystem must be unmounted.'**
-  String storageLockBody(Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Replace'**
-  String get storageReplace;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Replaces {old} in pool {name} with {replacement}. The pool copies its data onto it; what {replacement} holds is lost.'**
-  String storageReplaceBody(Object name, Object old, Object replacement);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Mirror'**
-  String get storageAttach;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Mirrors {existing} onto {replacement}. What {replacement} holds is lost.'**
-  String storageAttachBody(Object existing, Object replacement);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Add spare'**
-  String get storageAddSpare;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Adds {devices} to pool {name} as spares. What they hold is lost.'**
-  String storageAddSpareBody(Object devices, Object name);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove'**
-  String get storageRemoveDevice;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Takes {device} out of pool {name}.'**
-  String storageRemoveDeviceBody(Object device, Object name);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Bring online'**
-  String get storageOnline;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Brings {device} back into pool {name}, grown into the whole disk.'**
-  String storageOnlineBody(Object device, Object name);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Details'**
-  String get storageDetails;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Attributes'**
-  String get storageAttributes;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Value'**
-  String get storageAttrValue;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Worst'**
-  String get storageAttrWorst;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Threshold'**
-  String get storageAttrThresh;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Self-tests'**
-  String get storageSelfTests;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Short'**
-  String get storageTestShort;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Long'**
-  String get storageTestLong;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Passed'**
-  String get storageTestPassed;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Failed'**
-  String get storageTestFailed;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Stopped'**
-  String get storageTestAborted;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'at {hours} h'**
-  String storageAtHours(Object hours);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Nothing to show'**
-  String get storageNothingToShow;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Long test'**
-  String get storageLongTest;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Starts a long self-test on {device}. It reads the whole disk: hours on a large one.'**
-  String storageSmartLongTestBody(Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Unmount its filesystem first.'**
-  String get storageMountedInside;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Only a spare or cache device can be taken out here.'**
-  String get storageNotRemovable;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'This device cannot be grown here.'**
-  String get storageNotGrowable;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose devices that do not overlap.'**
-  String get storageOverlapping;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The device is invalid or no longer available.'**
-  String get storageInvalidDevice;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The mount point is invalid.'**
-  String get storageInvalidMountpoint;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The name is invalid.'**
-  String get storageInvalidName;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The filesystem is not supported.'**
-  String get storageInvalidFilesystem;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The label is invalid.'**
-  String get storageInvalidLabel;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The RAID level or pool layout is invalid.'**
-  String get storageInvalidLevel;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Not enough valid devices were selected.'**
-  String get storageTooFewDevices;
-
-  /// Storage: an encrypted volume needs a passphrase.
-  ///
-  /// In en, this message translates to:
-  /// **'A passphrase is required.'**
-  String get storageKeyRequired;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Expand'**
-  String get storageExpand;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Grows the filesystem on {device} to fill its device. It stays mounted.'**
-  String storageExpandBody(Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Grow'**
-  String get storageGrowRaid;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Adds {device} to /dev/{array} as one more working member. RAID 1 gains a mirror; RAID 5 and 6 gain room once the reshape ends, which can take hours. Expand its filesystem after. What {device} holds is lost.'**
-  String storageGrowRaidBody(Object array, Object device);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Add disks'**
-  String get storageAddToPool;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Adds {layout} of {devices} to pool {name} for more room. They cannot be taken out again, and what they hold is lost.'**
-  String storageAddToPoolBody(Object devices, Object layout, Object name);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Sharing'**
-  String get sharingTitle;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'SMB'**
-  String get sharingSmb;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'NFS'**
-  String get sharingNfs;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Service'**
-  String get sharingService;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Running'**
-  String get sharingRunning;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Stopped'**
-  String get sharingStopped;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'NFS server'**
-  String get sharingNfsServer;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Samba is not installed. Windows, macOS and Linux open SMB shares.'**
-  String get sharingNoSamba;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The NFS server is not installed. Linux and macOS mount NFS exports.'**
-  String get sharingNoNfs;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Install Samba'**
-  String get sharingInstallSamba;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Installs Samba with the machine\'s package manager.'**
-  String get sharingInstallSambaBody;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Install NFS server'**
-  String get sharingInstallNfs;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Installs the NFS server with the machine\'s package manager.'**
-  String get sharingInstallNfsBody;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Add share'**
-  String get sharingAddShare;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Add export'**
-  String get sharingAddExport;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit'**
-  String get sharingEdit;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove'**
-  String get sharingRemove;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Save'**
-  String get sharingSave;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Shares {path} over SMB as {name}, then reloads Samba.'**
-  String sharingSaveSmbBody(Object name, Object path);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Exports {path} over NFS, then reloads the exports.'**
-  String sharingSaveNfsBody(Object path);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Stops sharing {name}. The folder and its files stay.'**
-  String sharingRemoveSmbBody(Object name);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Stops exporting {path}. The folder and its files stay.'**
-  String sharingRemoveNfsBody(Object path);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Set up outside ServerBox'**
-  String get sharingElsewhere;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'No SMB shares'**
-  String get sharingNoShares;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'No NFS exports'**
-  String get sharingNoExports;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Read only'**
-  String get sharingReadOnly;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Read and write'**
-  String get sharingReadWrite;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Guests'**
-  String get sharingGuest;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Let anyone on the network in without an account'**
-  String get sharingGuestLabel;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Accounts allowed in (none ticked: every account with an SMB password):'**
-  String get sharingUsersHint;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Folder'**
-  String get sharingFolder;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'A folder on the server, e.g. a disk mounted in Storage.'**
-  String get sharingFolderHint;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Description'**
-  String get sharingComment;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'SMB passwords'**
-  String get sharingPasswords;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Samba keeps its own passwords: set one for each account that connects.'**
-  String get sharingPasswordsBody;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Set password'**
-  String get sharingSetPassword;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'New SMB password'**
-  String get sharingNewPassword;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The same again'**
-  String get sharingNewPasswordAgain;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The two passwords differ.'**
-  String get sharingPasswordsDiffer;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Who may mount it: * for anyone, a host, an address or a network such as 192.168.1.0/24.'**
-  String get sharingClientsHint;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Client'**
-  String get sharingClient;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Add client'**
-  String get sharingAddClient;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Root is nobody'**
-  String get sharingSquashRoot;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Everyone is nobody'**
-  String get sharingSquashAll;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Root stays root'**
-  String get sharingSquashNone;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'{path} is not a folder on the server.'**
-  String sharingNotAFolder(Object path);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The configuration was refused and the previous one is back: {detail}'**
-  String sharingRefused(Object detail);
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Another share has this name or folder.'**
-  String get sharingDuplicate;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'A name is letters, digits, _ . - (32 at most).'**
-  String get sharingInvalidName;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'The folder must be an absolute path without quotes, backslashes or ..'**
-  String get sharingInvalidPath;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'A client is *, a host, an address or a network.'**
-  String get sharingInvalidClient;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'This password cannot be used.'**
-  String get sharingInvalidPassword;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Time Machine backups (Mac)'**
-  String get sharingTimeMachineOption;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Keep deleted files in .recycle'**
-  String get sharingRecycleOption;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Time Machine'**
-  String get sharingTimeMachine;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Recycle bin'**
-  String get sharingRecycle;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Connected now'**
-  String get sharingConnectedNow;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Nobody is connected'**
-  String get sharingNobodyConnected;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Show connections'**
-  String get sharingShowConnections;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Reads who is connected, as root.'**
-  String get sharingShowConnectionsBody;
-
-  /// Storage and sharing page text.
-  ///
-  /// In en, this message translates to:
-  /// **'Sharing management currently supports Linux servers.'**
-  String get sharingConnectionsLinuxOnly;
-
   /// Source filter in the Agent history: the chats kept on this device, not the servers' tasks.
   ///
   /// In en, this message translates to:
@@ -12059,48 +9431,6 @@ abstract class AppLocalizations {
   /// **'Earlier lines no longer kept: {count}'**
   String termTextLetGo(int count);
 
-  /// Tab label for the machine's groups, next to Users.
-  ///
-  /// In en, this message translates to:
-  /// **'Groups'**
-  String get systemGroups;
-
-  /// Column header for a group's numeric id.
-  ///
-  /// In en, this message translates to:
-  /// **'GID'**
-  String get userGid;
-
-  /// Label for a group's supplementary members.
-  ///
-  /// In en, this message translates to:
-  /// **'Members'**
-  String get userGroupMembers;
-
-  /// Accounts whose primary group is this group.
-  ///
-  /// In en, this message translates to:
-  /// **'Primary members'**
-  String get userPrimaryMembers;
-
-  /// Label for a group below the machine's GID_MIN.
-  ///
-  /// In en, this message translates to:
-  /// **'System group'**
-  String get userSystemGroup;
-
-  /// Hint for the group members field.
-  ///
-  /// In en, this message translates to:
-  /// **'alice,bob'**
-  String get userMembersHint;
-
-  /// Section and filter label for groups at or above the machine's GID_MIN.
-  ///
-  /// In en, this message translates to:
-  /// **'Regular'**
-  String get userRegularGroup;
-
   /// Setting: show a bar under the terminal with its server's CPU, memory, network and disk readings.
   ///
   /// In en, this message translates to:
@@ -12803,29 +10133,11 @@ abstract class AppLocalizations {
   /// **'Run commands'**
   String get monitorMcpScopeExec;
 
-  /// No description provided for @monitorMcpScopeProcess.
-  ///
-  /// In en, this message translates to:
-  /// **'Processes'**
-  String get monitorMcpScopeProcess;
-
-  /// No description provided for @monitorMcpScopeService.
-  ///
-  /// In en, this message translates to:
-  /// **'Services'**
-  String get monitorMcpScopeService;
-
   /// No description provided for @monitorMcpScopeContainer.
   ///
   /// In en, this message translates to:
   /// **'Containers'**
   String get monitorMcpScopeContainer;
-
-  /// No description provided for @monitorMcpScopeCron.
-  ///
-  /// In en, this message translates to:
-  /// **'Cron'**
-  String get monitorMcpScopeCron;
 
   /// No description provided for @monitorMcpScopeVirt.
   ///
@@ -13199,12 +10511,6 @@ abstract class AppLocalizations {
   /// **'Proxy'**
   String get sshProxy;
 
-  /// No description provided for @sshProxies.
-  ///
-  /// In en, this message translates to:
-  /// **'Proxies'**
-  String get sshProxies;
-
   /// No description provided for @sshRouteDirect.
   ///
   /// In en, this message translates to:
@@ -13264,12 +10570,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The Tailscale network binding.'**
   String get shareOmittedTailscale;
-
-  /// No description provided for @shareOmittedCloudflareToken.
-  ///
-  /// In en, this message translates to:
-  /// **'The Cloudflare service token, because it has not synced to this device yet.'**
-  String get shareOmittedCloudflareToken;
 
   /// No description provided for @settingsCredentials.
   ///
@@ -13829,72 +11129,6 @@ abstract class AppLocalizations {
   /// **'Connections'**
   String get settingsGroupConnections;
 
-  /// No description provided for @smartNoPerm.
-  ///
-  /// In en, this message translates to:
-  /// **'Permission required'**
-  String get smartNoPerm;
-
-  /// No description provided for @smartStopSudo.
-  ///
-  /// In en, this message translates to:
-  /// **'Disable passwordless sudo'**
-  String get smartStopSudo;
-
-  /// No description provided for @smartConfigure.
-  ///
-  /// In en, this message translates to:
-  /// **'Configure'**
-  String get smartConfigure;
-
-  /// No description provided for @smartPermSheetTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Configure S.M.A.R.T. access'**
-  String get smartPermSheetTitle;
-
-  /// No description provided for @smartPermSheetSub.
-  ///
-  /// In en, this message translates to:
-  /// **'smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:'**
-  String get smartPermSheetSub;
-
-  /// No description provided for @smartPermTabDisk.
-  ///
-  /// In en, this message translates to:
-  /// **'disk group'**
-  String get smartPermTabDisk;
-
-  /// No description provided for @smartPermTabSudo.
-  ///
-  /// In en, this message translates to:
-  /// **'NOPASSWD'**
-  String get smartPermTabSudo;
-
-  /// No description provided for @smartPermDiskNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.'**
-  String get smartPermDiskNote;
-
-  /// No description provided for @smartPermMonitorDiskNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.'**
-  String get smartPermMonitorDiskNote;
-
-  /// No description provided for @smartPermSudoNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.'**
-  String get smartPermSudoNote;
-
-  /// No description provided for @smartPermMonitorSudoNote.
-  ///
-  /// In en, this message translates to:
-  /// **'After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.'**
-  String get smartPermMonitorSudoNote;
-
   /// No description provided for @smartPermApply.
   ///
   /// In en, this message translates to:
@@ -13907,23 +11141,11 @@ abstract class AppLocalizations {
   /// **'Configuring…'**
   String get smartPermApplying;
 
-  /// No description provided for @smartPermApplied.
-  ///
-  /// In en, this message translates to:
-  /// **'S.M.A.R.T. access configured'**
-  String get smartPermApplied;
-
   /// No description provided for @smartPermFailed.
   ///
   /// In en, this message translates to:
   /// **'Configuration failed'**
   String get smartPermFailed;
-
-  /// No description provided for @smartPermEnableRecheck.
-  ///
-  /// In en, this message translates to:
-  /// **'Enable & Recheck'**
-  String get smartPermEnableRecheck;
 
   /// No description provided for @smartPermRecheck.
   ///
@@ -14303,6 +11525,96 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{Skipped 1 server} other{Skipped {count} servers}}'**
   String routeBatchSkippedCount(int count);
 
+  /// No description provided for @plugins.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugins'**
+  String get plugins;
+
+  /// No description provided for @pluginInstallPackage.
+  ///
+  /// In en, this message translates to:
+  /// **'Install .fsba'**
+  String get pluginInstallPackage;
+
+  /// No description provided for @pluginMountDevDir.
+  ///
+  /// In en, this message translates to:
+  /// **'Mount Dev Folder'**
+  String get pluginMountDevDir;
+
+  /// No description provided for @pluginReload.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload'**
+  String get pluginReload;
+
+  /// No description provided for @pluginPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions'**
+  String get pluginPermissions;
+
+  /// No description provided for @pluginPermissionsPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Permissions required'**
+  String get pluginPermissionsPending;
+
+  /// No description provided for @pluginGrant.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant'**
+  String get pluginGrant;
+
+  /// No description provided for @pluginPermProcess.
+  ///
+  /// In en, this message translates to:
+  /// **'Run arbitrary shell commands as the server user'**
+  String get pluginPermProcess;
+
+  /// No description provided for @pluginPermRoot.
+  ///
+  /// In en, this message translates to:
+  /// **'Run arbitrary commands as root (may prompt for sudo confirmation)'**
+  String get pluginPermRoot;
+
+  /// No description provided for @pluginPermStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Read server status and metrics'**
+  String get pluginPermStatus;
+
+  /// No description provided for @pluginPermMetrics.
+  ///
+  /// In en, this message translates to:
+  /// **'Publish custom server metrics'**
+  String get pluginPermMetrics;
+
+  /// No description provided for @pluginPermNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Make outbound network requests'**
+  String get pluginPermNetwork;
+
+  /// No description provided for @pluginPermNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Send notifications'**
+  String get pluginPermNotifications;
+
+  /// No description provided for @pluginPermBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Run background tasks and schedules'**
+  String get pluginPermBackground;
+
+  /// No description provided for @pluginPermProviders.
+  ///
+  /// In en, this message translates to:
+  /// **'Access AI model providers and their keys'**
+  String get pluginPermProviders;
+
   /// Status badge indicating a past connection error has been resolved.
   ///
   /// In en, this message translates to:
@@ -14398,6 +11710,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap fields below to add'**
   String get termTitleEmptyTrack;
+
+  /// No description provided for @shareOmittedCloudflareToken.
+  ///
+  /// In en, this message translates to:
+  /// **'The Cloudflare service token, because it has not synced to this device yet.'**
+  String get shareOmittedCloudflareToken;
 
   /// No description provided for @sshRouteCloudflare.
   ///
@@ -14590,6 +11908,312 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Probe'**
   String get hostHintProbeCloudflare;
+
+  /// No description provided for @pluginCatalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Catalog'**
+  String get pluginCatalog;
+
+  /// No description provided for @pluginInstallFromUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Install from URL'**
+  String get pluginInstallFromUrl;
+
+  /// No description provided for @pluginJobs.
+  ///
+  /// In en, this message translates to:
+  /// **'Jobs'**
+  String get pluginJobs;
+
+  /// No description provided for @pluginServerUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Target server is no longer available'**
+  String get pluginServerUnavailable;
+
+  /// No description provided for @pluginUnsigned.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsigned'**
+  String get pluginUnsigned;
+
+  /// No description provided for @pluginBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in'**
+  String get pluginBuiltIn;
+
+  /// No description provided for @pluginExitCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit {code}'**
+  String pluginExitCode(int code);
+
+  /// No description provided for @pluginErrNotInitialized.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin runtime not initialized'**
+  String get pluginErrNotInitialized;
+
+  /// No description provided for @pluginErrPackageTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Package exceeds size limit'**
+  String get pluginErrPackageTooLarge;
+
+  /// No description provided for @pluginErrInvalidArchive.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid archive: {detail}'**
+  String pluginErrInvalidArchive(String detail);
+
+  /// No description provided for @pluginErrUnsafePath.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsafe path: {path}'**
+  String pluginErrUnsafePath(String path);
+
+  /// No description provided for @pluginErrDuplicateEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'Duplicate archive entry: {path}'**
+  String pluginErrDuplicateEntry(String path);
+
+  /// No description provided for @pluginErrMissingFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Missing file: {name}'**
+  String pluginErrMissingFile(String name);
+
+  /// No description provided for @pluginErrInvalidManifest.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid manifest: {detail}'**
+  String pluginErrInvalidManifest(String detail);
+
+  /// No description provided for @pluginErrUnsupportedKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported kind: {kind}'**
+  String pluginErrUnsupportedKind(String kind);
+
+  /// No description provided for @pluginErrUnsupportedApi.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported API version: {version}'**
+  String pluginErrUnsupportedApi(String version);
+
+  /// No description provided for @pluginErrBadSignature.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid package signature'**
+  String get pluginErrBadSignature;
+
+  /// No description provided for @pluginErrReservedPublisher.
+  ///
+  /// In en, this message translates to:
+  /// **'Reserved publisher requires first-party signature'**
+  String get pluginErrReservedPublisher;
+
+  /// No description provided for @pluginErrPublisherChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Signed plugin cannot be replaced by a different publisher'**
+  String get pluginErrPublisherChanged;
+
+  /// No description provided for @pluginErrIdMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Manifest ID `{actual}` does not match `{expected}`'**
+  String pluginErrIdMismatch(String actual, String expected);
+
+  /// No description provided for @pluginErrCompileFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Compile failed: {detail}'**
+  String pluginErrCompileFailed(String detail);
+
+  /// No description provided for @pluginErrNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin not found: {id}'**
+  String pluginErrNotFound(String id);
+
+  /// No description provided for @pluginErrDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin is disabled: {id}'**
+  String pluginErrDisabled(String id);
+
+  /// No description provided for @pluginErrUnknownMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown method: {method}'**
+  String pluginErrUnknownMethod(String method);
+
+  /// No description provided for @pluginErrInvalidArguments.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid arguments: {detail}'**
+  String pluginErrInvalidArguments(String detail);
+
+  /// No description provided for @pluginErrPermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Permission denied: {permission}'**
+  String pluginErrPermissionDenied(String permission);
+
+  /// No description provided for @pluginErrTrap.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin trap: {detail}'**
+  String pluginErrTrap(String detail);
+
+  /// No description provided for @pluginErrDeadlineExceeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Execution timed out'**
+  String get pluginErrDeadlineExceeded;
+
+  /// No description provided for @pluginErrCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Execution cancelled'**
+  String get pluginErrCancelled;
+
+  /// No description provided for @pluginErrInvalidUiTree.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid UI tree: {detail}'**
+  String pluginErrInvalidUiTree(String detail);
+
+  /// No description provided for @pluginErrPermissionsChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin permissions changed during review; please review again'**
+  String get pluginErrPermissionsChanged;
+
+  /// No description provided for @pluginErrSuperseded.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin update was superseded by a newer change: {id}'**
+  String pluginErrSuperseded(String id);
+
+  /// No description provided for @pluginErrIo.
+  ///
+  /// In en, this message translates to:
+  /// **'I/O error: {detail}'**
+  String pluginErrIo(String detail);
+
+  /// No description provided for @pluginPlacementInline.
+  ///
+  /// In en, this message translates to:
+  /// **'Inline'**
+  String get pluginPlacementInline;
+
+  /// No description provided for @pluginPlacementCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Card'**
+  String get pluginPlacementCard;
+
+  /// No description provided for @pluginPlacementHidden.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get pluginPlacementHidden;
+
+  /// No description provided for @pluginSmartOk.
+  ///
+  /// In en, this message translates to:
+  /// **'SMART OK'**
+  String get pluginSmartOk;
+
+  /// No description provided for @pluginSmartWarnCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 SMART warning} other{{count} SMART warnings}}'**
+  String pluginSmartWarnCount(int count);
+
+  /// No description provided for @pluginSmartFailCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 SMART failure} other{{count} SMART failures}}'**
+  String pluginSmartFailCount(int count);
+
+  /// No description provided for @pluginLoadFmt.
+  ///
+  /// In en, this message translates to:
+  /// **'load {value}'**
+  String pluginLoadFmt(String value);
+
+  /// No description provided for @pluginSortFrequent.
+  ///
+  /// In en, this message translates to:
+  /// **'Frequent'**
+  String get pluginSortFrequent;
+
+  /// No description provided for @pluginSortInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed'**
+  String get pluginSortInstalled;
+
+  /// No description provided for @pluginServerScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Server scope'**
+  String get pluginServerScope;
+
+  /// No description provided for @pluginDiagnostics.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostics'**
+  String get pluginDiagnostics;
+
+  /// No description provided for @pluginExecAudit.
+  ///
+  /// In en, this message translates to:
+  /// **'Command audit'**
+  String get pluginExecAudit;
+
+  /// No description provided for @pluginAllServers.
+  ///
+  /// In en, this message translates to:
+  /// **'All servers'**
+  String get pluginAllServers;
+
+  /// No description provided for @pluginDiagCalls.
+  ///
+  /// In en, this message translates to:
+  /// **'Calls'**
+  String get pluginDiagCalls;
+
+  /// No description provided for @pluginDiagAvg.
+  ///
+  /// In en, this message translates to:
+  /// **'Avg'**
+  String get pluginDiagAvg;
+
+  /// No description provided for @pluginDiagErrors.
+  ///
+  /// In en, this message translates to:
+  /// **'Errors'**
+  String get pluginDiagErrors;
+
+  /// No description provided for @pluginDiagHostCalls.
+  ///
+  /// In en, this message translates to:
+  /// **'Host'**
+  String get pluginDiagHostCalls;
+
+  /// No description provided for @pluginDiagExitCode.
+  ///
+  /// In en, this message translates to:
+  /// **'exit {code}'**
+  String pluginDiagExitCode(int code);
 
   /// Action label to open the graphical connection trace sheet.
   ///

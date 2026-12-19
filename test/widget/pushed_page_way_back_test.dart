@@ -12,14 +12,13 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/data/file/chunked_file_reader.dart';
 import 'package:server_box/data/file/file_preview.dart';
 import 'package:server_box/data/model/bmc/bmc_target.dart';
-import 'package:server_box/data/model/server/benchmark/benchmark_run.dart';
-import 'package:server_box/data/model/server/benchmark/yabs_options.dart';
 import 'package:server_box/data/model/server/monitor/monitor_push.dart';
 import 'package:server_box/data/model/server/monitor/monitor_settings.dart';
 import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/snippet.dart';
 import 'package:server_box/data/model/uptimer/uptimer.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/provider/uptimer/client.dart';
 import 'package:server_box/data/provider/uptimer/uptimer.dart';
@@ -27,12 +26,9 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/data/terminal/terminal_session.dart';
 import 'package:server_box/data/terminal/terminal_source.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
-import 'package:server_box/src/rust/api/users.dart';
 import 'package:server_box/view/page/agent/permissions.dart';
 import 'package:server_box/view/page/agent/settings.dart';
 import 'package:server_box/view/page/backup.dart';
-import 'package:server_box/view/page/benchmark/compare.dart';
-import 'package:server_box/view/page/benchmark/result.dart';
 import 'package:server_box/view/page/bmc/common.dart';
 import 'package:server_box/view/page/bmc/credential/edit.dart';
 import 'package:server_box/view/page/bmc/detail.dart';
@@ -46,26 +42,21 @@ import 'package:server_box/view/page/file/preview/large_file_viewer.dart';
 import 'package:server_box/view/page/file/server_file.dart';
 import 'package:server_box/view/page/file/sftp.dart';
 import 'package:server_box/view/page/file/transfer_list.dart';
-import 'package:server_box/view/page/firewall/firewall.dart';
-import 'package:server_box/view/page/iperf.dart';
 import 'package:server_box/view/page/monitor/settings/api_tokens.dart';
 import 'package:server_box/view/page/monitor/settings/lists.dart';
 import 'package:server_box/view/page/monitor/settings/page.dart';
 import 'package:server_box/view/page/monitor/settings/push_edit.dart';
+import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/port_forward.dart';
 import 'package:server_box/view/page/private_key/edit.dart';
 import 'package:server_box/view/page/private_key/generate.dart';
-import 'package:server_box/view/page/process/process.dart';
 import 'package:server_box/view/page/route/credentials_page.dart';
 import 'package:server_box/view/page/route/nodes_page.dart';
-import 'package:server_box/view/page/scheduled_tasks/scheduled_tasks.dart';
 import 'package:server_box/view/page/server/connection_stats.dart';
 import 'package:server_box/view/page/server/custom_cmds.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/edit/edit.dart';
 import 'package:server_box/view/page/server/share_status/page.dart';
-import 'package:server_box/view/page/services/detail.dart';
-import 'package:server_box/view/page/services/services.dart';
 import 'package:server_box/view/page/setting/app_page.dart';
 import 'package:server_box/view/page/setting/entries/home_tabs.dart';
 import 'package:server_box/view/page/setting/entries/keybindings.dart';
@@ -76,19 +67,14 @@ import 'package:server_box/view/page/setting/seq/srv_func_seq.dart';
 import 'package:server_box/view/page/setting/seq/srv_orders.dart';
 import 'package:server_box/view/page/setting/seq/srv_seq.dart';
 import 'package:server_box/view/page/setting/seq/virtual_key.dart';
-import 'package:server_box/view/page/shares/page.dart';
 import 'package:server_box/view/page/snippet/edit.dart';
 import 'package:server_box/view/page/ssh/page/page.dart';
 import 'package:server_box/view/page/ssh/snippet_run.dart';
 import 'package:server_box/view/page/ssh/text_view.dart';
-import 'package:server_box/view/page/storage/page.dart';
 import 'package:server_box/view/page/tailscale/edit.dart';
 import 'package:server_box/view/page/uptimer/common.dart';
 import 'package:server_box/view/page/uptimer/detail.dart';
 import 'package:server_box/view/page/uptimer/edit.dart';
-import 'package:server_box/view/page/users/group_detail.dart';
-import 'package:server_box/view/page/users/user_detail.dart';
-import 'package:server_box/view/page/users/users.dart';
 import 'package:server_box/view/page/virt/backup_jobs.dart';
 import 'package:server_box/view/page/virt/create.dart';
 import 'package:server_box/view/page/virt/guest.dart';
@@ -127,32 +113,6 @@ void main() {
     return client;
   }
 
-  const user = SystemUser(
-    name: 'u',
-    uid: 1000,
-    gid: 1000,
-    comment: '',
-    home: '/home/u',
-    shell: '/bin/sh',
-    primaryGroup: 'u',
-    supplementaryGroups: [],
-  );
-  const group = SystemGroup(
-    name: 'u',
-    gid: 1000,
-    members: [],
-    primaryMembers: ['u'],
-    local: true,
-  );
-  const catalog = UserCatalog(
-    currentUser: 'u',
-    uidMin: 1000,
-    gidMin: 1000,
-    users: [user],
-    groups: [group],
-  );
-  Future<bool> unchanged(Object _) async => false;
-
   const pushEntry = MonitorPushEntry(
     name: 'phone',
     pushType: 'bark',
@@ -166,44 +126,6 @@ void main() {
     'AgentSkillsPage': (c) => AgentSkillsPage.route.go(c),
     'AgentToolsPage': (c) => AgentToolsPage.route.go(c),
     'BackupPage': (c) => BackupPage.route.go(c),
-    'BenchmarkComparePage': (c) => BenchmarkComparePage.route.go(
-      c,
-      BenchmarkCompareArgs(
-        initialA: BenchmarkRun(
-          id: 'b1',
-          serverId: stored().id,
-          startedAt: DateTime(2026),
-          finishedAt: DateTime(2026),
-          status: BenchmarkStatus.completed,
-          options: const YabsOptions(),
-          runDir: '/tmp/b1',
-          exitCode: 0,
-        ),
-        initialB: BenchmarkRun(
-          id: 'b2',
-          serverId: stored().id,
-          startedAt: DateTime(2026),
-          finishedAt: DateTime(2026),
-          status: BenchmarkStatus.completed,
-          options: const YabsOptions(),
-          runDir: '/tmp/b2',
-          exitCode: 0,
-        ),
-      ),
-    ),
-    'BenchmarkResultPage': (c) => BenchmarkResultPage.route.go(
-      c,
-      BenchmarkRun(
-        id: 'b',
-        serverId: stored().id,
-        startedAt: DateTime(2026),
-        finishedAt: DateTime(2026),
-        status: BenchmarkStatus.completed,
-        options: const YabsOptions(),
-        runDir: '/tmp/b',
-        exitCode: 0,
-      ),
-    ),
     'BmcCredentialEditPage': (c) => BmcCredentialEditPage.route.go(c),
     'BmcTargetEditPage': (c) => BmcTargetEditPage.route.go(c),
     'BmcDetailPage': (c) => BmcDetailPage.route.go(
@@ -229,19 +151,7 @@ void main() {
       ),
     ),
     'DesktopSettingsPage': (c) => DesktopSettingsPage.route.go(c),
-    'FirewallPage': (c) => FirewallPage.route.go(c, onServer()),
-    'GroupDetailPage': (c) => GroupDetailPage.route.go(
-      c,
-      GroupDetailPageArgs(
-        spi: stored(),
-        group: group,
-        catalog: catalog,
-        onEdit: unchanged,
-        onDelete: unchanged,
-      ),
-    ),
     'HomeTabsConfigPage': (c) => HomeTabsConfigPage.route.go(c),
-    'IPerfPage': (c) => IPerfPage.route.go(c, onServer()),
     'IosSettingsPage': (c) => IosSettingsPage.route.go(c),
     'KeybindingsPage': (c) => KeybindingsPage.route.go(c),
     'KnownHostsPage': (c) => KnownHostsPage.route.go(c),
@@ -321,7 +231,6 @@ void main() {
     },
     'PrivateKeyEditPage': (c) => PrivateKeyEditPage.route.go(c),
     'PrivateKeyGeneratePage': (c) => PrivateKeyGeneratePage.route.go(c),
-    'ProcessPage': (c) => ProcessPage.route.go(c, onServer()),
     'SSHPage': (c) {
       Stores.setting.sshTermHelpShown.put(true);
       final session = TerminalSession(
@@ -335,8 +244,6 @@ void main() {
       );
     },
     'SSHVirtualKeySettingPage': (c) => SSHVirtualKeySettingPage.route.go(c),
-    'ScheduledTasksPage': (c) =>
-        ScheduledTasksPage.route.go(c, onServer()),
     'ServerDetailPage': (c) => ServerDetailPage.route.go(c, onServer()),
     'ServerEditPage': (c) => ServerEditPage.route.go(c),
     'ServerFilePage': (c) =>
@@ -344,15 +251,11 @@ void main() {
     'ServerFuncBtnsOrderPage': (c) => ServerFuncBtnsOrderPage.route.go(c),
     'ServerListOrderPage': (c) => ServerListOrderPage.route.go(c),
     'ServerOrdersPage': (c) => ServerOrdersPage.route.go(c),
-    'ServiceDetailPage': (c) => ServiceDetailPage.route.go(
-      c,
-      ServiceDetailPageArgs(spi: stored(), unitKey: 'sshd.service'),
-    ),
-    'ServicesPage': (c) => ServicesPage.route.go(c, onServer()),
     'SettingsSectionPage': (c) =>
         SettingsSectionPage.route.go(c, SettingsSection.app),
     'SftpPage': (c) => SftpPage.route.go(c, ServerFilePageArgs(spi: stored())),
-    'SharesPage': (c) => SharesPage.route.go(c, onServer()),
+    'PluginRunPage': (c) =>
+        PluginRunPage.route.go(c, args: const PluginRunArgs('example.uptime')),
     'SnippetEditPage': (c) => SnippetEditPage.route.go(c),
     'SnippetRunPage': (c) => SnippetRunPage.route.go(
       c,
@@ -361,7 +264,6 @@ void main() {
         snippet: const Snippet(id: 'n', name: 'n', script: 'true'),
       ),
     ),
-    'StoragePage': (c) => StoragePage.route.go(c, onServer()),
     'TerminalTextPage': (c) =>
         TerminalTextPage.route.go(c, Terminal()..write('text')),
     'TransferListPage': (c) => TransferListPage.route.go(c),
@@ -376,17 +278,6 @@ void main() {
       ),
     ),
     'UptimerEditPage': (c) => UptimerEditPage.route.go(c),
-    'UserDetailPage': (c) => UserDetailPage.route.go(
-      c,
-      UserDetailPageArgs(
-        spi: stored(),
-        user: user,
-        catalog: catalog,
-        onEdit: unchanged,
-        onDelete: unchanged,
-      ),
-    ),
-    'UsersPage': (c) => UsersPage.route.go(c, onServer()),
     'VirtBackupJobPage': (c) => VirtBackupJobPage.route.go(
       c,
       VirtBackupJobArgs(serverId: stored().id),
@@ -503,6 +394,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          pluginsProvider.overrideWith(_EmptyPluginsNotifier.new),
           serverProvider(sid).overrideWith(_OfflineServer.new),
           uptimerAuthSourceProvider.overrideWithValue((
             enabled: false,
@@ -550,6 +442,11 @@ void main() {
       await tester.pump(const Duration(minutes: 5));
     });
   }
+}
+
+class _EmptyPluginsNotifier extends PluginsNotifier {
+  @override
+  Future<PluginsState> build() async => const PluginsState();
 }
 
 /// A server that never connects: a widget test runs in fake async, where a

@@ -397,7 +397,7 @@ extension _SyncWidgets on _BackupPageState {
     SyncCategory.secrets => (Icons.password, l10n.syncSecrets),
     SyncCategory.passphrases => (Icons.key, l10n.keyPassphrases),
     SyncCategory.files => (Icons.folder, l10n.syncFiles),
-    SyncCategory.benchmarks => (Icons.speed, l10n.benchmark),
+    SyncCategory.plugins => (Icons.extension, l10n.plugins),
   };
 
   Widget _syncCategoryTile(SyncCategory c) {

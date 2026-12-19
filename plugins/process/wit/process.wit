@@ -1,0 +1,16 @@
+package serverbox:process@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Lists running processes and load average as JSON.
+    list-processes: func(sort: option<string>, ascending: option<bool>) -> result<string, error>;
+}
+
+
+world process {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export sbm:app/ui@0.1.0;
+    export sbm:app/probes@0.1.0;
+}

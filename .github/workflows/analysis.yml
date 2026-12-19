@@ -140,9 +140,9 @@ jobs:
           # files the crates read from outside themselves: the catalogs and
           # themes the agent embeds or tests, sbm_virt's fixtures, and the
           # clients `protocol_clients.rs` holds to the protocol number.
-          rust="$shared|^crates/|^third_party/|^monitor/|^Cargo\.(toml|lock)$|^\.config/nextest\.toml$"
+          rust="$shared|^crates/|^third_party/|^monitor/|^plugins/|^scripts/(plugin-dev\.py|build-desk-app\.sh)$|^Cargo\.(toml|lock)$|^\.config/nextest\.toml$"
           rust_exclude='^monitor/(frontend|sdk)/'
-          rust_reads='^store/|^test/fixtures/(pve|virt_tls)/|^assets/(yabs\.b64$|catalog/)|^docs/examples/|^ios/(StatusWidget|WatchApp)/|^android/app/src/main/kotlin/tech/lolli/toolbox/widget/|^monitor/frontend/src/lib/protocol\.ts$'
+          rust_reads='^store/|^test/fixtures/(pve|virt_tls)/|^assets/catalog/|^docs/examples/|^ios/(StatusWidget|WatchApp)/|^android/app/src/main/kotlin/tech/lolli/toolbox/widget/|^monitor/frontend/src/lib/protocol\.ts$'
           rust_files="$({ covered "$rust" "$rust_exclude"; covered "$rust_reads"; } | sort -u)"
           decide rust "$rust_files"
           if [[ -n "$strict" ]]; then
@@ -178,7 +178,7 @@ jobs:
           # (`ios_multitasking_test.dart`, `privacy_manifest_test.dart`), the
           # Android backup policy (`android_backup_policy_test.dart`) and the
           # DMG release script (`macos_entitlements_test.dart`).
-          dart="$shared|^lib/|^test/|^integration_test/|^hook/|^native/tailscale/|^crates/|^third_party/|^macos/|^Cargo\.(toml|lock)$|^analysis_options\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info(-[A-Za-z]+)?\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
+          dart="$shared|^lib/|^test/|^integration_test/|^hook/|^native/tailscale/|^crates/|^third_party/|^plugins/|^scripts/plugin-dev\.py$|^macos/|^Cargo\.(toml|lock)$|^analysis_options\.yaml$|^docs/(schemas|examples)/|^gone:docs/src/content/docs/|^store/|^assets/|^\.claude/skills/serverbox-help/|^ios/[^/]+/(Info(-[A-Za-z]+)?\.plist|PrivacyInfo\.xcprivacy)$|^ios/Runner\.xcodeproj/project\.pbxproj$|^android/app/src/main/(AndroidManifest\.xml|res/xml/)|^scripts/release/(release-macos-dmg\.sh|verify_android_version_codes\.dart)$"
           emit dart "$dart"
           # What the plan below selects tests from; absent for everything.
           if [[ -n "$strict" ]]; then
@@ -301,6 +301,33 @@ jobs:
           go vet -tags="$tags" ./...
           go test -race -v -tags="$tags" ./...
 
+  # Desk app packages (`store/desk/*.fsba`) are built from source in pinned
+  # Node/Rust containers and verified against committed `monitor/apps/*/SIGNATURE`.
+  deskApps:
+    name: Build desk apps
+    needs: changes
+    if: >-
+      needs.changes.outputs.rust == 'true'
+      || needs.changes.outputs.frontend == 'true'
+      || needs.changes.outputs.docker == 'true'
+      || needs.changes.outputs.dual_transport_e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build desk apps (pinned containers)
+        run: python3 scripts/plugin-dev.py build-desk --docker
+      - name: Upload desk apps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: monitor-desk-apps
+          path: store/desk/*.fsba
+          if-no-files-found: error
+          retention-days: 3
+
   # Four runners side by side: the workspace's tests, the two Rust workspaces
   # of the submodules (fl_lib's `fl_theme`, which the agent depends on by
   # path, and fl_pi_llm's host, which the agent runs pi through; neither is
@@ -308,7 +335,7 @@ jobs:
   # for Windows. One runner did all of the Linux part in a row in ~10 min.
   rustTests:
     name: Rust ${{ matrix.part }}
-    needs: changes
+    needs: [changes, deskApps]
     if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
@@ -318,10 +345,12 @@ jobs:
             os: ubuntu-latest
             # The probe `tests/apps_api.rs` builds, a workspace of its own:
             # unlisted, its dependencies were cleaned out of the cache and
-            # built again each run (2m 40s on Windows).
+            # built again each run (2m 40s on Windows). The standalone
+            # plugins share one target dir (`STANDALONE_TARGET`).
             workspaces: |
               .
               monitor/tests/apps/probe -> ../../../../target/app-guests
+              plugins/cron -> ../../target/standalone
           - part: package tests
             os: ubuntu-latest
             workspaces: |
@@ -332,6 +361,7 @@ jobs:
             workspaces: |
               .
               packages/fl_lib/rust
+              plugins/cron -> ../../target/standalone
           - part: tests (Windows)
             os: windows-latest
             workspaces: |
@@ -344,6 +374,9 @@ jobs:
       # of what the linker writes, and linking the test binaries — over forty
       # for the monitor alone — was most of this job on Windows.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # Shared by every standalone `plugins/*` and `monitor/apps/*` crate so
+      # their common dependencies build once.
+      STANDALONE_TARGET: ${{ github.workspace }}/target/standalone
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -403,9 +436,10 @@ jobs:
         uses: ./.github/actions/setup-rust-pinned
 
       # Desk app backends are components: `tests/apps_api.rs` builds its
-      # guest (`monitor/tests/apps/probe`) for this target.
+      # guest (`monitor/tests/apps/probe`) for this target, and clippy lints
+      # the plugins' `wasm_entry` modules, which only exist there.
       - name: Add the wasm32-wasip2 target
-        if: (matrix.part == 'tests' || matrix.part == 'tests (Windows)') && steps.plan.outputs.skip != 'true'
+        if: matrix.part != 'package tests' && steps.plan.outputs.skip != 'true'
         shell: bash
         run: rustup target add wasm32-wasip2
 
@@ -421,6 +455,21 @@ jobs:
           key: ${{ matrix.part }}
           workspaces: ${{ matrix.workspaces }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Download desk apps
+        if: matrix.part != 'package tests' && steps.plan.outputs.skip != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
+
+      # Bundled `.fsba` packages are not committed; build and verify their
+      # committed `plugins/*/SIGNATURE` files in the pinned Linux container
+      # before Rust tests (`hot_reload_e2e`, `background_api`) read them.
+      - name: Build bundled plugins (pinned container)
+        if: matrix.part == 'tests' && steps.plan.outputs.skip != 'true'
+        shell: bash
+        run: python3 scripts/plugin-dev.py build-bundled --docker
 
       # cargo test runs the test binaries one after another; nextest runs
       # them side by side (`.config/nextest.toml` for what must not be). It
@@ -441,6 +490,13 @@ jobs:
           cargo nextest run --workspace -E "$FILTER" --no-fail-fast
           if [[ "$DOC" == true ]]; then cargo test --workspace --doc --no-fail-fast; fi
 
+      - name: Test standalone plugins
+        if: matrix.part == 'tests' && steps.plan.outputs.skip != 'true'
+        run: |
+          for manifest in plugins/*/Cargo.toml; do
+            cargo test --locked --manifest-path "$manifest" --target-dir "$STANDALONE_TARGET" --no-fail-fast
+          done
+
       - name: Test fl_lib's Rust
         if: matrix.part == 'package tests' && steps.plan.outputs.skip != 'true'
         run: |
@@ -455,17 +511,29 @@ jobs:
 
       - name: Test Windows-specific crates
         if: matrix.part == 'tests (Windows)' && steps.plan.outputs.skip != 'true'
-        run: cargo test -p sbm_parser -p sbm_native -p sbm_fs -p server_box_monitor --no-fail-fast
+        run: |
+          cargo test -p sbm_parser -p sbm_native -p sbm_fs --no-fail-fast
+          cargo test -p server_box_monitor --lib --bins --no-fail-fast
+
+      - name: Verify WIT copies stay in sync
+        if: matrix.part == 'clippy'
+        run: |
+          diff -u crates/sbm_app_runtime/wit/app.wit monitor/wit/app.wit
+          diff -u crates/sbm_app_runtime/wit-monitor/monitor.wit monitor/wit-monitor/monitor.wit
 
       - name: Clippy
         if: matrix.part == 'clippy'
         run: |
           cargo clippy --workspace --all-targets --all-features -- -D warnings
           cargo clippy --manifest-path packages/fl_lib/rust/Cargo.toml --workspace --all-targets -- -D warnings
+          for manifest in plugins/*/Cargo.toml monitor/apps/*/Cargo.toml; do
+            cargo clippy --locked --manifest-path "$manifest" --target-dir "$STANDALONE_TARGET" --all-targets -- -D warnings
+            cargo clippy --locked --manifest-path "$manifest" --target-dir "$STANDALONE_TARGET" --target wasm32-wasip2 -- -D warnings
+          done
 
   stacksDocker:
     name: Monitor Docker stack e2e
-    needs: changes
+    needs: [changes, deskApps]
     if: needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -484,12 +552,18 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Download desk apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
+
       - name: Test web apps with Docker
         run: SBM_E2E_DOCKER=1 cargo test -p server_box_monitor --test stacks_docker -- --ignored --nocapture
 
   dualTransportE2e:
     name: Dual-transport failover e2e
-    needs: changes
+    needs: [changes, deskApps]
     if: needs.changes.outputs.dual_transport_e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -532,6 +606,12 @@ jobs:
       - uses: ./.github/actions/build-hook-cache
         with:
           step: restore
+
+      - name: Download desk apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
 
       - name: Build monitor agent for dual-transport e2e
         env:
@@ -1104,6 +1184,14 @@ jobs:
       - uses: ./.github/actions/build-hook-cache
         with:
           step: restore
+
+      # `test/unit/plugin/plugin_real_ffi_e2e_test.dart` builds the guest demo
+      # component for wasm32-wasip2; install that target only for the shard that
+      # actually runs it.
+      - name: Add wasm32-wasip2 target for plugin E2E shard
+        if: contains(matrix.files, 'plugin_real_ffi_e2e_test.dart')
+        shell: bash
+        run: rustup target add wasm32-wasip2
 
       # Through the environment: the paths are the pull request's.
       - name: Run tests

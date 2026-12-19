@@ -273,10 +273,12 @@ mod over_http {
         let srv = server(&home).await;
         let auth = format!("Bearer {}", token());
 
+        let proto = sbm_parser::protocol::PROTOCOL.to_string();
         for name in ["serverbox_monitor.db", "jwt.secret", "credentials.key", "key.pem"] {
             let path = home.join(name).to_string_lossy().into_owned();
             let status = srv
                 .get(format!("/api/v1/fs/read?path={}", encode(&path)))
+                .header(sbm_parser::protocol::HEADER, &proto)
                 .header("Authorization", &auth)
                 .send()
                 .await
@@ -289,6 +291,7 @@ mod over_http {
         let path = home.to_string_lossy().into_owned();
         let resp = srv
             .get(format!("/api/v1/fs/list?path={}", encode(&path)))
+            .header(sbm_parser::protocol::HEADER, &proto)
             .header("Authorization", &auth)
             .send()
             .await
@@ -307,6 +310,7 @@ mod over_http {
         let file = home.join("notes.txt").to_string_lossy().into_owned();
         let resp = srv
             .get(format!("/api/v1/fs/list?path={}", encode(&file)))
+            .header(sbm_parser::protocol::HEADER, &proto)
             .header("Authorization", &auth)
             .send()
             .await
@@ -318,6 +322,7 @@ mod over_http {
         // The directory they are in is not moved, removed or opened up.
         let status = srv
             .post("/api/v1/fs/rename")
+            .header(sbm_parser::protocol::HEADER, &proto)
             .header("Authorization", &auth)
             .send_json(&serde_json::json!({
                 "from": path,
@@ -329,6 +334,7 @@ mod over_http {
         assert_eq!(status.as_u16(), 403);
         let status = srv
             .post("/api/v1/fs/chmod")
+            .header(sbm_parser::protocol::HEADER, &proto)
             .header("Authorization", &auth)
             .send_json(&serde_json::json!({ "path": path, "mode": 0o777 }))
             .await

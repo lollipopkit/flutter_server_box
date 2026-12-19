@@ -199,19 +199,42 @@ fn compose(runtime: ContainerType, id: &str, dir: &Path, package: &Package) -> S
     }
 }
 
-fn wsl() -> bool {
-    std::fs::read_to_string("/proc/sys/kernel/osrelease").is_ok_and(|r| r.to_ascii_lowercase().contains("microsoft"))
-}
-
-/// The vendors of the GPUs the agent sees.
-pub async fn gpus_seen(state: &AppState) -> Vec<String> {
-    let mut gpus: Vec<String> = state
-        .current_metrics
-        .read()
-        .await
-        .as_ref()
-        .map(|m| m.gpus.iter().map(|g| g.vendor.to_ascii_lowercase()).collect())
-        .unwrap_or_default();
+/// The vendors of the GPUs present on this machine, detected directly via
+/// Linux DRM sysfs PCI vendor IDs and NVIDIA device/driver presence (decoupled
+/// from `current_metrics`, since GPU telemetry moved to the `serverbox.gpu` plugin).
+pub async fn gpus_seen(_state: &AppState) -> Vec<String> {
+    let mut gpus: Vec<String> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name_str) = name.to_str() else {
+                continue;
+            };
+            if !name_str.starts_with("card") || name_str.contains('-') {
+                continue;
+            }
+            let Ok(vendor) = std::fs::read_to_string(entry.path().join("device/vendor")) else {
+                continue;
+            };
+            match vendor.trim().to_ascii_lowercase().as_str() {
+                "0x10de" => gpus.push("nvidia".to_string()),
+                "0x1002" => gpus.push("amd".to_string()),
+                "0x8086" => gpus.push("intel".to_string()),
+                _ => {}
+            }
+        }
+    }
+    // Headless / WSL2 NVIDIA hosts may expose `/dev/nvidiactl`,
+    // `/proc/driver/nvidia/gpus/*`, or `/usr/lib/wsl/lib/nvidia-smi` without a
+    // standard DRM card node.
+    if !gpus.iter().any(|v| v == "nvidia")
+        && (Path::new("/dev/nvidiactl").exists()
+            || std::fs::read_dir("/proc/driver/nvidia/gpus")
+                .is_ok_and(|mut d| d.next().is_some())
+            || (sbm_native::wsl() && Path::new("/usr/lib/wsl/lib/nvidia-smi").exists()))
+    {
+        gpus.push("nvidia".to_string());
+    }
     gpus.sort();
     gpus.dedup();
     gpus
@@ -248,7 +271,7 @@ async fn container_gpus(state: &AppState, runtime: Option<ContainerType>, seen: 
 /// What a deploy dialog's defaults depend on, on this machine: its GPUs are
 /// those containers can be given, its free ports those [id] may publish.
 pub async fn machine(state: &AppState, id: &str) -> Machine {
-    let wsl = wsl();
+    let wsl = sbm_native::wsl();
     let runtime = crate::api::containers::detect_runtime(&state.remote_access.exec).await;
     let seen = gpus_seen(state).await;
     let gpus = container_gpus(state, runtime, &seen, wsl).await;
@@ -569,6 +592,16 @@ pub async fn resume(state: &Arc<AppState>) {
         crate::api::apps::keep_first_party(&st).await;
     });
     tokio::spawn(health::watch(state.clone()));
+    let apps = state.apps.clone();
+    tokio::spawn(async move {
+        const IDLE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+        let mut tick = tokio::time::interval(IDLE_TTL);
+        tick.tick().await;
+        loop {
+            tick.tick().await;
+            apps.trim_idle_instances(IDLE_TTL);
+        }
+    });
     match store::fail_interrupted(&state.db).await {
         Ok(0) => {}
         Ok(n) => tracing::warn!("{n} app deployments were interrupted by a restart"),

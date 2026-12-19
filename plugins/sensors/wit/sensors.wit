@@ -1,0 +1,16 @@
+package serverbox:sensors@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Reads current lm-sensors / WMI hardware sensor chips as JSON.
+    get-chips: func() -> result<string, error>;
+}
+
+
+world sensors {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export sbm:app/ui@0.1.0;
+    export sbm:app/probes@0.1.0;
+}

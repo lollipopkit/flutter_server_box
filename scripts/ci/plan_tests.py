@@ -62,6 +62,10 @@ RUST_ALL = re.compile(
 )
 # Matched by the shared filter, read by no cargo build.
 RUST_IGNORED = re.compile(r"^pubspec\.(yaml|lock)$")
+# Standalone plugin crates: their own CI step builds and tests them; in the
+# workspace only the tests reading the bundled `.fsba`/manifests see them.
+PLUGIN_SOURCES = re.compile(r"^(plugins/|scripts/plugin-dev\.py$)")
+PLUGIN_READERS = {"sbm_app_runtime", "server_box_monitor"}
 # What has doctests: every library kind but the C ones.
 DOC_KINDS = {"lib", "rlib", "dylib", "proc-macro"}
 
@@ -278,6 +282,9 @@ def plan_rust(changed_file: str | None) -> dict:
             continue
         if RUST_ALL.search(path):
             return rust_result(f"{path} changes every package", members, everything)
+        if PLUGIN_SOURCES.search(path):
+            hit |= PLUGIN_READERS & members.keys()
+            continue
         owners = {
             n for n, m in members.items()
             if under(path, m["dir"]) or under(m["dir"], path)

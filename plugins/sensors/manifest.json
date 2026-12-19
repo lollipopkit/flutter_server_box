@@ -1,0 +1,69 @@
+{
+  "publisher": "serverbox",
+  "name": "sensors",
+  "version": "0.2.3",
+  "api": 2,
+  "kind": "wasm",
+  "title": {
+    "en": "Sensors",
+    "zh": "传感器",
+    "zh-TW": "感測器",
+    "az": "Sensorlar",
+    "de": "Sensoren",
+    "es": "Sensores",
+    "fa": "حسگرها",
+    "fr": "Capteurs",
+    "id": "Sensor",
+    "it": "Sensori",
+    "ja": "センサー",
+    "ko": "센서",
+    "nl": "Sensoren",
+    "pt": "Sensores",
+    "ru": "Сенсоры",
+    "tr": "Sensörler",
+    "uk": "Сенсори"
+  },
+  "description": {
+    "en": "Hardware temperatures, fan speeds, voltages, and power readings from lm-sensors and Windows WMI.",
+    "zh": "通过 lm-sensors 与 Windows WMI 采集硬件温度、风扇转速、电压与功耗传感器数据。",
+    "zh-TW": "透過 lm-sensors 與 Windows WMI 擷取硬體溫度、風扇轉速、電壓與功耗感測器資料。",
+    "az": "lm-sensors və Windows WMI-dən temperatur, fan sürəti, gərginlik və enerji göstəriciləri.",
+    "de": "Hardware-Temperaturen, Lüfterdrehzahlen, Spannungen und Leistungswerte aus lm-sensors und Windows WMI.",
+    "es": "Temperaturas de hardware, velocidades de ventiladores, voltajes y potencia desde lm-sensors y Windows WMI.",
+    "fa": "دمای سخت‌افزار، سرعت فن، ولتاژ و توان مصرفی از lm-sensors و Windows WMI.",
+    "fr": "Températures matérielles, vitesses de ventilateurs, tensions et puissances via lm-sensors et Windows WMI.",
+    "id": "Suhu perangkat keras, kecepatan kipas, tegangan, dan daya dari lm-sensors dan Windows WMI.",
+    "it": "Temperature hardware, velocità ventole, tensioni e potenze da lm-sensors e Windows WMI.",
+    "ja": "lm-sensors と Windows WMI からハードウェア温度、ファン回転数、電圧、電力を取得します。",
+    "ko": "lm-sensors 및 Windows WMI에서 하드웨어 온도, 팬 속도, 전압 및 전력 값을 수집합니다.",
+    "nl": "Hardwaretemperaturen, ventilatorsnelheden, spanningen en vermogen via lm-sensors en Windows WMI.",
+    "pt": "Temperaturas de hardware, velocidades de ventoinhas, tensões e potência via lm-sensors e Windows WMI.",
+    "ru": "Показания температур, скоростей вентиляторов, напряжений и мощности из lm-sensors и Windows WMI.",
+    "tr": "lm-sensors ve Windows WMI'dan donanım sıcaklıkları, fan hızları, voltajlar ve güç değerleri.",
+    "uk": "Показники температур, швидкостей вентиляторів, напруг і потужності з lm-sensors і Windows WMI."
+  },
+  "glyph": "thermostat",
+  "tone": "amber",
+  "permissions": [
+    "process",
+    "metrics"
+  ],
+  "keywords": [
+    "sensors",
+    "lm-sensors",
+    "temperature",
+    "fan",
+    "voltage",
+    "power",
+    "hwmon"
+  ],
+  "os": [
+    "linux",
+    "windows"
+  ],
+  "cardSlot": "hardware",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
+}

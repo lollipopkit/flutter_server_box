@@ -424,12 +424,6 @@ extension _Actions on _ServerEditPageState {
     WindowsStatusCmdType.disk,
   ];
 
-  Iterable<ShellCmdType> get _diskHealthCmdTypes => const [
-    StatusCmdType.diskSmart,
-    BSDStatusCmdType.diskSmart,
-    WindowsStatusCmdType.diskSmart,
-  ];
-
   void _refreshStoredSudoPasswordState() {
     if (!mounted) return;
     _pendingSudoPassword ??= SudoPassword.saved(_serverId);
@@ -1246,9 +1240,6 @@ extension _Actions on _ServerEditPageState {
       StatusCmdType.disk ||
       BSDStatusCmdType.disk ||
       WindowsStatusCmdType.disk => libL10n.disk,
-      StatusCmdType.diskSmart ||
-      BSDStatusCmdType.diskSmart ||
-      WindowsStatusCmdType.diskSmart => l10n.diskHealth,
       _ => cmdType.name,
     };
   }

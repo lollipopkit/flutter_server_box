@@ -11,7 +11,6 @@
 //! command rules (`api_tokens`). `tools/list` shows only what that
 //! intersection allows, and `tools/call` runs nothing outside it.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,16 +23,11 @@ use serde_json::{Value, json};
 
 use sbm_mcp::{Answer, CallToolResult, Host, Tool, catalog, structured, tool_error};
 
-use super::cron::{self, CronEdit};
-use super::firewall;
 use super::fs;
 use super::json;
 use super::machine::{Here, McpCommand};
-use super::process;
 use super::server::{self, AppState};
 use super::stacks;
-use super::storage;
-use super::system_users::{self, UserPart};
 use super::virt;
 use super::ws::audit::{Action, Event, Kind, Outcome};
 use super::ws::origin_allowed;
@@ -49,7 +43,6 @@ struct TokenHost {
     state: Arc<AppState>,
     caller: Caller,
     token_name: String,
-    peer: Option<SocketAddr>,
     secure: bool,
     remote_ip: Option<String>,
     scopes: Vec<Scope>,
@@ -91,40 +84,6 @@ impl Host for TokenHost {
             "machine_capabilities" => {
                 structured(server::capabilities_view(state, Some(&self.caller), self.secure).await)
             }
-            "processes" => {
-                let sort = match arguments.get("sort") {
-                    None => None,
-                    Some(v) => match serde_json::from_value(v.clone()) {
-                        Ok(s) => Some(s),
-                        Err(e) => return tool_error(format!("invalid sort: {e}")),
-                    },
-                };
-                let ascending = match arguments.get("ascending") {
-                    None => None,
-                    Some(v) => match v.as_bool() {
-                        Some(b) => Some(b),
-                        None => return tool_error("ascending must be a boolean"),
-                    },
-                };
-                structured(serde_json::to_value(process::table(state, sort, ascending).await).unwrap_or(Value::Null))
-            }
-            "cron" => structured(
-                serde_json::to_value(cron::read_crontab(&state.remote_access.exec).await).unwrap_or(Value::Null),
-            ),
-            "firewall" => {
-                let kind = match arguments.get("kind") {
-                    None => None,
-                    Some(v) => match serde_json::from_value(v.clone()) {
-                        Ok(k) => Some(k),
-                        Err(e) => return tool_error(format!("invalid firewall kind: {e}")),
-                    },
-                };
-                structured(serde_json::to_value(firewall::read_view(state, self.peer, kind, None).await).unwrap_or(Value::Null))
-            }
-            "storage" => match storage::view_body(state).await {
-                Ok(body) => structured(body),
-                Err(code) => tool_error(format!("storage unavailable: {code}")),
-            },
             "virt" => match virt::load_view(state, None).await {
                 Ok(body) => structured(body),
                 Err(e) => tool_error(format!("virtualization load failed: {e}")),
@@ -133,17 +92,6 @@ impl Host for TokenHost {
                 Ok(body) => structured(body),
                 Err(e) => tool_error(format!("stacks unavailable: {e}")),
             },
-            "system_users" => {
-                let part: UserPart = match arguments.get("part") {
-                    None => UserPart::default(),
-                    Some(v) => match serde_json::from_value(v.clone()) {
-                        Ok(p) => p,
-                        Err(e) => return tool_error(format!("invalid part: {e}")),
-                    },
-                };
-                let name = arguments.get("name").and_then(Value::as_str);
-                structured(system_users::listing(state, part, name).await)
-            }
             "fs_roots" => structured(fs::mcp_ops::roots(state, self.remote_ip.clone()).await),
             "fs_list" => {
                 let Some(path) = arguments.get("path").and_then(Value::as_str) else {
@@ -244,7 +192,6 @@ impl Host for TokenHost {
                 ];
                 sbm_mcp::machine::run_command(&self.here(), &arguments, &layers, max_bytes).await
             }
-            "cron_edit" => self.cron_edit(arguments).await,
             "virt_power" => self.virt_power(arguments).await,
             "stack_action" => self.stack_action(arguments).await,
             "power" => self.power(arguments).await,
@@ -291,17 +238,6 @@ impl TokenHost {
         match fs::mcp_ops::write(&self.state, path, &bytes, if_version, self.remote_ip.clone()).await {
             Ok(v) => structured(v),
             Err(e) => tool_error(e),
-        }
-    }
-
-    async fn cron_edit(&self, arguments: Value) -> CallToolResult {
-        let edit: CronEdit = match serde_json::from_value(arguments) {
-            Ok(edit) => edit,
-            Err(e) => return tool_error(format!("invalid arguments: {e}")),
-        };
-        match cron::apply_edit(&self.state, edit, self.remote_ip.clone()).await {
-            Ok(response) => structured(serde_json::to_value(response).unwrap_or(Value::Null)),
-            Err(e) => tool_error(format!("invalid cron edit: {e}")),
         }
     }
 
@@ -498,7 +434,6 @@ async fn post_authed(
         state: state.clone(),
         caller: caller.caller.clone(),
         token_name: token.name.clone(),
-        peer: req.peer_addr(),
         secure,
         remote_ip: caller.remote_ip.clone(),
         scopes: effective_scopes,

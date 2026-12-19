@@ -65,12 +65,6 @@ parser_ffi.GrantPermissionCommands Function(String? user)
 grantGroupCommandsBuilder(String group) =>
     (user) => parser_ffi.grantGroupCommands(user: user, group: group);
 
-/// Returns a builder for Rust-generated commands that write a per-account
-/// sudoers drop-in under `/etc/sudoers.d/zz-serverbox-smartctl-*`.
-parser_ffi.GrantPermissionCommands Function(String? user)
-grantSmartctlSudoersCommandsBuilder() =>
-    (user) => parser_ffi.grantSmartctlSudoersCommands(user: user);
-
 /// Runs [script] as root over [exec] without first probing `sudo -n` on
 /// non-root accounts (avoiding a `mail_badpass` root alert email when no
 /// password is cached).

@@ -130,10 +130,6 @@ class SettingStore extends SqliteStore with ThemeSettings {
   // Disabled detail cards (for persistence when toggling visibility)
   late final detailCardDisabled = listProperty<String>('detailCardDisabled');
 
-  /// Server IDs opted into `SBM_SMARTCTL_SUDO=1` (`sudo -n smartctl`) on
-  /// extended status polls (#2121).
-  late final smartctlSudoServers = listProperty<String>('smartctlSudoServers');
-
   /// Virtual keys the user has hidden, by [VirtualKey.name] — see [sshVirtKeys]
   /// for why not by index.
   late final sshVirtKeysDisabled = listProperty<String>(
@@ -663,6 +659,14 @@ class SettingStore extends SqliteStore with ThemeSettings {
     'paneListCollapsed',
     'fullScreen',
     'rightHanded',
+    // Local plugin usage frequencies, installation order, card placements,
+    // and catalog URL (placements + catalog URL sync under `SyncCategory.plugins`).
+    'pluginCardPlacements',
+    'pluginUsageCounts',
+    'pluginInstallOrder',
+    'pluginCustomCatalogUrl',
+    'pluginAllowedServers',
+    'pluginStateUpdatedAtMs',
   };
 
   /// [deviceLocalKeys]: neither stamped nor counted — a change to one is not
@@ -983,6 +987,116 @@ class SettingStore extends SqliteStore with ThemeSettings {
       }
       return <String, String>{};
     },
+  );
+
+  /// Per-plugin server-detail card placement overrides, keyed by plugin ID
+  /// (`'inline'`, `'card'`, or `'hidden'`). Absent entries follow the plugin
+  /// manifest's declared `cardSlot` (`inline` when a host slot is declared,
+  /// otherwise `card`).
+  late final pluginCardPlacements = propertyDefault<Map<String, String>>(
+    'pluginCardPlacements',
+    const {},
+    fromObj: (raw) {
+      if (raw is Map) {
+        const valid = {'inline', 'card', 'hidden'};
+        return <String, String>{
+          for (final entry in raw.entries)
+            if (valid.contains(entry.value?.toString().trim()))
+              entry.key.toString(): entry.value.toString().trim(),
+        };
+      }
+      return <String, String>{};
+    },
+  );
+
+  /// Custom plugin catalog JSON URL (empty string means official catalog).
+  /// Synced under `SyncCategory.plugins` via `BackupV2.plugins`.
+  late final pluginCustomCatalogUrl = propertyDefault<String>(
+    'pluginCustomCatalogUrl',
+    '',
+  );
+
+  /// Monotonic local edit timestamp for `SyncCategory.plugins` dirty checks.
+  late final pluginStateUpdatedAtMs = propertyDefault<int>(
+    'pluginStateUpdatedAtMs',
+    0,
+  );
+
+  /// Per-plugin allowed server IDs on this device. Absent entry allows all
+  /// servers; an explicit empty list denies all servers. Kept device-local so
+  /// restrictions are never weakened unexpectedly by sync.
+  late final pluginAllowedServers = propertyDefault<Map<String, List<String>>>(
+    'pluginAllowedServers',
+    const {},
+    fromObj: (raw) {
+      if (raw is Map) {
+        return <String, List<String>>{
+          for (final entry in raw.entries)
+            if (entry.value is List)
+              entry.key.toString(): [
+                for (final v in entry.value as List)
+                  if (v is String && v.isNotEmpty) v,
+              ],
+        };
+      }
+      return <String, List<String>>{};
+    },
+  );
+
+  /// Open count per plugin ID used by the plugin picker sheet's "Frequent" sort.
+  late final pluginUsageCounts = propertyDefault<Map<String, int>>(
+    'pluginUsageCounts',
+    const {},
+    fromObj: (raw) {
+      if (raw is Map) {
+        final out = <String, int>{};
+        for (final entry in raw.entries) {
+          final key = entry.key.toString().trim();
+          if (key.isEmpty) continue;
+          final v = entry.value;
+          final n = v is num
+              ? (v.isFinite ? v.toInt() : null)
+              : int.tryParse(v?.toString() ?? '');
+          if (n != null && n > 0) {
+            out[key] = n;
+          }
+        }
+        return out;
+      }
+      return <String, int>{};
+    },
+  );
+
+  /// Ordered list of plugin IDs capturing installation order for the plugin
+  /// picker sheet's "Installed" sort.
+  late final pluginInstallOrder = propertyDefault<List<String>>(
+    'pluginInstallOrder',
+    const [],
+    fromObj: (raw) {
+      final seen = <String>{};
+      return [
+        for (final id in stringList(raw))
+          if (seen.add(id)) id,
+      ];
+    },
+  );
+
+  /// Active sort mode for the plugin picker sheet (`frequent`, `installed`,
+  /// or `name`).
+  late final pluginSheetSort = propertyDefault<String>(
+    'pluginSheetSort',
+    'frequent',
+    fromObj: (raw) {
+      const valid = {'frequent', 'installed', 'name'};
+      final s = raw?.toString().trim();
+      return valid.contains(s) ? s! : 'frequent';
+    },
+  );
+
+  /// Whether the plugin picker sheet's current sort direction is descending.
+  late final pluginSheetSortDesc = propertyDefault<bool>(
+    'pluginSheetSortDesc',
+    true,
   );
 
   /// Where the small mark beside a server's name is fetched from.
@@ -1381,6 +1495,8 @@ class SettingStore extends SqliteStore with ThemeSettings {
         'sshConnectionMode',
         'desktopSshAutoCopyPassword',
         'desktopTerminal',
+        // SMART health moved to the `serverbox.storage` plugin.
+        'smartctlSudoServers',
       ]) {
         remove(key, updateLastUpdateTsOnRemove: false);
       }

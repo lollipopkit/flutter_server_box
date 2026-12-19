@@ -10,10 +10,10 @@ import 'package:server_box/src/rust/api/bmc.dart' show CertInfo;
 //   connection, a transport or a server's own refusal, whose `solution` is the
 //   advice. One enum per subsystem, matched by type, never by message.
 // - Otherwise a typed `Exception` beside the service that throws it — a sealed
-//   family where there are several reasons (`SharesFailure`, `StorageFailure`),
-//   its `toString` already the user's words. A refusal from `sbm_parser` is its
-//   own FRB enum (`ShareError`, `UserError`), matched by case, never a string
-//   code. Sudo refusing the password is `SudoRejected`.
+//   family where there are several reasons, its `toString` already the user's
+//   words. A refusal from Rust FFI is its own FRB enum (e.g.
+//   `PluginBridgeError`), matched by case, never a string code. Sudo refusing
+//   the password is `SudoRejected`.
 // - `StateError` and `ArgumentError` only for a programming error: never shown
 //   as a message, never caught to decide anything. A bare `Exception('...')`
 //   or a thrown `String` is neither, and is not used.

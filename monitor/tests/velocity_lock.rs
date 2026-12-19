@@ -115,6 +115,7 @@ async fn velocity_survives_a_concurrent_collection_cycle() {
             let resp = timeout(
                 Duration::from_secs(5),
                 srv.get("/api/v1/velocity")
+                    .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
                     .header("Authorization", format!("Bearer {token}"))
                     .send(),
             )

@@ -168,7 +168,6 @@ abstract final class AgentScreen {
     AppTab.file => 'File',
     AppTab.snippet => 'Snippet',
     AppTab.agent => 'Agent',
-    AppTab.benchmark => 'Benchmark',
     AppTab.remoteDesktop => 'Remote desktop',
     AppTab.virt => 'Virtualization',
     AppTab.workspace => 'Workspace',

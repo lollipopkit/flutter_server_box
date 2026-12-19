@@ -134,7 +134,12 @@ async fn a_failed_upgrade_does_not_burn_the_ticket() {
     let state = app_state().await;
     let ticket = state.tickets.issue(Purpose::Terminal).unwrap();
     let srv = test_server(state).await;
-    let response = srv.get("/api/v1/terminal/ws").send().await.unwrap();
+    let response = srv
+        .get("/api/v1/terminal/ws")
+        .header(sbm_parser::protocol::HEADER, sbm_parser::protocol::PROTOCOL.to_string())
+        .send()
+        .await
+        .unwrap();
     assert!(!response.status().is_success());
     assert!(terminal_connection(&srv, &ticket).await.is_ok());
 }
@@ -805,53 +810,6 @@ async fn a_container_id_with_a_control_character_is_refused() {
 
     let frame = next_control(&io, &codec).await;
     assert_eq!(frame["code"], "bad_request", "{frame}");
-    assert!(state.sessions.is_empty(), "nothing should have been registered");
-}
-
-/// An iperf host with a shell metacharacter is refused before the runtime is
-/// reached, with the issue the panel phrases.
-#[ntex::test]
-async fn an_invalid_iperf_host_is_refused_before_anything_spawns() {
-    let state = app_state().await;
-    let ticket = state.tickets.issue(Purpose::Terminal).unwrap();
-    let srv = test_server(state.clone()).await;
-    let (io, codec) = open_terminal(&srv, &ticket).await;
-
-    io.send(
-        ws::Message::Text(ByteString::from_static(
-            r#"{"type":"open","auth":{"kind":"local"},"target":{"kind":"iperf","host":"host;echo","port":5201}}"#,
-        )),
-        &codec,
-    )
-    .await
-    .unwrap();
-
-    let frame = next_control(&io, &codec).await;
-    assert_eq!(frame["code"], "invalid_input", "{frame}");
-    assert_eq!(frame["issue"], "invalid_host", "{frame}");
-    assert!(state.sessions.is_empty(), "nothing should have been registered");
-}
-
-/// A port out of `1..=65535` is refused too.
-#[ntex::test]
-async fn an_iperf_port_out_of_range_is_refused_before_anything_spawns() {
-    let state = app_state().await;
-    let ticket = state.tickets.issue(Purpose::Terminal).unwrap();
-    let srv = test_server(state.clone()).await;
-    let (io, codec) = open_terminal(&srv, &ticket).await;
-
-    io.send(
-        ws::Message::Text(ByteString::from_static(
-            r#"{"type":"open","auth":{"kind":"local"},"target":{"kind":"iperf","host":"example.com","port":0}}"#,
-        )),
-        &codec,
-    )
-    .await
-    .unwrap();
-
-    let frame = next_control(&io, &codec).await;
-    assert_eq!(frame["code"], "invalid_input", "{frame}");
-    assert_eq!(frame["issue"], "invalid_port", "{frame}");
     assert!(state.sessions.is_empty(), "nothing should have been registered");
 }
 

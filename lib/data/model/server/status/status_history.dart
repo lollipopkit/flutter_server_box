@@ -29,16 +29,12 @@ class StatusHistory {
   final mem = Fifo<double?>(capacity: capacity);
   final swap = Fifo<double?>(capacity: capacity);
   final disk = Fifo<double?>(capacity: capacity);
-  final battery = Fifo<double?>(capacity: capacity);
 
   /// Bytes per second
   final netRx = Fifo<double?>(capacity: capacity);
   final netTx = Fifo<double?>(capacity: capacity);
   final diskRead = Fifo<double?>(capacity: capacity);
   final diskWrite = Fifo<double?>(capacity: capacity);
-
-  /// Percent. The busiest GPU, for hosts that report one at all.
-  final gpu = Fifo<double?>(capacity: capacity);
 
   /// Celsius. The aggregate reading, kept for sources that only expose one
   /// (and for [seed] when reading an older Monitor without per-sensor detail).
@@ -88,9 +84,7 @@ class StatusHistory {
   List<double?>? _diskWriteSnap;
   List<double?>? _netTxSnap;
   List<double?>? _netTxCumulativeSnap;
-  List<double?>? _gpuSnap;
   List<double?>? _tempSnap;
-  List<double?>? _batterySnap;
 
   /// Cached immutable-order snapshots invalidated on [add] / [_clear].
   List<int> get timeSnapshot => _timeSnap ??= time.toList(growable: false);
@@ -102,10 +96,7 @@ class StatusHistory {
       _diskWriteSnap ??= diskWrite.toList(growable: false);
   List<double?> get netTxSnapshot =>
       _netTxSnap ??= netTx.toList(growable: false);
-  List<double?> get gpuSnapshot => _gpuSnap ??= gpu.toList(growable: false);
   List<double?> get tempSnapshot => _tempSnap ??= temp.toList(growable: false);
-  List<double?> get batterySnapshot =>
-      _batterySnap ??= battery.toList(growable: false);
 
   /// Cached cumulative bytes integrated over [timeSnapshot] and [netTxSnapshot].
   List<double?> get netTxCumulativeSnapshot {
@@ -136,9 +127,7 @@ class StatusHistory {
     _diskWriteSnap = null;
     _netTxSnap = null;
     _netTxCumulativeSnap = null;
-    _gpuSnap = null;
     _tempSnap = null;
-    _batterySnap = null;
   }
 
   int get length => time.length;
@@ -166,9 +155,7 @@ class StatusHistory {
     netTx.add(s.netTx);
     diskRead.add(s.diskRead);
     diskWrite.add(s.diskWrite);
-    gpu.add(s.gpu);
     temp.add(s.temp);
-    battery.add(s.battery);
 
     // `time` already holds this sample, so a series appearing now is padded to
     // one short of it.
@@ -214,9 +201,7 @@ class StatusHistory {
     netTx: netTx[i],
     diskRead: diskRead[i],
     diskWrite: diskWrite[i],
-    gpu: gpu[i],
     temp: temp[i],
-    battery: battery[i],
     temps: _temps.at(i),
     swaps: _swaps.at(i),
     diskReads: _diskReads.at(i),
@@ -226,7 +211,7 @@ class StatusHistory {
   );
 
   void _clear() {
-    for (final f in [time, cpu, mem, swap, disk, netRx, netTx, diskRead, diskWrite, gpu, temp, battery]) {
+    for (final f in [time, cpu, mem, swap, disk, netRx, netTx, diskRead, diskWrite, temp]) {
       f.clear();
     }
     for (final d in [_temps, _swaps, _diskReads, _diskWrites, _netRx, _netTx]) {
@@ -273,15 +258,6 @@ class _DeviceHistory {
 /// Per-mount byte usage carried by a stored history bucket.
 typedef StoredMountSample = ({String mount, int used, int total});
 
-/// Per-GPU reading carried by a stored history bucket (memory in MiB).
-typedef StoredGpuSample = ({
-  String id,
-  String name,
-  double? usagePercent,
-  int? memoryUsed,
-  int? memoryTotal,
-});
-
 /// One point of a [StatusHistory]: a live refresh's, or a stored one handed
 /// to [StatusHistory.seed] (carrying per-device detail since migration 044,
 /// or aggregate-only from older agents/windows).
@@ -295,9 +271,7 @@ class StatusHistorySample {
   final double? netTx;
   final double? diskRead;
   final double? diskWrite;
-  final double? gpu;
   final double? temp;
-  final double? battery;
   final Map<String, double>? temps;
   final Map<String, double>? swaps;
   final Map<String, double>? diskReads;
@@ -305,7 +279,6 @@ class StatusHistorySample {
   final Map<String, double>? netRxs;
   final Map<String, double>? netTxs;
   final List<StoredMountSample>? mounts;
-  final List<StoredGpuSample>? gpus;
 
   const StatusHistorySample({
     required this.timeMs,
@@ -317,9 +290,7 @@ class StatusHistorySample {
     this.netTx,
     this.diskRead,
     this.diskWrite,
-    this.gpu,
     this.temp,
-    this.battery,
     this.temps,
     this.swaps,
     this.diskReads,
@@ -327,6 +298,5 @@ class StatusHistorySample {
     this.netRxs,
     this.netTxs,
     this.mounts,
-    this.gpus,
   });
 }

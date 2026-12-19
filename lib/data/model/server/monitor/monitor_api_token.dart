@@ -88,10 +88,7 @@ class MonitorApiToken {
   static const scopeFsRead = 'fs_read';
   static const scopeFsWrite = 'fs_write';
   static const scopeExec = 'exec';
-  static const scopeProcess = 'process';
-  static const scopeService = 'service';
   static const scopeContainer = 'container';
-  static const scopeCron = 'cron';
   static const scopeVirt = 'virt';
   static const scopeStacks = 'stacks';
   static const scopePower = 'power';
@@ -101,10 +98,7 @@ class MonitorApiToken {
     scopeFsRead,
     scopeFsWrite,
     scopeExec,
-    scopeProcess,
-    scopeService,
     scopeContainer,
-    scopeCron,
     scopeVirt,
     scopeStacks,
     scopePower,

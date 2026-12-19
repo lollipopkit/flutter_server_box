@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/service/self_addr.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/widget/built_from.dart';
@@ -26,6 +25,8 @@ class ServerDetailInfoCard extends StatelessWidget {
     required this.rows,
     this.meta,
     this.style = StatusLayoutStyle.bento,
+    this.footer,
+    this.footerDeps = const [],
   });
 
   final IconData icon;
@@ -33,6 +34,8 @@ class ServerDetailInfoCard extends StatelessWidget {
   final List<ServerInfoRow> rows;
   final String? meta;
   final StatusLayoutStyle style;
+  final Widget? footer;
+  final List<Object?> footerDeps;
 
   /// The About card's rows: how the app reaches the machine, what the machine
   /// says of itself, and its public address.
@@ -76,10 +79,6 @@ class ServerDetailInfoCard extends StatelessWidget {
         (k: 'Swap', v: (ss.swap.total * 1024).bytes2Str, secret: false),
       if (usage != null)
         (k: libL10n.disk, v: usage.size.kb2Str, secret: false),
-      // What the machine has, not what it is doing with it: the load is the
-      // GPU row above, and which cards are in the box belongs with the CPU
-      // and the memory.
-      if (ss.gpus.isNotEmpty) (k: 'GPU', v: _modelsOf(ss.gpus), secret: false),
     ];
   }
 
@@ -153,9 +152,6 @@ class ServerDetailInfoCard extends StatelessWidget {
     if (ss.diskUsage case final usage?) {
       out.add((k: libL10n.disk, v: usage.size.kb2Str, secret: false));
     }
-    if (ss.gpus.isNotEmpty) {
-      out.add((k: 'GPU', v: _modelsOf(ss.gpus), secret: false));
-    }
     final publicIp = SelfAddr.pick(ss.ips);
     if (publicIp != null) {
       out.add((k: l10n.publicIp, v: publicIp.address, secret: true));
@@ -166,11 +162,58 @@ class ServerDetailInfoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: BuiltFrom([icon, title, meta, style, ...rows], builder: _card),
+      child: BuiltFrom(
+        [icon, title, meta, style, ...rows, footer != null, ...footerDeps],
+        builder: _card,
+      ),
     );
   }
 
   Widget _card(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isCrisp = style == StatusLayoutStyle.crisp;
+    final hairline = scheme.outlineVariant.withValues(
+      alpha: isCrisp ? 0.48 : 0.22,
+    );
+    final inner = _buildInner(context);
+
+    if (isCrisp) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: hairline, width: 1)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 11, 4, 4),
+              child: inner,
+            ),
+            ?footer,
+          ],
+        ),
+      );
+    }
+
+    return CardX(
+      radius: BorderRadius.circular(14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 14, 16, footer != null ? 10 : 12),
+            child: inner,
+          ),
+          ?footer,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInner(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final isCrisp = style == StatusLayoutStyle.crisp;
     final hairline = scheme.outlineVariant.withValues(
@@ -219,7 +262,7 @@ class ServerDetailInfoCard extends StatelessWidget {
       ),
     );
 
-    final inner = LayoutBuilder(
+    return LayoutBuilder(
       builder: (_, cons) {
         final minTwoColWidth = 460.0 * scale.clamp(1.0, 1.45);
         final twoCols = cons.maxWidth >= minTwoColWidth && rows.length >= 4;
@@ -290,49 +333,7 @@ class ServerDetailInfoCard extends StatelessWidget {
         );
       },
     );
-
-    if (isCrisp) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 14),
-        padding: const EdgeInsets.fromLTRB(4, 11, 4, 4),
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: hairline, width: 1)),
-        ),
-        child: inner,
-      );
-    }
-
-    return CardX(
-      radius: BorderRadius.circular(14),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.28),
-            width: 0.9,
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-          child: inner,
-        ),
-      ),
-    );
   }
-}
-
-/// The models in a set of cards, counted rather than repeated: two of the
-/// same card is one line about a machine, and four lines of the same name is
-/// four lines of nothing.
-String _modelsOf(List<GpuItem> gpus) {
-  final counts = <String, int>{};
-  for (final gpu in gpus) {
-    counts[gpu.name] = (counts[gpu.name] ?? 0) + 1;
-  }
-  return [
-    for (final e in counts.entries) e.value > 1 ? '${e.key} ×${e.value}' : e.key,
-  ].join(', ');
 }
 
 /// A value that is on screen only once someone asks for it.

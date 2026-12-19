@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
-    /// Readings and listings: status, metrics, capabilities, processes,
-    /// services, containers, cron, tmux, firewall, storage, virt, stacks, users.
+    /// Readings and listings: status, metrics, capabilities,
+    /// containers, tmux, virt, stacks.
     Read,
     /// Reading files and directory listings (`fs_roots`, `fs_list`, `fs_stat`, `fs_read`).
     FsRead,
@@ -27,14 +27,8 @@ pub enum Scope {
     FsWrite,
     /// Running shell commands (`run_command`), subject to [`CommandPolicy`].
     Exec,
-    /// Signalling processes (`kill_process`).
-    Process,
-    /// Starting, stopping, restarting, enabling or disabling services (`service_action`).
-    Service,
     /// Managing containers and images (`container_action`).
     Container,
-    /// Editing scheduled tasks (`cron_edit`).
-    Cron,
     /// Controlling virtual machines and LXC containers (`virt_power`).
     Virt,
     /// Controlling deployed web apps (`stack_action`).
@@ -52,10 +46,7 @@ impl Scope {
         Scope::FsRead,
         Scope::FsWrite,
         Scope::Exec,
-        Scope::Process,
-        Scope::Service,
         Scope::Container,
-        Scope::Cron,
         Scope::Virt,
         Scope::Stacks,
         Scope::Power,
@@ -66,8 +57,6 @@ impl Scope {
     pub const APP: &'static [Scope] = &[
         Scope::Read,
         Scope::Exec,
-        Scope::Process,
-        Scope::Service,
         Scope::Container,
         Scope::Settings,
     ];
@@ -78,15 +67,21 @@ impl Scope {
             Scope::FsRead => "fs_read",
             Scope::FsWrite => "fs_write",
             Scope::Exec => "exec",
-            Scope::Process => "process",
-            Scope::Service => "service",
             Scope::Container => "container",
-            Scope::Cron => "cron",
             Scope::Virt => "virt",
             Scope::Stacks => "stacks",
             Scope::Power => "power",
             Scope::Settings => "settings",
         }
+    }
+
+    /// Retired scope names ignored on read/validation so existing configs and
+    /// older clients keep working after a feature migrates to a plugin.
+    /// TODO: remove once all clients have migrated past these scopes.
+    pub const RETIRED: &'static [&'static str] = &["cron", "service", "process"];
+
+    pub fn is_retired(s: &str) -> bool {
+        Self::RETIRED.contains(&s)
     }
 
     /// [s] as one of [among]: a scope another server serves is no scope here.

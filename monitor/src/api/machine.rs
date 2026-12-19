@@ -1,5 +1,5 @@
 //! What the machine-management endpoints share: the panel's power, process,
-//! service, cron, container, benchmark, system user, snippet and desktop pages (issue
+//! service, container, benchmark, snippet and desktop pages (issue
 //! #1623).
 //!
 //! Each of them runs a command on the machine the agent is installed on,
@@ -17,7 +17,6 @@ use sqlx::SqlitePool;
 
 use sbm_mcp::machine::{Audit, Machine, Ran, Run, Stage};
 use sbm_parser::SystemType;
-use sbm_parser::output::CommandOutput;
 use sbm_parser::sudo::SudoEntry;
 
 use super::exec::{ExecResponse, Limits, run};
@@ -32,9 +31,6 @@ use super::ws::audit::{Action, Event, Kind, Outcome, peer_ip};
 /// how it tells an agent without the endpoint from one that refused.
 pub const FEATURES: &[&str] = &[
     "power",
-    "process",
-    "services",
-    "cron",
     "containers",
     // A shell inside a container, opened through the terminal's `target`. Not
     // a page: a panel offers the action only where an agent lists it, since an
@@ -45,29 +41,16 @@ pub const FEATURES: &[&str] = &[
     "container_backups",
     // Backups of the monitor's own settings to WebDAV (`api::monitor_backup`).
     "monitor_backup",
-    // Disks, RAID arrays and ZFS pools (`api::storage`). Linux only; the page
-    // says so on another platform.
-    "storage",
-    // SMB and NFS shares (`api::shares`). Linux only, like `storage`.
-    "shares",
-    // An iperf client, opened through the terminal's `target` the same way and
-    // listed for the same reason.
-    "iperf",
     // A tmux session and the sessions themselves: the terminal's `target` and
-    // the `/tmux` listing the page draws. Listed for the same reason as
-    // `iperf` — an older agent ignores the unknown `target` field and would
-    // open a plain host shell.
+    // the `/tmux` listing the page draws.
     "tmux",
     // Control-mode (`-CC`) attach and optional window targeting on the
     // terminal's `tmux` / `tmux_new` targets for the app's native tmux UI.
     "tmux_control",
-    "benchmark",
-    "system_users",
     "snippets",
     "desktop",
     "bmc",
     "virt",
-    "firewall",
     // Whether a newer agent is out and how this one is updated
     // (`api::update`).
     "update",
@@ -265,23 +248,6 @@ pub(crate) fn at_least(exec: &Limits, min_bytes: usize) -> Limits {
     }
 }
 
-/// What a command printed, in the shape `sbm_parser`'s parsers read.
-///
-/// One that did not finish — killed at the timeout, cut at the output cap, or
-/// never started — is a failure carrying why, rather than a run that printed
-/// nothing: a parser reading an empty `stderr` would report the machine as
-/// having said nothing rather than as not having been heard.
-pub(crate) fn command_output(out: std::io::Result<ExecResponse>) -> CommandOutput {
-    match out {
-        Ok(out) if out.timed_out => CommandOutput::failed("the command did not finish in time"),
-        Ok(out) if out.truncated => {
-            CommandOutput::failed("the command printed more than this agent reads")
-        }
-        Ok(out) => CommandOutput::new(out.stdout, out.stderr, out.exit_code == Some(0)),
-        Err(e) => CommandOutput::failed(format!("the command could not be run: {e}")),
-    }
-}
-
 /// Runs POSIX shell text as the agent's own account.
 ///
 /// The text is `sh`'s standard input rather than a command line: what the
@@ -312,41 +278,6 @@ pub(crate) async fn as_root(
 ) -> std::io::Result<ExecResponse> {
     let (entry, stdin, env) = root_invocation(text, password);
     run(&entry, stdin.as_deref(), Some(&env), limits).await
-}
-
-/// [`as_root`] for text that holds a secret of its own — an account's new
-/// password, which `sbm_parser::users` writes into a `chpasswd` heredoc.
-///
-/// [`as_root`] puts the script on the root shell's command line, which every
-/// account on the machine can read with `ps`. Here the text goes into a file
-/// only the agent's user can read (root can read anything), created fresh
-/// under a random name so no one else's file or link is written through, and
-/// the command line names only that file. The file is removed when the
-/// command ends, however it ends.
-#[cfg(unix)]
-pub(crate) async fn as_root_private(
-    text: &str,
-    password: Option<&str>,
-    limits: &Limits,
-) -> std::io::Result<ExecResponse> {
-    let file = PrivateScript::write(text)?;
-    let path = file.path.to_string_lossy();
-    as_root(&format!("sh {}", sbm_parser::script::shell_quote_unix(&path)), password, limits).await
-}
-
-/// No `sudo` to run it through and no owner-only mode to give the file, so
-/// nothing that holds a secret is run as root here. Unreached by the callers,
-/// which refuse anything but Linux first; it exists so they build everywhere.
-#[cfg(not(unix))]
-pub(crate) async fn as_root_private(
-    _text: &str,
-    _password: Option<&str>,
-    _limits: &Limits,
-) -> std::io::Result<ExecResponse> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "running a script that holds a secret as root needs a Unix host",
-    ))
 }
 
 /// A file readable by this process's user alone (and root), removed on

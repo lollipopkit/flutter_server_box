@@ -8,12 +8,16 @@
 /// says when it was taken.
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart' as app_locale;
+import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
@@ -21,12 +25,15 @@ import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
+import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/server/detail/detail_parts.dart';
 import 'package:server_box/view/page/server/detail/focus_parts.dart';
+import 'package:server_box/view/page/server/detail/info_card.dart';
 import 'package:server_box/view/page/server/detail/view.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 
@@ -351,25 +358,6 @@ void main() {
     expect(find.text('cat: /proc/meminfo: Permission denied'), findsWidgets);
   });
 
-  /// A card that hides when it is empty answers "this machine has none of
-  /// these", which is the wrong answer when the command is simply not there.
-  testWidgets('a card whose command failed is drawn, saying why', (
-    tester,
-  ) async {
-    final notifier = await pump(tester);
-
-    final status = InitStatus.status;
-    status.more[StatusCmdType.host] = 'test-host';
-    status.sectionErrs['sensors'] = 'sh: 1: sensors: not found';
-    notifier.updateStatus(status);
-    await settle(tester);
-
-    expect(tester.takeException(), isNull);
-    expect(find.text(libL10n.sensors), findsOneWidget);
-    expect(find.text('sh: 1: sensors: not found'), findsWidgets);
-    expect(find.text(app_locale.l10n.metricUnavailableTip), findsOneWidget);
-  });
-
   testWidgets('readings nobody should act on say when they were taken', (
     tester,
   ) async {
@@ -442,4 +430,167 @@ void main() {
       reason: 'the band should run to the end of the window',
     );
   });
+
+  testWidgets(
+    'blends slot plugins into native host cards, falls back when host is absent, and honors placement overrides',
+    (tester) async {
+      ffi.PluginInfo mkCardPlugin(String id, String title, String cardSlot) =>
+          ffi.PluginInfo(
+            id: id,
+            version: '1.0.0',
+            title: title,
+            description: '',
+            glyph: 'layers',
+            tone: 'ok',
+            cardSlot: cardSlot,
+            permissions: const [],
+            approvedPermissions: const [],
+            pendingPermissions: const [],
+            os: const [],
+            enabled: true,
+            isDev: false,
+            generation: BigInt.one,
+            wasmDigest: 'digest',
+            hasNativeUi: true,
+            hasServerCard: true,
+            hasProbes: false,
+            hasHooks: false,
+            subscribedHooks: const [],
+            hasWebUi: false,
+            methods: const [
+              ffi.PluginMethodInfo(
+                kind: ffi.PluginExportKind.ui,
+                name: 'card',
+                params: [],
+              ),
+            ],
+            sourcePath: '/tmp/$id.fsba',
+          );
+
+      final svc = PluginService(ffiAdapter: _StaticCardFfiAdapter());
+      addTearDown(svc.dispose);
+
+      final sysPlugin = mkCardPlugin('serverbox.services', 'Services', 'system');
+      final netPlugin = mkCardPlugin('serverbox.firewall', 'Firewall', 'network');
+
+      tester.view.physicalSize = const Size(1200, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pluginServiceProvider.overrideWithValue(svc),
+            pluginsProvider.overrideWith(
+              () => _StaticPluginsNotifier([sysPlugin, netPlugin]),
+            ),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: const [
+              ...app_locale.appLocalizationsDelegates,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: ResponsivePoints.builder,
+            home: Builder(
+              builder: (context) {
+                app_locale.l10n = AppLocalizations.of(context)!;
+                context.setLibL10n();
+                return ServerDetailPage(args: SpiRequiredArgs(spi));
+              },
+            ),
+          ),
+        ),
+      );
+      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ServerDetailPage)),
+      );
+      final status = InitStatus.status
+        ..mem = const Memory(total: 16 * 1024 * 1024, free: 8 * 1024 * 1024, avail: 8 * 1024 * 1024)
+        ..more[StatusCmdType.uptime] = '2 days';
+      container
+          .read(serverProvider(sid).notifier)
+          .updateStatus(status, latency: (ms: 12, transport: ServerTransport.ssh));
+      await settle(tester);
+
+      // `serverbox.services` declares `system` -> embedded inline inside ServerDetailInfoCard.
+      expect(
+        find.descendant(
+          of: find.byType(ServerDetailInfoCard),
+          matching: find.byKey(const ValueKey('plugin_inline_serverbox.services')),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('plugin_card_serverbox.services')), findsNothing);
+
+      // `serverbox.firewall` declares `network`, but no network interfaces exist on this
+      // snapshot -> falls back to a standalone PluginServerCard.
+      expect(find.byKey(const ValueKey('plugin_card_serverbox.firewall')), findsOneWidget);
+
+      // Override `serverbox.services` to standalone card.
+      container
+          .read(pluginCardPlacementsProvider.notifier)
+          .setPlacement('serverbox.services', PluginCardPlacement.card);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('plugin_inline_serverbox.services')), findsNothing);
+      expect(find.byKey(const ValueKey('plugin_card_serverbox.services')), findsOneWidget);
+
+      // Override `serverbox.services` to hidden.
+      container
+          .read(pluginCardPlacementsProvider.notifier)
+          .setPlacement('serverbox.services', PluginCardPlacement.hidden);
+      await settle(tester);
+      expect(find.byKey(const ValueKey('plugin_inline_serverbox.services')), findsNothing);
+      expect(find.byKey(const ValueKey('plugin_card_serverbox.services')), findsNothing);
+    },
+  );
+}
+
+final class _StaticPluginsNotifier extends PluginsNotifier {
+  final List<ffi.PluginInfo> _plugins;
+  _StaticPluginsNotifier(this._plugins);
+
+  @override
+  Future<PluginsState> build() async => PluginsState(plugins: _plugins);
+}
+
+final class _StaticCardFfiAdapter implements PluginFfiAdapter {
+  @override
+  Future<String> invoke(
+    ffi.PluginInvokeRequest req,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  ) async => jsonEncode({
+    'type': 'badge',
+    'text': '12 active',
+    'tone': 'success',
+  });
+
+  @override
+  Future<String> invokeCancellable(
+    ffi.PluginInvokeRequest req,
+    PluginCancelHandle cancel,
+    FutureOr<ffi.PluginHostReply> Function(ffi.PluginHostCall) hostCall,
+  ) => invoke(req, hostCall);
+
+  @override
+  PluginCancelHandle createCancelHandle() => _NoopCancel();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _NoopCancel implements PluginCancelHandle {
+  final _c = Completer<void>();
+  @override
+  bool isCancelled = false;
+  @override
+  Future<void> get onCancel => _c.future;
+  @override
+  void cancel() {
+    isCancelled = true;
+    if (!_c.isCompleted) _c.complete();
+  }
+  @override
+  void dispose() => cancel();
 }

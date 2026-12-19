@@ -44,11 +44,32 @@ struct Registry {
     tokens: Vec<TokenEntry>,
 }
 
+// TODO: remove once all saved App MCP registries have migrated past retired scopes.
+fn deserialize_opt_scopes<'de, D>(deserializer: D) -> Result<Option<Vec<Scope>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw: Option<Vec<String>> = Option::deserialize(deserializer)?;
+    let Some(names) = raw else {
+        return Ok(None);
+    };
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        if Scope::is_retired(&name) {
+            continue;
+        }
+        let scope: Scope = serde_json::from_value(serde_json::Value::String(name))
+            .map_err(serde::de::Error::custom)?;
+        out.push(scope);
+    }
+    Ok(Some(out))
+}
+
 #[flutter_rust_bridge::frb(ignore)]
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Policy {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_scopes")]
     scopes: Option<Vec<Scope>>,
     #[serde(default)]
     commands: CommandPolicy,
@@ -61,7 +82,7 @@ struct TokenEntry {
     /// [`sbm_mcp::token::hash`] of the token.
     id: String,
     name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_scopes")]
     scopes: Option<Vec<Scope>>,
     #[serde(default)]
     commands: CommandPolicy,
@@ -579,7 +600,6 @@ impl From<sbm_parser::script::ShellFunc> for ShellFuncKind {
         match func {
             F::Status => Self::Status,
             F::StatusExt => Self::StatusExt,
-            F::Process => Self::Process,
             F::Shutdown => Self::Shutdown,
             F::Reboot => Self::Reboot,
             F::Suspend => Self::Suspend,
@@ -718,11 +738,12 @@ mod tests {
     async fn a_token_lists_only_what_its_scopes_and_the_policy_allow() {
         let minted = app_mcp_mint(String::new(), "ci".into(), Some(vec!["read".into(), "exec".into()]), 0).unwrap();
         let mut registry: Value = serde_json::from_str(&minted.registry).unwrap();
-        registry["policy"]["scopes"] = json!(["read", "service"]);
+        // Retired scopes (`service`) in existing persisted registries are ignored cleanly.
+        registry["policy"]["scopes"] = json!(["read", "service", "container"]);
         let listed = call(&registry.to_string(), &minted.token, rpc("tools/list", json!({})), |_| ran("")).await;
         let names: Vec<&str> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert!(names.contains(&"list") && names.contains(&"services"));
-        assert!(!names.contains(&"run_command") && !names.contains(&"service_action"));
+        assert!(names.contains(&"list") && names.contains(&"containers"));
+        assert!(!names.contains(&"run_command") && !names.contains(&"container_action"));
     }
 
     #[tokio::test]
@@ -755,7 +776,7 @@ mod tests {
             AppMcpFailure::Unavailable,
             AppMcpFailure::Failed,
         ] {
-            for tool in ["services", "containers", "tmux"] {
+            for tool in ["containers", "tmux"] {
                 let mut req = request(&minted.registry, &minted.token, json!({}));
                 req.hosts[0].system = Some(SystemType::Linux);
                 let params = json!({ "name": tool, "arguments": { "host": host_key("spi-1") } });
@@ -850,21 +871,36 @@ mod tests {
         let mut req = request(&minted.registry, &minted.token, json!({}));
         req.hosts[0].system = Some(SystemType::Linux);
         req.hosts[0].script = false;
-        let params = json!({ "name": "processes", "arguments": { "host": host_key("spi-1") } });
-        req.body = rpc("tools/call", params).to_string().into_bytes();
-        app_mcp_serve(
-            req,
-            |r| {
-                Box::pin(async move {
-                    match r {
-                        AppMcpRun::Command { entry: Some(entry), .. } => assert_eq!(entry, "sh -s -- -p"),
-                        _ => panic!("no kept script to call"),
+
+        let expected_script = sbm_parser::script::build_script(SystemType::Linux, &Default::default());
+        let observed = std::sync::Arc::new(Mutex::new(None::<(String, Option<String>)>));
+        let observed_cb = observed.clone();
+        let run_fn: &RunFn = &move |r| {
+            let observed_cb = observed_cb.clone();
+            Box::pin(async move {
+                match r {
+                    AppMcpRun::Command { script, entry, .. } => {
+                        *observed_cb.lock().unwrap() = Some((script, entry));
                     }
-                    ran("")
-                })
-            },
-            no_settings,
-        )
-        .await;
+                    AppMcpRun::Script { .. } => panic!("expected stdin script command, got AppMcpRun::Script"),
+                }
+                ran("")
+            })
+        };
+        let machine = AppMachine {
+            host: &req.hosts[0],
+            system: SystemType::Linux,
+            run: run_fn,
+            failure: Mutex::new(None),
+            started: AtomicBool::new(false),
+            acted: AtomicBool::new(false),
+        };
+        machine
+            .run(Run::Script(sbm_parser::script::ShellFunc::Status), 0)
+            .await
+            .unwrap();
+        let (script, entry) = observed.lock().unwrap().take().expect("command invoked");
+        assert_eq!(entry.as_deref(), Some("sh -s -- -s"));
+        assert_eq!(script, expected_script);
     }
 }

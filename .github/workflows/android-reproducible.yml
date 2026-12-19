@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include:
           - instance: one
@@ -147,6 +148,30 @@ jobs:
               [ -n "$forbidden" ] || continue
               if grep -aFq -- "$forbidden" "$library"; then
                 echo "::error::$name.so contains host path: $forbidden"
+                exit 1
+              fi
+            done
+          done
+
+          rust_toolchain="$(sed -n -E 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' crates/sbm_ffi/rust-toolchain.toml)"
+          rust_sysroot="$(rustup run "$rust_toolchain" rustc --print sysroot)"
+          mapfile -t fsba_entries < <(unzip -Z1 "$apk" 'assets/flutter_assets/assets/plugins/*.fsba')
+          [ "${#fsba_entries[@]}" -gt 0 ] || {
+            echo "::error::APK contains no bundled .fsba plugins"
+            exit 1
+          }
+          for entry in "${fsba_entries[@]}"; do
+            wasm="$RUNNER_TEMP/$(basename "$entry")-${{ matrix.instance }}-${{ matrix.abi }}.wasm"
+            unzip -p "$apk" "$entry" | tar -xOzf - backend.wasm > "$wasm"
+            for forbidden in \
+              "$RUNNER_TEMP/${{ matrix.source_directory }}" \
+              "/tmp/sbm-plugin-src" \
+              "$HOME/.cargo" \
+              "$HOME/.rustup" \
+              "$rust_sysroot"; do
+              [ -n "$forbidden" ] || continue
+              if grep -aFq -- "$forbidden" "$wasm"; then
+                echo "::error::$entry backend.wasm contains host path: $forbidden"
                 exit 1
               fi
             done

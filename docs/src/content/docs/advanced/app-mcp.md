@@ -41,10 +41,9 @@ A missing `scopes` grants every scope, including any a newer version adds. A tok
 
 | Scope | Tools |
 | --- | --- |
-| `read` | `list`, `machine_capabilities`, `processes`, `services`, `containers`, `tmux`, `app_settings` |
+| `read` | `list`, `machine_capabilities`, `processes`, `containers`, `tmux`, `app_settings` |
 | `exec` | `run_command` |
 | `process` | `kill_process` |
-| `service` | `service_action` |
 | `container` | `container_action` |
 | `settings` | `app_setting_set` |
 
@@ -54,7 +53,7 @@ A missing `scopes` grants every scope, including any a newer version adds. A tok
 
 A call reaches its server the way the app does: over SSH (reusing an open connection or connecting with the saved configuration, jump servers and `ProxyCommand` included), through the Monitor, or on this device. A host key to approve, a key passphrase or a keyboard-interactive question is answered by the person: the call fails, nothing is counted against the server's reconnect limit, and the next call works once the server is connected in the app.
 
-`processes`, `services`, `containers`, `tmux`, `kill_process`, `service_action` and `container_action` take the Monitor's arguments and return its answers. `machine_capabilities` returns the server's platform and transports. When the app has not read the server yet, its platform is probed first.
+`processes`, `containers`, `tmux`, `kill_process` and `container_action` take the Monitor's arguments and return its answers. `machine_capabilities` returns the server's platform and transports. When the app has not read the server yet, its platform is probed first.
 
 `run_command` takes `host` and `command` and returns `exit_code`, `stdout`, `stderr`, `truncated` and `timed_out`. The command runs in the account's own shell. Output is kept up to 256 KiB. The app answers after 30 seconds at most, with `timed_out` set, and stops the command where the connection allows: a command reached through a Monitor may keep running until the Monitor's own timeout.
 

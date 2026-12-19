@@ -1,0 +1,29 @@
+package serverbox:shares@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Reads Linux SMB shares, NFS exports, tools, service status, accounts, and mounted folders as JSON.
+    get-shares: func() -> result<string, error>;
+
+    /// Reads active SMB and NFS client connections as JSON.
+    get-connections: func() -> result<string, error>;
+}
+
+interface jobs {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Installs Samba (`samba`) via the host package manager with live streaming output.
+    install-samba: func() -> result<s32, error>;
+
+    /// Installs NFS server (`nfs-kernel-server` / `nfs-utils`) with live streaming output.
+    install-nfs: func() -> result<s32, error>;
+}
+
+
+world shares {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export jobs;
+    export sbm:app/ui@0.1.0;
+}

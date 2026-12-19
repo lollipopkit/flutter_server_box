@@ -36,10 +36,16 @@ flutter pub get --enforce-lockfile
 # networking is available; do not depend on an incidental rustup proxy command
 # to do it.
 rustup toolchain install "$rust_toolchain" --profile minimal
-rustup target add --toolchain "$rust_toolchain" "${rust_targets[@]}"
+rustup target add --toolchain "$rust_toolchain" "${rust_targets[@]}" wasm32-wasip2
 rustup run "$rust_toolchain" cargo fetch \
   --locked \
   --manifest-path crates/sbm_ffi/Cargo.toml
+for plugin_manifest in plugins/*/Cargo.toml; do
+  [ -f "$plugin_manifest" ] || continue
+  rustup run "$rust_toolchain" cargo fetch \
+    --locked \
+    --manifest-path "$plugin_manifest"
+done
 # Prefetch the Go modules for `native/tailscale` into $HOME/go/pkg/mod so the
 # offline build hook compiles `libserverbox_tsnet.so` without network access.
 (cd native/tailscale && GOTOOLCHAIN=local go mod download)

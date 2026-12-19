@@ -2,15 +2,11 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/monitor/monitor_metrics.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 
 /// Maps monitor's `MonitorMetrics` (`/api/v1/metrics` JSON) onto the app's
 /// existing `ServerStatus` shape, mirroring how
@@ -33,13 +29,9 @@ ServerStatus applyMonitorMetrics(ServerStatus ss, MonitorMetrics m) {
   _apply(ss, 'disk', () => _applyDisks(ss, m));
   _apply(ss, 'net', () => _applyNet(ss, m, time));
   _apply(ss, 'temps', () => _applyTemps(ss, m));
-  _apply(ss, 'gpu', () => _applyGpus(ss, m));
   _apply(ss, 'conn', () => _applyConn(ss, m));
   _apply(ss, 'more', () => _applyMore(ss, m));
   _apply(ss, 'diskio', () => _applyDiskIO(ss, m, time));
-  _apply(ss, 'battery', () => _applyBatteries(ss, m));
-  _apply(ss, 'sensors', () => _applySensors(ss, m));
-  _apply(ss, 'smart', () => _applySmart(ss, m));
   _apply(ss, 'custom', () => _applyCustomCmds(ss, m));
 
   return ss;
@@ -276,38 +268,6 @@ void _applyTemps(ServerStatus ss, MonitorMetrics m) {
   ss.temps.setAll(t == null ? const {} : {'cpu_thermal': t});
 }
 
-/// The agent's vendor-neutral GPU list. Every metric remains optional so a
-/// discovered iGPU with an unreadable PMU is shown as unavailable rather than
-/// as an invented zero.
-void _applyGpus(ServerStatus ss, MonitorMetrics m) {
-  ss.gpus = [
-    for (final (index, gpu) in m.gpus.indexed)
-      GpuItem(
-        id: gpu.id ?? '${gpu.resolvedVendor}:$index',
-        vendor: gpu.resolvedVendor,
-        name: gpu.name,
-        utilization: gpu.usagePercent,
-        temperature: gpu.temperature,
-        power: gpu.power,
-        memory: gpu.memoryUsed != null &&
-                gpu.memoryTotal != null &&
-                gpu.memoryUnit != null
-            ? GpuSmiMem(
-                gpu.memoryTotal!,
-                gpu.memoryUsed!,
-                gpu.memoryUnit!,
-                [
-                  for (final p in gpu.processes)
-                    GpuSmiMemProcess(p.pid, p.name, p.memory),
-                ],
-              )
-            : null,
-        fanSpeed: gpu.fanSpeed,
-        clockSpeed: gpu.clockSpeed,
-      ),
-  ];
-}
-
 void _applyConn(ServerStatus ss, MonitorMetrics m) {
   final conn = m.conn;
   if (conn != null) {
@@ -407,67 +367,6 @@ void _applyDiskIO(ServerStatus ss, MonitorMetrics m, int time) {
       )
       .toList();
   ss.diskIO.updateForSystem(pieces, ss.system);
-}
-
-void _applyBatteries(ServerStatus ss, MonitorMetrics m) {
-  final batteries = m.batteries
-      .map(
-        (b) => Battery(
-          percent: b.percent,
-          status: BatteryStatus.values.byName(b.status),
-          name: b.name,
-          cycle: b.cycle,
-          tech: b.tech,
-        ),
-      )
-      .toList();
-  ss.batteries
-    ..clear()
-    ..addAll(batteries);
-}
-
-void _applySensors(ServerStatus ss, MonitorMetrics m) {
-  if (m.sensors.isEmpty) return;
-  final sensors = m.sensors.map((s) {
-    final details = <String, String>{
-      for (final pair in s.details) pair[0]: pair[1],
-    };
-    return SensorItem(
-      device: s.device,
-      adapter: SensorAdaptor.parse(s.adapter),
-      details: details,
-    );
-  }).toList();
-  ss.sensors
-    ..clear()
-    ..addAll(sensors);
-}
-
-/// monitor's `SmartSummary` drops `raw_data`/`smart_attributes` (see
-/// `MonitorSmartSummary` doc) — those are set to empty, matching how the app
-/// already treats servers where SMART data hasn't been fully collected yet.
-void _applySmart(ServerStatus ss, MonitorMetrics m) {
-  // The agent's own extended cycle, not now: this output is minutes old by
-  // design and the app re-reads the same copy on every poll.
-  ss.diskSmartAt = switch (m.extendedUpdatedAt) {
-    final iso? => DateTime.tryParse(iso)?.toLocal(),
-    null => null,
-  };
-  ss.diskSmart = m.diskSmart
-      .map(
-        (d) => DiskSmart(
-          device: d.device,
-          healthy: d.healthy,
-          temperature: d.temperature,
-          model: d.model,
-          serial: d.serial,
-          powerOnHours: d.powerOnHours,
-          powerCycleCount: d.powerCycleCount,
-          smartAttributes: const {},
-        ),
-      )
-      .toList();
-  ss.diskSmartNoPerm = m.diskSmartNoPerm;
 }
 
 /// The same commands the SSH path reads out of the status script's output,

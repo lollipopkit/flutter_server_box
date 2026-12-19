@@ -1236,10 +1236,6 @@
   "@back": {
     "description": "User-facing label or message for back."
   },
-  "history": "History",
-  "@history": {
-    "description": "User-facing label or message for history."
-  },
   "homeDir": "Home",
   "@homeDir": {
     "description": "User-facing label or message for home dir."
@@ -1823,51 +1819,6 @@
       }
     }
   },
-  "processParseUnsupportedOutput": "The process list format is not supported.",
-  "@processParseUnsupportedOutput": {
-    "description": "User-facing label or message for process parse unsupported output."
-  },
-  "processParseInvalidRows": "Some process entries could not be read.",
-  "@processParseInvalidRows": {
-    "description": "User-facing label or message for process parse invalid rows."
-  },
-  "processParseInvalidWindowsJson": "The Windows process response could not be read.",
-  "@processParseInvalidWindowsJson": {
-    "description": "User-facing label or message for process parse invalid windows json."
-  },
-  "processParseInvalidWindowsRows": "Some Windows process entries could not be read.",
-  "@processParseInvalidWindowsRows": {
-    "description": "User-facing label or message for process parse invalid windows rows."
-  },
-  "processKillTargetChanged": "The process changed or exited. Refresh and try again.",
-  "@processKillTargetChanged": {
-    "description": "User-facing label or message for process kill target changed."
-  },
-  "processSearchHint": "Name, user or PID",
-  "@processSearchHint": {
-    "description": "Hint shown in the process search field or section."
-  },
-  "processShowKernelThreads": "{count, plural, one{Show 1 kernel thread} other{Show {count} kernel threads}}",
-  "@processShowKernelThreads": {
-    "description": "User-facing label or message for process show kernel threads.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "processForceKill": "Force kill",
-  "@processForceKill": {
-    "description": "User-facing label or message for process force kill."
-  },
-  "processStarted": "Started",
-  "@processStarted": {
-    "description": "User-facing label or message for process started."
-  },
-  "processThreads": "Threads",
-  "@processThreads": {
-    "description": "User-facing label or message for process threads."
-  },
   "watchServers": "Servers on the watch",
   "@watchServers": {
     "description": "User-facing label or message for watch servers."
@@ -1908,146 +1859,6 @@
   "@starting": {
     "description": "Action label for starting."
   },
-  "stopping": "Stopping",
-  "@stopping": {
-    "description": "Action label for stopping."
-  },
-  "serviceManagerUnsupported": "Unsupported service manager",
-  "@serviceManagerUnsupported": {
-    "description": "User-facing label or message for service manager unsupported."
-  },
-  "serviceManagerUnsupportedTip": "This server uses a service manager that ServerBox does not support yet. Supported managers: systemd, procd, and OpenRC.",
-  "@serviceManagerUnsupportedTip": {
-    "description": "Help text for the service manager unsupported setting or action."
-  },
-  "serviceManagerFmt": "Managed by {manager}",
-  "@serviceManagerFmt": {
-    "description": "Formatted user-facing message for service manager; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "manager": {
-        "type": "String"
-      }
-    }
-  },
-  "serviceListFailed": "Could not list services",
-  "@serviceListFailed": {
-    "description": "Error message shown when service list failed."
-  },
-  "serviceDetailsUnavailable": "Some service details are unavailable",
-  "@serviceDetailsUnavailable": {
-    "description": "User-facing label or message for service details unavailable."
-  },
-  "serviceDetailsUnavailableTip": "The service list is usable, but the manager did not return all status or startup information.",
-  "@serviceDetailsUnavailableTip": {
-    "description": "Help text for the service details unavailable setting or action."
-  },
-  "systemdUserScopeMissing": "User units are not listed",
-  "@systemdUserScopeMissing": {
-    "description": "User-facing label or message for systemd user scope missing."
-  },
-  "systemdUserScopeMissingTip": "This account has no user session bus on the server, so only system units are shown.",
-  "@systemdUserScopeMissingTip": {
-    "description": "Help text for the systemd user scope missing setting or action."
-  },
-  "serviceSearchHint": "Unit name",
-  "@serviceSearchHint": {
-    "description": "Hint shown in the service search field or section."
-  },
-  "serviceNeedsAttention": "Needs attention",
-  "@serviceNeedsAttention": {
-    "description": "User-facing label or message for service needs attention."
-  },
-  "serviceOtherUnits": "{count, plural, one{1 other unit} other{{count} other units}}",
-  "@serviceOtherUnits": {
-    "description": "User-facing label or message for service other units.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "serviceUnit": "Unit",
-  "@serviceUnit": {
-    "description": "User-facing label or message for service unit."
-  },
-  "serviceUnitType": "Type",
-  "@serviceUnitType": {
-    "description": "User-facing label or message for service unit type."
-  },
-  "serviceScope": "Scope",
-  "@serviceScope": {
-    "description": "User-facing label or message for service scope."
-  },
-  "serviceStartup": "Startup",
-  "@serviceStartup": {
-    "description": "User-facing label or message for service startup."
-  },
-  "serviceUpFor": "up {duration}",
-  "@serviceUpFor": {
-    "description": "User-facing label or message for service up for.",
-    "placeholders": {
-      "duration": {
-        "type": "String"
-      }
-    }
-  },
-  "serviceDownFor": "down {duration}",
-  "@serviceDownFor": {
-    "description": "User-facing label or message for service down for.",
-    "placeholders": {
-      "duration": {
-        "type": "String"
-      }
-    }
-  },
-  "serviceNextIn": "next {duration}",
-  "@serviceNextIn": {
-    "description": "User-facing label or message for service next in.",
-    "placeholders": {
-      "duration": {
-        "type": "String"
-      }
-    }
-  },
-  "serviceStoppedAgo": "Stopped {duration} ago",
-  "@serviceStoppedAgo": {
-    "description": "User-facing label or message for service stopped ago.",
-    "placeholders": {
-      "duration": {
-        "type": "String"
-      }
-    }
-  },
-  "serviceExitStatus": "exit status {code}",
-  "@serviceExitStatus": {
-    "description": "User-facing label or message for service exit status.",
-    "placeholders": {
-      "code": {
-        "type": "int"
-      }
-    }
-  },
-  "serviceFullJournal": "Full journal",
-  "@serviceFullJournal": {
-    "description": "User-facing label or message for service full journal."
-  },
-  "serviceUnitFile": "Unit file",
-  "@serviceUnitFile": {
-    "description": "User-facing label or message for service unit file."
-  },
-  "serviceJournalRecent": "{count, plural, one{Last line} other{Last {count} lines}}",
-  "@serviceJournalRecent": {
-    "description": "User-facing label or message for service journal recent.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "serviceJournalUnreadable": "This account cannot read the journal",
-  "@serviceJournalUnreadable": {
-    "description": "User-facing label or message for service journal unreadable."
-  },
   "serverUnreachable": "Could not run a command on this server",
   "@serverUnreachable": {
     "description": "User-facing label or message for server unreachable."
@@ -2067,18 +1878,6 @@
   "power": "Power",
   "@power": {
     "description": "User-facing label or message for power."
-  },
-  "fan": "Fan",
-  "@fan": {
-    "description": "User-facing label or message for fan."
-  },
-  "clockSpeed": "Clock",
-  "@clockSpeed": {
-    "description": "User-facing label or message for clock speed."
-  },
-  "vendor": "Vendor",
-  "@vendor": {
-    "description": "User-facing label or message for vendor."
   },
   "continueInTerminal": "Continue in terminal",
   "@continueInTerminal": {
@@ -2236,248 +2035,9 @@
       }
     }
   },
-  "benchmark": "Benchmark",
-  "@benchmark": {
-    "description": "User-facing label or message for benchmark."
-  },
-  "benchmarkNoRuns": "No benchmarks yet.",
-  "@benchmarkNoRuns": {
-    "description": "User-facing label or message for benchmark no runs."
-  },
-  "benchmarkRunning": "Benchmark running",
-  "@benchmarkRunning": {
-    "description": "Status message shown while benchmark running."
-  },
-  "benchmarkStartFailed": "Could not start the benchmark",
-  "@benchmarkStartFailed": {
-    "description": "Error message shown when benchmark start failed."
-  },
-  "benchmarkCancelConfirm": "Stop this benchmark? What it has measured so far is lost.",
-  "@benchmarkCancelConfirm": {
-    "description": "Confirmation prompt for benchmark cancel confirm."
-  },
-  "benchmarkDeleteConfirm": "Delete this benchmark result?",
-  "@benchmarkDeleteConfirm": {
-    "description": "Confirmation prompt for benchmark delete confirm."
-  },
-  "benchmarkNothingSelected": "System info only · a few seconds",
-  "@benchmarkNothingSelected": {
-    "description": "User-facing label or message for benchmark nothing selected."
-  },
-  "benchmarkDiskTip": "fio · 4K/64K/512K/1M · 2 GB temp file",
-  "@benchmarkDiskTip": {
-    "description": "Help text for the benchmark disk setting or action."
-  },
-  "benchmarkNetworkTip": "iperf3 · public bidirectional nodes",
-  "@benchmarkNetworkTip": {
-    "description": "Help text for the benchmark network setting or action."
-  },
-  "benchmarkReducedNetwork": "Fewer locations",
-  "@benchmarkReducedNetwork": {
-    "description": "User-facing label or message for benchmark reduced network."
-  },
-  "benchmarkReducedNetworkTip": "3 locations instead of 7 · {full} → {reduced}",
-  "@benchmarkReducedNetworkTip": {
-    "description": "Help text for the benchmark reduced network setting or action.",
-    "placeholders": {
-      "full": {
-        "type": "String"
-      },
-      "reduced": {
-        "type": "String"
-      }
-    }
-  },
-  "benchmarkCpuTip": "Geekbench proprietary binary",
-  "@benchmarkCpuTip": {
-    "description": "Help text for the benchmark CPU setting or action."
-  },
-  "benchmarkIpInfoTip": "ip-api.com",
-  "@benchmarkIpInfoTip": {
-    "description": "Help text for the benchmark IP info setting or action."
-  },
-  "benchmarkIpInfo": "Look up IP owner",
-  "@benchmarkIpInfo": {
-    "description": "User-facing label or message for benchmark IP info."
-  },
-  "benchmarkPreferBin": "Download fio and iperf3",
-  "@benchmarkPreferBin": {
-    "description": "User-facing label or message for benchmark prefer bin."
-  },
-  "benchmarkPreferBinTip": "Fetch from GitHub instead of host packages",
-  "@benchmarkPreferBinTip": {
-    "description": "Help text for the benchmark prefer bin setting or action."
-  },
-  "benchmarkWorkDir": "Working directory",
-  "@benchmarkWorkDir": {
-    "description": "User-facing label or message for benchmark work dir."
-  },
-  "benchmarkWorkDirTip": "Defaults to login home directory",
-  "@benchmarkWorkDirTip": {
-    "description": "Help text for the benchmark work dir setting or action."
-  },
-  "benchmarkAdvanced": "Advanced",
-  "@benchmarkAdvanced": {
-    "description": "Collapsible section label for advanced benchmark options."
-  },
-  "benchmarkCompare": "Compare",
-  "@benchmarkCompare": {
-    "description": "Action label to compare two benchmark runs side by side."
-  },
-  "benchmarkRerun": "Re-run",
-  "@benchmarkRerun": {
-    "description": "Action label to run a benchmark again with the same options."
-  },
-  "benchmarkThroughput": "Throughput",
-  "@benchmarkThroughput": {
-    "description": "Chart mode label for disk throughput."
-  },
-  "benchmarkBlockSize": "Block",
-  "@benchmarkBlockSize": {
-    "description": "Table column header for fio block size."
-  },
-  "benchmarkPeakDisk": "Peak disk",
-  "@benchmarkPeakDisk": {
-    "description": "KPI label for peak disk throughput."
-  },
-  "benchmarkBestDown": "Best down",
-  "@benchmarkBestDown": {
-    "description": "KPI label for highest network download speed."
-  },
-  "benchmarkPublicBadge": "Public on geekbench.com",
-  "@benchmarkPublicBadge": {
-    "description": "Inline badge warning that Geekbench publishes results publicly."
-  },
-  "benchmarkPlainHttpBadge": "Plain HTTP",
-  "@benchmarkPlainHttpBadge": {
-    "description": "Inline badge warning that IP lookup uses unencrypted HTTP."
-  },
-  "benchmarkPublic": "Public",
-  "@benchmarkPublic": {
-    "description": "Badge indicating a Geekbench result is public."
-  },
-  "benchmarkCopySummary": "Markdown summary",
-  "@benchmarkCopySummary": {
-    "description": "Copy option for formatted Markdown benchmark summary."
-  },
-  "benchmarkCopyJson": "Raw JSON",
-  "@benchmarkCopyJson": {
-    "description": "Copy option for raw YABS JSON output."
-  },
-  "benchmarkFilterIssues": "Issues",
-  "@benchmarkFilterIssues": {
-    "description": "Filter chip for failed or cancelled benchmark runs."
-  },
-  "benchmarkPickCompare": "Pick run to compare",
-  "@benchmarkPickCompare": {
-    "description": "Sheet title when choosing a benchmark run for comparison."
-  },
-  "benchmarkNoComparable": "Need at least two completed runs to compare.",
-  "@benchmarkNoComparable": {
-    "description": "Message shown when fewer than two completed runs exist for comparison."
-  },
-  "benchmarkEstimatedTime": "About {minutes} min",
-  "@benchmarkEstimatedTime": {
-    "description": "User-facing label or message for benchmark estimated time.",
-    "placeholders": {
-      "minutes": {
-        "type": "int"
-      }
-    }
-  },
-  "benchmarkEstimatedTraffic": "About {size} of traffic",
-  "@benchmarkEstimatedTraffic": {
-    "description": "User-facing label or message for benchmark estimated traffic.",
-    "placeholders": {
-      "size": {
-        "type": "String"
-      }
-    }
-  },
-  "benchmarkPhaseSystem": "Reading system information",
-  "@benchmarkPhaseSystem": {
-    "description": "User-facing label or message for benchmark phase system."
-  },
-  "benchmarkPhaseDisk": "Testing disk",
-  "@benchmarkPhaseDisk": {
-    "description": "User-facing label or message for benchmark phase disk."
-  },
-  "benchmarkPhaseNetwork": "Testing network",
-  "@benchmarkPhaseNetwork": {
-    "description": "User-facing label or message for benchmark phase network."
-  },
-  "benchmarkPhaseCpu": "Testing CPU",
-  "@benchmarkPhaseCpu": {
-    "description": "User-facing label or message for benchmark phase CPU."
-  },
-  "benchmarkPhaseDone": "Finishing",
-  "@benchmarkPhaseDone": {
-    "description": "User-facing label or message for benchmark phase done."
-  },
-  "benchmarkResultUnreadable": "This result could not be read as JSON. The raw text is below.",
-  "@benchmarkResultUnreadable": {
-    "description": "User-facing label or message for benchmark result unreadable."
-  },
-  "benchmarkViewOnGeekbench": "View on Geekbench",
-  "@benchmarkViewOnGeekbench": {
-    "description": "User-facing label or message for benchmark view on geekbench."
-  },
-  "benchmarkSingleCore": "Single core",
-  "@benchmarkSingleCore": {
-    "description": "User-facing label or message for benchmark single core."
-  },
-  "benchmarkMultiCore": "Multi core",
-  "@benchmarkMultiCore": {
-    "description": "User-facing label or message for benchmark multi core."
-  },
-  "benchmarkIops": "IOPS",
-  "@benchmarkIops": {
-    "description": "User-facing label or message for benchmark IOPS."
-  },
-  "benchmarkSend": "Up",
-  "@benchmarkSend": {
-    "description": "User-facing label or message for benchmark send."
-  },
-  "benchmarkRecv": "Down",
-  "@benchmarkRecv": {
-    "description": "User-facing label or message for benchmark recv."
-  },
-  "benchmarkLatency": "Latency",
-  "@benchmarkLatency": {
-    "description": "User-facing label or message for benchmark latency."
-  },
-  "benchmarkVirt": "Virtualization",
-  "@benchmarkVirt": {
-    "description": "User-facing label or message for benchmark virt."
-  },
-  "benchmarkRawLog": "Run log",
-  "@benchmarkRawLog": {
-    "description": "User-facing label or message for benchmark raw log."
-  },
-  "benchmarkUpstream": "Powered by Yet Another Bench Script ({version})",
-  "@benchmarkUpstream": {
-    "description": "User-facing label or message for benchmark upstream.",
-    "placeholders": {
-      "version": {
-        "type": "String"
-      }
-    }
-  },
-  "benchmarkPhaseStarting": "Starting",
-  "@benchmarkPhaseStarting": {
-    "description": "User-facing label or message for benchmark phase starting."
-  },
-  "benchmarkNoOutputYet": "No output yet. Before printing its first line, YABS checks whether google.com and icanhazip.com are reachable. On networks that block either site, this can take several minutes.",
-  "@benchmarkNoOutputYet": {
-    "description": "User-facing label or message for benchmark no output yet."
-  },
   "tagsEmptyTip": "No tags yet. Create one here or while editing a server.",
   "@tagsEmptyTip": {
     "description": "Help text for the tags empty setting or action."
-  },
-  "benchmarkNoServers": "Add a server first, then return here to benchmark it.",
-  "@benchmarkNoServers": {
-    "description": "User-facing label or message for benchmark no servers."
   },
   "schemaTooNewTitle": "This data is newer than the app",
   "@schemaTooNewTitle": {
@@ -2523,117 +2083,13 @@
   "@schemaTooNewWipeFailed": {
     "description": "Error message shown when schema too new wipe failed."
   },
-  "systemUsers": "Users",
-  "@systemUsers": {
-    "description": "User-facing label or message for system users."
-  },
-  "userManagerLinuxOnly": "System user management currently supports Linux servers.",
-  "@userManagerLinuxOnly": {
-    "description": "User-facing label or message for user manager linux only."
-  },
-  "userRegularAccount": "Regular",
-  "@userRegularAccount": {
-    "description": "User-facing label or message for user regular account."
-  },
-  "userCurrentAccount": "Current account",
-  "@userCurrentAccount": {
-    "description": "User-facing label or message for user current account."
-  },
-  "userSystemAccount": "System account",
-  "@userSystemAccount": {
-    "description": "User-facing label or message for user system account."
-  },
-  "userUid": "UID",
-  "@userUid": {
-    "description": "User-facing label or message for user UID."
-  },
-  "userLoginStatus": "Status",
-  "@userLoginStatus": {
-    "description": "User-facing label or message for user login status."
-  },
-  "userLoginEnabled": "Login enabled",
-  "@userLoginEnabled": {
-    "description": "User-facing label or message for user login enabled."
-  },
-  "userDetailAccount": "Account",
-  "@userDetailAccount": {
-    "description": "User-facing label or message for user detail account."
-  },
-  "userDetailSecurity": "Security",
-  "@userDetailSecurity": {
-    "description": "User-facing label or message for user detail security."
-  },
-  "userSshKeys": "SSH keys",
-  "@userSshKeys": {
-    "description": "User-facing label or message for user SSH keys."
-  },
-  "userExpires": "Expires",
-  "@userExpires": {
-    "description": "User-facing label or message for user expires."
-  },
   "userNever": "Never",
   "@userNever": {
     "description": "User-facing label or message for user never."
   },
-  "userPasswordSet": "Set",
-  "@userPasswordSet": {
-    "description": "User-facing label or message for user password set."
-  },
-  "userPasswordLocked": "Locked",
-  "@userPasswordLocked": {
-    "description": "User-facing label or message for user password locked."
-  },
-  "userPasswordNone": "None",
-  "@userPasswordNone": {
-    "description": "Empty-state message for user password none."
-  },
-  "userSuperuser": "Superuser",
-  "@userSuperuser": {
-    "description": "User-facing label or message for user superuser."
-  },
   "userOpenShell": "Open shell",
   "@userOpenShell": {
     "description": "User-facing label or message for user open shell."
-  },
-  "userRootChangesWarning": "Changes to root take effect in every session at once.",
-  "@userRootChangesWarning": {
-    "description": "User-facing label or message for user root changes warning."
-  },
-  "userComment": "Comment",
-  "@userComment": {
-    "description": "User-facing label or message for user comment."
-  },
-  "userPrimaryGroup": "Primary group",
-  "@userPrimaryGroup": {
-    "description": "User-facing label or message for user primary group."
-  },
-  "userSupplementaryGroups": "Supplementary groups",
-  "@userSupplementaryGroups": {
-    "description": "User-facing label or message for user supplementary groups."
-  },
-  "userLoginShell": "Login shell",
-  "@userLoginShell": {
-    "description": "User-facing label or message for user login shell."
-  },
-  "userCreateHome": "Create home directory",
-  "@userCreateHome": {
-    "description": "User-facing label or message for user create home."
-  },
-  "userMoveHome": "Move the existing home directory when the path changes",
-  "@userMoveHome": {
-    "description": "User-facing label or message for user move home."
-  },
-  "userRemoveHome": "Remove the home directory",
-  "@userRemoveHome": {
-    "description": "User-facing label or message for user remove home."
-  },
-  "userPasswordCreateTip": "Leave the password empty to create a password-locked account.",
-  "@userPasswordCreateTip": {
-    "description": "Help text for the user password create setting or action."
-  },
-  "userPasswordEditTip": "Leave the password empty to keep the existing password.",
-  "@userPasswordEditTip": {
-    "description": "Help text for the user password edit setting or action."
   },
   "funcUnavailableFmt": "{func} is not available over this server's connection.",
   "@funcUnavailableFmt": {
@@ -2736,10 +2192,6 @@
   "agentVirtToolsTip": "Read the VMs and containers the Virtualization tab has loaded.",
   "@agentVirtToolsTip": {
     "description": "Agent: agentVirtToolsTip."
-  },
-  "agentBenchmarkToolsTip": "Read benchmark results, and run or stop a benchmark with your approval.",
-  "@agentBenchmarkToolsTip": {
-    "description": "Agent: agentBenchmarkToolsTip."
   },
   "agentRemoteDesktopToolsTip": "List remote desktop profiles, and connect or disconnect with your approval.",
   "@agentRemoteDesktopToolsTip": {
@@ -2952,125 +2404,9 @@
   "@notMounted": {
     "description": "Shown for a block device or partition that nothing is mounted from."
   },
-  "unitDevices": "devices",
-  "@unitDevices": {
-    "description": "User-facing label or message for unit devices."
-  },
-  "unitBatteries": "batteries",
-  "@unitBatteries": {
-    "description": "User-facing label or message for unit batteries."
-  },
   "unitCommands": "commands",
   "@unitCommands": {
     "description": "User-facing label or message for unit commands."
-  },
-  "hottest": "hottest",
-  "@hottest": {
-    "description": "User-facing label or message for hottest."
-  },
-  "oldest": "oldest",
-  "@oldest": {
-    "description": "User-facing label or message for oldest."
-  },
-  "notApplicable": "not applicable",
-  "@notApplicable": {
-    "description": "User-facing label or message for not applicable."
-  },
-  "attributes": "attributes",
-  "@attributes": {
-    "description": "User-facing label or message for attributes."
-  },
-  "powerOnHours": "Power-on hours",
-  "@powerOnHours": {
-    "description": "User-facing label or message for power on hours."
-  },
-  "powerCycles": "Power cycles",
-  "@powerCycles": {
-    "description": "User-facing label or message for power cycles."
-  },
-  "lifeLeft": "Life left",
-  "@lifeLeft": {
-    "description": "User-facing label or message for life left."
-  },
-  "lifetimeWrite": "Lifetime write",
-  "@lifetimeWrite": {
-    "description": "User-facing label or message for lifetime write."
-  },
-  "lifetimeRead": "Lifetime read",
-  "@lifetimeRead": {
-    "description": "User-facing label or message for lifetime read."
-  },
-  "averageErase": "Average erase",
-  "@averageErase": {
-    "description": "User-facing label or message for average erase."
-  },
-  "unsafeShutdowns": "Unsafe shutdowns",
-  "@unsafeShutdowns": {
-    "description": "User-facing label or message for unsafe shutdowns."
-  },
-  "diskAllPassed": "all PASSED",
-  "@diskAllPassed": {
-    "description": "User-facing label or message for disk all passed."
-  },
-  "diskWarningFmt": "{count, plural, =1{1 warning} other{{count} warnings}}",
-  "@diskWarningFmt": {
-    "description": "Formatted user-facing message for disk warning; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "diskWrongOfFmt": "{wrong} of {total} devices",
-  "@diskWrongOfFmt": {
-    "description": "Formatted user-facing message for disk wrong of; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "total": {
-        "type": "int"
-      },
-      "wrong": {
-        "type": "int"
-      }
-    }
-  },
-  "diskSmartSortedTip": "Sorted worst first",
-  "@diskSmartSortedTip": {
-    "description": "Help text for the disk smart sorted setting or action."
-  },
-  "readAgoFmt": "read {ago}",
-  "@readAgoFmt": {
-    "description": "Formatted user-facing message for read ago; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "ago": {
-        "type": "String"
-      }
-    }
-  },
-  "processesFmt": "{count} processes",
-  "@processesFmt": {
-    "description": "Formatted user-facing message for processes; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "diskFailingFmt": "{count} failing",
-  "@diskFailingFmt": {
-    "description": "Formatted user-facing message for disk failing; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "diskSmartOpenTip": "Open one for its attributes",
-  "@diskSmartOpenTip": {
-    "description": "Help text for the disk smart open setting or action."
-  },
-  "cycle": "Cycle",
-  "@cycle": {
-    "description": "User-facing label or message for cycle."
   },
   "window": "window",
   "@window": {
@@ -3170,221 +2506,6 @@
       }
     }
   },
-  "scheduledTasks": "Scheduled tasks",
-  "@scheduledTasks": {
-    "description": "User-facing label or message for scheduled tasks."
-  },
-  "scheduledTaskLinuxOnly": "Scheduled task management currently supports Linux servers.",
-  "@scheduledTaskLinuxOnly": {
-    "description": "User-facing label or message for scheduled task linux only."
-  },
-  "scheduledTaskUnavailable": "crontab is not available on this server.",
-  "@scheduledTaskUnavailable": {
-    "description": "User-facing label or message for scheduled task unavailable."
-  },
-  "scheduledTaskPreserveTip": "Comments, environment variables, and unrecognized lines in this crontab are preserved.",
-  "@scheduledTaskPreserveTip": {
-    "description": "Help text for the scheduled task preserve setting or action."
-  },
-  "scheduledTaskSchedule": "Schedule",
-  "@scheduledTaskSchedule": {
-    "description": "User-facing label or message for scheduled task schedule."
-  },
-  "scheduledTaskAdd": "Add task",
-  "@scheduledTaskAdd": {
-    "description": "User-facing label or message for scheduled task add."
-  },
-  "scheduledTaskNextRun": "Next run",
-  "@scheduledTaskNextRun": {
-    "description": "User-facing label or message for scheduled task next run."
-  },
-  "scheduledTaskNextInFmt": "in {time}",
-  "@scheduledTaskNextInFmt": {
-    "description": "Formatted user-facing message for scheduled task next in; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "scheduledTaskEnabled": "Enabled",
-  "@scheduledTaskEnabled": {
-    "description": "User-facing label or message for scheduled task enabled."
-  },
-  "scheduledTaskCommentedOut": "Commented out",
-  "@scheduledTaskCommentedOut": {
-    "description": "User-facing label or message for scheduled task commented out."
-  },
-  "scheduledTaskSummaryFmt": "{total} tasks · {enabled} enabled",
-  "@scheduledTaskSummaryFmt": {
-    "description": "Formatted user-facing message for scheduled task summary; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "enabled": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "scheduledTaskFilterHint": "Filter tasks",
-  "@scheduledTaskFilterHint": {
-    "description": "Hint shown in the scheduled task filter field or section."
-  },
-  "scheduledTaskPreserved": "Preserved lines",
-  "@scheduledTaskPreserved": {
-    "description": "User-facing label or message for scheduled task preserved."
-  },
-  "scheduledTaskRaw": "Raw crontab",
-  "@scheduledTaskRaw": {
-    "description": "User-facing label or message for scheduled task raw."
-  },
-  "scheduledTaskEnableNow": "Enable now",
-  "@scheduledTaskEnableNow": {
-    "description": "User-facing label or message for scheduled task enable now."
-  },
-  "scheduledTaskEnableNowTip": "Off writes the line commented out.",
-  "@scheduledTaskEnableNowTip": {
-    "description": "Help text for the scheduled task enable now setting or action."
-  },
-  "scheduledTaskEmptyFmt": "No scheduled tasks for {user}. What is added here is written into that account's crontab.",
-  "@scheduledTaskEmptyFmt": {
-    "description": "Formatted user-facing message for scheduled task empty; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "user": {
-        "type": "String"
-      }
-    }
-  },
-  "scheduledTaskFieldMinute": "Minute",
-  "@scheduledTaskFieldMinute": {
-    "description": "User-facing label or message for scheduled task field minute."
-  },
-  "scheduledTaskFieldHour": "Hour",
-  "@scheduledTaskFieldHour": {
-    "description": "User-facing label or message for scheduled task field hour."
-  },
-  "scheduledTaskFieldDayOfMonth": "Day of month",
-  "@scheduledTaskFieldDayOfMonth": {
-    "description": "User-facing label or message for scheduled task field day of month."
-  },
-  "scheduledTaskFieldMonth": "Month",
-  "@scheduledTaskFieldMonth": {
-    "description": "User-facing label or message for scheduled task field month."
-  },
-  "scheduledTaskFieldDayOfWeek": "Day of week",
-  "@scheduledTaskFieldDayOfWeek": {
-    "description": "User-facing label or message for scheduled task field day of week."
-  },
-  "cronErrScheduleEmpty": "A schedule is required.",
-  "@cronErrScheduleEmpty": {
-    "description": "Empty-state message for cron err schedule empty."
-  },
-  "cronErrCommandEmpty": "A command is required.",
-  "@cronErrCommandEmpty": {
-    "description": "Empty-state message for cron err command empty."
-  },
-  "cronErrLineBreak": "A crontab line cannot contain line breaks.",
-  "@cronErrLineBreak": {
-    "description": "User-facing label or message for cron err line break."
-  },
-  "cronErrMacro": "A macro is one word, such as @reboot.",
-  "@cronErrMacro": {
-    "description": "User-facing label or message for cron err macro."
-  },
-  "cronErrFieldCount": "A cron schedule has five fields, or a macro such as @reboot.",
-  "@cronErrFieldCount": {
-    "description": "User-facing label or message for cron err field count."
-  },
-  "cronAtBoot": "At boot",
-  "@cronAtBoot": {
-    "description": "User-facing label or message for cron at boot."
-  },
-  "cronEveryMin": "Every minute",
-  "@cronEveryMin": {
-    "description": "User-facing label or message for cron every min."
-  },
-  "cronEveryMinsFmt": "Every {minutes} minutes",
-  "@cronEveryMinsFmt": {
-    "description": "Formatted user-facing message for cron every mins; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "minutes": {
-        "type": "int"
-      }
-    }
-  },
-  "cronHourlyAtFmt": "Every hour at :{minute}",
-  "@cronHourlyAtFmt": {
-    "description": "Formatted user-facing message for cron hourly at; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "minute": {
-        "type": "String"
-      }
-    }
-  },
-  "cronEveryHoursFmt": "Every {hours} hours",
-  "@cronEveryHoursFmt": {
-    "description": "Formatted user-facing message for cron every hours; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "hours": {
-        "type": "int"
-      }
-    }
-  },
-  "cronEveryHoursAtFmt": "Every {hours} hours at :{minute}",
-  "@cronEveryHoursAtFmt": {
-    "description": "Formatted user-facing message for cron every hours at; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "hours": {
-        "type": "int"
-      },
-      "minute": {
-        "type": "String"
-      }
-    }
-  },
-  "cronDailyAtFmt": "Every day at {time}",
-  "@cronDailyAtFmt": {
-    "description": "Formatted user-facing message for cron daily at; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "cronWeekdaysAtFmt": "On weekdays at {time}",
-  "@cronWeekdaysAtFmt": {
-    "description": "Formatted user-facing message for cron weekdays at; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "cronWeekdayAtFmt": "Every {day} at {time}",
-  "@cronWeekdayAtFmt": {
-    "description": "Formatted user-facing message for cron weekday at; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "day": {
-        "type": "String"
-      },
-      "time": {
-        "type": "String"
-      }
-    }
-  },
-  "cronMonthlyAtFmt": "Day {day} of every month at {time}",
-  "@cronMonthlyAtFmt": {
-    "description": "Formatted user-facing message for cron monthly at; runtime values are supplied by placeholders.",
-    "placeholders": {
-      "day": {
-        "type": "int"
-      },
-      "time": {
-        "type": "String"
-      }
-    }
-  },
   "monitorSettings": "Monitor settings",
   "@monitorSettings": {
     "description": "User-facing label or message for monitor settings."
@@ -3409,7 +2530,7 @@
   "@idlePause": {
     "description": "User-facing label or message for idle pause."
   },
-  "idlePauseTip": "The extended cycle runs smartctl, sensors and amd-smi. Pausing it while no client is polling keeps a disk from being woken for data nobody is reading.",
+  "idlePauseTip": "The extended cycle refreshes slower probes and custom commands. Pausing it while no client is polling avoids unnecessary background work and disk wakeups.",
   "@idlePauseTip": {
     "description": "Help text for the idle pause setting or action."
   },
@@ -6610,291 +5731,6 @@
   "@monitorPasswordNotSaved": {
     "description": "Shown when the Monitor accepted a new password but the app failed to update the credential it stores for the server."
   },
-  "firewall": "Firewall",
-  "@firewall": {
-    "description": "Server function that manages the server's firewall (ufw)."
-  },
-  "firewallLinuxOnly": "Firewall management supports Linux servers with ufw or firewalld.",
-  "@firewallLinuxOnly": {
-    "description": "Shown when the server is not Linux."
-  },
-  "firewallNeedsRoot": "Reading the firewall's rules needs root. Enter the sudo password to continue.",
-  "@firewallNeedsRoot": {
-    "description": "Shown when the user declined to enter a sudo password."
-  },
-  "firewallIncoming": "Incoming",
-  "@firewallIncoming": {
-    "description": "Default policy chain for incoming traffic."
-  },
-  "firewallOutgoing": "Outgoing",
-  "@firewallOutgoing": {
-    "description": "Default policy chain for outgoing traffic."
-  },
-  "firewallRouted": "Routed",
-  "@firewallRouted": {
-    "description": "Default policy chain for forwarded traffic."
-  },
-  "firewallDefaultPolicy": "Default policy",
-  "@firewallDefaultPolicy": {
-    "description": "Section title for ufw's default policies."
-  },
-  "firewallLogging": "Logging",
-  "@firewallLogging": {
-    "description": "ufw log level."
-  },
-  "firewallRules": "Rules",
-  "@firewallRules": {
-    "description": "Section title for the firewall rule list."
-  },
-  "firewallRule": "Rule",
-  "@firewallRule": {
-    "description": "One firewall rule, as the type in a delete confirmation."
-  },
-  "firewallAddRule": "Add rule",
-  "@firewallAddRule": {
-    "description": "Button and dialog title for adding a firewall rule."
-  },
-  "firewallAnywhere": "Anywhere",
-  "@firewallAnywhere": {
-    "description": "Any address or port in a firewall rule."
-  },
-  "firewallFromFmt": "from {source}",
-  "@firewallFromFmt": {
-    "description": "Where the traffic a rule matches comes from.",
-    "placeholders": {
-      "source": {
-        "type": "String"
-      }
-    }
-  },
-  "firewallFrom": "From",
-  "@firewallFrom": {
-    "description": "Field label: the source address of a firewall rule."
-  },
-  "firewallTo": "To",
-  "@firewallTo": {
-    "description": "Field label: the destination address of a firewall rule."
-  },
-  "firewallProtocol": "Protocol",
-  "@firewallProtocol": {
-    "description": "Field label: tcp, udp or any."
-  },
-  "firewallInterface": "Interface",
-  "@firewallInterface": {
-    "description": "Field label: network interface name."
-  },
-  "firewallComment": "Comment",
-  "@firewallComment": {
-    "description": "Field label: comment stored with a firewall rule."
-  },
-  "firewallAppProfile": "App profile",
-  "@firewallAppProfile": {
-    "description": "ufw application profile, which names the ports of an application."
-  },
-  "firewallPrepend": "Put before all other rules",
-  "@firewallPrepend": {
-    "description": "Switch: insert the rule first. ufw applies the first rule that matches."
-  },
-  "firewallIpv6Off": "IPv6 is off (IPV6=no): v6 rules are not loaded.",
-  "@firewallIpv6Off": {
-    "description": "Shown when ufw's IPv6 support is off."
-  },
-  "firewallReload": "Reload",
-  "@firewallReload": {
-    "description": "Reload ufw's rules."
-  },
-  "firewallNothingMatched": "Enter a port, an app profile, an address or an interface.",
-  "@firewallNothingMatched": {
-    "description": "Validation error for a firewall rule."
-  },
-  "firewallInvalidPort": "Invalid port. Use 22, 80,443 or 6000:6010.",
-  "@firewallInvalidPort": {
-    "description": "Validation error for a firewall rule."
-  },
-  "firewallTooManyPorts": "At most 15 ports; a range counts as two.",
-  "@firewallTooManyPorts": {
-    "description": "Validation error for a firewall rule."
-  },
-  "firewallPortsNeedProtocol": "A port list or range needs tcp or udp.",
-  "@firewallPortsNeedProtocol": {
-    "description": "Validation error for a firewall rule."
-  },
-  "firewallInvalidAddress": "Invalid address. Use an IP address or a network such as 192.168.1.0/24.",
-  "@firewallInvalidAddress": {
-    "description": "Validation error for a firewall rule."
-  },
-  "firewallMixedIpVersions": "From and To must both be IPv4 or both be IPv6.",
-  "@firewallMixedIpVersions": {
-    "description": "Validation error for a firewall rule."
-  },
-  "firewallInvalidInterface": "Invalid interface name.",
-  "@firewallInvalidInterface": {
-    "description": "Validation error for a firewall rule."
-  },
-  "firewallInvalidComment": "The comment cannot contain ' or line breaks.",
-  "@firewallInvalidComment": {
-    "description": "Validation error for a firewall rule."
-  },
-  "firewallInvalidProtocol": "Unsupported protocol.",
-  "@firewallInvalidProtocol": {
-    "description": "Validation error for a firewall rule."
-  },
-  "firewallInterfaceIn": "Incoming interface",
-  "@firewallInterfaceIn": {
-    "description": "Field label: the interface a packet arrives on."
-  },
-  "firewallInterfaceOut": "Outgoing interface",
-  "@firewallInterfaceOut": {
-    "description": "Field label: the interface a packet leaves by."
-  },
-  "firewallSourcePort": "Source port",
-  "@firewallSourcePort": {
-    "description": "Field label: the port the traffic a rule matches comes from."
-  },
-  "firewallMoreOptions": "More options",
-  "@firewallMoreOptions": {
-    "description": "Expands the less used fields of the add-rule form."
-  },
-  "firewallNoneInstalled": "Neither ufw nor firewalld is installed on this server. Install one with the system's package manager, for example `apt install ufw` or `dnf install firewalld`.",
-  "@firewallNoneInstalled": {
-    "description": "Shown when neither firewall is found."
-  },
-  "firewallKeepAccess": "Keep this app's ports open first",
-  "@firewallKeepAccess": {
-    "description": "Checkbox: run commands that keep the app's own ports open before the change."
-  },
-  "firewallWillRefuseFmt": "{access}: new connections from this app will be refused. The connection in use stays up until it drops.",
-  "@firewallWillRefuseFmt": {
-    "description": "Warning: a firewall change blocks the app's own connection.",
-    "placeholders": {
-      "access": {
-        "type": "String"
-      }
-    }
-  },
-  "firewallMayRefuseFmt": "{access}: new connections from this app may be refused. It depends on the address or interface they arrive by, which this app cannot tell.",
-  "@firewallMayRefuseFmt": {
-    "description": "Warning: a firewall change may block the app's own connection.",
-    "placeholders": {
-      "access": {
-        "type": "String"
-      }
-    }
-  },
-  "firewallRateLimitedFmt": "{access}: connections will be rate-limited. An address that opens 6 or more within 30 seconds is refused, and this app may reconnect that often.",
-  "@firewallRateLimitedFmt": {
-    "description": "Warning: a firewall change rate-limits the app's own connection.",
-    "placeholders": {
-      "access": {
-        "type": "String"
-      }
-    }
-  },
-  "firewallConflict": "Both ufw and firewalld are on. Each writes the kernel's rules, and whichever loaded last decides what gets through.",
-  "@firewallConflict": {
-    "description": "Shown when both firewalls are enabled."
-  },
-  "firewallDefaultZone": "Default zone",
-  "@firewallDefaultZone": {
-    "description": "firewalld's default zone."
-  },
-  "firewallZone": "Zone",
-  "@firewallZone": {
-    "description": "A firewalld zone."
-  },
-  "firewallTarget": "Target",
-  "@firewallTarget": {
-    "description": "What a firewalld zone does with traffic nothing else matched."
-  },
-  "firewallMasquerade": "Masquerade",
-  "@firewallMasquerade": {
-    "description": "firewalld masquerading (NAT) of a zone."
-  },
-  "firewallServices": "Services",
-  "@firewallServices": {
-    "description": "firewalld services allowed in a zone."
-  },
-  "firewallPorts": "Ports",
-  "@firewallPorts": {
-    "description": "Ports allowed in a zone."
-  },
-  "firewallSources": "Sources",
-  "@firewallSources": {
-    "description": "Source addresses bound to a zone."
-  },
-  "firewallInterfaces": "Interfaces",
-  "@firewallInterfaces": {
-    "description": "Interfaces bound to a zone."
-  },
-  "firewallRichRules": "Rich rules",
-  "@firewallRichRules": {
-    "description": "firewalld rich rules."
-  },
-  "firewallForwardPorts": "Forwarded ports",
-  "@firewallForwardPorts": {
-    "description": "firewalld forwarded ports."
-  },
-  "firewallRuntimeOnly": "runtime only",
-  "@firewallRuntimeOnly": {
-    "description": "Tag: in force now, but not saved; lost at a reload or reboot."
-  },
-  "firewallPermanentOnly": "permanent only",
-  "@firewallPermanentOnly": {
-    "description": "Tag: saved, but not in force until a reload."
-  },
-  "firewallThisConnection": "this connection",
-  "@firewallThisConnection": {
-    "description": "Tag: the zone this app's connection arrives in."
-  },
-  "firewallDefaultTag": "default",
-  "@firewallDefaultTag": {
-    "description": "Tag: the default zone."
-  },
-  "firewallDrift": "What is in force differs from what is saved. A reload or a reboot replaces it with the saved configuration.",
-  "@firewallDrift": {
-    "description": "Shown when firewalld's runtime differs from its permanent configuration."
-  },
-  "firewallDriftLockoutFmt": "After a reload or a reboot, {access} will be refused: the saved configuration does not let it in.",
-  "@firewallDriftLockoutFmt": {
-    "description": "Shown when the permanent configuration would block the app's connection.",
-    "placeholders": {
-      "access": {
-        "type": "String"
-      }
-    }
-  },
-  "firewallSaveRuntime": "Save as permanent",
-  "@firewallSaveRuntime": {
-    "description": "Save firewalld's runtime configuration as permanent."
-  },
-  "firewallReloadLoses": "Changes not saved as permanent will be lost.",
-  "@firewallReloadLoses": {
-    "description": "Note before a reload of firewalld."
-  },
-  "firewallPanic": "Panic mode is on: every packet is dropped.",
-  "@firewallPanic": {
-    "description": "Shown when firewalld's panic mode is on."
-  },
-  "firewallPanicOff": "Turn off panic mode",
-  "@firewallPanicOff": {
-    "description": "Button: turn firewalld's panic mode off."
-  },
-  "firewallStoppedNote": "firewalld is stopped. Changes are saved, and take effect when it starts.",
-  "@firewallStoppedNote": {
-    "description": "Shown while firewalld is not running."
-  },
-  "firewallInvalidSource": "Invalid source. Use an address, a network such as 192.168.1.0/24, ipset:NAME or a MAC address.",
-  "@firewallInvalidSource": {
-    "description": "Validation error for a firewalld source."
-  },
-  "firewallInvalidRichRule": "A rich rule starts with \"rule\" and fits on one line.",
-  "@firewallInvalidRichRule": {
-    "description": "Validation error for a firewalld rich rule."
-  },
-  "firewallInvalidForwardPort": "Use port=80:proto=tcp:toport=8080, with toport, toaddr or both.",
-  "@firewallInvalidForwardPort": {
-    "description": "Validation error for a firewalld forwarded port."
-  },
   "virtCreateVmidInvalid": "A VMID from 100 to 999999999.",
   "@virtCreateVmidInvalid": {
     "description": "Create form: the VMID is outside the range PVE accepts."
@@ -7649,782 +6485,6 @@
   "kbServerClose": "Servers: close details",
   "@kbServerClose": {
     "description": "Command."
-  },
-  "storageTitle": "Storage",
-  "@storageTitle": {
-    "description": "Storage and sharing page text."
-  },
-  "storageLinuxOnly": "Storage management currently supports Linux servers.",
-  "@storageLinuxOnly": {
-    "description": "Storage and sharing page text."
-  },
-  "storageDisks": "Disks",
-  "@storageDisks": {
-    "description": "Storage and sharing page text."
-  },
-  "storageRaid": "RAID",
-  "@storageRaid": {
-    "description": "Storage and sharing page text."
-  },
-  "storagePools": "ZFS pools",
-  "@storagePools": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNoFilesystem": "No filesystem",
-  "@storageNoFilesystem": {
-    "description": "Storage and sharing page text."
-  },
-  "storageUsage": "{used} of {total}",
-  "@storageUsage": {
-    "description": "Storage and sharing page text."
-  },
-  "storageFree": "{size} free",
-  "@storageFree": {
-    "description": "Storage and sharing page text."
-  },
-  "storageBusyMounted": "In use",
-  "@storageBusyMounted": {
-    "description": "Storage and sharing page text."
-  },
-  "storageBusySwap": "Swap",
-  "@storageBusySwap": {
-    "description": "Storage and sharing page text."
-  },
-  "storageBusyRaid": "In an array",
-  "@storageBusyRaid": {
-    "description": "Storage and sharing page text."
-  },
-  "storageBusyPool": "In a pool",
-  "@storageBusyPool": {
-    "description": "Storage and sharing page text."
-  },
-  "storageBusyVolume": "Holds a volume",
-  "@storageBusyVolume": {
-    "description": "Storage and sharing page text."
-  },
-  "storageBusyReadOnly": "Read only",
-  "@storageBusyReadOnly": {
-    "description": "Storage and sharing page text."
-  },
-  "storageBusySystem": "System partition",
-  "@storageBusySystem": {
-    "description": "Storage and sharing page text."
-  },
-  "storageSystemMount": "The system uses this mount; it stays mounted.",
-  "@storageSystemMount": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNotMounted": "Nothing is mounted there any more.",
-  "@storageNotMounted": {
-    "description": "Storage and sharing page text."
-  },
-  "storageMount": "Mount",
-  "@storageMount": {
-    "description": "Storage and sharing page text."
-  },
-  "storageUnmount": "Unmount",
-  "@storageUnmount": {
-    "description": "Storage and sharing page text."
-  },
-  "storageFormat": "Format",
-  "@storageFormat": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInitialize": "Initialize",
-  "@storageInitialize": {
-    "description": "Storage and sharing page text."
-  },
-  "storageSmartTest": "SMART test",
-  "@storageSmartTest": {
-    "description": "Storage and sharing page text."
-  },
-  "storageFilesystem": "Filesystem",
-  "@storageFilesystem": {
-    "description": "Storage and sharing page text."
-  },
-  "storageLabel": "Label",
-  "@storageLabel": {
-    "description": "Storage and sharing page text."
-  },
-  "storageMountpoint": "Mount point",
-  "@storageMountpoint": {
-    "description": "Storage and sharing page text."
-  },
-  "storageMountPersist": "Mount again at every start (/etc/fstab)",
-  "@storageMountPersist": {
-    "description": "Storage and sharing page text."
-  },
-  "storageMountOwn": "Let ServerBox write here (for backups)",
-  "@storageMountOwn": {
-    "description": "Storage and sharing page text."
-  },
-  "storageName": "Name",
-  "@storageName": {
-    "description": "Storage and sharing page text."
-  },
-  "storageLevel": "Level",
-  "@storageLevel": {
-    "description": "Storage and sharing page text."
-  },
-  "storageLayout": "Layout",
-  "@storageLayout": {
-    "description": "Storage and sharing page text."
-  },
-  "storagePickDevices": "Pick at least {count} devices. What they hold is lost.",
-  "@storagePickDevices": {
-    "description": "Storage and sharing page text."
-  },
-  "storageCreateRaid": "Create array",
-  "@storageCreateRaid": {
-    "description": "Storage and sharing page text."
-  },
-  "storageCreateRaidBody": "Builds /dev/{name} (RAID {level}) from {devices}. Everything on them is lost.",
-  "@storageCreateRaidBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageCreatePool": "Create pool",
-  "@storageCreatePool": {
-    "description": "Storage and sharing page text."
-  },
-  "storageCreatePoolBody": "Builds pool {name} ({layout}) from {devices}. Everything on them is lost.",
-  "@storageCreatePoolBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageFormatBody": "Makes a new filesystem on {device}. Everything on it is lost.",
-  "@storageFormatBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInitializeBody": "Wipes {device} and gives it one partition for the whole disk. Everything on it is lost.",
-  "@storageInitializeBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageMountBody": "Mounts {device} at {mountpoint}.",
-  "@storageMountBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageUnmountBody": "Unmounts {mountpoint} and stops mounting it at start.",
-  "@storageUnmountBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageSmartTestBody": "Starts a short self-test on {device}. It takes a few minutes; its progress and result show here.",
-  "@storageSmartTestBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAddMember": "Add disk",
-  "@storageAddMember": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAddMemberBody": "Adds {device} to /dev/{array}: it replaces a failed member, or waits as a spare. What it holds is lost.",
-  "@storageAddMemberBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageRemoveMember": "Remove",
-  "@storageRemoveMember": {
-    "description": "Storage and sharing page text."
-  },
-  "storageRemoveMemberBody": "Marks {device} failed and takes it out of /dev/{array}. The array runs on without it, degraded if it was a working member.",
-  "@storageRemoveMemberBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageDeleteRaid": "Delete array",
-  "@storageDeleteRaid": {
-    "description": "Storage and sharing page text."
-  },
-  "storageDeleteRaidBody": "Stops /dev/{array} and wipes its members' RAID signatures. Its data is lost.",
-  "@storageDeleteRaidBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageDestroyPool": "Destroy pool",
-  "@storageDestroyPool": {
-    "description": "Storage and sharing page text."
-  },
-  "storageDestroyPoolBody": "Destroys pool {name} and everything in it.",
-  "@storageDestroyPoolBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageScrub": "Scrub",
-  "@storageScrub": {
-    "description": "Storage and sharing page text."
-  },
-  "storageScrubBody": "Reads all of pool {name} and repairs what it can. It runs in the background.",
-  "@storageScrubBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageState": "State",
-  "@storageState": {
-    "description": "Storage and sharing page text."
-  },
-  "storageHealthy": "Healthy",
-  "@storageHealthy": {
-    "description": "Storage and sharing page text."
-  },
-  "storageDegraded": "Degraded",
-  "@storageDegraded": {
-    "description": "Storage and sharing page text."
-  },
-  "storageSync": "Sync ({action})",
-  "@storageSync": {
-    "description": "Storage and sharing page text."
-  },
-  "storageFaulty": "Failed",
-  "@storageFaulty": {
-    "description": "Storage and sharing page text."
-  },
-  "storageSpare": "Spare",
-  "@storageSpare": {
-    "description": "Storage and sharing page text."
-  },
-  "storageActive": "Working",
-  "@storageActive": {
-    "description": "Storage and sharing page text."
-  },
-  "storageScan": "Last scan",
-  "@storageScan": {
-    "description": "Storage and sharing page text."
-  },
-  "storageErrors": "{count} errors",
-  "@storageErrors": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNoDisks": "No disks",
-  "@storageNoDisks": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNoArrays": "No arrays",
-  "@storageNoArrays": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNoPools": "No pools",
-  "@storageNoPools": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNoMdadm": "mdadm is not installed: arrays cannot be built or changed here.",
-  "@storageNoMdadm": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNoZfs": "ZFS is not installed (zfsutils).",
-  "@storageNoZfs": {
-    "description": "Storage and sharing page text."
-  },
-  "storageTypeToConfirm": "Type {word} to confirm",
-  "@storageTypeToConfirm": {
-    "description": "Storage and sharing page text."
-  },
-  "storageConfirmationMismatch": "The confirmation text did not match.",
-  "@storageConfirmationMismatch": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInUse": "{device} is in use.",
-  "@storageInUse": {
-    "description": "Storage and sharing page text."
-  },
-  "storageHealthRead": "Read disk health",
-  "@storageHealthRead": {
-    "description": "Storage and sharing page text."
-  },
-  "storageHealthWearing": "Wearing",
-  "@storageHealthWearing": {
-    "description": "Storage and sharing page text."
-  },
-  "storageHealthFailing": "Failing",
-  "@storageHealthFailing": {
-    "description": "Storage and sharing page text."
-  },
-  "storageHealthAsleep": "Asleep",
-  "@storageHealthAsleep": {
-    "description": "Storage and sharing page text."
-  },
-  "storageHealthUnsupported": "No SMART",
-  "@storageHealthUnsupported": {
-    "description": "Storage and sharing page text."
-  },
-  "storageTemperature": "{value} °C",
-  "@storageTemperature": {
-    "description": "Storage and sharing page text."
-  },
-  "storagePowerOn": "{hours} h powered on",
-  "@storagePowerOn": {
-    "description": "Storage and sharing page text."
-  },
-  "storageBadSectors": "{count} bad sectors",
-  "@storageBadSectors": {
-    "description": "Storage and sharing page text."
-  },
-  "storageTesting": "Self-test: {percent}% left",
-  "@storageTesting": {
-    "description": "Storage and sharing page text."
-  },
-  "storageGrowPartition": "Grow partition",
-  "@storageGrowPartition": {
-    "description": "Storage and sharing page text."
-  },
-  "storageGrowPartitionBody": "Grows {device} into the free space after it. Expand its filesystem after.",
-  "@storageGrowPartitionBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageEncrypt": "Encrypt (LUKS)",
-  "@storageEncrypt": {
-    "description": "Storage and sharing page text."
-  },
-  "storagePassphrase": "Passphrase",
-  "@storagePassphrase": {
-    "description": "Storage and sharing page text."
-  },
-  "storagePassphraseAgain": "The same again",
-  "@storagePassphraseAgain": {
-    "description": "Storage and sharing page text."
-  },
-  "storagePassphraseHint": "At least 8 characters. Without it the data cannot be read: keep it safe.",
-  "@storagePassphraseHint": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInvalidPassphrase": "The passphrase must be 8 to 512 characters, on one line.",
-  "@storageInvalidPassphrase": {
-    "description": "Storage and sharing page text."
-  },
-  "storagePassphrasesDiffer": "The two passphrases differ.",
-  "@storagePassphrasesDiffer": {
-    "description": "Storage and sharing page text."
-  },
-  "storageEncrypted": "Encrypted",
-  "@storageEncrypted": {
-    "description": "Storage and sharing page text."
-  },
-  "storageLocked": "Locked",
-  "@storageLocked": {
-    "description": "Storage and sharing page text."
-  },
-  "storageUnlock": "Unlock",
-  "@storageUnlock": {
-    "description": "Storage and sharing page text."
-  },
-  "storageUnlockBody": "Opens {device} with its passphrase.",
-  "@storageUnlockBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageLock": "Lock",
-  "@storageLock": {
-    "description": "Storage and sharing page text."
-  },
-  "storageLockBody": "Closes {device}. Its filesystem must be unmounted.",
-  "@storageLockBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageReplace": "Replace",
-  "@storageReplace": {
-    "description": "Storage and sharing page text."
-  },
-  "storageReplaceBody": "Replaces {old} in pool {name} with {replacement}. The pool copies its data onto it; what {replacement} holds is lost.",
-  "@storageReplaceBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAttach": "Mirror",
-  "@storageAttach": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAttachBody": "Mirrors {existing} onto {replacement}. What {replacement} holds is lost.",
-  "@storageAttachBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAddSpare": "Add spare",
-  "@storageAddSpare": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAddSpareBody": "Adds {devices} to pool {name} as spares. What they hold is lost.",
-  "@storageAddSpareBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageRemoveDevice": "Remove",
-  "@storageRemoveDevice": {
-    "description": "Storage and sharing page text."
-  },
-  "storageRemoveDeviceBody": "Takes {device} out of pool {name}.",
-  "@storageRemoveDeviceBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageOnline": "Bring online",
-  "@storageOnline": {
-    "description": "Storage and sharing page text."
-  },
-  "storageOnlineBody": "Brings {device} back into pool {name}, grown into the whole disk.",
-  "@storageOnlineBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageDetails": "Details",
-  "@storageDetails": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAttributes": "Attributes",
-  "@storageAttributes": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAttrValue": "Value",
-  "@storageAttrValue": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAttrWorst": "Worst",
-  "@storageAttrWorst": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAttrThresh": "Threshold",
-  "@storageAttrThresh": {
-    "description": "Storage and sharing page text."
-  },
-  "storageSelfTests": "Self-tests",
-  "@storageSelfTests": {
-    "description": "Storage and sharing page text."
-  },
-  "storageTestShort": "Short",
-  "@storageTestShort": {
-    "description": "Storage and sharing page text."
-  },
-  "storageTestLong": "Long",
-  "@storageTestLong": {
-    "description": "Storage and sharing page text."
-  },
-  "storageTestPassed": "Passed",
-  "@storageTestPassed": {
-    "description": "Storage and sharing page text."
-  },
-  "storageTestFailed": "Failed",
-  "@storageTestFailed": {
-    "description": "Storage and sharing page text."
-  },
-  "storageTestAborted": "Stopped",
-  "@storageTestAborted": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAtHours": "at {hours} h",
-  "@storageAtHours": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNothingToShow": "Nothing to show",
-  "@storageNothingToShow": {
-    "description": "Storage and sharing page text."
-  },
-  "storageLongTest": "Long test",
-  "@storageLongTest": {
-    "description": "Storage and sharing page text."
-  },
-  "storageSmartLongTestBody": "Starts a long self-test on {device}. It reads the whole disk: hours on a large one.",
-  "@storageSmartLongTestBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageMountedInside": "Unmount its filesystem first.",
-  "@storageMountedInside": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNotRemovable": "Only a spare or cache device can be taken out here.",
-  "@storageNotRemovable": {
-    "description": "Storage and sharing page text."
-  },
-  "storageNotGrowable": "This device cannot be grown here.",
-  "@storageNotGrowable": {
-    "description": "Storage and sharing page text."
-  },
-  "storageOverlapping": "Choose devices that do not overlap.",
-  "@storageOverlapping": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInvalidDevice": "The device is invalid or no longer available.",
-  "@storageInvalidDevice": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInvalidMountpoint": "The mount point is invalid.",
-  "@storageInvalidMountpoint": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInvalidName": "The name is invalid.",
-  "@storageInvalidName": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInvalidFilesystem": "The filesystem is not supported.",
-  "@storageInvalidFilesystem": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInvalidLabel": "The label is invalid.",
-  "@storageInvalidLabel": {
-    "description": "Storage and sharing page text."
-  },
-  "storageInvalidLevel": "The RAID level or pool layout is invalid.",
-  "@storageInvalidLevel": {
-    "description": "Storage and sharing page text."
-  },
-  "storageTooFewDevices": "Not enough valid devices were selected.",
-  "@storageTooFewDevices": {
-    "description": "Storage and sharing page text."
-  },
-  "storageKeyRequired": "A passphrase is required.",
-  "@storageKeyRequired": {
-    "description": "Storage: an encrypted volume needs a passphrase."
-  },
-  "storageExpand": "Expand",
-  "@storageExpand": {
-    "description": "Storage and sharing page text."
-  },
-  "storageExpandBody": "Grows the filesystem on {device} to fill its device. It stays mounted.",
-  "@storageExpandBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageGrowRaid": "Grow",
-  "@storageGrowRaid": {
-    "description": "Storage and sharing page text."
-  },
-  "storageGrowRaidBody": "Adds {device} to /dev/{array} as one more working member. RAID 1 gains a mirror; RAID 5 and 6 gain room once the reshape ends, which can take hours. Expand its filesystem after. What {device} holds is lost.",
-  "@storageGrowRaidBody": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAddToPool": "Add disks",
-  "@storageAddToPool": {
-    "description": "Storage and sharing page text."
-  },
-  "storageAddToPoolBody": "Adds {layout} of {devices} to pool {name} for more room. They cannot be taken out again, and what they hold is lost.",
-  "@storageAddToPoolBody": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingTitle": "Sharing",
-  "@sharingTitle": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingSmb": "SMB",
-  "@sharingSmb": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNfs": "NFS",
-  "@sharingNfs": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingService": "Service",
-  "@sharingService": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingRunning": "Running",
-  "@sharingRunning": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingStopped": "Stopped",
-  "@sharingStopped": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNfsServer": "NFS server",
-  "@sharingNfsServer": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNoSamba": "Samba is not installed. Windows, macOS and Linux open SMB shares.",
-  "@sharingNoSamba": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNoNfs": "The NFS server is not installed. Linux and macOS mount NFS exports.",
-  "@sharingNoNfs": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingInstallSamba": "Install Samba",
-  "@sharingInstallSamba": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingInstallSambaBody": "Installs Samba with the machine's package manager.",
-  "@sharingInstallSambaBody": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingInstallNfs": "Install NFS server",
-  "@sharingInstallNfs": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingInstallNfsBody": "Installs the NFS server with the machine's package manager.",
-  "@sharingInstallNfsBody": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingAddShare": "Add share",
-  "@sharingAddShare": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingAddExport": "Add export",
-  "@sharingAddExport": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingEdit": "Edit",
-  "@sharingEdit": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingRemove": "Remove",
-  "@sharingRemove": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingSave": "Save",
-  "@sharingSave": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingSaveSmbBody": "Shares {path} over SMB as {name}, then reloads Samba.",
-  "@sharingSaveSmbBody": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingSaveNfsBody": "Exports {path} over NFS, then reloads the exports.",
-  "@sharingSaveNfsBody": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingRemoveSmbBody": "Stops sharing {name}. The folder and its files stay.",
-  "@sharingRemoveSmbBody": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingRemoveNfsBody": "Stops exporting {path}. The folder and its files stay.",
-  "@sharingRemoveNfsBody": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingElsewhere": "Set up outside ServerBox",
-  "@sharingElsewhere": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNoShares": "No SMB shares",
-  "@sharingNoShares": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNoExports": "No NFS exports",
-  "@sharingNoExports": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingReadOnly": "Read only",
-  "@sharingReadOnly": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingReadWrite": "Read and write",
-  "@sharingReadWrite": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingGuest": "Guests",
-  "@sharingGuest": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingGuestLabel": "Let anyone on the network in without an account",
-  "@sharingGuestLabel": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingUsersHint": "Accounts allowed in (none ticked: every account with an SMB password):",
-  "@sharingUsersHint": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingFolder": "Folder",
-  "@sharingFolder": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingFolderHint": "A folder on the server, e.g. a disk mounted in Storage.",
-  "@sharingFolderHint": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingComment": "Description",
-  "@sharingComment": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingPasswords": "SMB passwords",
-  "@sharingPasswords": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingPasswordsBody": "Samba keeps its own passwords: set one for each account that connects.",
-  "@sharingPasswordsBody": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingSetPassword": "Set password",
-  "@sharingSetPassword": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNewPassword": "New SMB password",
-  "@sharingNewPassword": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNewPasswordAgain": "The same again",
-  "@sharingNewPasswordAgain": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingPasswordsDiffer": "The two passwords differ.",
-  "@sharingPasswordsDiffer": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingClientsHint": "Who may mount it: * for anyone, a host, an address or a network such as 192.168.1.0/24.",
-  "@sharingClientsHint": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingClient": "Client",
-  "@sharingClient": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingAddClient": "Add client",
-  "@sharingAddClient": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingSquashRoot": "Root is nobody",
-  "@sharingSquashRoot": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingSquashAll": "Everyone is nobody",
-  "@sharingSquashAll": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingSquashNone": "Root stays root",
-  "@sharingSquashNone": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNotAFolder": "{path} is not a folder on the server.",
-  "@sharingNotAFolder": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingRefused": "The configuration was refused and the previous one is back: {detail}",
-  "@sharingRefused": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingDuplicate": "Another share has this name or folder.",
-  "@sharingDuplicate": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingInvalidName": "A name is letters, digits, _ . - (32 at most).",
-  "@sharingInvalidName": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingInvalidPath": "The folder must be an absolute path without quotes, backslashes or ..",
-  "@sharingInvalidPath": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingInvalidClient": "A client is *, a host, an address or a network.",
-  "@sharingInvalidClient": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingInvalidPassword": "This password cannot be used.",
-  "@sharingInvalidPassword": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingTimeMachineOption": "Time Machine backups (Mac)",
-  "@sharingTimeMachineOption": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingRecycleOption": "Keep deleted files in .recycle",
-  "@sharingRecycleOption": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingTimeMachine": "Time Machine",
-  "@sharingTimeMachine": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingRecycle": "Recycle bin",
-  "@sharingRecycle": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingConnectedNow": "Connected now",
-  "@sharingConnectedNow": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingNobodyConnected": "Nobody is connected",
-  "@sharingNobodyConnected": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingShowConnections": "Show connections",
-  "@sharingShowConnections": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingShowConnectionsBody": "Reads who is connected, as root.",
-  "@sharingShowConnectionsBody": {
-    "description": "Storage and sharing page text."
-  },
-  "sharingConnectionsLinuxOnly": "Sharing management currently supports Linux servers.",
-  "@sharingConnectionsLinuxOnly": {
-    "description": "Storage and sharing page text."
   },
   "agentThisDevice": "This device",
   "@agentThisDevice": {
@@ -9194,34 +7254,6 @@
       }
     }
   },
-  "systemGroups": "Groups",
-  "@systemGroups": {
-    "description": "Tab label for the machine's groups, next to Users."
-  },
-  "userGid": "GID",
-  "@userGid": {
-    "description": "Column header for a group's numeric id."
-  },
-  "userGroupMembers": "Members",
-  "@userGroupMembers": {
-    "description": "Label for a group's supplementary members."
-  },
-  "userPrimaryMembers": "Primary members",
-  "@userPrimaryMembers": {
-    "description": "Accounts whose primary group is this group."
-  },
-  "userSystemGroup": "System group",
-  "@userSystemGroup": {
-    "description": "Label for a group below the machine's GID_MIN."
-  },
-  "userMembersHint": "alice,bob",
-  "@userMembersHint": {
-    "description": "Hint for the group members field."
-  },
-  "userRegularGroup": "Regular",
-  "@userRegularGroup": {
-    "description": "Section and filter label for groups at or above the machine's GID_MIN."
-  },
   "termMetricsBar": "Server readings under the terminal",
   "@termMetricsBar": {
     "description": "Setting: show a bar under the terminal with its server's CPU, memory, network and disk readings."
@@ -9611,10 +7643,7 @@
   "monitorMcpScopeFsRead": "Read files",
   "monitorMcpScopeFsWrite": "Write files",
   "monitorMcpScopeExec": "Run commands",
-  "monitorMcpScopeProcess": "Processes",
-  "monitorMcpScopeService": "Services",
   "monitorMcpScopeContainer": "Containers",
-  "monitorMcpScopeCron": "Cron",
   "monitorMcpScopeVirt": "Virtualization",
   "monitorMcpScopeStacks": "Web apps",
   "monitorMcpScopePower": "Power",
@@ -9691,7 +7720,6 @@
   "webdavRemoveConfirm": "Clear the saved WebDAV URL and credentials? Remote backups will not be deleted.",
   "webdavRemoveActiveConfirm": "Clear the saved WebDAV URL and credentials and turn off auto sync? Remote backups will not be deleted.",
   "sshProxy": "Proxy",
-  "sshProxies": "Proxies",
   "sshRouteDirect": "Direct",
   "sshRouteCommand": "Command",
   "sshRouteTailcat": "Tailcat",
@@ -9702,7 +7730,6 @@
   "tailcatScanQr": "Scan Tailcat QR",
   "shareOmittedMissingProxy": "The SSH proxy, because it is not in this device’s proxy store.",
   "shareOmittedTailscale": "The Tailscale network binding.",
-  "shareOmittedCloudflareToken": "The Cloudflare service token, because it has not synced to this device yet.",
   "settingsCredentials": "Credentials",
   "tray": "Tray",
   "mosh": "Mosh",
@@ -9953,22 +7980,9 @@
   "remoteDesktopHideKeyboard": "Hide keyboard",
   "settingsNetwork": "Network",
   "settingsGroupConnections": "Connections",
-  "smartNoPerm": "Permission required",
-  "smartStopSudo": "Disable passwordless sudo",
-  "smartConfigure": "Configure",
-  "smartPermSheetTitle": "Configure S.M.A.R.T. access",
-  "smartPermSheetSub": "smartctl needs read access to block devices. Choose how to grant permission without triggering sudo alert emails:",
-  "smartPermTabDisk": "disk group",
-  "smartPermTabSudo": "NOPASSWD",
-  "smartPermDiskNote": "Adds the account to the disk group and reconnects SSH so the new group takes effect immediately.",
-  "smartPermMonitorDiskNote": "Add the Monitor service account to the disk group (SATA/SCSI only) and restart the Monitor service so the new group takes effect.",
-  "smartPermSudoNote": "Writes a scoped sudoers file (/etc/sudoers.d/zz-serverbox-smartctl, 0440) and enables passwordless sudo for smartctl.",
-  "smartPermMonitorSudoNote": "After writing sudoers, set SBM_SMARTCTL_SUDO=1 on the Monitor service and restart it.",
   "smartPermApply": "Configure now",
   "smartPermApplying": "Configuring…",
-  "smartPermApplied": "S.M.A.R.T. access configured",
   "smartPermFailed": "Configuration failed",
-  "smartPermEnableRecheck": "Enable & Recheck",
   "smartPermRecheck": "Recheck",
   "smartOpenTerminal": "Open SSH Terminal",
   "permGrantGroupTitle": "Grant {group} group access",
@@ -10147,6 +8161,21 @@
       }
     }
   },
+  "plugins": "Plugins",
+  "pluginInstallPackage": "Install .fsba",
+  "pluginMountDevDir": "Mount Dev Folder",
+  "pluginReload": "Reload",
+  "pluginPermissions": "Permissions",
+  "pluginPermissionsPending": "Permissions required",
+  "pluginGrant": "Grant",
+  "pluginPermProcess": "Run arbitrary shell commands as the server user",
+  "pluginPermRoot": "Run arbitrary commands as root (may prompt for sudo confirmation)",
+  "pluginPermStatus": "Read server status and metrics",
+  "pluginPermMetrics": "Publish custom server metrics",
+  "pluginPermNetwork": "Make outbound network requests",
+  "pluginPermNotifications": "Send notifications",
+  "pluginPermBackground": "Run background tasks and schedules",
+  "pluginPermProviders": "Access AI model providers and their keys",
   "resolved": "Resolved",
   "@resolved": {
     "description": "Status badge indicating a past connection error has been resolved."
@@ -10211,6 +8240,7 @@
   "@termTitleEmptyTrack": {
     "description": "Placeholder shown when no visual title blocks are selected."
   },
+  "shareOmittedCloudflareToken": "The Cloudflare service token, because it has not synced to this device yet.",
   "sshRouteCloudflare": "Cloudflare",
   "cloudflareHostname": "Hostname override",
   "cloudflareAuthBrowser": "Browser sign-in",
@@ -10256,6 +8286,221 @@
   },
   "hostHintSwitchAdvanced": "Switch to Advanced",
   "hostHintProbeCloudflare": "Probe",
+  "pluginCatalog": "Catalog",
+  "pluginInstallFromUrl": "Install from URL",
+  "pluginJobs": "Jobs",
+  "pluginServerUnavailable": "Target server is no longer available",
+  "pluginUnsigned": "Unsigned",
+  "pluginBuiltIn": "Built-in",
+  "pluginExitCode": "Exit {code}",
+  "@pluginExitCode": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginErrNotInitialized": "Plugin runtime not initialized",
+  "pluginErrPackageTooLarge": "Package exceeds size limit",
+  "pluginErrInvalidArchive": "Invalid archive: {detail}",
+  "@pluginErrInvalidArchive": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrUnsafePath": "Unsafe path: {path}",
+  "@pluginErrUnsafePath": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrDuplicateEntry": "Duplicate archive entry: {path}",
+  "@pluginErrDuplicateEntry": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrMissingFile": "Missing file: {name}",
+  "@pluginErrMissingFile": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrInvalidManifest": "Invalid manifest: {detail}",
+  "@pluginErrInvalidManifest": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrUnsupportedKind": "Unsupported kind: {kind}",
+  "@pluginErrUnsupportedKind": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrUnsupportedApi": "Unsupported API version: {version}",
+  "@pluginErrUnsupportedApi": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrBadSignature": "Invalid package signature",
+  "pluginErrReservedPublisher": "Reserved publisher requires first-party signature",
+  "pluginErrPublisherChanged": "Signed plugin cannot be replaced by a different publisher",
+  "pluginErrIdMismatch": "Manifest ID `{actual}` does not match `{expected}`",
+  "@pluginErrIdMismatch": {
+    "placeholders": {
+      "actual": {
+        "type": "String"
+      },
+      "expected": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrCompileFailed": "Compile failed: {detail}",
+  "@pluginErrCompileFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrNotFound": "Plugin not found: {id}",
+  "@pluginErrNotFound": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrDisabled": "Plugin is disabled: {id}",
+  "@pluginErrDisabled": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrUnknownMethod": "Unknown method: {method}",
+  "@pluginErrUnknownMethod": {
+    "placeholders": {
+      "method": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrInvalidArguments": "Invalid arguments: {detail}",
+  "@pluginErrInvalidArguments": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrPermissionDenied": "Permission denied: {permission}",
+  "@pluginErrPermissionDenied": {
+    "placeholders": {
+      "permission": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrTrap": "Plugin trap: {detail}",
+  "@pluginErrTrap": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrDeadlineExceeded": "Execution timed out",
+  "pluginErrCancelled": "Execution cancelled",
+  "pluginErrInvalidUiTree": "Invalid UI tree: {detail}",
+  "@pluginErrInvalidUiTree": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrPermissionsChanged": "Plugin permissions changed during review; please review again",
+  "pluginErrSuperseded": "Plugin update was superseded by a newer change: {id}",
+  "@pluginErrSuperseded": {
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginErrIo": "I/O error: {detail}",
+  "@pluginErrIo": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginPlacementInline": "Inline",
+  "pluginPlacementCard": "Card",
+  "pluginPlacementHidden": "Hide",
+  "pluginSmartOk": "SMART OK",
+  "pluginSmartWarnCount": "{count, plural, =1{1 SMART warning} other{{count} SMART warnings}}",
+  "pluginSmartFailCount": "{count, plural, =1{1 SMART failure} other{{count} SMART failures}}",
+  "pluginLoadFmt": "load {value}",
+  "@pluginSmartWarnCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@pluginSmartFailCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@pluginLoadFmt": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginSortFrequent": "Frequent",
+  "pluginSortInstalled": "Installed",
+  "pluginServerScope": "Server scope",
+  "pluginDiagnostics": "Diagnostics",
+  "pluginExecAudit": "Command audit",
+  "pluginAllServers": "All servers",
+  "pluginDiagCalls": "Calls",
+  "pluginDiagAvg": "Avg",
+  "pluginDiagErrors": "Errors",
+  "pluginDiagHostCalls": "Host",
+  "pluginDiagExitCode": "exit {code}",
+  "@pluginDiagExitCode": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
   "viewConnectionTrace": "View trace",
   "@viewConnectionTrace": {
     "description": "Action label to open the graphical connection trace sheet."

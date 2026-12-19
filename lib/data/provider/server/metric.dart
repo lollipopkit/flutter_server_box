@@ -5,8 +5,6 @@ import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/utils/refresh_interval.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
@@ -27,9 +25,7 @@ enum ServerMetricKind {
   diskIo,
   netSpeed,
   netTraffic,
-  gpu,
   temp,
-  battery,
 }
 
 /// The bytes a rate moved over a window, added up sample by sample: index `i`
@@ -65,10 +61,6 @@ const kNetTrafficIcon = MingCute.chart_bar_line;
 /// One line for the whole app: the card's footer, the overview's alert count
 /// and the extra slot's ranking all mean the same thing by "over".
 const kServerAlertPercent = 85.0;
-
-/// The charge at which a battery running on itself is worth a look: the one
-/// reading whose trouble is at the bottom rather than the top.
-const kServerBatteryLowPercent = 20.0;
 
 /// One reading, as a card draws it.
 ///
@@ -453,30 +445,6 @@ ServerAlertSummary? serverFirstOverAlert(ServerStatus ss) {
       );
     }
   }
-  if (busiestGpu(ss) case final gpu?) {
-    final used = gpu.utilization;
-    if (used != null && used >= kServerAlertPercent) {
-      final desc = serverMetricDescriptor(ServerMetricKind.gpu);
-      return (
-        kind: ServerMetricKind.gpu,
-        label: desc.label,
-        value: ReadingFmt.pct(used),
-      );
-    }
-  }
-  if (ss.batteries.firstOrNull case final battery?) {
-    final percent = battery.percent?.toDouble();
-    if (percent != null &&
-        percent <= kServerBatteryLowPercent &&
-        battery.status == BatteryStatus.discharging) {
-      final desc = serverMetricDescriptor(ServerMetricKind.battery);
-      return (
-        kind: ServerMetricKind.battery,
-        label: desc.label,
-        value: ReadingFmt.pct(percent),
-      );
-    }
-  }
   return null;
 }
 
@@ -492,18 +460,6 @@ bool serverHasOverMetric(ServerStatus ss) {
   }
   if (ss.diskUsage case final usage?) {
     if (usage.usedPercent >= kServerAlertPercent) return true;
-  }
-  if (busiestGpu(ss) case final gpu?) {
-    final used = gpu.utilization;
-    if (used != null && used >= kServerAlertPercent) return true;
-  }
-  if (ss.batteries.firstOrNull case final battery?) {
-    final percent = battery.percent?.toDouble();
-    if (percent != null &&
-        percent <= kServerBatteryLowPercent &&
-        battery.status == BatteryStatus.discharging) {
-      return true;
-    }
   }
   return false;
 }
@@ -614,11 +570,7 @@ ServerMetric? _extra(List<ServerMetric> all, Set<ServerMetricKind> taken) {
 
   if (free.firstWhereOrNull((m) => m.over) case final over?) return over;
 
-  const rare = [
-    ServerMetricKind.gpu,
-    ServerMetricKind.battery,
-    ServerMetricKind.temp,
-  ];
+  const rare = [ServerMetricKind.temp];
   for (final kind in rare) {
     if (free.firstWhereOrNull((m) => m.kind == kind) case final m?) return m;
   }
@@ -659,14 +611,9 @@ ServerMetric? _extra(List<ServerMetric> all, Set<ServerMetricKind> taken) {
         label: libL10n.traffic,
         icon: kNetTrafficIcon,
       ),
-      ServerMetricKind.gpu => (label: 'GPU', icon: ServerDetailCards.gpu.icon),
       ServerMetricKind.temp => (
         label: libL10n.temperature,
         icon: ServerDetailCards.temp.icon,
-      ),
-      ServerMetricKind.battery => (
-        label: libL10n.battery,
-        icon: ServerDetailCards.battery.icon,
       ),
     };
 
@@ -802,19 +749,6 @@ List<ServerMetric> serverMetrics(ServerState srv) {
     );
   }
 
-  if (busiestGpu(ss) case final gpu?) {
-    final used = gpu.utilization;
-    addMetric(
-      ServerMetricKind.gpu,
-      value: ReadingFmt.pct(used),
-      note: gpu.name,
-      bigNote: gpu.name,
-      percent: used == null ? null : used / 100,
-      samples: h.gpuSnapshot,
-      format: ReadingFmt.pct,
-    );
-  }
-
   if (hottestSensor(ss) case (final sensor, final celsius)) {
     addMetric(
       ServerMetricKind.temp,
@@ -823,27 +757,6 @@ List<ServerMetric> serverMetrics(ServerState srv) {
       bigNote: sensor,
       samples: h.tempSnapshot,
       format: ReadingFmt.temp,
-    );
-  }
-
-  // The first battery, not every one: a laptop has one, and a host reporting
-  // several is reporting its mouse and its keyboard.
-  if (ss.batteries.firstOrNull case final battery?) {
-    final percent = battery.percent?.toDouble();
-    addMetric(
-      ServerMetricKind.battery,
-      value: ReadingFmt.pct(percent),
-      note: [battery.status.name, ?battery.name].join(' · '),
-      bigNote: battery.status.name,
-      percent: percent == null ? null : percent / 100,
-      // Full is where a battery should be. Low is only trouble while it is
-      // what the machine runs on.
-      over:
-          percent != null &&
-          percent <= kServerBatteryLowPercent &&
-          battery.status == BatteryStatus.discharging,
-      samples: h.batterySnapshot,
-      format: ReadingFmt.pct,
     );
   }
 
@@ -860,19 +773,6 @@ String cpuNote(ServerStatus ss) {
     ?ss.cpu.brand.keys.firstOrNull,
     if (cores > 0) '×$cores',
   ].join(' ');
-}
-
-/// The GPU carrying the most work — the one the row reads, and the one the
-/// detail's GPU card leads with. Null on a host with no GPU at all; the first
-/// card on one whose driver reports no utilisation.
-GpuItem? busiestGpu(ServerStatus ss) {
-  GpuItem? top;
-  for (final gpu in ss.gpus) {
-    if (top == null || (gpu.utilization ?? -1) > (top.utilization ?? -1)) {
-      top = gpu;
-    }
-  }
-  return top;
 }
 
 /// The sensor the temperature row reads: the hottest, which is the one that

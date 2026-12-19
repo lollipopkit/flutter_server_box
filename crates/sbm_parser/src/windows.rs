@@ -210,36 +210,6 @@ pub fn parse_net(raw: &str) -> Vec<NetIface> {
         .collect()
 }
 
-/// Win32_Battery JSON (Dart `_parseWindowsBatteries`).
-///
-/// `BatteryStatus` follows Win32_Battery's enumeration: 3 is fully charged,
-/// 6-9 are the charging states, 2 and 10 mean the provider doesn't know.
-/// Everything else is a discharge state. Collapsing 3 into "discharging",
-/// as this did, reported a battery sitting at 100% on mains as draining.
-pub fn parse_batteries(raw: &str) -> Vec<Battery> {
-    let Some(json) = decode(raw) else {
-        return Vec::new();
-    };
-    as_list(json)
-        .into_iter()
-        .map(|b| {
-            let status = b["BatteryStatus"].as_i64().unwrap_or(0);
-            Battery {
-                name: Some("Battery".to_string()),
-                percent: Some(b["EstimatedChargeRemaining"].as_i64().unwrap_or(0)),
-                status: match status {
-                    3 => BatteryStatus::Full,
-                    6..=9 => BatteryStatus::Charging,
-                    2 | 10 => BatteryStatus::Unknown,
-                    _ => BatteryStatus::Discharging,
-                },
-                cycle: None,
-                tech: None,
-            }
-        })
-        .collect()
-}
-
 /// Cumulative WMI logical-disk byte counters, converted to the 512-byte sector
 /// units used by Linux `/proc/diskstats` and the app's rolling delta model.
 pub fn parse_diskio(raw: &str) -> Vec<DiskIoPiece> {
@@ -260,62 +230,6 @@ pub fn parse_diskio(raw: &str) -> Vec<DiskIoPiece> {
                 dev: name.to_ascii_uppercase(),
                 sectors_read: i64::try_from(read).ok()?,
                 sectors_write: i64::try_from(write).ok()?,
-            })
-        })
-        .collect()
-}
-
-/// Win32_TemperatureProbe JSON. No Dart reference — this command has no
-/// upstream app implementation (WMI temperature-probe support is spotty
-/// across hardware; most machines report zero instances). `CurrentReading`
-/// is tenths of Kelvin per the WMI spec; converted to Celsius here since,
-/// unlike the ThermalZone command, the PowerShell side does no conversion.
-pub fn parse_sensors(raw: &str) -> Vec<SensorItem> {
-    let Some(json) = decode(raw) else {
-        return Vec::new();
-    };
-    as_list(json)
-        .into_iter()
-        .filter_map(|p| {
-            let reading = p["CurrentReading"].as_f64()?;
-            let celsius = reading / 10.0 - 273.15;
-            let name =
-                p["Name"].as_str().filter(|s| !s.is_empty()).unwrap_or("Temperature Probe");
-            Some(SensorItem {
-                device: name.to_string(),
-                adapter: "WMI".to_string(),
-                details: vec![("temp1".to_string(), format!("{:.1}\u{b0}C", celsius))],
-            })
-        })
-        .collect()
-}
-
-/// `Get-StorageReliabilityCounter` JSON. No Dart reference — this command has
-/// no upstream app implementation. Only exposes device id/temperature/power-on
-/// hours; unlike smartctl there's no direct pass/fail health flag, model, or
-/// serial in this cmdlet's output, so those fields stay `None` rather than
-/// guessing a health threshold from `Wear` with no documented semantics
-pub fn parse_disk_smart(raw: &str) -> Vec<DiskSmart> {
-    let Some(json) = decode(raw) else {
-        return Vec::new();
-    };
-    as_list(json)
-        .into_iter()
-        .filter_map(|d| {
-            let device_id = &d["DeviceId"];
-            let device = device_id
-                .as_str()
-                .map(str::to_string)
-                .or_else(|| device_id.as_i64().map(|n| n.to_string()))?;
-            Some(DiskSmart {
-                device,
-                healthy: None,
-                temperature: d["Temperature"].as_f64(),
-                model: None,
-                serial: None,
-                power_on_hours: d["PowerOnHours"].as_i64(),
-                power_cycle_count: None,
-                smart_attributes: Default::default(),
             })
         })
         .collect()

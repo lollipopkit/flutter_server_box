@@ -6,7 +6,6 @@ import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/app/server_detail_card.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/disk_smart.dart';
 import 'package:server_box/data/model/server/status/net_speed.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
@@ -26,13 +25,10 @@ enum PosterSection {
   cpu(ServerDetailCards.cpu),
   mem(ServerDetailCards.mem),
   swap(ServerDetailCards.swap),
-  gpu(ServerDetailCards.gpu),
   disk(ServerDetailCards.disk),
-  smart(ServerDetailCards.smart),
   temp(ServerDetailCards.temp),
   net(ServerDetailCards.net),
-  sensor(ServerDetailCards.sensor),
-  battery(ServerDetailCards.battery);
+  sensor(ServerDetailCards.sensor);
 
   const PosterSection(this.card);
 
@@ -44,7 +40,7 @@ enum PosterSection {
   /// Drawn half the poster's width, two side by side; one with no half-width
   /// neighbour takes the whole row.
   bool get half => switch (this) {
-    mem || swap || smart || temp || battery => true,
+    mem || swap || temp => true,
     _ => false,
   };
 
@@ -52,13 +48,10 @@ enum PosterSection {
     cpu => 'CPU',
     mem => libL10n.memory,
     swap => 'Swap',
-    gpu => 'GPU',
     disk => libL10n.disk,
-    smart => l10n.diskHealth,
     temp => libL10n.temperature,
     net => libL10n.net,
     sensor => libL10n.sensors,
-    battery => libL10n.battery,
   };
 
   /// Off until picked: the hottest sensor is [temp] already.
@@ -136,16 +129,11 @@ class StatusPoster {
       sections[PosterSection.cpu] = _cpu(srv, w, live, pal);
       if (_mem(srv, w, live, pal) case final b?) sections[PosterSection.mem] = b;
       if (_swap(srv, w, live, pal) case final b?) sections[PosterSection.swap] = b;
-      if (_gpu(srv, w, live, pal) case final b?) sections[PosterSection.gpu] = b;
       if (_disk(srv, w, live, pal) case final b?) sections[PosterSection.disk] = b;
-      if (_smart(ss.diskSmart) case final b?) sections[PosterSection.smart] = b;
       if (_temp(srv, w, live, pal) case final b?) sections[PosterSection.temp] = b;
       if (_net(srv, w, live, pal) case final b?) sections[PosterSection.net] = b;
       if (_sensors(srv, w, live) case final b?) {
         sections[PosterSection.sensor] = b;
-      }
-      if (_battery(srv, w, live, pal) case final b?) {
-        sections[PosterSection.battery] = b;
       }
     }
     final transport = srv.transportBadge;
@@ -414,85 +402,6 @@ PosterBlock? _stored(
   );
 }
 
-PosterBlock? _gpu(
-  ServerState srv,
-  MetricWindow w,
-  bool live,
-  SeriesPalette pal,
-) {
-  if (!live) {
-    if (w.gpus.isNotEmpty) {
-      var best = w.gpus.first;
-      for (final g in w.gpus.skip(1)) {
-        if ((g.usagePercent ?? -1) > (best.usagePercent ?? -1)) best = g;
-      }
-      final avg = best.usagePercent ?? _avg(w.gpu);
-      // The named GPU's own peak: `w.gpu` is whichever was busiest at each
-      // point, which may be another one.
-      final peak = _peak(w.gpuUsagesByDevice[best.id] ?? const []);
-      final memText = best.memoryUsed != null && best.memoryTotal != null
-          ? '${best.memoryUsed} / ${best.memoryTotal} MiB'
-          : null;
-      final noteParts = [
-        if (avg != null) l10n.average,
-        if (memText != null) '${libL10n.memory} $memText',
-      ];
-      return PosterBlock(
-        title: best.name,
-        aside: peak == null ? null : '${l10n.peak} ${ReadingFmt.pct(peak)}',
-        value: ReadingFmt.pct(avg),
-        percent: avg == null ? null : avg / 100,
-        note: noteParts.isEmpty ? null : noteParts.join(' · '),
-        sparkline: _spark(
-          w,
-          [HistorySeries('GPU', pal.diskRead, w.gpuUsagesByDevice[best.id] ?? w.gpu)],
-          ReadingFmt.pct,
-        ),
-        accent: pal.diskRead,
-        summary: [
-          best.name,
-          if (avg != null) '${l10n.average} ${ReadingFmt.pct(avg)}',
-          if (peak != null) '${l10n.peak} ${ReadingFmt.pct(peak)}',
-          if (memText != null) '${libL10n.memory} $memText',
-        ].join(' · '),
-      );
-    }
-    final avg = _avg(w.gpu);
-    if (avg == null) return null;
-    return _stored(
-      avg,
-      peak: _peak(w.gpu),
-      sparkline: _spark(w, [HistorySeries('GPU', pal.diskRead, w.gpu)], ReadingFmt.pct),
-      accent: pal.diskRead,
-    );
-  }
-  final gpu = busiestGpu(srv.status);
-  if (gpu == null) return null;
-  final mem = gpu.memory;
-  final aside = [
-    if (gpu.temperature case final t?) ReadingFmt.temp(t.toDouble()),
-    ?gpu.power,
-  ].join(' · ');
-  final memText = mem == null ? null : '${mem.used} / ${mem.total} ${mem.unit}';
-  return PosterBlock(
-    title: gpu.name,
-    aside: aside.isEmpty ? null : aside,
-    value: ReadingFmt.pct(gpu.utilization),
-    percent: gpu.utilization == null ? null : gpu.utilization! / 100,
-    note: memText == null ? null : '${libL10n.memory} $memText',
-    sparkline: _spark(
-      w,
-      [HistorySeries('GPU', pal.diskRead, w.gpu)],
-      ReadingFmt.pct,
-    ),
-    accent: pal.diskRead,
-    summary: [
-      '${gpu.name} ${ReadingFmt.pct(gpu.utilization)}',
-      if (memText != null) '${libL10n.memory} $memText',
-    ].join(' · '),
-  );
-}
-
 /// The mounted filesystems, largest first: a list of every bind mount and
 /// snap loop device is not what a reader of a poster is after.
 PosterBlock? _disk(
@@ -584,41 +493,6 @@ PosterBlock? _disk(
     summary: [
       for (final d in disks.take(4)) '${d.mount} ${d.usedPercent}%',
     ].join(', '),
-  );
-}
-
-PosterBlock? _smart(List<DiskSmart> smarts) {
-  // A disk that cannot answer SMART has said nothing, not passed.
-  final applicable = smarts.where((e) => !e.notApplicable).toList();
-  if (applicable.isEmpty) return null;
-  final failing = applicable.where((e) => e.healthy == false).length;
-  final warning = applicable
-      .where((e) => e.healthy == null || e.faults.isNotEmpty)
-      .length;
-  final verdict = failing > 0
-      ? l10n.diskFailingFmt(failing)
-      : warning > 0
-      ? l10n.diskWarningFmt(warning)
-      : l10n.diskAllPassed;
-  final tone = failing > 0
-      ? ReadoutVerdict.bad
-      : warning > 0
-      ? ReadoutVerdict.warn
-      : ReadoutVerdict.ok;
-  final first = applicable.first;
-  final note = [
-    if (applicable.length > 1)
-      l10n.devicesFmt(applicable.length)
-    else
-      first.device,
-    if (applicable.length == 1)
-      if (first.powerOnHours case final h?) '${l10n.powerOnHours} $h h',
-  ].join(' · ');
-  return PosterBlock(
-    value: '',
-    note: note,
-    verdict: (text: verdict, tone: tone),
-    summary: verdict,
   );
 }
 
@@ -754,9 +628,8 @@ PosterBlock? _sensors(ServerState srv, MetricWindow w, bool live) {
     );
   }
   final rows = [
-    for (final s in srv.status.sensors)
-      if (s.summary case final v? when v.isNotEmpty)
-        (name: s.device, value: v, percent: null),
+    for (final entry in srv.status.temps.entries)
+      (name: entry.key, value: ReadingFmt.temp(entry.value), percent: null),
   ];
   if (rows.isEmpty) return null;
   final shown = rows.take(6).toList();
@@ -764,29 +637,6 @@ PosterBlock? _sensors(ServerState srv, MetricWindow w, bool live) {
     value: '',
     rows: shown,
     summary: shown.map((r) => '${r.name} ${r.value}').join(', '),
-  );
-}
-
-PosterBlock? _battery(
-  ServerState srv,
-  MetricWindow w,
-  bool live,
-  SeriesPalette pal,
-) {
-  if (!live) {
-    final avg = _avg(w.battery);
-    if (avg == null) return null;
-    return _stored(avg, peak: _peak(w.battery), accent: pal.netRx);
-  }
-  final battery = srv.status.batteries.firstOrNull;
-  if (battery == null) return null;
-  final percent = battery.percent?.toDouble();
-  return PosterBlock(
-    value: ReadingFmt.pct(percent),
-    note: battery.status.name,
-    percent: percent == null ? null : percent / 100,
-    accent: pal.netRx,
-    summary: '${ReadingFmt.pct(percent)} ${battery.status.name}',
   );
 }
 

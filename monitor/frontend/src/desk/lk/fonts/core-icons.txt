@@ -25,7 +25,6 @@ bookmarks
 box
 bug_report
 build
-cable
 call
 cancel
 cards
@@ -45,7 +44,6 @@ cloud_off
 code
 code_blocks
 collections_bookmark
-comment
 commit
 compare_arrows
 compress
@@ -85,6 +83,7 @@ event_repeat
 expand
 expand_less
 expand_more
+extension
 files
 flag
 folder
@@ -98,7 +97,6 @@ function
 gradient
 grid_view
 group
-groups
 handyman
 hard_drive
 hardware
@@ -126,7 +124,6 @@ keyboard_arrow_up
 kitchen
 label
 lan
-laptop_mac
 layers
 layers_clear
 library_music
@@ -141,6 +138,7 @@ lock_open
 login
 logout
 manage_search
+markdown
 memory
 memory_alt
 menu
@@ -205,16 +203,17 @@ rule
 save
 scale
 scan
-schedule
 schema
 script
 search
 search_off
 security
+select
 select_window
 send
 sensors
 settings
+settings_applications
 settings_backup_restore
 settings_suggest
 shadow
@@ -224,6 +223,7 @@ shift
 side_navigation
 sleep
 smart_toy
+sort
 spa
 space
 speed
@@ -247,15 +247,16 @@ swap_horiz
 switch
 sync
 tab
+table
+tabs
 target
 task
 task_alt
 terminal
 thermostat
-timer
 title
+toast
 today
-toggle_off
 toggle_on
 token
 toolbar

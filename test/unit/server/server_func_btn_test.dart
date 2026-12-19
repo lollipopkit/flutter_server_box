@@ -64,45 +64,36 @@ void main() {
     expect(row(), [
       ServerFuncBtn.terminal.name,
       ServerFuncBtn.files.name,
-      ServerFuncBtn.systemd.name,
       ServerFuncBtn.portForward.name,
       ServerFuncBtn.power.name,
-      ServerFuncBtn.users.name,
-      ServerFuncBtn.scheduledTasks.name,
     ]);
   });
 
   test(
-    'uses release tags as the Systemd and port-forward boundaries',
+    'uses release tags as the port-forward and power boundaries',
     () async {
       setting.serverFuncBtns.put([ServerFuncBtn.terminal.name]);
-
-      addNewServerFuncs(1051, 1070);
-      expect(row(), [
-        ServerFuncBtn.terminal.name,
-        ServerFuncBtn.systemd.name,
-      ]);
 
       addNewServerFuncs(1340, 1351);
       expect(row(), [
         ServerFuncBtn.terminal.name,
-        ServerFuncBtn.systemd.name,
         ServerFuncBtn.portForward.name,
+      ]);
+
+      addNewServerFuncs(1491, 1500);
+      expect(row(), [
+        ServerFuncBtn.terminal.name,
+        ServerFuncBtn.portForward.name,
+        ServerFuncBtn.power.name,
       ]);
     },
   );
 
   test('adds no entry when the target is the release boundary', () {
     const boundaries = [
-      (1051, ServerFuncBtn.systemd),
       (1340, ServerFuncBtn.portForward),
       (1491, ServerFuncBtn.power),
-      (1579, ServerFuncBtn.users),
-      (1579, ServerFuncBtn.scheduledTasks),
       (1617, ServerFuncBtn.remoteDesktop),
-      (1719, ServerFuncBtn.firewall),
-      (1719, ServerFuncBtn.storage),
-      (1719, ServerFuncBtn.shares),
     ];
 
     for (final (boundary, button) in boundaries) {
@@ -136,19 +127,6 @@ void main() {
     ]);
   });
 
-  test('adds storage and shares after the last build without them', () async {
-    setting.serverFuncBtns.put([ServerFuncBtn.terminal.name]);
-
-    addNewServerFuncs(1719, 1720);
-
-    expect(row(), [
-      ServerFuncBtn.terminal.name,
-      ServerFuncBtn.firewall.name,
-      ServerFuncBtn.storage.name,
-      ServerFuncBtn.shares.name,
-    ]);
-  });
-
   test('leaves an entry the user removed removed', () async {
     // The bug the release window fixes: this install has already run a build
     // containing Power, and the user took it out of the row. An
@@ -156,12 +134,12 @@ void main() {
     // `to` alone.
     setting.serverFuncBtns.put([
       ServerFuncBtn.terminal.name,
-      ServerFuncBtn.systemd.name,
+      ServerFuncBtn.portForward.name,
     ]);
 
     addNewServerFuncs(1580, 1600);
 
-    expect(row(), [ServerFuncBtn.terminal.name, ServerFuncBtn.systemd.name]);
+    expect(row(), [ServerFuncBtn.terminal.name, ServerFuncBtn.portForward.name]);
   });
 
   test('an entry already in the row is not added twice', () async {
@@ -204,11 +182,8 @@ void main() {
     expect(
       ServerFuncBtn.defaultNames,
       containsAll([
-        ServerFuncBtn.systemd.name,
         ServerFuncBtn.portForward.name,
         ServerFuncBtn.power.name,
-        ServerFuncBtn.users.name,
-        ServerFuncBtn.scheduledTasks.name,
         ServerFuncBtn.remoteDesktop.name,
       ]),
     );

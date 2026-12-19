@@ -47,7 +47,7 @@
   }
 
   let query = $state('')
-  let selected = $state(0)
+  let selectedKey = $state<string | null>(null)
 
   const localHits = $derived.by((): Hit[] => {
     const q = query.trim().toLowerCase()
@@ -176,7 +176,7 @@
 
   $effect(() => {
     const q = query.trim()
-    selected = 0
+    selectedKey = null
     stop()
     if (q.length >= 2 && !q.startsWith('/')) timer = setTimeout(() => ask(), PAUSE_MS)
     return () => clearTimeout(timer)
@@ -184,14 +184,19 @@
   $effect(() => () => abort?.abort())
 
   const ITEM: Record<SearchItem['kind'], { app: string; glyph: string; tone: IconTone }> = {
-    service: { app: 'serverbox.services', glyph: 'settings_suggest', tone: 'bright' },
+    service: { app: 'serverbox.services', glyph: 'settings_applications', tone: 'bright' },
     process: { app: 'serverbox.process', glyph: 'memory', tone: 'ink' },
     file: { app: 'serverbox.files', glyph: 'description', tone: 'soft' },
     container: { app: 'serverbox.containers', glyph: 'deployed_code', tone: 'pale' },
   }
   const kindLabel = (k: SearchItem['kind']) => app(ITEM[k].app)?.title($LL) ?? k
+  const itemAvailable = (i: SearchItem) => {
+    const target = app(ITEM[i.kind].app)
+    return !!target && target.available(desk.caps)
+  }
 
   function openItem(i: SearchItem) {
+    if (!itemAvailable(i)) return
     desk.spotlight = false
     switch (i.kind) {
       case 'file': {
@@ -231,7 +236,8 @@
   const kind = $derived(agent?.kind ?? null)
   const answered = $derived(kind === 'question' || kind === 'change')
   const running = $derived(!!agent && !agent.done && !agent.error)
-  const primary = $derived(kind === 'question' ? (agent?.items[0] ?? null) : null)
+  const visibleItems = $derived((agent?.items ?? []).filter(itemAvailable))
+  const primary = $derived(kind === 'question' ? (visibleItems[0] ?? null) : null)
   const answerText = $derived(agent?.done?.answer || agent?.words || '')
 
   /// The rows ↑↓ walks: the agent's things, the desk's own, then asking.
@@ -245,7 +251,7 @@
   }
   const rows = $derived.by((): Row[] => {
     const out: Row[] = []
-    const items = agent?.items ?? []
+    const items = visibleItems
     const related = answered ? $LL.deskSearchRelated() : null
     for (const i of items) out.push({ key: `item:${i.kind}:${i.ref}`, group: related ?? kindLabel(i.kind), run: () => openItem(i), item: i })
     for (const h of localHits) out.push({ key: h.key, group: h.group, run: () => run(h), hit: h })
@@ -253,6 +259,13 @@
       out.push({ key: 'ask', group: '', run: () => ask('question'), askRow: true })
     }
     return out
+  })
+
+  const selected = $derived.by(() => {
+    if (rows.length === 0) return -1
+    if (selectedKey == null) return 0
+    const idx = rows.findIndex((r) => r.key === selectedKey)
+    return idx >= 0 ? idx : 0
   })
 
   function run(hit: Hit | undefined) {
@@ -264,10 +277,16 @@
   function onkeydown(e: KeyboardEvent) {
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      selected = Math.min(selected + 1, rows.length - 1)
+      if (rows.length > 0) {
+        const next = Math.min(selected + 1, rows.length - 1)
+        selectedKey = rows[next]?.key ?? null
+      }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      selected = Math.max(selected - 1, 0)
+      if (rows.length > 0) {
+        const next = Math.max(selected - 1, 0)
+        selectedKey = rows[next]?.key ?? null
+      }
     } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault()
       if (agent?.done && kind === 'change') void carry($LL.deskSearchGoAhead())
@@ -275,7 +294,7 @@
     } else if (e.key === 'Enter') {
       e.preventDefault()
       if (primary && selected === 0) openItem(primary)
-      else rows[selected]?.run()
+      else if (selected >= 0) rows[selected]?.run()
     } else if (e.key === 'Tab' && !e.shiftKey && desk.agentAvailable && query.trim().length >= 2) {
       e.preventDefault()
       ask('question')
@@ -397,7 +416,7 @@
               <Button variant="primary" size="sm" icon="auto_awesome" disabled={busy} onclick={() => carry($LL.deskSearchGoAhead())}>
                 {$LL.deskSearchContinue()}
               </Button>
-              {#each agent.items.filter((i) => i.kind === 'file').slice(0, 1) as f (f.ref)}
+              {#each visibleItems.filter((i) => i.kind === 'file').slice(0, 1) as f (f.ref)}
                 <Button variant="ghost" size="sm" onclick={() => openItem(f)}>{$LL.deskSearchOpenFile()}</Button>
               {/each}
             {/if}
@@ -421,7 +440,7 @@
             <button
               class="lk-spot__row w-full text-left"
               class:lk-spot__row--on={i === selected}
-              onpointermove={() => (selected = i)}
+              onpointermove={() => (selectedKey = row.key)}
               onclick={() => row.run()}
             >
               {#if row.hit}

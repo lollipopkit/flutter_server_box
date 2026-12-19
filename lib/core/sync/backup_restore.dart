@@ -9,6 +9,7 @@ import 'package:fl_lib/theme.dart'
     show ThemeBackup, ThemeBlobStore, ThemeRestoreReport;
 import 'package:flutter/foundation.dart' show compute;
 import 'package:logging/logging.dart';
+import 'package:server_box/core/plugin/plugin_backup.dart';
 import 'package:server_box/core/ssh/host_keys.dart';
 import 'package:server_box/core/sync/category.dart';
 import 'package:server_box/core/sync/lkc.dart';
@@ -63,6 +64,7 @@ abstract final class BackupArchive {
   }) async {
     final categories = only ?? SyncCategory.values.toSet();
     final includeSettings = categories.contains(SyncCategory.settings);
+    final includePlugins = categories.contains(SyncCategory.plugins);
     return BackupV2(
       version: BackupV2.formatVer,
       date: DateTimeX.timestamp,
@@ -85,6 +87,7 @@ abstract final class BackupArchive {
         for (final MapEntry(key: name, value: store) in _syncedStores.entries)
           if (_covers(categories, name)) name: _backupStore(store),
       },
+      plugins: includePlugins ? await PluginBackup.exportSnapshot() : const {},
     );
   }
 
@@ -277,9 +280,11 @@ extension BackupV2Restore on BackupV2 {
 
   BackupV2 _mix(Set<SyncCategory> categories, BackupV2? from) {
     final withSettings = categories.contains(SyncCategory.settings);
+    final withPlugins = categories.contains(SyncCategory.plugins);
     return copyWith(
       settings: withSettings ? settings : from?.settings ?? const {},
       themes: withSettings ? themes : from?.themes ?? const {},
+      plugins: withPlugins ? plugins : from?.plugins ?? const {},
       stores: {
         for (final e in stores.entries)
           if (_covers(categories, e.key)) e.key: e.value,
@@ -292,28 +297,34 @@ extension BackupV2Restore on BackupV2 {
 
   /// Whether this file lacks a record this device holds, or holds one older
   /// than this device's, a delete included — see `SyncIface.lacks`.
-  bool lacksLocal({required Set<SyncCategory> categories}) => [
-    // Each read only when the ones before found nothing, and the entity
-    // stores without their records: the comparison reads ids and stamps.
-    () => (Stores.server.stampsOnly, spis),
-    () => (Stores.credential.stampsOnly, credentials),
-    () => (Stores.node.stampsOnly, nodes),
-    () => (Stores.snippet.stampsOnly, snippets),
-    () => (Stores.key.stampsOnly, keys),
-    () => (Stores.tailscaleAccount.stampsOnly, tailscaleAccounts),
-    () => (Stores.bmcCredential.stampsOnly, bmcCredentials),
-    () => (Stores.bmcTarget.stampsOnly, bmcTargets),
-    () => (Stores.portForward.stampsOnly, portForwards),
-    () => (Stores.remoteDesktop.stampsOnly, remoteDesktopProfiles),
-    () => (_backupStore(Stores.history), history),
-    if (categories.contains(SyncCategory.settings))
-      () => (_backupStore(Stores.setting), settings),
-    for (final MapEntry(key: name, value: store) in _syncedStores.entries)
-      if (_covers(categories, name)) () => (_backupStore(store), _storeRows(name)),
-  ].any((pair) {
-    final (local, remote) = pair();
-    return _lacks(local, remote);
-  });
+  bool lacksLocal({required Set<SyncCategory> categories}) {
+    if (categories.contains(SyncCategory.plugins) &&
+        PluginBackup.lacksLocal(plugins)) {
+      return true;
+    }
+    return [
+      // Each read only when the ones before found nothing, and the entity
+      // stores without their records: the comparison reads ids and stamps.
+      () => (Stores.server.stampsOnly, spis),
+      () => (Stores.credential.stampsOnly, credentials),
+      () => (Stores.node.stampsOnly, nodes),
+      () => (Stores.snippet.stampsOnly, snippets),
+      () => (Stores.key.stampsOnly, keys),
+      () => (Stores.tailscaleAccount.stampsOnly, tailscaleAccounts),
+      () => (Stores.bmcCredential.stampsOnly, bmcCredentials),
+      () => (Stores.bmcTarget.stampsOnly, bmcTargets),
+      () => (Stores.portForward.stampsOnly, portForwards),
+      () => (Stores.remoteDesktop.stampsOnly, remoteDesktopProfiles),
+      () => (_backupStore(Stores.history), history),
+      if (categories.contains(SyncCategory.settings))
+        () => (_backupStore(Stores.setting), settings),
+      for (final MapEntry(key: name, value: store) in _syncedStores.entries)
+        if (_covers(categories, name)) () => (_backupStore(store), _storeRows(name)),
+    ].any((pair) {
+      final (local, remote) = pair();
+      return _lacks(local, remote);
+    });
+  }
 
   Map<String, Object?> _storeRows(String name) => switch (stores[name]) {
     final Map<String, Object?> rows => rows,
@@ -749,6 +760,11 @@ extension BackupV2Restore on BackupV2 {
     // After the settings: it points what they restored at this device's
     // installations, and falls back where a theme did not come back.
     if (themeReport != null) ThemeBackup.reselect(themeReport);
+
+    // Restore plugin metadata and non-sensitive KV state (never permissions).
+    if (plugins.isNotEmpty) {
+      await PluginBackup.restoreSnapshot(plugins, force: force);
+    }
 
     _loggerV2.info('Merge completed');
     return themeReport;

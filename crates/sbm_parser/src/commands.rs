@@ -29,12 +29,6 @@ pub const TEMP_VAL: &str = "tempVal";
 /// Windows single-segment temperature (InstanceName + Celsius JSON)
 pub const TEMP: &str = "temp";
 pub const DISKIO: &str = "diskio";
-pub const BATTERY: &str = "battery";
-pub const SENSORS: &str = "sensors";
-pub const DISK_SMART: &str = "diskSmart";
-pub const NVIDIA: &str = "nvidia";
-pub const GPU: &str = "gpu";
-pub const AMD: &str = "amd";
 /// The machine's own interface addresses, so a server reached at a private
 /// address can still say where it is — see `common::parse_ips`
 pub const IP: &str = "ip";
@@ -48,21 +42,13 @@ pub struct CommandSpec {
 /// Commands excluded from the fast status function (`SbStatus`), emitted by
 /// the extended one (`SbStatusExt`) instead.
 ///
-/// Two reasons, both of which rule out the app's few-second status poll:
-/// - `smartctl` reads are free in themselves, but reaching the disk at all
-///   spins up / wakes one that is in standby. Polling it every few seconds
-///   means a disk with spin-down configured never stays spun down, and every
-///   wake costs a `Start_Stop_Count` / `Load_Cycle_Count` tick.
-/// - Windows' `amd-smi` probe forks through several tools per invocation.
-///   Linux AMD utilization uses the cheap DRM sysfs command in the fast path.
-///
-/// - `IP` answers a question whose answer changes when a machine moves or its
-///   lease does. Asking every few seconds spends a process spawn on a value
-///   that is the same as it was ten thousand samples ago.
+/// `IP` answers a question whose answer changes when a machine moves or its
+/// lease does. Asking every few seconds spends a process spawn on a value
+/// that is the same as it was ten thousand samples ago.
 ///
 /// Both callers refresh these on a slow cadence instead: the app on a timer
 /// (minutes), the monitor on its extended cycle.
-pub const EXTENDED: &[&str] = &[DISK_SMART, AMD, IP];
+pub const EXTENDED: &[&str] = &[IP];
 
 impl CommandSpec {
     /// Whether this command belongs to the extended function rather than the
@@ -165,65 +151,6 @@ pub const LINUX: &[CommandSpec] = &[
     CommandSpec { key: HOST, cmd: "grep '[^[:space:]]' /etc/hostname 2>/dev/null || uname -n" },
     CommandSpec { key: DISKIO, cmd: "cat /proc/diskstats" },
     CommandSpec {
-        key: BATTERY,
-        // Quiet for the same reason as the thermal zones above: a server has
-        // no `/sys/class/power_supply`, and the unexpanded glob would report
-        // that as a battery this app failed to read.
-        cmd: r#"for f in /sys/class/power_supply/*/uevent; do cat "$f" 2>/dev/null; echo; done"#,
-    },
-    CommandSpec {
-        key: NVIDIA,
-        // WSL exposes the Windows driver's nvidia-smi under /usr/lib/wsl/lib,
-        // which is absent from non-interactive PATH — fall back explicitly
-        cmd: "if command -v nvidia-smi >/dev/null 2>&1; then nvidia-smi -q -x; elif [ -x /usr/lib/wsl/lib/nvidia-smi ]; then /usr/lib/wsl/lib/nvidia-smi -q -x; fi",
-    },
-    CommandSpec {
-        key: GPU,
-        // DRM exposes AMD utilization directly through sysfs, including APUs
-        // that have no ROCm userspace installed. Intel's drivers do not expose
-        // an equivalent whole-device percentage, so use intel_gpu_top when it
-        // is installed and permitted. The parser takes the last streamed
-        // sample because the first PMU reading is commonly an initialization
-        // spike.
-        cmd: r#"for card in /sys/class/drm/card[0-9]*; do card_name=${card##*/}; case "$card_name" in *-*) continue;; esac; device="$card/device"; [ -r "$device/vendor" ] || continue; vendor=$(cat "$device/vendor" 2>/dev/null); pci=$(basename "$(readlink -f "$device" 2>/dev/null)"); name=$(lspci -s "$pci" 2>/dev/null | sed 's/^[^ ]* [^:]*: //'); case "$vendor" in 0x1002) [ -n "$name" ] || name="AMD GPU"; printf '__SBM_GPU_BEGIN__\nvendor=amd\nid=%s\nname=%s\n' "$pci" "$name"; [ -r "$device/gpu_busy_percent" ] && printf 'usage=%s\n' "$(cat "$device/gpu_busy_percent" 2>/dev/null)"; for f in "$device"/hwmon/hwmon*/temp1_input; do [ -r "$f" ] && { printf 'temperature_millidegrees=%s\n' "$(cat "$f" 2>/dev/null)"; break; }; done; for f in "$device"/hwmon/hwmon*/power1_average; do [ -r "$f" ] && { printf 'power_microwatts=%s\n' "$(cat "$f" 2>/dev/null)"; break; }; done; for f in "$device"/hwmon/hwmon*/fan1_input; do [ -r "$f" ] && { printf 'fan_rpm=%s\n' "$(cat "$f" 2>/dev/null)"; break; }; done; [ -r "$device/mem_info_vram_used" ] && printf 'memory_used_bytes=%s\n' "$(cat "$device/mem_info_vram_used" 2>/dev/null)"; [ -r "$device/mem_info_vram_total" ] && printf 'memory_total_bytes=%s\n' "$(cat "$device/mem_info_vram_total" 2>/dev/null)"; printf '__SBM_GPU_END__\n';; 0x8086) command -v intel_gpu_top >/dev/null 2>&1 || continue; [ -n "$name" ] || name="Intel GPU"; printf '__SBM_GPU_BEGIN__\nvendor=intel\nid=%s\nname=%s\nsource=intel_gpu_top\n' "$pci" "$name"; timeout 3s intel_gpu_top -d "drm:/dev/dri/$card_name" -J -s 500 -o - 2>/dev/null || true; printf '\n__SBM_GPU_END__\n';; esac; done"#,
-    },
-    CommandSpec {
-        key: AMD,
-        // Linux AMD devices are sampled by the fast DRM probe above. Keep the
-        // legacy wire segment as a no-op so installed scripts and older clients
-        // retain the same command ordering.
-        cmd: ":",
-    },
-    // Absent lm-sensors and a machine with no chips are routine, not a
-    // reading that failed: the thermal zones answer for those hosts.
-    CommandSpec { key: SENSORS, cmd: "sensors 2>/dev/null" },
-    CommandSpec {
-        key: DISK_SMART,
-        // Most distros restrict raw ATA/NVMe ioctls to root, and this runs
-        // as an unprivileged service user — check `smartctl` presence and
-        // device readability (`root` or `disk` group) first. Do NOT call
-        // `sudo -n` unless `SBM_SMARTCTL_SUDO=1` is opted in: on Debian/OMV
-        // and similar hosts (`mail_badpass`), a failing `sudo -n` logs an
-        // auth failure and emails `root` on every poll (#2121). Instead,
-        // emit `__SBM_SMARTCTL_NO_PERM__` so the UI can ask the operator to
-        // grant `disk` group access or configure `NOPASSWD: /usr/sbin/smartctl`
-        // and opt in.
-        //
-        // Deliberately not just `smartctl ... || sudo -n smartctl ...`:
-        // smartctl often exits non-zero even on a *successful* read (e.g.
-        // a benign warning), which would double-invoke and duplicate output.
-        //
-        // `TYPE == disk` drops loop/rom/lvm/raid devices, which have no SMART
-        // data and would each still cost a process spawn (a snap-heavy Ubuntu
-        // easily has 20+ loop devices); zram reports `disk` but is RAM.
-        //
-        // `-n standby` returns early (exit 2, no data) instead of waking a
-        // disk that has spun down. Not a full guarantee: device type
-        // autodetection can still spin one up, which `-d` would avoid but
-        // only if the type were known per device.
-        cmd: r#"SMARTCTL=$(PATH="$PATH:/usr/sbin:/sbin" command -v smartctl 2>/dev/null); if [ -n "$SMARTCTL" ]; then need_perm=0; for d in $(lsblk -dn -o KNAME,TYPE 2>/dev/null | awk '$2 == "disk" && $1 !~ /^zram/ { print $1 }'); do if [ -r "/dev/$d" ]; then out=$("$SMARTCTL" -n standby -a -j "/dev/$d" 2>/dev/null); if printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then if [ "${SBM_SMARTCTL_SUDO:-0}" = 1 ]; then out=$(sudo -n "$SMARTCTL" -n standby -a -j "/dev/$d" 2>/dev/null); if [ -z "$out" ] || printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then need_perm=1; else printf '%s\n' "$out"; fi; else need_perm=1; fi; else printf '%s\n' "$out"; fi; elif [ "${SBM_SMARTCTL_SUDO:-0}" = 1 ]; then out=$(sudo -n "$SMARTCTL" -n standby -a -j "/dev/$d" 2>/dev/null); if [ -z "$out" ] || printf '%s' "$out" | grep -qiE 'Permission denied|Operation not permitted'; then need_perm=1; else printf '%s\n' "$out"; fi; else need_perm=1; fi; echo; done; if [ "$need_perm" = 1 ]; then echo __SBM_SMARTCTL_NO_PERM__; fi; fi"#,
-    },
-    CommandSpec {
         key: CPU_BRAND,
         // `CPU implementer` and `CPU part` name an ARM core where `model name`
         // is absent (arm64) or the same for every kind (`ARMv8 Processor`);
@@ -281,19 +208,6 @@ pub const BSD: &[CommandSpec] = &[
         cmd: r#"if [ "$(uname)" = "Darwin" ]; then top -l 1 | grep PhysMem; vm_stat; else top -b -d 1 | grep "^Mem:"; fi"#,
     },
     CommandSpec { key: HOST, cmd: "hostname" },
-    CommandSpec {
-        key: DISK_SMART,
-        // `diskutil list` labels each device's role; only "internal,
-        // physical"/"external, physical" are real hardware — APFS
-        // synthesized containers and mounted disk images (both very common:
-        // every APFS volume group has one) are not, and querying smartctl
-        // against them is both pointless (no real SMART data) and wasted
-        // work every extended cycle. `smartctl -a /dev/diskN` needs no sudo
-        // on macOS (unlike Linux), confirmed against real hardware.
-        // `-n standby` keeps a spun-down disk (external HDDs, FreeBSD ATA)
-        // from being woken by the read; accepted and ignored for NVMe.
-        cmd: r#"for d in $(diskutil list 2>/dev/null | awk '/\(internal, physical\)|\(external, physical\)/{print $1}'); do smartctl -n standby -a -j "$d" 2>/dev/null; echo; done"#,
-    },
     // Real logical core count appended (see the CPU command's comment) so
     // parse_cpu_brand can report it alongside the single global brand string
     // sysctl returns (BSD has no per-model breakdown the way Linux's
@@ -354,26 +268,6 @@ pub const WINDOWS: &[CommandSpec] = &[
         // Linux `/proc/diskstats`, and its `C:` keys line up with the disk
         // usage command instead of requiring a physical-to-logical mapping.
         cmd: "Get-WmiObject Win32_PerfRawData_PerfDisk_LogicalDisk | Select-Object Name, DiskReadBytesPersec, DiskWriteBytesPersec | ConvertTo-Json",
-    },
-    CommandSpec {
-        key: BATTERY,
-        cmd: "Get-WmiObject -Class Win32_Battery | Select-Object EstimatedChargeRemaining, BatteryStatus | ConvertTo-Json",
-    },
-    CommandSpec {
-        key: NVIDIA,
-        cmd: r#"if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { nvidia-smi -q -x } else { echo "NVIDIA driver not found" }"#,
-    },
-    CommandSpec {
-        key: AMD,
-        cmd: r#"if (Get-Command amd-smi -ErrorAction SilentlyContinue) { amd-smi list --json } else { echo "AMD driver not found" }"#,
-    },
-    CommandSpec {
-        key: SENSORS,
-        cmd: "Get-CimInstance -ClassName Win32_TemperatureProbe -ErrorAction SilentlyContinue | Select-Object Name, CurrentReading | ConvertTo-Json",
-    },
-    CommandSpec {
-        key: DISK_SMART,
-        cmd: "Get-PhysicalDisk | Get-StorageReliabilityCounter | Select-Object DeviceId, Temperature, TemperatureMax, Wear, PowerOnHours | ConvertTo-Json",
     },
     CommandSpec { key: CPU_BRAND, cmd: "(Get-WmiObject -Class Win32_Processor).Name" },
     // `-ExpandProperty`, so what comes back is one address per line rather

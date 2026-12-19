@@ -54,6 +54,7 @@ interface jobs {
 
 world ubuntu-pro {
   include sbm:app/imports@0.1.0;
+  include sbm:monitor/imports@0.1.0;
   export api;
   export jobs;
 }

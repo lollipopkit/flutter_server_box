@@ -199,7 +199,7 @@ void main() {
     expect(second.history.netTx.toList(), [512.0, closeTo(500.0, 0.1)]);
   });
 
-  test('fetchHistory maps all fields, picks busiest GPU, and handles empty nested lists', () async {
+  test('fetchHistory maps core fields and handles empty nested lists', () async {
     final source = await openSource();
     addTearDown(source.close);
 
@@ -221,23 +221,18 @@ void main() {
     expect(first.diskRead, 100.0);
     expect(first.diskWrite, 200.0);
     expect(first.temp, 48.5);
-    expect(first.battery, 88.0);
-    expect(first.gpu, 82.5);
     expect(first.temps, {'coretemp': 48.5});
     expect(first.netRxs, {'eth0': 1024.0});
     expect(first.netTxs, {'eth0': 512.0});
     expect(first.mounts, hasLength(1));
     expect(first.mounts!.single.mount, '/');
-    expect(first.gpus, hasLength(2));
 
     final second = samples[1];
     expect(second.timeMs, 0);
-    expect(second.gpu, isNull);
     expect(second.temps, isNull);
     expect(second.netRxs, isNull);
     expect(second.netTxs, isNull);
     expect(second.mounts, isNull);
-    expect(second.gpus, isNull);
   });
 
   test('capabilities forwards agent capabilities and exec is initialized', () async {

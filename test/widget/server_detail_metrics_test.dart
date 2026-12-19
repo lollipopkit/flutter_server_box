@@ -15,10 +15,8 @@ import 'package:server_box/core/route.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
-import 'package:server_box/data/model/server/status/battery.dart';
 import 'package:server_box/data/model/server/status/cpu.dart';
 import 'package:server_box/data/model/server/status/disk.dart';
-import 'package:server_box/data/model/server/status/gpu.dart';
 import 'package:server_box/data/model/server/status/memory.dart';
 import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/system.dart';
@@ -87,25 +85,7 @@ void main() {
   /// A machine that reports everything the page can draw a row for.
   ServerStatus richStatus() {
     final status = statusOf();
-    status.gpus = const [
-      GpuItem(
-        id: '0',
-        vendor: 'nvidia',
-        name: 'NVIDIA T4',
-        utilization: 41,
-        temperature: 58,
-        memory: GpuSmiMem(16384, 2150, 'MiB', []),
-      ),
-    ];
     status.temps.setAll(const {'coretemp': 62.1, 'nvme': 38.0});
-    status.batteries.add(
-      const Battery(
-        status: BatteryStatus.discharging,
-        percent: 87,
-        name: 'BAT0',
-        cycle: 41,
-      ),
-    );
     return status;
   }
 
@@ -185,6 +165,17 @@ void main() {
     await pump(tester, size: const Size(390, 844));
 
     expect(tester.takeException(), isNull);
+    final pageScrollable = find
+        .descendant(
+          of: find.byType(CustomScrollView).first,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('System & Hardware'),
+      200,
+      scrollable: pageScrollable,
+    );
     expect(
       find.text('System & Hardware'),
       findsOneWidget,
@@ -203,6 +194,17 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await pump(tester, size: const Size(390, 844));
 
+    final pageScrollable = find
+        .descendant(
+          of: find.byType(CustomScrollView).first,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('test-host'),
+      200,
+      scrollable: pageScrollable,
+    );
     final host = find.text('test-host');
     expect(tester.widget<Text>(host).textScaler, isNull);
     double scaled() =>
@@ -274,16 +276,15 @@ void main() {
     expect(given.left, lessThanOrEqualTo(13 + 17 + 4));
   });
 
-  /// Nine rows and the cards under them, at the width where every line of the
-  /// focus card is competing for the same 390 points.
+  /// Rows and cards under them at the width where every line of the focus
+  /// card is competing for the same 390 points.
   testWidgets('phone: every row a rich machine reports still fits', (
     tester,
   ) async {
     await pump(tester, size: const Size(390, 844), status: richStatus);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('GPU'), findsWidgets);
-    expect(find.text(libL10n.battery), findsWidgets);
+    expect(find.text(libL10n.temperature), findsWidgets);
   });
 
   testWidgets('a row promotes its metric to the chart', (tester) async {
@@ -479,18 +480,14 @@ void main() {
     );
   });
 
-  /// What a machine reports beyond the five: GPU load, hottest sensor and
-  /// battery are directly selectable metrics alongside their subsystem cards.
-  testWidgets('GPU load, the hottest sensor and the battery are selectable', (
+  /// Hottest sensor is a directly selectable metric alongside its temperature card.
+  testWidgets('the hottest sensor is selectable', (
     tester,
   ) async {
     await pump(tester, size: const Size(1200, 900), status: richStatus);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('GPU'), findsWidgets);
-    expect(find.text('NVIDIA T4'), findsWidgets);
     expect(find.text(libL10n.temperature), findsWidgets);
-    expect(find.text(libL10n.battery), findsWidgets);
     expect(find.textContaining('62.1°C'), findsWidgets);
     expect(find.text('coretemp'), findsWidgets);
   });
@@ -502,8 +499,8 @@ void main() {
   ) async {
     await pump(tester, size: const Size(390, 700), status: richStatus);
 
-    final scrollFinder = find.byType(SingleChildScrollView).first;
-    final scroll = tester.widget<SingleChildScrollView>(scrollFinder);
+    final scrollFinder = find.byType(CustomScrollView).first;
+    final scroll = tester.widget<CustomScrollView>(scrollFinder);
     final controller = scroll.controller!;
     // Scroll just enough that the top of the focus card slides above the
     // viewport while its metric pills (55px below card top) remain clickable.
@@ -536,24 +533,6 @@ void main() {
       lessThan(atScrolled),
       reason: 'the chart the tap changed was left off screen',
     );
-  });
-
-  /// Every card opens, not only the ones with a process in them: the row is
-  /// one line of a card that reports a dozen readings.
-  testWidgets('a GPU opens its own readings', (tester) async {
-    await pump(tester, size: const Size(1200, 900), status: richStatus);
-
-    await tester.tap(find.textContaining('NVIDIA T4 · 0'));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-
-    expect(tester.takeException(), isNull);
-    expect(find.text('NVIDIA T4 · 0'), findsWidgets);
-    // The readings the row had no room for.
-    expect(find.text(app_locale.l10n.vendor), findsOneWidget);
-    expect(find.text('nvidia'), findsOneWidget);
-    expect(find.text('2150 / 16384 MiB'), findsWidgets);
   });
 
   /// A machine with several disks is busy because one of them is, so the chart
@@ -869,7 +848,7 @@ void main() {
         expect(find.text('cpu0 · ${ReadingFmt.pct(3)}'), findsOneWidget);
 
         // Scrolling dismisses the active tooltip so it never floats over the bar.
-        await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -120));
+        await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -120));
         await tester.pump();
         expect(find.text('cpu0 · ${ReadingFmt.pct(3)}'), findsNothing);
 
@@ -959,8 +938,8 @@ void main() {
       expect(find.text(libL10n.fold), findsOneWidget);
 
       // Expanding scrolls down so the cores card moves toward the viewport top.
-      final scrollView = tester.widget<SingleChildScrollView>(
-        find.byType(SingleChildScrollView).first,
+      final scrollView = tester.widget<CustomScrollView>(
+        find.byType(CustomScrollView).first,
       );
       final scrolledWhenExpanded = scrollView.controller!.offset;
       expect(scrolledWhenExpanded, greaterThan(0));
@@ -1201,36 +1180,5 @@ void main() {
     final lastRowY = rtl.cellRect(9).center.dy;
     final emptySlotX = rtl.cellRect(rtl.cols - 1).center.dx;
     expect(rtl.hitTest(Offset(emptySlotX, lastRowY)), isNull);
-  });
-
-  testWidgets('smartctl permission notice opens setup sheet with tabs and apply CTA', (
-    tester,
-  ) async {
-    final notifier = await pump(
-      tester,
-      size: const Size(1280, 900),
-      status: () {
-        final s = richStatus();
-        s.diskSmart = const [];
-        s.diskSmartNoPerm = true;
-        return s;
-      },
-    );
-    await settle(tester);
-
-    final cfgBtn = find.text(app_locale.l10n.smartConfigure);
-    expect(cfgBtn, findsOneWidget);
-    await tester.ensureVisible(cfgBtn);
-    await tester.tap(cfgBtn);
-    await settle(tester);
-
-    expect(find.text(app_locale.l10n.smartPermSheetTitle), findsOneWidget);
-    expect(find.text(app_locale.l10n.smartPermApply), findsOneWidget);
-
-    await tester.tap(find.text(app_locale.l10n.smartPermTabSudo));
-    await settle(tester);
-    expect(find.textContaining('/etc/sudoers.d/zz-serverbox-smartctl'), findsWidgets);
-
-    notifier.state = notifier.state.copyWith(conn: ServerConn.disconnected);
   });
 }

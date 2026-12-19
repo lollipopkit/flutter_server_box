@@ -1,0 +1,23 @@
+package serverbox:cron@0.1.0;
+
+interface api {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Lists all parsed user crontab entries as JSON.
+    list-tasks: func() -> result<string, error>;
+}
+
+interface jobs {
+    use sbm:app/types@0.1.0.{error};
+
+    /// Runs a crontab command immediately and streams stdout/stderr lines.
+    run-task: func(command: string) -> result<s32, error>;
+}
+
+
+world cron {
+    include sbm:app/imports@0.1.0;
+    export api;
+    export jobs;
+    export sbm:app/ui@0.1.0;
+}

@@ -146,11 +146,12 @@ Monitor's own state.
 |---|---|---|
 | `notifications` | `notify` | — |
 | `background` | Background running and `keepAlive` | — |
-| `status` | The backend's read of the status sample | — |
-| `process` | The backend's `exec` and a job's `run`: a script as the Monitor's account | yes |
-| `root` | The backend's `exec-root` and a job's `run-root`: a script as root, with the sudo password the desk asked for that call or job | yes |
-| `providers` | The backend's `providers` and `endpoint`: Agent mode's providers with an address on this machine, each one's key included | yes |
-| `network` | The backend's `http`: requests from the Monitor (loopback directly, the rest through its proxy settings; no redirect followed) and downloads checked by their SHA-256 into the app's folder | yes |
+| `status` | The backend's read of `core.*` status metrics via `metrics.query-latest` / `metrics.query-series` | — |
+| `metrics` | Publishing custom time-series metrics via `metrics.publish` | — |
+| `process` | The backend's `shell.exec` and a job's `job.run`: a script as the Monitor's account | yes |
+| `root` | The backend's `root.exec` and a job's `job.run-root`: a script as root, with the sudo password the desk asked for that call or job | yes |
+| `providers` | The backend's `agent.providers` and `agent.endpoint`: Agent mode's providers with an address on this machine, each one's key included | yes |
+| `network` | The backend's `http`: requests from the Monitor (loopback directly, the rest through its proxy settings; no redirect followed) and downloads checked by their SHA-256 into the app's folder (with `process` or `root`) | yes |
 
 The owner installs an app and approves it under **Settings → Apps**. An
 approval names the package (its SHA-256) and asks for the Monitor's password
@@ -182,33 +183,45 @@ paths (no `..`, no links), and refuses a backend it cannot compile
 ## The backend (`wasm`)
 
 - `backend.wasm` is a WebAssembly **component** (WASI 0.2, `wasm32-wasip2`)
-  of a world that includes `sbm:app/imports` (`monitor/wit/app.wit` in the
-  repository) and exports the app's service: `api` (unary calls) and, when it
-  has any, `jobs`. Every function returns `result<T, error>`, `error` being
-  gRPC's canonical codes (`invalid-argument`, `not-found`, `already-exists`,
-  `permission-denied`, `failed-precondition`, `unavailable`,
-  `deadline-exceeded`, `cancelled`, `internal`).
+  of a world that includes `sbm:app/imports` (`crates/sbm_app_runtime/wit/app.wit`
+  and `monitor/wit/app.wit`) and optionally `sbm:monitor/imports`
+  (`monitor/wit-monitor/monitor.wit`), exporting the app's service: `api`
+  (unary calls) and, when needed, `jobs`, `sbm:app/ui`, `sbm:app/hooks`,
+  `sbm:app/probes`, or `sbm:monitor/background`. Every function returns
+  `result<T, error>`, `error` being gRPC's canonical codes (`invalid-argument`,
+  `not-found`, `already-exists`, `permission-denied`, `failed-precondition`,
+  `resource-exhausted`, `unimplemented`, `unavailable`, `deadline-exceeded`,
+  `cancelled`, `internal`).
 - The app's own WIT is its typed contract. The frame names a function and
   passes its parameters as one JSON object: camelCase names, a `variant` as
   `{ tag, val }`, an `option` as `null`, a `result` as `{ ok }` or `{ err }`.
-  Resources, streams and nested options are refused at install.
+  Resources, streams and nested options are refused at install. Imported
+  host interfaces are also checked at install against `manifest.permissions`
+  (`sbm:app/shell` → `process`, `sbm:app/root` → `root`, `sbm:app/http` and
+  `sbm:monitor/http` → `network`, `sbm:monitor/notify` → `notifications`,
+  `sbm:monitor/schedule` → `background`).
 - The Monitor runs it with wasmtime: compiled once per package, a fresh
-  instance per call or job (what lasts goes through `kv`), with no preopened
-  directories, environment, arguments or network.
-- **Host functions**: `log`; `kv-get`, `kv-set`, `kv-remove` (the app's
-  storage, JSON texts); `home`; `data-dir` (the app's own folder, `0700`, never
-  served by the file API, removed with the app); `status` (`status`); `exec`
-  (`process`, within the Monitor's command limits); `exec-root` (`root`, with
-  the request's sudo password, else `permission-denied("sudo")`);
-  `holds-state`, `stack-leftovers`, `web-apps`, `shared-dir`, `stacks` and
-  `models-changed` (what the Monitor knows of its own state and its web apps;
-  for an app granted `process` or `root`, another is told nothing);
-  `http.fetch`, `http.fetch-lines` (the body as it comes) and `http.download`
-  (`network`); `providers` and `endpoint` (`providers`). In a job: `line` (its
-  log), `run` (as the account, its output streamed to the log), `run-root` (as
-  root) and `private-file` (a secret in a `0600` file removed when the job
-  ends, so a script reads it by path and no log, argument or audit holds it).
-  A permission is checked with the transport rule when the function runs.
+  instance per call or job (what lasts goes through `sbm:app/store`), with no
+  preopened directories, environment, arguments or network.
+- **Host functions (`sbm:app`)**: `host.log`; `shell.exec` (`process`, within
+  the Monitor's command limits); `root.exec` (`root`, with the request's sudo
+  password, else `permission-denied("sudo")`); `store.get`, `store.set`,
+  `store.delete`, `store.clear-bucket`, `store.list-entries`, `store.usage`
+  backed by each plugin's isolated SQLite database; `metrics.publish`,
+  `metrics.query-latest`, `metrics.query-series` (reading `core.*`, including
+  `core.host.*`, requires `status`); `http.fetch` (`network`); and in a job:
+  `job.line` (its log), `job.run` (`process`, streamed to the log), and
+  `job.run-root` (`root`).
+- **Monitor-only host functions (`sbm:monitor`)**: `agent.home`,
+  `agent.data-dir` (the app's own folder, `0700`, never served by the file API,
+  removed with the app; both need `process` or `root`), `agent.private-file` (a secret in a `0600` file
+  removed when the job ends), `agent.holds-state`, `agent.stack-leftovers`,
+  `agent.web-apps`, `agent.shared-dir`, `agent.stacks`, `agent.models-changed`,
+  `agent.providers` and `agent.endpoint` (`providers`); `http.fetch-lines` and
+  `http.download` (`network`; `download` also needs `process` or `root`); `series.append`, `series.query`, `series.delete`
+  (persistent SQLite time-series); `notify.send` (`notifications`);
+  `schedule.list-tasks`, `schedule.set`, `schedule.run-now` (`background`).
+  Permissions are checked at install (by import) and when each function runs.
 - **Limits**: 64 MiB of memory; a trap after 10 seconds of the guest's own CPU
   time (time in host calls is not counted); a call ends after 60 seconds; at
   most 8 calls at once (`429`). A trap answers `422 { error: "trap" }`.
@@ -219,5 +232,7 @@ paths (no `..`, no links), and refuses a backend it cannot compile
   `GET /apps/{id}/jobs?since=` reads it. Root work and every job are audited
   with the app.
 
-The examples in the repository are `monitor/examples/desk-app-hello` (`web`)
-and `monitor/examples/desk-app-uptime` (`wasm`, a Rust component).
+The examples in the repository are `monitor/examples/desk-app-hello` (`web`),
+`monitor/examples/desk-app-uptime` (`wasm`, a Rust component with a web UI),
+`monitor/examples/plugin-native-demo` (`wasm`, declarative native UI via
+`sbm:app/ui`), and the first-party plugins under `plugins/*`.

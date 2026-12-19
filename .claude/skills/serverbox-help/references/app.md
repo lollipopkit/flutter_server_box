@@ -81,6 +81,16 @@ reaches every server. More: <https://serverbox.lollipopkit.com/docs/advanced/age
   <https://serverbox.lollipopkit.com/docs/advanced/program-status/>.
 - **A shell on this phone or computer** without a server:
   <https://serverbox.lollipopkit.com/docs/advanced/local-terminal/>.
+- **Plugins**: ServerBox ships with 12 built-in WebAssembly (`.fsba`) plugins
+  (Cron Tasks, Users & Groups, Services, Firewall, Storage, Sensors, GPU,
+  Battery, File Shares, iPerf, Processes, Benchmark) and supports third-party
+  plugins from the catalog, a URL, a local `.fsba` file, or a mounted dev
+  folder. Manage plugins, review or revoke permissions, and choose how each
+  plugin's summary card appears on a server detail page (**Inline** inside the
+  matching native card, **Card** standalone, or **Hide**) on the **Plugins**
+  page. On a server detail page, tap the plugins button on the floating action
+  bar to open the plugin picker with instant search and **Frequent / Installed /
+  Name** sorting. More: <https://serverbox.lollipopkit.com/docs/advanced/plugins/>.
 - **Extra status commands** shown on a server's page:
   <https://serverbox.lollipopkit.com/docs/advanced/custom-commands/>.
 

@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/route/route_planner.dart';
 import 'package:server_box/core/route/spi_route_query.dart';
 import 'package:server_box/core/service/scoped_token.dart';
@@ -19,6 +20,7 @@ import 'package:server_box/data/model/server/pve_config.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/ai/agent_scope.dart';
 import 'package:server_box/data/provider/bmc/targets.dart';
+import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/provider/route/topology.dart';
 import 'package:server_box/data/provider/server/lifecycle.dart';
 import 'package:server_box/data/provider/server/selection.dart';
@@ -767,6 +769,18 @@ class ServersNotifier extends _$ServersNotifier {
       }
       TermSessionManager.remove(TermSessionManager.statusSessionId(old.id));
       _clearSudoPasswordOverrideBestEffort(old.id);
+      unawaited(
+        ref
+            .read(pluginServiceProvider)
+            .renameServerStore(old.id, newSpi.id)
+            .catchError(
+              (Object e, StackTrace s) => Loggers.app.warning(
+                'Move plugin store ${old.id} -> ${newSpi.id}',
+                e,
+                s,
+              ),
+            ),
+      );
     } else if (sshLoginChanged) {
       // The login may be another account now, whose sudo password the one
       // typed this session is not.
@@ -777,6 +791,18 @@ class ServersNotifier extends _$ServersNotifier {
         old.id != newSpi.id ||
         old.dialMode != newSpi.dialMode ||
         !listEquals(old.routes, newSpi.routes)) {
+      try {
+        ref
+            .read(pluginMetricsRevisionsProvider.notifier)
+            .removeTarget(old.id);
+        unawaited(
+          ref
+              .read(pluginServiceProvider)
+              .removeProbeTarget(old.id, clearFocus: old.id != newSpi.id),
+        );
+      } catch (e, s) {
+        Loggers.app.warning('Clear plugin metrics for server ${old.id}', e, s);
+      }
       TryLimiter.reset(newSpi.id);
       if (!newManualDisconnected.contains(newSpi.id)) {
         unawaited(
@@ -964,6 +990,28 @@ class ServersNotifier extends _$ServersNotifier {
         await _clearServerData(id);
       } catch (e, s) {
         Loggers.app.warning('Clear auxiliary data for server $id', e, s);
+      }
+      try {
+        ref.read(pluginMetricsRevisionsProvider.notifier).removeTarget(id);
+        final pluginSvc = ref.read(pluginServiceProvider);
+        unawaited(
+          pluginSvc
+              .removeProbeTarget(id, clearFocus: true)
+              .catchError(
+                (Object e, StackTrace s) =>
+                    Loggers.app.warning('Remove probe target for server $id', e, s),
+              ),
+        );
+        unawaited(
+          pluginSvc
+              .deleteServerStore(id)
+              .catchError(
+                (Object e, StackTrace s) =>
+                    Loggers.app.warning('Delete plugin store for server $id', e, s),
+              ),
+        );
+      } catch (e, s) {
+        Loggers.app.warning('Clear plugin metrics for server $id', e, s);
       }
       try {
         Stores.setting.serverOrder.put(newOrder);

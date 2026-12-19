@@ -28,7 +28,6 @@ void main() {
       // The rest are out to keep a phone's bar at four.
       expect(AppTab.overflowOf(AppTab.defaultOrder), [
         AppTab.snippet,
-        AppTab.benchmark,
         AppTab.remoteDesktop,
         AppTab.virt,
         AppTab.workspace,
@@ -146,7 +145,6 @@ void main() {
 
     expect(available, [
       AppTab.agent,
-      AppTab.benchmark,
       AppTab.remoteDesktop,
       AppTab.virt,
       AppTab.workspace,
@@ -160,23 +158,20 @@ void main() {
   /// a different tab.
   test('appends new tabs without changing earlier enum indices', () {
     expect(AppTab.server.index, 0);
-    expect(AppTab.benchmark.index, 5);
-    expect(AppTab.remoteDesktop.index, 6);
-    expect(AppTab.virt.index, 7);
+    expect(AppTab.remoteDesktop.index, 5);
+    expect(AppTab.virt.index, 6);
   });
 
-  /// 7 was the Monitor settings tab. `values` is positional, so the next case
-  /// appended took that index — Virtualization — and without the retired list
-  /// an install that had the old tab in its bar would silently get the new tab
-  /// in its place.
   test('drops a retired tab index instead of resolving it', () {
-    expect(AppTab.values[7], AppTab.virt);
-    expect(AppTab.parseAppTabsFromObj([0, 7, 1]), [AppTab.server, AppTab.ssh]);
+    expect(AppTab.parseAppTabsFromObj([0, 5, 7, 1]), [AppTab.server, AppTab.ssh]);
+    // Legacy index 6 still resolves to remoteDesktop without shifting.
+    expect(AppTab.parseAppTabsFromObj([0, 6]), [AppTab.server, AppTab.remoteDesktop]);
     // Nothing left is nothing stored, which is what the default is for.
     expect(AppTab.parseAppTabsFromObj([7]), AppTab.defaultOrder);
+    expect(AppTab.parseAppTabsFromObj([5]), AppTab.defaultOrder);
     // The name is gone from `values` too, so a record that spelled it out is
     // dropped by the same path.
-    expect(AppTab.parseAppTabsFromObj(['server', 'monitorSettings']), [
+    expect(AppTab.parseAppTabsFromObj(['server', 'monitorSettings', 'benchmark']), [
       AppTab.server,
     ]);
   });

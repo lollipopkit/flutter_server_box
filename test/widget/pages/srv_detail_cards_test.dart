@@ -47,10 +47,7 @@ void main() {
 
     const expected = [
       ServerDetailCards.about,
-      ServerDetailCards.gpu,
-      ServerDetailCards.smart,
       ServerDetailCards.sensor,
-      ServerDetailCards.battery,
       ServerDetailCards.pve,
       ServerDetailCards.bmc,
       ServerDetailCards.webApps,
@@ -66,6 +63,9 @@ void main() {
     expect(find.text(ServerDetailCards.disk.toStr), findsNothing);
     expect(find.text(ServerDetailCards.net.toStr), findsNothing);
     expect(find.text(ServerDetailCards.temp.toStr), findsNothing);
+    expect(find.text(ServerDetailCards.smart.toStr), findsNothing);
+    expect(find.text(ServerDetailCards.gpu.toStr), findsNothing);
+    expect(find.text(ServerDetailCards.battery.toStr), findsNothing);
   });
 
   testWidgets('reflects initially disabled cards and persists toggles', (
@@ -75,25 +75,25 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    Stores.setting.detailCardDisabled.put([ServerDetailCards.gpu.name]);
+    Stores.setting.detailCardDisabled.put([ServerDetailCards.sensor.name]);
     await pumpPage(tester);
 
-    final gpuTileFinder = find.ancestor(
-      of: find.text(ServerDetailCards.gpu.toStr),
+    final sensorTileFinder = find.ancestor(
+      of: find.text(ServerDetailCards.sensor.toStr),
       matching: find.byType(ListTile),
     );
     bool on(Finder tile) => tester
         .widget<SwitchX>(find.descendant(of: tile, matching: find.byType(SwitchX)))
         .value;
-    expect(on(gpuTileFinder), isFalse);
+    expect(on(sensorTileFinder), isFalse);
 
-    // Re-enable GPU
-    await tester.tap(gpuTileFinder);
+    // Re-enable Sensor
+    await tester.tap(sensorTileFinder);
     await tester.pump();
-    expect(on(gpuTileFinder), isTrue);
+    expect(on(sensorTileFinder), isTrue);
     expect(
       Stores.setting.detailCardDisabled.fetch(),
-      isNot(contains(ServerDetailCards.gpu.name)),
+      isNot(contains(ServerDetailCards.sensor.name)),
     );
 
     // Disable About

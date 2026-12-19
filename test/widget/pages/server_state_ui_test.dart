@@ -6,7 +6,6 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
 import 'package:server_box/data/model/server/custom.dart';
 import 'package:server_box/data/model/server/server.dart';
-import 'package:server_box/data/model/server/status/sensors.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/status.dart';
 import 'package:server_box/data/store/stores.dart';
@@ -205,16 +204,9 @@ void main() {
       ..more[StatusCmdType.uptime] = '3d 4h';
     expect(makeState(status: tempStatus).listLine, '51.3°C | 3d 4h');
 
-    // Preferred sensor device overrides temps.first
+    // Preferred thermal zone overrides temps.first
     final sensorStatus = InitStatus.status
-      ..temps.setAll({'coretemp': 51.25})
-      ..sensors.add(
-        const SensorItem(
-          device: 'nvme-pci',
-          adapter: SensorAdaptor(SensorAdaptor.pciRaw),
-          details: {'Composite': '38.5°C (high = +80°C)'},
-        ),
-      )
+      ..temps.setAll({'coretemp': 51.25, 'nvme-pci': 38.5})
       ..more[StatusCmdType.uptime] = '1d';
     final withPrefer = makeState(
       custom: const ServerCustom(preferTempDev: 'nvme-pci'),

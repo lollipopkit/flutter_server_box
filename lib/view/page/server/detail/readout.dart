@@ -69,6 +69,7 @@ class ServerDetailReadoutCard extends StatelessWidget {
     this.rows = const [],
     this.extra = const [],
     this.footer = '',
+    this.inlineFooter,
     this.onTap,
     this.expanded = false,
     this.onToggle,
@@ -114,6 +115,10 @@ class ServerDetailReadoutCard extends StatelessWidget {
 
   /// The last line, saying what is not on screen.
   final String footer;
+
+  /// Optional persistent footer rendered below the collapsible body (e.g.
+  /// blended inline plugin slots) so collapsing the card never unmounts it.
+  final Widget? inlineFooter;
 
   /// Where the card leads, for one that leaves for a page of its own.
   final VoidCallback? onTap;
@@ -406,6 +411,7 @@ class ServerDetailReadoutCard extends StatelessWidget {
             ),
             child: Text(footer, style: UIs.text11Grey),
           ),
+        ?inlineFooter,
       ],
     );
 
@@ -423,19 +429,11 @@ class ServerDetailReadoutCard extends StatelessWidget {
 
     return CardX(
       radius: BorderRadius.circular(14),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.28),
-            width: 0.9,
-          ),
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: footer.isEmpty && inlineFooter == null && open ? 8 : 0,
         ),
-        child: Padding(
-          padding: EdgeInsets.only(bottom: footer.isEmpty && open ? 8 : 0),
-          child: content,
-        ),
+        child: content,
       ),
     );
   }
@@ -633,6 +631,64 @@ class ServerDetailCardGrid extends StatelessWidget {
               ),
             ],
           ],
+        );
+      },
+    );
+  }
+}
+
+/// Sliver counterpart of [ServerDetailCardGrid] that lazily virtualizes
+/// single-column card lists on mobile via [SliverList.builder] while keeping
+/// the balanced 2-column layout on wide viewports.
+class SliverServerDetailCardGrid extends StatelessWidget {
+  const SliverServerDetailCardGrid({super.key, required this.cards});
+
+  final List<Widget> cards;
+
+  @override
+  Widget build(BuildContext context) {
+    if (cards.isEmpty) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    return SliverLayoutBuilder(
+      builder: (_, cons) {
+        const gap = 13.0;
+        final columns = ((cons.crossAxisExtent + gap) /
+                (_kCardColumnWidth + gap))
+            .floor()
+            .clamp(1, 2);
+        if (columns == 1) {
+          final keyIndex = <Key, int>{};
+          for (var i = 0; i < cards.length; i++) {
+            final k = cards[i].key;
+            if (k != null) keyIndex[k] = i;
+          }
+          return SliverList.builder(
+            itemCount: cards.length,
+            itemBuilder: (_, i) => cards[i],
+            findChildIndexCallback: keyIndex.isEmpty
+                ? null
+                : (key) => keyIndex[key],
+          );
+        }
+        return SliverToBoxAdapter(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var col = 0; col < columns; col++) ...[
+                if (col > 0) const SizedBox(width: gap),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = col; i < cards.length; i += columns)
+                        cards[i],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         );
       },
     );

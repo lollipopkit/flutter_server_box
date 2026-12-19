@@ -166,10 +166,6 @@ Future<void> main() async {
     expect(procs['structuredContent']['procs'], isNotEmpty);
     expect(procs['structuredContent']['ascending'], true);
 
-    final services = await call('services', {'host': h});
-    expect(services['isError'], false, reason: '$services');
-    expect(services['structuredContent']['manager'], isNotNull, reason: '$services');
-
     final containers = await call('containers', {'host': h});
     final c = containers['structuredContent'] as Map;
     expect(containers['isError'], false, reason: '$containers');
@@ -192,8 +188,6 @@ Future<void> main() async {
 
     final invalid = await call('container_action', {'host': h, 'action': 'stop', 'id': '-rf'});
     expect(invalid['isError'], true, reason: '$invalid');
-    final unknown = await call('service_action', {'host': h, 'key': 'system:sbm-e2e-none.service', 'action': 'restart'});
-    expect(unknown['isError'], true, reason: '$unknown');
   }
 
   group('over SSH', skip: !hasSsh ? (resolved?.problem ?? 'SBM_E2E_SSH_HOST or an agent not set') : null, () {
