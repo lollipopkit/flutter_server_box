@@ -194,6 +194,7 @@ class _RouteTopologyCanvasState extends ConsumerState<RouteTopologyCanvas> {
       serverId: widget.serverId,
       routes: workingDraft.routes,
       nodesById: merged.nodesById,
+      credsById: merged.credsById,
       pendingNodeVias: pendingVias,
       pendingNodeCreds: pendingCreds,
     );

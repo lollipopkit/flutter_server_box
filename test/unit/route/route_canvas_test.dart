@@ -459,6 +459,174 @@ void main() {
       // Separate credential stays on its own card.
       final other = layout.vertexOf('d-other-cred')!;
       expect(other.id, isNot(converged.id));
+
+      // Identical owned credentials with distinct UUIDs still converge when
+      // credsById is provided, while differing credentials stay separate.
+      final uuidCredLayout = RouteCanvasLayout.compute(
+        serverId: 'srv-priv',
+        routes: const [
+          ServerRoute(nodeId: 'd-1'),
+          ServerRoute(nodeId: 'd-2'),
+          ServerRoute(nodeId: 'd-diff'),
+        ],
+        nodesById: const {
+          'd-1': SshNode(
+            id: 'd-1',
+            ownerServerId: 'srv-priv',
+            host: '172.31.20.10',
+            port: 22,
+            credentialId: 'c-uuid-1',
+          ),
+          'd-2': SshNode(
+            id: 'd-2',
+            ownerServerId: 'srv-priv',
+            host: '172.31.20.10',
+            port: 22,
+            credentialId: 'c-uuid-2',
+            via: 'hop-bastion',
+          ),
+          'd-diff': SshNode(
+            id: 'd-diff',
+            ownerServerId: 'srv-priv',
+            host: '172.31.20.10',
+            port: 22,
+            credentialId: 'c-uuid-3',
+          ),
+          'hop-bastion': bastion,
+        },
+        credsById: const {
+          'c-uuid-1': rc.SshCredential(
+            id: 'c-uuid-1',
+            ownerServerId: 'srv-priv',
+            user: 'testuser',
+            pwd: 'pw',
+          ),
+          'c-uuid-2': rc.SshCredential(
+            id: 'c-uuid-2',
+            ownerServerId: 'srv-priv',
+            user: 'testuser',
+            pwd: 'pw',
+          ),
+          'c-uuid-3': rc.SshCredential(
+            id: 'c-uuid-3',
+            ownerServerId: 'srv-priv',
+            user: 'testuser',
+            pwd: 'other',
+          ),
+        },
+      );
+      expect(uuidCredLayout.vertexOf('d-1')?.id, uuidCredLayout.vertexOf('d-2')?.id);
+      expect(
+        uuidCredLayout.vertexOf('d-diff')?.id,
+        isNot(uuidCredLayout.vertexOf('d-1')?.id),
+      );
+
+      // Distinct certSha256, controlPath, alias, or foreign credential owner
+      // must never converge.
+      final guardedLayout = RouteCanvasLayout.compute(
+        serverId: 'srv-priv',
+        routes: const [
+          ServerRoute(nodeId: 'm-1'),
+          ServerRoute(nodeId: 'm-2'),
+          ServerRoute(nodeId: 's-cp-1'),
+          ServerRoute(nodeId: 's-cp-2'),
+          ServerRoute(nodeId: 's-alias-1'),
+          ServerRoute(nodeId: 's-alias-2'),
+          ServerRoute(nodeId: 's-foreign-cred'),
+        ],
+        nodesById: {
+          'm-1': MonitorNode(
+            id: 'm-1',
+            ownerServerId: 'srv-priv',
+            url: Uri.parse('https://172.31.20.10:3770'),
+            credentialId: 'cm-1',
+            certSha256: 'aa:bb',
+          ),
+          'm-2': MonitorNode(
+            id: 'm-2',
+            ownerServerId: 'srv-priv',
+            url: Uri.parse('https://172.31.20.10:3770'),
+            credentialId: 'cm-2',
+            certSha256: 'cc:dd',
+          ),
+          's-cp-1': const SshNode(
+            id: 's-cp-1',
+            ownerServerId: 'srv-priv',
+            host: '172.31.20.10',
+            port: 22,
+            credentialId: 'c-same',
+            controlPath: '/tmp/a.sock',
+          ),
+          's-cp-2': const SshNode(
+            id: 's-cp-2',
+            ownerServerId: 'srv-priv',
+            host: '172.31.20.10',
+            port: 22,
+            credentialId: 'c-same',
+            controlPath: '/tmp/b.sock',
+          ),
+          's-alias-1': const SshNode(
+            id: 's-alias-1',
+            ownerServerId: 'srv-priv',
+            host: '172.31.20.10',
+            port: 22,
+            credentialId: 'c-same',
+            alias: 'host-a',
+          ),
+          's-alias-2': const SshNode(
+            id: 's-alias-2',
+            ownerServerId: 'srv-priv',
+            host: '172.31.20.10',
+            port: 22,
+            credentialId: 'c-same',
+            alias: 'host-b',
+          ),
+          's-foreign-cred': const SshNode(
+            id: 's-foreign-cred',
+            ownerServerId: 'srv-priv',
+            host: '172.31.20.10',
+            port: 22,
+            credentialId: 'c-foreign',
+          ),
+        },
+        credsById: const {
+          'cm-1': rc.MonitorCredential(
+            id: 'cm-1',
+            ownerServerId: 'srv-priv',
+            pwd: 'pw',
+          ),
+          'cm-2': rc.MonitorCredential(
+            id: 'cm-2',
+            ownerServerId: 'srv-priv',
+            pwd: 'pw',
+          ),
+          'c-same': rc.SshCredential(
+            id: 'c-same',
+            ownerServerId: 'srv-priv',
+            user: 'u',
+            pwd: 'pw',
+          ),
+          'c-foreign': rc.SshCredential(
+            id: 'c-foreign',
+            ownerServerId: 'srv-other',
+            user: 'u',
+            pwd: 'pw',
+          ),
+        },
+      );
+      expect(guardedLayout.vertexOf('m-1')?.id, isNot(guardedLayout.vertexOf('m-2')?.id));
+      expect(
+        guardedLayout.vertexOf('s-cp-1')?.id,
+        isNot(guardedLayout.vertexOf('s-cp-2')?.id),
+      );
+      expect(
+        guardedLayout.vertexOf('s-alias-1')?.id,
+        isNot(guardedLayout.vertexOf('s-alias-2')?.id),
+      );
+      expect(
+        guardedLayout.vertexOf('s-foreign-cred')?.id,
+        isNot(guardedLayout.vertexOf('s-cp-1')?.id),
+      );
       expect(other.isConverged, isFalse);
 
       // Shared node and Monitor URLs with distinct queries must never converge.

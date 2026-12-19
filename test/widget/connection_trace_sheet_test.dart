@@ -412,10 +412,13 @@ void main() {
 
     await pumpHost(tester, buffer: buffer);
 
-    expect(find.text('prod-db'), findsOneWidget);
+    expect(find.text('prod-db'), findsAtLeastNWidgets(1));
     expect(find.text(l10n.traceTopology), findsOneWidget);
     expect(find.text(l10n.traceTimeline), findsOneWidget);
     expect(find.textContaining('No route to host <ip-1>'), findsOneWidget);
+    // Converged destination card renders once for both SSH attempts.
+    expect(find.text('prod-db'), findsNWidgets(2));
+    expect(find.text('#1 · 300ms'), findsOneWidget);
 
     await tester.tap(find.text('#2.2 SSH'));
     await tester.pumpAndSettle();
@@ -936,6 +939,77 @@ void main() {
     expect(find.text(l10n.sshProxy), findsWidgets);
     expect(find.text(l10n.sshRouteCommand), findsWidgets);
     expect(find.text(l10n.traceNodeLocal), findsWidgets);
+  });
+
+  testWidgets('keeps interleaved destination kinds non-overlapping', (
+    tester,
+  ) async {
+    final buffer = newBuffer();
+    buffer.record(
+      buildTrace(
+        attempts: const [
+          DialAttemptTrace(
+            routeIndex: 0,
+            durationMs: 100,
+            succeeded: false,
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 's0',
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.failed,
+                transportMs: 100,
+              ),
+            ],
+          ),
+          DialAttemptTrace(
+            routeIndex: 1,
+            durationMs: 120,
+            succeeded: true,
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 'm0',
+                kind: NodeKind.monitor,
+                outcome: DialHopOutcome.ok,
+                transportMs: 120,
+              ),
+            ],
+          ),
+          DialAttemptTrace(
+            routeIndex: 2,
+            durationMs: 90,
+            succeeded: false,
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 's1',
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.failed,
+                transportMs: 90,
+              ),
+            ],
+          ),
+          DialAttemptTrace(
+            routeIndex: 3,
+            durationMs: 10,
+            succeeded: false,
+            failingStage: DialStage.config,
+            error: 'Unknown dest',
+            hops: [],
+          ),
+        ],
+      ),
+    );
+
+    await pumpHost(tester, buffer: buffer);
+    final sshRect = tester.getRect(find.text('SSH').first);
+    final monitorRect = tester.getRect(find.text('Monitor').first);
+    final unknownRect = tester.getRect(find.text(l10n.traceNetUnknown).first);
+    expect(sshRect.overlaps(monitorRect), isFalse);
+    expect(monitorRect.overlaps(unknownRect), isFalse);
+    expect(sshRect.overlaps(unknownRect), isFalse);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('onOpenServer runs after sheet pops', (tester) async {

@@ -474,6 +474,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
                   const SizedBox(height: 12),
                   _TopologyCard(
                     trace: trace,
+                    serverName: spi?.name ?? widget.serverName,
                     selectedAttemptIdx: _selectedAttemptIdx,
                     selectedHopPos: _selectedHopPos,
                     onSelect: (aIdx, hPos) => setState(() {
@@ -644,12 +645,14 @@ class _HistoryPill extends StatelessWidget {
 class _TopologyCard extends StatelessWidget {
   const _TopologyCard({
     required this.trace,
+    required this.serverName,
     required this.selectedAttemptIdx,
     required this.selectedHopPos,
     required this.onSelect,
   });
 
   final DialTrace trace;
+  final String serverName;
   final int selectedAttemptIdx;
   final int selectedHopPos;
   final void Function(int attemptIndex, int hopPosition) onSelect;
@@ -658,8 +661,12 @@ class _TopologyCard extends StatelessWidget {
   static const _originHeight = 44.0;
   static const _nodeWidth = 118.0;
   static const _nodeHeight = 44.0;
-  static const _branchGap = 36.0;
-  static const _colGap = 34.0;
+  static const _destWidth = 128.0;
+  static const _branchGap = 28.0;
+  static const _colGap = 28.0;
+  static const _destGap = 108.0;
+  static const _destCurveGap = 24.0;
+  static const _destGroupGap = 16.0;
   static const _rowHeight = 64.0;
   static const _padX = 12.0;
   static const _padY = 16.0;
@@ -667,130 +674,83 @@ class _TopologyCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final maxHops = math.max<int>(
-      1,
-      trace.attempts.fold<int>(0, (m, a) => math.max<int>(m, a.hops.length)),
+    final attempts = trace.attempts;
+    final maxInterCols = attempts.fold<int>(
+      0,
+      (m, a) => math.max<int>(m, math.max<int>(0, a.hops.length - 1)),
     );
-    final canvasWidth =
-        _padX * 2 +
-        _originWidth +
-        _branchGap +
-        maxHops * _nodeWidth +
-        math.max(0, maxHops - 1) * _colGap;
-    final canvasHeight =
-        _padY * 2 +
-        math.max(0, trace.attempts.length - 1) * _rowHeight +
-        _nodeHeight;
+    final interStartX = _padX + _originWidth + _branchGap;
+    final destX = maxInterCols == 0
+        ? _padX + _originWidth + _destGap
+        : interStartX +
+              maxInterCols * _nodeWidth +
+              (maxInterCols - 1) * _colGap +
+              _destGap;
+    final canvasWidth = destX + _destWidth + _padX;
+
+    // Group terminal destinations by nullable NodeKind so identical destination
+    // kinds converge without merging unknown hop-less attempts into SSH, and
+    // order rows contiguously per destination group to prevent card overlaps.
+    final destGroups = <NodeKind?, List<int>>{};
+    for (var aIdx = 0; aIdx < attempts.length; aIdx++) {
+      final a = attempts[aIdx];
+      final destKind = a.hops.isNotEmpty ? a.hops.last.kind : a.destinationKind;
+      (destGroups[destKind] ??= <int>[]).add(aIdx);
+    }
+
+    final rowYByAttempt = <int, double>{};
+    final destRectByKind = <NodeKind?, Rect>{};
+    final portYByAttempt = <int, double>{};
+    var rowCursorY = _padY;
+    var destCursorBottom = _padY;
+    for (final entry in destGroups.entries) {
+      final indices = entry.value;
+      for (var i = 0; i < indices.length; i++) {
+        rowYByAttempt[indices[i]] = rowCursorY + _nodeHeight / 2;
+        rowCursorY += i + 1 < indices.length ? _rowHeight : _nodeHeight;
+      }
+      final minCy = rowYByAttempt[indices.first]!;
+      final maxCy = rowYByAttempt[indices.last]!;
+      final h = math.max<double>(
+        _nodeHeight,
+        math.min(maxCy - minCy + _nodeHeight, indices.length * 46.0 + 16.0),
+      );
+      final desiredTop = (minCy + maxCy) / 2 - h / 2;
+      final minTop = destRectByKind.isEmpty
+          ? _padY
+          : destCursorBottom + _destGroupGap;
+      final top = math.max<double>(minTop, desiredTop);
+      destRectByKind[entry.key] = Rect.fromLTWH(destX, top, _destWidth, h);
+      destCursorBottom = top + h;
+      for (var i = 0; i < indices.length; i++) {
+        portYByAttempt[indices[i]] = top + h * (i + 1) / (indices.length + 1);
+      }
+      rowCursorY += _rowHeight - _nodeHeight + _destGroupGap;
+    }
+
+    final lastRowBottom = rowYByAttempt.isEmpty
+        ? _padY + _nodeHeight
+        : rowYByAttempt.values.reduce(math.max) + _nodeHeight / 2;
+    final canvasHeight = math.max<double>(lastRowBottom, destCursorBottom) + _padY;
     final originY = canvasHeight / 2;
 
     final edges = <_TraceEdge>[];
     final nodeWidgets = <Widget>[];
-    final routeLabels = <Widget>[];
+    final routeBadges = <Widget>[];
+    final joinX = destX - _destCurveGap;
+    final badgeMaxWidth = _destGap - _destCurveGap - 8.0;
+    final badgeCenterX = (destX - _destGap + joinX) / 2;
 
-    for (var aIdx = 0; aIdx < trace.attempts.length; aIdx++) {
-      final attempt = trace.attempts[aIdx];
-      final cy = _padY + aIdx * _rowHeight + _nodeHeight / 2;
+    for (var aIdx = 0; aIdx < attempts.length; aIdx++) {
+      final attempt = attempts[aIdx];
+      final cy = rowYByAttempt[aIdx]!;
       var prevRight = _padX + _originWidth;
       var prevY = originY;
 
-      final labelColor = attempt.succeeded
-          ? StatePalette.running
-          : attempt.cancelled
-          ? StatePalette.idle
-          : StatePalette.failed;
-      routeLabels.add(
-        Positioned(
-          left: _padX + _originWidth + 6,
-          top: cy - 19,
-          child: Text(
-            '#${attempt.routeIndex + 1}',
-            style: TextStyle(
-              fontSize: 9.5,
-              fontWeight: FontWeight.w600,
-              fontFeatures: kTabularFigures,
-              color: labelColor,
-            ),
-          ),
-        ),
-      );
-
-      if (attempt.hops.isEmpty) {
-        final nx = _padX + _originWidth + _branchGap;
-        final ny = cy - _nodeHeight / 2;
-        final isSelected = aIdx == selectedAttemptIdx;
-        edges.add(
-          _TraceEdge(
-            from: Offset(prevRight, prevY),
-            to: Offset(nx, cy),
-            color: labelColor,
-            dashed: attempt.cancelled,
-            selected: isSelected,
-          ),
-        );
-        nodeWidgets.add(
-          Positioned(
-            left: nx,
-            top: ny,
-            width: _nodeWidth,
-            height: _nodeHeight,
-            child: Semantics(
-              button: true,
-              selected: isSelected,
-              child: Material(
-                color: isSelected
-                    ? scheme.surfaceContainerHigh
-                    : scheme.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(10),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => onSelect(aIdx, 0),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isSelected ? scheme.primary : labelColor,
-                        width: isSelected ? 2 : 1.1,
-                      ),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '#${attempt.routeIndex + 1}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (attempt.failingStage case final stage?)
-                          Text(
-                            _stageLabel(stage),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              color: labelColor,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        continue;
-      }
-
-      for (var hIdx = 0; hIdx < attempt.hops.length; hIdx++) {
+      final interCount = math.max(0, attempt.hops.length - 1);
+      for (var hIdx = 0; hIdx < interCount; hIdx++) {
         final hop = attempt.hops[hIdx];
-        final nx =
-            _padX + _originWidth + _branchGap + hIdx * (_nodeWidth + _colGap);
+        final nx = interStartX + hIdx * (_nodeWidth + _colGap);
         final ny = cy - _nodeHeight / 2;
         final isSelected =
             aIdx == selectedAttemptIdx && hop.position == selectedHopPos;
@@ -809,135 +769,251 @@ class _TopologyCard extends StatelessWidget {
         prevRight = nx + _nodeWidth;
         prevY = cy;
 
-        final dur =
-            math.max<int>(hop.transportMs ?? 0, 0) +
-            math.max<int>(hop.verifyMs ?? 0, 0) +
-            math.max<int>(hop.authMs ?? 0, 0);
-        final sub = switch (hop.outcome) {
-          DialHopOutcome.notReached => l10n.traceNotReached,
-          DialHopOutcome.cancelled when dur == 0 => l10n.traceCancelled,
-          _ => dur > 0 ? formatTraceDuration(dur) : _outcomeLabel(hop.outcome),
-        };
-        final borderColor = isSelected
-            ? scheme.primary
-            : hop.outcome == DialHopOutcome.failed
-            ? StatePalette.failed
-            : hop.outcome == DialHopOutcome.ok
-            ? StatePalette.running
-            : scheme.outlineVariant;
-
         nodeWidgets.add(
-          Positioned(
-            left: nx,
-            top: ny,
-            width: _nodeWidth,
-            height: _nodeHeight,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Semantics(
-                  button: true,
-                  selected: isSelected,
-                  child: Material(
-                    color: isSelected
-                        ? scheme.surfaceContainerHigh
-                        : scheme.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(10),
-                    child: InkWell(
+          _buildHopNode(
+            context,
+            scheme: scheme,
+            attemptIndex: aIdx,
+            hop: hop,
+            rect: Rect.fromLTWH(nx, ny, _nodeWidth, _nodeHeight),
+            isSelected: isSelected,
+          ),
+        );
+      }
+
+      // Edge from Device or last intermediate hop into the converged target.
+      final termHop = attempt.hops.isNotEmpty ? attempt.hops.last : null;
+      final destKind = termHop?.kind ?? attempt.destinationKind;
+      final termPos = termHop?.position ?? 0;
+      final termOutcome = termHop?.outcome;
+      final termDur = termHop == null
+          ? math.max<int>(attempt.durationMs, 0)
+          : math.max<int>(termHop.transportMs ?? 0, 0) +
+                math.max<int>(termHop.verifyMs ?? 0, 0) +
+                math.max<int>(termHop.authMs ?? 0, 0);
+      final termColor = termOutcome != null
+          ? _outcomeColor(termOutcome)
+          : (attempt.succeeded
+                ? StatePalette.running
+                : attempt.cancelled
+                ? StatePalette.idle
+                : StatePalette.failed);
+      final termDashed = termOutcome != null
+          ? (termOutcome == DialHopOutcome.cancelled ||
+                termOutcome == DialHopOutcome.notReached)
+          : attempt.cancelled;
+      final termSelected =
+          aIdx == selectedAttemptIdx && termPos == selectedHopPos;
+      final portY = portYByAttempt[aIdx] ?? destRectByKind[destKind]!.center.dy;
+
+      // Keep direct/short edges flat along their empty row lane until joinX.
+      final Offset? via = (interCount == 0 && prevY != cy)
+          ? Offset(interStartX, cy)
+          : null;
+      edges.add(
+        _TraceEdge(
+          from: Offset(prevRight, prevY),
+          via: via,
+          joinX: joinX,
+          to: Offset(destX, portY),
+          color: termColor,
+          dashed: termDashed,
+          selected: termSelected,
+        ),
+      );
+
+      final showDur =
+          termDur > 0 &&
+          (termOutcome == DialHopOutcome.ok ||
+              termOutcome == DialHopOutcome.failed ||
+              (termOutcome == null && !attempt.cancelled));
+      final badgeText = showDur
+          ? '#${attempt.routeIndex + 1} · ${formatTraceDuration(termDur)}'
+          : '#${attempt.routeIndex + 1}';
+      final badgeBg = Color.alphaBlend(
+        termColor.withValues(alpha: termSelected ? 0.24 : 0.14),
+        scheme.surfaceContainerLowest,
+      );
+      final badgeBorder = termSelected ? scheme.primary : termColor;
+
+      routeBadges.add(
+        Positioned(
+          left: badgeCenterX - badgeMaxWidth / 2,
+          top: cy - 10,
+          width: badgeMaxWidth,
+          height: 20,
+          child: Center(
+            child: Semantics(
+              button: true,
+              selected: termSelected,
+              child: Material(
+                color: badgeBg,
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => onSelect(aIdx, termPos),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(10),
-                      onTap: () => onSelect(aIdx, hop.position),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: borderColor,
-                            width: isSelected ? 2 : 1.1,
+                      border: Border.all(
+                        color: badgeBorder,
+                        width: termSelected ? 1.6 : 0.9,
+                      ),
+                    ),
+                    child: Text(
+                      badgeText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                        height: 1.1,
+                        fontFeatures: kTabularFigures,
+                        color: termOutcome == DialHopOutcome.notReached
+                            ? scheme.onSurfaceVariant
+                            : termColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    for (final entry in destGroups.entries) {
+      final kind = entry.key;
+      final indices = entry.value;
+      final rect = destRectByKind[kind]!;
+      final targetsSelected = indices.any((aIdx) {
+        final a = attempts[aIdx];
+        final termPos = a.hops.isNotEmpty ? a.hops.last.position : 0;
+        return aIdx == selectedAttemptIdx && termPos == selectedHopPos;
+      });
+      final anyOk = indices.any((aIdx) {
+        final a = attempts[aIdx];
+        return a.hops.isNotEmpty
+            ? a.hops.last.outcome == DialHopOutcome.ok
+            : a.succeeded;
+      });
+      final anyFail = indices.any((aIdx) {
+        final a = attempts[aIdx];
+        return a.hops.isNotEmpty
+            ? a.hops.last.outcome == DialHopOutcome.failed
+            : (!a.succeeded && !a.cancelled);
+      });
+      final borderColor = targetsSelected
+          ? scheme.primary
+          : anyOk
+          ? StatePalette.running
+          : anyFail
+          ? StatePalette.failed
+          : scheme.outlineVariant;
+      final iconColor = anyOk
+          ? StatePalette.running
+          : anyFail
+          ? StatePalette.failed
+          : StatePalette.idle;
+
+      nodeWidgets.add(
+        Positioned(
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          child: Semantics(
+            button: true,
+            selected: targetsSelected,
+            child: Material(
+              color: targetsSelected
+                  ? scheme.surfaceContainerHigh
+                  : scheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  final pickAttempt = indices.contains(selectedAttemptIdx)
+                      ? selectedAttemptIdx
+                      : indices.firstWhere(
+                          (i) => attempts[i].succeeded,
+                          orElse: () => indices.firstWhere(
+                            (i) {
+                              final a = attempts[i];
+                              return a.hops.isNotEmpty
+                                  ? a.hops.last.outcome == DialHopOutcome.failed
+                                  : (!a.succeeded && !a.cancelled);
+                            },
+                            orElse: () => indices.first,
                           ),
-                        ),
-                        child: Row(
+                        );
+                  final a = attempts[pickAttempt];
+                  onSelect(
+                    pickAttempt,
+                    a.hops.isNotEmpty ? a.hops.last.position : 0,
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: borderColor,
+                      width: targetsSelected ? 2 : 1.2,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        kind == null ? Icons.help_outline : _kindIcon(kind),
+                        size: 15,
+                        color: iconColor,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              _kindIcon(hop.kind),
-                              size: 14,
-                              color: _outcomeColor(hop.outcome),
+                            Text(
+                              serverName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                height: 1.15,
+                              ),
                             ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _kindLabel(l10n, hop.kind),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      height: 1.15,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 1),
-                                  Text(
-                                    sub,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 9.5,
-                                      height: 1.15,
-                                      fontFeatures: kTabularFigures,
-                                      color:
-                                          hop.outcome == DialHopOutcome.failed
-                                          ? StatePalette.failed
-                                          : scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
+                            const SizedBox(height: 1),
+                            Text(
+                              kind == null
+                                  ? l10n.traceNetUnknown
+                                  : _kindLabel(l10n, kind),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                height: 1.15,
+                                color: scheme.onSurfaceVariant,
                               ),
                             ),
                           ],
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
-                if (hop.failedStage case final stage?)
-                  Positioned(
-                    right: 4,
-                    top: -7,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Color.alphaBlend(
-                          StatePalette.failed.withValues(alpha: 0.14),
-                          scheme.surfaceContainerLowest,
-                        ),
-                        borderRadius: BorderRadius.circular(7),
-                        border: Border.all(
-                          color: StatePalette.failed,
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Text(
-                        _stageLabel(stage),
-                        style: const TextStyle(
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w600,
-                          height: 1.1,
-                          color: StatePalette.failed,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
-        );
-      }
+        ),
+      );
     }
 
     return _SectionCard(
@@ -1012,11 +1088,140 @@ class _TopologyCard extends StatelessWidget {
                   ),
                 ),
               ),
-              ...routeLabels,
+              ...routeBadges,
               ...nodeWidgets,
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildHopNode(
+    BuildContext context, {
+    required ColorScheme scheme,
+    required int attemptIndex,
+    required DialHopTrace hop,
+    required Rect rect,
+    required bool isSelected,
+  }) {
+    final dur =
+        math.max<int>(hop.transportMs ?? 0, 0) +
+        math.max<int>(hop.verifyMs ?? 0, 0) +
+        math.max<int>(hop.authMs ?? 0, 0);
+    final sub = switch (hop.outcome) {
+      DialHopOutcome.notReached => l10n.traceNotReached,
+      DialHopOutcome.cancelled when dur == 0 => l10n.traceCancelled,
+      _ => dur > 0 ? formatTraceDuration(dur) : _outcomeLabel(hop.outcome),
+    };
+    final borderColor = isSelected
+        ? scheme.primary
+        : hop.outcome == DialHopOutcome.failed
+        ? StatePalette.failed
+        : hop.outcome == DialHopOutcome.ok
+        ? StatePalette.running
+        : scheme.outlineVariant;
+
+    return Positioned(
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Semantics(
+            button: true,
+            selected: isSelected,
+            child: Material(
+              color: isSelected
+                  ? scheme.surfaceContainerHigh
+                  : scheme.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => onSelect(attemptIndex, hop.position),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: borderColor,
+                      width: isSelected ? 2 : 1.1,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _kindIcon(hop.kind),
+                        size: 14,
+                        color: _outcomeColor(hop.outcome),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _kindLabel(l10n, hop.kind),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                height: 1.15,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              sub,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                height: 1.15,
+                                fontFeatures: kTabularFigures,
+                                color: hop.outcome == DialHopOutcome.failed
+                                    ? StatePalette.failed
+                                    : scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (hop.failedStage case final stage?)
+            Positioned(
+              right: 4,
+              top: -7,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: Color.alphaBlend(
+                    StatePalette.failed.withValues(alpha: 0.14),
+                    scheme.surfaceContainerLowest,
+                  ),
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: StatePalette.failed, width: 0.8),
+                ),
+                child: Text(
+                  _stageLabel(stage),
+                  style: const TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.1,
+                    color: StatePalette.failed,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1029,9 +1234,13 @@ class _TraceEdge {
     required this.color,
     required this.dashed,
     required this.selected,
+    this.via,
+    this.joinX,
   });
 
   final Offset from;
+  final Offset? via;
+  final double? joinX;
   final Offset to;
   final Color color;
   final bool dashed;
@@ -1054,10 +1263,20 @@ class _TraceEdgePainter extends CustomPainter {
     }
 
     for (final edge in edges) {
-      final mx = (edge.from.dx + edge.to.dx) / 2;
-      final path = Path()
-        ..moveTo(edge.from.dx, edge.from.dy)
-        ..cubicTo(mx, edge.from.dy, mx, edge.to.dy, edge.to.dx, edge.to.dy);
+      final path = Path()..moveTo(edge.from.dx, edge.from.dy);
+      var cur = edge.from;
+      if (edge.via case final v?) {
+        final mx = (cur.dx + v.dx) / 2;
+        path.cubicTo(mx, cur.dy, mx, v.dy, v.dx, v.dy);
+        cur = v;
+      }
+      if (edge.joinX case final jx? when jx > cur.dx) {
+        path.lineTo(jx, cur.dy);
+        cur = Offset(jx, cur.dy);
+      }
+      final mx = (cur.dx + edge.to.dx) / 2;
+      path.cubicTo(mx, cur.dy, mx, edge.to.dy, edge.to.dx, edge.to.dy);
+
       final paint = Paint()
         ..color = edge.color.withValues(alpha: edge.dashed ? 0.55 : 0.9)
         ..style = PaintingStyle.stroke
