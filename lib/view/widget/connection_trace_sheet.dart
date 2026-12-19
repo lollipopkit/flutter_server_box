@@ -288,13 +288,17 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
     );
 
     final newest = traces.firstOrNull;
-    if (isInitial &&
-        initialPreferred != null &&
-        initialPreferred.serverId == widget.serverId) {
+    final validPreferred =
+        isInitial &&
+            initialPreferred != null &&
+            initialPreferred.serverId == widget.serverId
+        ? initialPreferred
+        : null;
+    if (validPreferred != null) {
       _showingFallbackForUnmatched = false;
       _explicitSelection = true;
       _lastNewest = newest;
-      _selectTrace(initialPreferred);
+      _selectTrace(validPreferred);
       return;
     }
 
@@ -316,7 +320,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
 
     final hasFallback =
         widget.fallbackStat != null || widget.fallbackError != null;
-    if (isInitial && hasFallback && initialPreferred == null) {
+    if (isInitial && hasFallback && validPreferred == null) {
       _showingFallbackForUnmatched = true;
       _explicitSelection = false;
       _selectedTrace = null;
@@ -855,13 +859,21 @@ class _TopologyCard extends StatelessWidget {
                   ?.position ??
               termPos,
       };
+      final badgeTargetHop = attempt.hops
+          .where((h) => h.position == badgeTargetPos)
+          .firstOrNull;
+      final badgeColor = badgeTargetHop != null
+          ? _outcomeColor(badgeTargetHop.outcome)
+          : termColor;
+      final badgeIsNotReached =
+          badgeTargetHop?.outcome == DialHopOutcome.notReached;
       final badgeSelected =
           aIdx == selectedAttemptIdx && badgeTargetPos == selectedHopPos;
       final badgeBg = Color.alphaBlend(
-        termColor.withValues(alpha: badgeSelected ? 0.24 : 0.14),
+        badgeColor.withValues(alpha: badgeSelected ? 0.24 : 0.14),
         scheme.surfaceContainerLowest,
       );
-      final badgeBorder = badgeSelected ? scheme.primary : termColor;
+      final badgeBorder = badgeSelected ? scheme.primary : badgeColor;
 
       routeBadges.add(
         Positioned(
@@ -900,9 +912,9 @@ class _TopologyCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                         height: 1.1,
                         fontFeatures: kTabularFigures,
-                        color: termOutcome == DialHopOutcome.notReached
+                        color: badgeIsNotReached
                             ? scheme.onSurfaceVariant
-                            : termColor,
+                            : badgeColor,
                       ),
                     ),
                   ),

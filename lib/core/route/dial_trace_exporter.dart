@@ -717,6 +717,7 @@ abstract final class DialTraceExporter {
       try {
         return read();
       } catch (e, s) {
+        coreFailed = true;
         Loggers.app.warning('DialTraceExporter: $label read failed', e, s);
         return fallback;
       }

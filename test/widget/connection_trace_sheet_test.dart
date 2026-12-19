@@ -10,6 +10,7 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
+import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/generated/l10n/l10n.dart';
 import 'package:server_box/view/widget/connection_trace_sheet.dart';
@@ -883,6 +884,77 @@ void main() {
     expect(find.text('14:07:00'), findsNothing);
   });
 
+  testWidgets('keeps buffered preferredTrace after eviction while open', (
+    tester,
+  ) async {
+    final buffer = DialTraceBuffer(maxPerServer: 2);
+    addTearDown(buffer.dispose);
+    final preferred = buildTrace(
+      timestamp: DateTime(2026, 12, 19, 14, 10, 0),
+      totalDurationMs: 765,
+    );
+    buffer.record(preferred);
+
+    await pumpHost(tester, buffer: buffer, preferredTrace: preferred);
+    expect(find.text('14:10:00'), findsOneWidget);
+    expect(find.text('765ms'), findsOneWidget);
+
+    buffer.record(
+      buildTrace(
+        succeeded: true,
+        timestamp: DateTime(2026, 12, 19, 14, 11, 0),
+        totalDurationMs: 210,
+      ),
+    );
+    buffer.record(
+      buildTrace(
+        succeeded: true,
+        timestamp: DateTime(2026, 12, 19, 14, 12, 0),
+        totalDurationMs: 220,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(buffer.forServer('srv-1').any((t) => identical(t, preferred)), isFalse);
+    expect(find.text('14:10:00'), findsOneWidget);
+    expect(find.text('765ms'), findsOneWidget);
+    expect(find.text('14:12:00'), findsNothing);
+  });
+
+  testWidgets('falls back to fresh error when preferredTrace belongs to another server', (
+    tester,
+  ) async {
+    final buffer = newBuffer();
+    buffer.record(
+      buildTrace(
+        succeeded: true,
+        timestamp: DateTime(2026, 12, 19, 16, 45, 0),
+        totalDurationMs: 250,
+      ),
+    );
+    final otherServerTrace = buildTrace(
+      serverId: 'srv-other',
+      timestamp: DateTime(2026, 12, 19, 16, 46, 0),
+      totalDurationMs: 999,
+    );
+
+    await pumpHost(
+      tester,
+      buffer: buffer,
+      preferredTrace: otherServerTrace,
+      fallbackError: const SSHErr(
+        type: SSHErrType.connect,
+        message: 'Fresh error for srv-1',
+      ),
+    );
+
+    expect(find.text(l10n.traceEmpty), findsOneWidget);
+    expect(find.text('Fresh error for <server-id-1>'), findsOneWidget);
+    expect(find.text('Fresh error for srv-1'), findsNothing);
+    expect(find.text('999ms'), findsNothing);
+    expect(find.text(l10n.traceTopology), findsNothing);
+  });
+
   testWidgets('selects initial preferredTrace even when buffer is empty', (
     tester,
   ) async {
@@ -922,6 +994,9 @@ void main() {
     buffer.record(buildTrace());
 
     await pumpHost(tester, buffer: buffer);
+    final badgeText = tester.widget<Text>(find.text('#2'));
+    expect(badgeText.style?.color, StatePalette.failed);
+
     await tester.tap(find.text('#2'));
     await tester.pumpAndSettle();
 
