@@ -188,11 +188,19 @@ abstract final class DialTraceExporter {
     String serverId, {
     Err? fallbackError,
     String? fallbackMessage,
+    DialTrace? includeTrace,
     DialTraceBuffer? buffer,
     int maxTraces = defaultMaxTraces,
   }) {
     final buf = buffer ?? DialTraceBuffer.shared;
-    final traces = buf.forServer(serverId, limit: maxTraces);
+    final recent = buf.forServer(serverId, limit: maxTraces);
+    final traces =
+        includeTrace != null &&
+            includeTrace.serverId == serverId &&
+            !recent.any((t) => identical(t, includeTrace))
+        ? ([...recent, includeTrace]
+            ..sort((a, b) => b.timestamp.compareTo(a.timestamp)))
+        : recent;
     final (:identifiers, :secrets, :scrubFailed) = _collectStoredRedactions();
     return format(
       traces,

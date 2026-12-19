@@ -128,7 +128,7 @@ DialTrace? matchTraceForConnectionStat(
   }
   if (targetAttemptIdx < 0) {
     targetAttemptIdx = trace.attempts.indexWhere(
-      (a) => !a.succeeded && !a.cancelled,
+      (a) => !a.succeeded && !a.cancelled && !a.verifiedOnly,
     );
   }
   if (targetAttemptIdx < 0) targetAttemptIdx = 0;
@@ -223,6 +223,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
   DialTrace? _lastNewest;
   int _selectedAttemptIdx = 0;
   int _selectedHopPos = 0;
+  bool _showingFallbackForUnmatched = false;
   bool _retrying = false;
   late String Function(String raw) _redact;
 
@@ -230,7 +231,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
   void initState() {
     super.initState();
     widget.buffer.version.addListener(_onBufferChanged);
-    _refreshFromBuffer(initialPreferred: widget.preferredTrace);
+    _refreshFromBuffer(isInitial: true, initialPreferred: widget.preferredTrace);
   }
 
   @override
@@ -239,10 +240,17 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
     if (oldWidget.buffer != widget.buffer) {
       oldWidget.buffer.version.removeListener(_onBufferChanged);
       widget.buffer.version.addListener(_onBufferChanged);
-      _refreshFromBuffer(initialPreferred: widget.preferredTrace);
+      _refreshFromBuffer(
+        isInitial: true,
+        initialPreferred: widget.preferredTrace,
+      );
     } else if (oldWidget.serverId != widget.serverId ||
-        oldWidget.preferredTrace != widget.preferredTrace) {
-      _refreshFromBuffer(initialPreferred: widget.preferredTrace);
+        oldWidget.preferredTrace != widget.preferredTrace ||
+        oldWidget.fallbackStat != widget.fallbackStat) {
+      _refreshFromBuffer(
+        isInitial: true,
+        initialPreferred: widget.preferredTrace,
+      );
     }
   }
 
@@ -254,10 +262,13 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
 
   void _onBufferChanged() {
     if (!mounted) return;
-    setState(_refreshFromBuffer);
+    setState(() => _refreshFromBuffer(isInitial: false));
   }
 
-  void _refreshFromBuffer({DialTrace? initialPreferred}) {
+  void _refreshFromBuffer({
+    required bool isInitial,
+    DialTrace? initialPreferred,
+  }) {
     final traces = widget.buffer.forServer(widget.serverId);
     _traces = traces;
     _redact = DialTraceExporter.storedTextRedactor(
@@ -270,13 +281,34 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
       _lastNewest = null;
       _selectedAttemptIdx = 0;
       _selectedHopPos = 0;
+      _showingFallbackForUnmatched = false;
       return;
     }
 
     if (initialPreferred != null &&
         traces.any((t) => identical(t, initialPreferred))) {
+      _showingFallbackForUnmatched = false;
       _lastNewest = newest;
       _selectTrace(initialPreferred);
+      return;
+    }
+
+    if (isInitial && widget.fallbackStat != null && initialPreferred == null) {
+      _showingFallbackForUnmatched = true;
+      _selectedTrace = null;
+      _lastNewest = newest;
+      _selectedAttemptIdx = 0;
+      _selectedHopPos = 0;
+      return;
+    }
+
+    if (_showingFallbackForUnmatched) {
+      final hasNewTrace = !identical(_lastNewest, newest);
+      _lastNewest = newest;
+      if (hasNewTrace) {
+        _showingFallbackForUnmatched = false;
+        _selectTrace(newest);
+      }
       return;
     }
 
@@ -314,6 +346,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
       widget.serverId,
       fallbackError: widget.fallbackError,
       fallbackMessage: widget.fallbackStat?.errorMessage,
+      includeTrace: _selectedTrace,
       buffer: widget.buffer,
     );
     Pfs.copy(text);
@@ -368,20 +401,34 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (trace == null)
+            if (trace == null) ...[
               _FallbackView(
                 stat: widget.fallbackStat,
                 error: widget.fallbackError,
                 redact: _redact,
-              )
-            else ...[
+              ),
+              if (_traces.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _TraceHistoryStrip(
+                  traces: _traces,
+                  selected: null,
+                  onSelect: (t) => setState(() {
+                    _showingFallbackForUnmatched = false;
+                    _selectTrace(t);
+                  }),
+                ),
+              ],
+            ] else ...[
               _SummaryRow(trace: trace),
               if (_traces.length > 1) ...[
                 const SizedBox(height: 10),
                 _TraceHistoryStrip(
                   traces: _traces,
                   selected: trace,
-                  onSelect: (t) => setState(() => _selectTrace(t)),
+                  onSelect: (t) => setState(() {
+                    _showingFallbackForUnmatched = false;
+                    _selectTrace(t);
+                  }),
                 ),
               ],
               if (trace.attempts.isEmpty) ...[
@@ -494,7 +541,7 @@ class _TraceHistoryStrip extends StatelessWidget {
   });
 
   final List<DialTrace> traces;
-  final DialTrace selected;
+  final DialTrace? selected;
   final ValueChanged<DialTrace> onSelect;
 
   @override
@@ -1287,8 +1334,15 @@ class _SelectedDetailCard extends StatelessWidget {
         attempt.hops.where((h) => h.position == hopPosition).firstOrNull ??
         attempt.hops.firstOrNull;
     final lines = ChartPalette.lines;
+    final isConfigBlockedAttempt =
+        attempt.failingStage == DialStage.config &&
+        hop != null &&
+        hop.outcome == DialHopOutcome.notReached &&
+        !attempt.hops.any((h) => h.outcome == DialHopOutcome.failed);
     final inheritAttemptFailure =
-        hop == null || hop.outcome == DialHopOutcome.failed;
+        hop == null ||
+        hop.outcome == DialHopOutcome.failed ||
+        isConfigBlockedAttempt;
     final rawErr = inheritAttemptFailure
         ? (hop?.error ?? attempt.error)
         : hop.error;
@@ -1300,7 +1354,7 @@ class _SelectedDetailCard extends StatelessWidget {
         ? (hop?.failureClass ?? attempt.failureClass)
         : hop.failureClass;
     final isFailedStyle = hop != null
-        ? hop.outcome == DialHopOutcome.failed
+        ? (hop.outcome == DialHopOutcome.failed || isConfigBlockedAttempt)
         : (!attempt.succeeded && !attempt.cancelled);
     final outcomeColor = hop != null
         ? _outcomeColor(hop.outcome)

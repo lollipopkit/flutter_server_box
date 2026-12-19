@@ -300,6 +300,54 @@ void main() {
         hopPosition: 1,
       ));
     });
+
+    test('skips verifiedOnly attempt when selecting failure target', () {
+      final trace = buildTrace(
+        succeeded: false,
+        attempts: const [
+          DialAttemptTrace(
+            routeIndex: 0,
+            durationMs: 120,
+            succeeded: false,
+            verifiedOnly: true,
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 'n0',
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.ok,
+                transportMs: 120,
+              ),
+            ],
+          ),
+          DialAttemptTrace(
+            routeIndex: 1,
+            durationMs: 300,
+            succeeded: false,
+            failingHopPosition: 0,
+            failingStage: DialStage.auth,
+            failureClass: DialFailureClass.authentication,
+            error: 'Auth failed',
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 'n0',
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.failed,
+                authMs: 300,
+                failedStage: DialStage.auth,
+                failureClass: DialFailureClass.authentication,
+                error: 'Auth failed',
+              ),
+            ],
+          ),
+        ],
+      );
+      expect(defaultSelectedTraceTarget(trace), (
+        attemptIndex: 1,
+        hopPosition: 0,
+      ));
+    });
   });
 
   Future<void> pumpHost(
@@ -631,9 +679,22 @@ void main() {
     },
   );
 
-  testWidgets('keeps preferredTrace even when older than 5th buffered trace', (
+  testWidgets('keeps preferredTrace even when older than 5th buffered trace and includes it on copy', (
     tester,
   ) async {
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
     final buffer = newBuffer();
     final preferred = buildTrace(
       timestamp: DateTime(2026, 12, 19, 15, 0, 0),
@@ -653,6 +714,80 @@ void main() {
     await pumpHost(tester, buffer: buffer, preferredTrace: preferred);
     expect(find.text('15:00:00'), findsOneWidget);
     expect(find.text('777ms'), findsOneWidget);
+
+    await tester.tap(find.text(l10n.copyConnectionTrace));
+    await tester.pumpAndSettle();
+    expect(copied, contains('total=777ms'));
+  });
+
+  testWidgets('shows config-blocked attempt diagnostics when all hops are notReached', (
+    tester,
+  ) async {
+    final buffer = newBuffer();
+    buffer.record(
+      buildTrace(
+        attempts: const [
+          DialAttemptTrace(
+            routeIndex: 0,
+            durationMs: 0,
+            succeeded: false,
+            failingStage: DialStage.config,
+            failureClass: DialFailureClass.configuration,
+            error: 'Missing credential on route',
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 'p0',
+                kind: NodeKind.proxy,
+                outcome: DialHopOutcome.notReached,
+              ),
+              DialHopTrace(
+                position: 1,
+                nodeId: 'n1',
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.notReached,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    await pumpHost(tester, buffer: buffer);
+    expect(find.text(l10n.traceStageConfig), findsOneWidget);
+    expect(find.text(l10n.traceFailConfig), findsOneWidget);
+    expect(find.text('Missing credential on route'), findsOneWidget);
+  });
+
+  testWidgets('keeps fallback summary for unmatched fallbackStat while allowing history switch', (
+    tester,
+  ) async {
+    final buffer = newBuffer();
+    buffer.record(
+      buildTrace(
+        succeeded: true,
+        timestamp: DateTime(2026, 12, 19, 16, 45, 0),
+        totalDurationMs: 250,
+      ),
+    );
+    final oldStat = ConnectionStat(
+      serverId: 'srv-1',
+      serverName: 'prod-db',
+      timestamp: DateTime(2026, 12, 19, 11, 0, 0),
+      result: ConnectionResult.timeout,
+      errorMessage: 'Historical timeout event',
+      durationMs: 3000,
+    );
+
+    await pumpHost(tester, buffer: buffer, fallbackStat: oldStat);
+    expect(find.text(l10n.traceEmpty), findsOneWidget);
+    expect(find.text('Historical timeout event'), findsOneWidget);
+    expect(find.textContaining('16:45:00 · 250ms'), findsOneWidget);
+
+    await tester.tap(find.textContaining('16:45:00 · 250ms'));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.traceTopology), findsOneWidget);
+    expect(find.text('16:45:00'), findsOneWidget);
   });
 
   testWidgets('onOpenServer runs after sheet pops', (tester) async {
