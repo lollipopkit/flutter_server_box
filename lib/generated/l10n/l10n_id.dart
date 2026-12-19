@@ -8545,4 +8545,102 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Deteksi';
+
+  @override
+  String get viewConnectionTrace => 'Lihat jejak';
+
+  @override
+  String get traceTopology => 'Jalur rute';
+
+  @override
+  String get traceTimeline => 'Waktu tahap';
+
+  @override
+  String get traceThisDevice => 'Perangkat';
+
+  @override
+  String get traceNotReached => 'Tidak tercapai';
+
+  @override
+  String get traceCancelled => 'Dibatalkan';
+
+  @override
+  String get traceEmpty => 'Tidak ada jejak di memori';
+
+  @override
+  String get traceStageTransport => 'transpor';
+
+  @override
+  String get traceStageVerify => 'verifikasi';
+
+  @override
+  String get traceStageAuth => 'autentikasi';
+
+  @override
+  String get traceStageConfig => 'konfig';
+
+  @override
+  String get traceModeRace => 'Paralel';
+
+  @override
+  String get traceModeSequential => 'Berurutan';
+
+  @override
+  String traceHops(int count) {
+    return '$count lompatan';
+  }
+
+  @override
+  String get traceOutcomeOk => 'OK';
+
+  @override
+  String get traceOutcomeSkip => 'Lewati';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => 'Seluler';
+
+  @override
+  String get traceNetEthernet => 'Ethernet';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => 'Bluetooth';
+
+  @override
+  String get traceNetSatellite => 'Satelit';
+
+  @override
+  String get traceNetOther => 'Lainnya';
+
+  @override
+  String get traceNetNone => 'Luring';
+
+  @override
+  String get traceNetUnknown => 'Tidak diketahui';
+
+  @override
+  String get traceFailUnreachable => 'Tidak terjangkau';
+
+  @override
+  String get traceFailVerifyMismatch => 'Kunci tidak cocok';
+
+  @override
+  String get traceFailFirstContact => 'Belum diverifikasi';
+
+  @override
+  String get traceFailAuth => 'Autentikasi gagal';
+
+  @override
+  String get traceFailProxyDenial => 'Proxy ditolak';
+
+  @override
+  String get traceFailUserDecision => 'Dibatalkan';
+
+  @override
+  String get traceFailConfig => 'Kesalahan konfig.';
 }

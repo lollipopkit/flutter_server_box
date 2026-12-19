@@ -8231,4 +8231,102 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => '検出';
+
+  @override
+  String get viewConnectionTrace => 'トレースを表示';
+
+  @override
+  String get traceTopology => '経路トポロジ';
+
+  @override
+  String get traceTimeline => '段階別時間';
+
+  @override
+  String get traceThisDevice => '端末';
+
+  @override
+  String get traceNotReached => '未到達';
+
+  @override
+  String get traceCancelled => 'キャンセル';
+
+  @override
+  String get traceEmpty => 'メモリにトレースがありません';
+
+  @override
+  String get traceStageTransport => '接続';
+
+  @override
+  String get traceStageVerify => '検証';
+
+  @override
+  String get traceStageAuth => '認証';
+
+  @override
+  String get traceStageConfig => '設定';
+
+  @override
+  String get traceModeRace => '並列';
+
+  @override
+  String get traceModeSequential => '順次';
+
+  @override
+  String traceHops(int count) {
+    return '$count ホップ';
+  }
+
+  @override
+  String get traceOutcomeOk => '成功';
+
+  @override
+  String get traceOutcomeSkip => 'スキップ';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => 'モバイル';
+
+  @override
+  String get traceNetEthernet => 'Ethernet';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => 'Bluetooth';
+
+  @override
+  String get traceNetSatellite => '衛星';
+
+  @override
+  String get traceNetOther => 'その他';
+
+  @override
+  String get traceNetNone => 'オフライン';
+
+  @override
+  String get traceNetUnknown => '不明';
+
+  @override
+  String get traceFailUnreachable => '到達不可';
+
+  @override
+  String get traceFailVerifyMismatch => '鍵の不一致';
+
+  @override
+  String get traceFailFirstContact => '未検証';
+
+  @override
+  String get traceFailAuth => '認証失敗';
+
+  @override
+  String get traceFailProxyDenial => 'プロキシ拒否';
+
+  @override
+  String get traceFailUserDecision => 'キャンセル';
+
+  @override
+  String get traceFailConfig => '設定エラー';
 }

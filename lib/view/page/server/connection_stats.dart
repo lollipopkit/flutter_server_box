@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/dial_trace_exporter.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
 import 'package:server_box/data/store/stores.dart';
 
@@ -300,6 +301,11 @@ extension _Actions on ConnectionStatsPage {
     WidgetRef ref,
     ServerConnectionStats stats,
   ) {
+    final redact = stats.recentConnections.any(
+      (s) => !s.result.isSuccess && s.errorMessage.isNotEmpty,
+    )
+        ? DialTraceExporter.storedTextRedactor()
+        : null;
     context.showSheet(
       title: '${stats.serverName} - ${l10n.connectionDetails}',
       child: SizedBox(
@@ -333,7 +339,7 @@ extension _Actions on ConnectionStatsPage {
                   ),
                   if (!isSuccess && stat.errorMessage.isNotEmpty)
                     Text(
-                      stat.errorMessage,
+                      redact?.call(stat.errorMessage) ?? stat.errorMessage,
                       style: const TextStyle(fontSize: 11, color: Colors.grey),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,

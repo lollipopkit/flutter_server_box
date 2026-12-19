@@ -8606,4 +8606,110 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => 'Проверить';
+
+  @override
+  String get viewConnectionTrace => 'Показать трассировку';
+
+  @override
+  String get traceTopology => 'Маршрут';
+
+  @override
+  String get traceTimeline => 'Время этапов';
+
+  @override
+  String get traceThisDevice => 'Устройство';
+
+  @override
+  String get traceNotReached => 'Не достигнут';
+
+  @override
+  String get traceCancelled => 'Отменено';
+
+  @override
+  String get traceEmpty => 'Нет трассировки в памяти';
+
+  @override
+  String get traceStageTransport => 'транспорт';
+
+  @override
+  String get traceStageVerify => 'проверка';
+
+  @override
+  String get traceStageAuth => 'авторизация';
+
+  @override
+  String get traceStageConfig => 'конфиг';
+
+  @override
+  String get traceModeRace => 'Параллельно';
+
+  @override
+  String get traceModeSequential => 'Последовательно';
+
+  @override
+  String traceHops(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count перехода',
+      many: '$count переходов',
+      few: '$count перехода',
+      one: '$count переход',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get traceOutcomeOk => 'ОК';
+
+  @override
+  String get traceOutcomeSkip => 'Проп.';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => 'Сотовая';
+
+  @override
+  String get traceNetEthernet => 'Ethernet';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => 'Bluetooth';
+
+  @override
+  String get traceNetSatellite => 'Спутник';
+
+  @override
+  String get traceNetOther => 'Другая';
+
+  @override
+  String get traceNetNone => 'Нет сети';
+
+  @override
+  String get traceNetUnknown => 'Неизвестно';
+
+  @override
+  String get traceFailUnreachable => 'Недоступно';
+
+  @override
+  String get traceFailVerifyMismatch => 'Ключ не совпал';
+
+  @override
+  String get traceFailFirstContact => 'Не проверен';
+
+  @override
+  String get traceFailAuth => 'Ошибка входа';
+
+  @override
+  String get traceFailProxyDenial => 'Отказ прокси';
+
+  @override
+  String get traceFailUserDecision => 'Отменено';
+
+  @override
+  String get traceFailConfig => 'Ошибка конф.';
 }

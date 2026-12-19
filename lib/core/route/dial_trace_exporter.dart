@@ -29,7 +29,7 @@ import 'package:server_box/data/store/tailscale_account.dart';
 abstract final class DialTraceExporter {
   static const defaultMaxTraces = 5;
   static const _maxErrorChars = 240;
-  static const _maxStoredErrorChars = 4096;
+  static const maxStoredErrorChars = 4096;
   static const _omittedRedactionError =
       '<error omitted: redaction unavailable>';
   static const _omittedShortSecretError =
@@ -139,7 +139,7 @@ abstract final class DialTraceExporter {
             omitOnShortSecret: false,
           ),
         ),
-        _maxStoredErrorChars,
+        maxStoredErrorChars,
       ),
       attempts: List.unmodifiable([
         for (final a in trace.attempts)
@@ -148,12 +148,38 @@ abstract final class DialTraceExporter {
               _singleLine(
                 redactText(raw, identifiers: identifiers, secrets: secrets),
               ),
-              _maxStoredErrorChars,
+              maxStoredErrorChars,
             ),
           ),
       ]),
     );
   }
+
+  /// Snapshots stored identifiers and secrets once and returns a reusable
+  /// redactor for UI rendering or persistence without re-reading SQLite per
+  /// row or hop.
+  static String Function(String raw) storedTextRedactor({
+    int maxChars = _maxErrorChars,
+  }) {
+    final (:identifiers, :secrets, :scrubFailed) = _collectStoredRedactions();
+    return (raw) {
+      if (raw.isEmpty) return raw;
+      if (scrubFailed) return _omittedRedactionError;
+      return _truncate(
+        _singleLine(
+          redactText(raw, identifiers: identifiers, secrets: secrets),
+        ),
+        maxChars,
+      );
+    };
+  }
+
+  /// Redacts [raw] against every stored identifier and secret known to this
+  /// install before displaying or persisting free-form error text.
+  static String redactForDisplay(
+    String raw, {
+    int maxChars = _maxErrorChars,
+  }) => storedTextRedactor(maxChars: maxChars)(raw);
 
   /// Exports recent traces for [serverId] from [buffer] (defaulting to
   /// [DialTraceBuffer.shared]), scrubbed against every stored identifier and
@@ -161,6 +187,7 @@ abstract final class DialTraceExporter {
   static String exportForServer(
     String serverId, {
     Err? fallbackError,
+    String? fallbackMessage,
     DialTraceBuffer? buffer,
     int maxTraces = defaultMaxTraces,
   }) {
@@ -173,6 +200,7 @@ abstract final class DialTraceExporter {
       secrets: secrets,
       scrubFailed: scrubFailed,
       fallbackError: fallbackError,
+      fallbackMessage: fallbackMessage,
     );
   }
 
@@ -411,6 +439,7 @@ abstract final class DialTraceExporter {
     Map<String, String> secrets = const {},
     bool scrubFailed = false,
     Err? fallbackError,
+    String? fallbackMessage,
     String? appVersion,
     String? platform,
     String? osVersion,
@@ -456,11 +485,11 @@ abstract final class DialTraceExporter {
     if (traces.isEmpty) {
       sb.writeln('');
       sb.writeln('No dial attempts recorded in this session.');
-      if (fallbackError != null) {
-        final msg = fallbackError.message;
-        if (msg != null && msg.trim().isNotEmpty) {
-          sb.writeln('Error: ${scrubError(msg)}');
-        }
+      final rawFallback = (fallbackMessage?.trim().isNotEmpty ?? false)
+          ? fallbackMessage
+          : fallbackError?.message;
+      if (rawFallback != null && rawFallback.trim().isNotEmpty) {
+        sb.writeln('Error: ${scrubError(rawFallback)}');
       }
       return sb.toString().trimRight();
     }

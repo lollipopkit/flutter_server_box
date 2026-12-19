@@ -229,6 +229,7 @@ final class RouteDialer {
             parentCancel: rootCancel,
             routeIndexOf: routeIndexOf,
             attemptTraces: attemptTraces,
+            dialStopwatch: dialStopwatch,
             allowImmediateMismatchPrompt: isLastRun,
           );
         } else {
@@ -242,6 +243,7 @@ final class RouteDialer {
             parentCancel: rootCancel,
             routeIndexOf: routeIndexOf,
             attemptTraces: attemptTraces,
+            dialStopwatch: dialStopwatch,
             allowImmediateMismatchPrompt: isLastRun,
           );
         }
@@ -301,6 +303,7 @@ final class RouteDialer {
           var tracker = CandidateTraceTracker(
             routeIndex: routeIndexOf[retryCandidate] ?? 0,
             candidate: retryCandidate,
+            startOffsetMs: dialStopwatch.elapsedMilliseconds,
           );
           try {
             final conn = await _dialSingleCandidate(
@@ -310,6 +313,7 @@ final class RouteDialer {
               cancel: attemptCancel,
               trace: tracker,
               attemptTraces: attemptTraces,
+              dialStopwatch: dialStopwatch,
               onTrackerReplaced: (next) => tracker = next,
             );
             attemptTraces.add(tracker.finishSuccess());
@@ -342,6 +346,7 @@ final class RouteDialer {
           failures,
           routeIndex: routeIndexOf[stoppedAt] ?? 0,
           attemptTraces: attemptTraces,
+          startOffsetMs: dialStopwatch.elapsedMilliseconds,
         );
       }
       throw RouteDialException(failures);
@@ -355,6 +360,7 @@ final class RouteDialer {
     List<RouteAttemptFailure> failures, {
     required int routeIndex,
     required List<DialAttemptTrace> attemptTraces,
+    int startOffsetMs = 0,
   }) {
     final err = RouteConfigurationException(
       'Route ${c.route.nodeId} has unresolved reference ${c.pendingRefNodeId}',
@@ -370,7 +376,11 @@ final class RouteDialer {
       ),
     );
     attemptTraces.add(
-      CandidateTraceTracker(routeIndex: routeIndex, candidate: c).finishFailure(
+      CandidateTraceTracker(
+        routeIndex: routeIndex,
+        candidate: c,
+        startOffsetMs: startOffsetMs,
+      ).finishFailure(
         failingNodeId: c.pendingRefNodeId,
         failureClass: DialFailureClass.configuration,
         error: err,
@@ -494,6 +504,7 @@ final class RouteDialer {
     required DialCancel parentCancel,
     required Map<RouteCandidate, int> routeIndexOf,
     required List<DialAttemptTrace> attemptTraces,
+    Stopwatch? dialStopwatch,
     bool allowImmediateMismatchPrompt = false,
   }) async {
     final totalEligible = _filterEligible(
@@ -514,6 +525,7 @@ final class RouteDialer {
       var tracker = CandidateTraceTracker(
         routeIndex: routeIndexOf[candidate] ?? 0,
         candidate: candidate,
+        startOffsetMs: dialStopwatch?.elapsedMilliseconds ?? 0,
       );
       // Single-candidate interactive dial with no remaining runs/candidates
       // can prompt immediately on host key mismatch (on the destination or any
@@ -533,6 +545,7 @@ final class RouteDialer {
           cancel: attemptCancel,
           trace: tracker,
           attemptTraces: attemptTraces,
+          dialStopwatch: dialStopwatch,
           onTrackerReplaced: (next) => tracker = next,
         );
         attemptTraces.add(tracker.finishSuccess());
@@ -569,6 +582,7 @@ final class RouteDialer {
     required DialCancel parentCancel,
     required Map<RouteCandidate, int> routeIndexOf,
     required List<DialAttemptTrace> attemptTraces,
+    Stopwatch? dialStopwatch,
     bool allowImmediateMismatchPrompt = false,
   }) async {
     final raceableRaw = <RouteCandidate>[];
@@ -618,6 +632,7 @@ final class RouteDialer {
         parentCancel: parentCancel,
         routeIndexOf: routeIndexOf,
         attemptTraces: attemptTraces,
+        dialStopwatch: dialStopwatch,
         allowImmediateMismatchPrompt:
             allowImmediateMismatchPrompt && deferredSeq.isEmpty,
       );
@@ -670,6 +685,7 @@ final class RouteDialer {
         parentCancel: parentCancel,
         routeIndexOf: routeIndexOf,
         attemptTraces: attemptTraces,
+        dialStopwatch: dialStopwatch,
         allowImmediateMismatchPrompt: allowImmediateMismatchPrompt,
       );
     }
@@ -687,6 +703,7 @@ final class RouteDialer {
     required DialCancel parentCancel,
     required Map<RouteCandidate, int> routeIndexOf,
     required List<DialAttemptTrace> attemptTraces,
+    Stopwatch? dialStopwatch,
     bool allowImmediateMismatchPrompt = false,
   }) async {
     // Remaining pool we may still attempt if the first verified winner fails
@@ -711,6 +728,7 @@ final class RouteDialer {
           parentCancel: parentCancel,
           routeIndexOf: routeIndexOf,
           attemptTraces: attemptTraces,
+          dialStopwatch: dialStopwatch,
           allowImmediateMismatchPrompt: allowImmediateMismatchPrompt,
         );
       }
@@ -726,6 +744,7 @@ final class RouteDialer {
         parentCancel: parentCancel,
         routeIndexOf: routeIndexOf,
         attemptTraces: attemptTraces,
+        dialStopwatch: dialStopwatch,
       );
       if (waveResult.stopError) {
         throw RouteDialException(failures);
@@ -744,6 +763,7 @@ final class RouteDialer {
           sshSiblingIds: sshSiblingIds,
           cancel: authCancel,
           attemptTraces: attemptTraces,
+          dialStopwatch: dialStopwatch,
         );
         if (winner.trace case final tracker?) {
           attemptTraces.add(tracker.finishSuccess());
@@ -798,6 +818,7 @@ final class RouteDialer {
     required DialCancel parentCancel,
     required Map<RouteCandidate, int> routeIndexOf,
     required List<DialAttemptTrace> attemptTraces,
+    Stopwatch? dialStopwatch,
   }) async {
     final raceCancel = DialCancel.child(parentCancel);
     final childCancels = <RouteCandidate, DialCancel>{};
@@ -972,6 +993,7 @@ final class RouteDialer {
       final tracker = CandidateTraceTracker(
         routeIndex: routeIndexOf[candidate] ?? 0,
         candidate: candidate,
+        startOffsetMs: dialStopwatch?.elapsedMilliseconds ?? 0,
       );
       activeTrackers[candidate] = tracker;
 
@@ -1102,6 +1124,7 @@ final class RouteDialer {
     required CandidateTraceTracker trace,
     List<DialAttemptTrace>? attemptTraces,
     void Function(CandidateTraceTracker)? onTrackerReplaced,
+    Stopwatch? dialStopwatch,
   }) async {
     final verified = await _verifyCandidate(
       candidate,
@@ -1118,6 +1141,7 @@ final class RouteDialer {
         cancel: cancel,
         attemptTraces: attemptTraces,
         onTrackerReplaced: onTrackerReplaced,
+        dialStopwatch: dialStopwatch,
       );
     } catch (_) {
       verified.destroy();
@@ -1347,6 +1371,7 @@ final class RouteDialer {
     required DialCancel cancel,
     List<DialAttemptTrace>? attemptTraces,
     void Function(CandidateTraceTracker)? onTrackerReplaced,
+    Stopwatch? dialStopwatch,
   }) async {
     cancel.throwIfCancelled();
     final disposeLink = switch (verified.verifyCancel) {
@@ -1361,6 +1386,7 @@ final class RouteDialer {
         cancel: cancel,
         attemptTraces: attemptTraces,
         onTrackerReplaced: onTrackerReplaced,
+        dialStopwatch: dialStopwatch,
       );
     } finally {
       disposeLink?.call();
@@ -1374,6 +1400,7 @@ final class RouteDialer {
     required DialCancel cancel,
     List<DialAttemptTrace>? attemptTraces,
     void Function(CandidateTraceTracker)? onTrackerReplaced,
+    Stopwatch? dialStopwatch,
   }) async {
     switch (verified) {
       case _VerifiedLocal(:final candidate, :final node):
@@ -1389,6 +1416,10 @@ final class RouteDialer {
           final retryTracker = CandidateTraceTracker(
             routeIndex: verified.trace?.routeIndex ?? 0,
             candidate: candidate,
+            startOffsetMs:
+                dialStopwatch?.elapsedMilliseconds ??
+                verified.trace?.startOffsetMs ??
+                0,
           );
           verified.trace = retryTracker;
           onTrackerReplaced?.call(retryTracker);
@@ -1399,6 +1430,7 @@ final class RouteDialer {
             cancel: cancel,
             trace: retryTracker,
             attemptTraces: attemptTraces,
+            dialStopwatch: dialStopwatch,
             onTrackerReplaced: (next) {
               verified.trace = next;
               onTrackerReplaced?.call(next);

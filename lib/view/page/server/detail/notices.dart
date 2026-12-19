@@ -390,9 +390,21 @@ ${err.message ?? 'null'}
             text: l10n.monitorAllowInsecureHttp,
           ),
         Btn.text(
-          onTap: () => Pfs.copy(
-            DialTraceExporter.exportForServer(srv.spi.id, fallbackError: err),
+          onTap: () => showConnectionTraceSheet(
+            context,
+            serverId: srv.spi.id,
+            serverName: srv.spi.name,
+            fallbackError: err,
           ),
+          text: l10n.viewConnectionTrace,
+        ),
+        Btn.text(
+          onTap: () {
+            Pfs.copy(
+              DialTraceExporter.exportForServer(srv.spi.id, fallbackError: err),
+            );
+            Toast.success(libL10n.success);
+          },
           text: l10n.copyConnectionTrace,
         ),
         Btn.text(onTap: () => Pfs.copy(md), text: libL10n.copy),

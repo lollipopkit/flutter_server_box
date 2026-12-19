@@ -8232,4 +8232,102 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get hostHintProbeCloudflare => '탐지';
+
+  @override
+  String get viewConnectionTrace => '추적 보기';
+
+  @override
+  String get traceTopology => '경로 토폴로지';
+
+  @override
+  String get traceTimeline => '단계별 시간';
+
+  @override
+  String get traceThisDevice => '기기';
+
+  @override
+  String get traceNotReached => '미도달';
+
+  @override
+  String get traceCancelled => '취소됨';
+
+  @override
+  String get traceEmpty => '메모리에 추적 기록 없음';
+
+  @override
+  String get traceStageTransport => '연결';
+
+  @override
+  String get traceStageVerify => '검증';
+
+  @override
+  String get traceStageAuth => '인증';
+
+  @override
+  String get traceStageConfig => '설정';
+
+  @override
+  String get traceModeRace => '병렬';
+
+  @override
+  String get traceModeSequential => '순차';
+
+  @override
+  String traceHops(int count) {
+    return '$count 홉';
+  }
+
+  @override
+  String get traceOutcomeOk => '성공';
+
+  @override
+  String get traceOutcomeSkip => '건너뜀';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => '셀룰러';
+
+  @override
+  String get traceNetEthernet => '이더넷';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => '블루투스';
+
+  @override
+  String get traceNetSatellite => '위성';
+
+  @override
+  String get traceNetOther => '기타';
+
+  @override
+  String get traceNetNone => '오프라인';
+
+  @override
+  String get traceNetUnknown => '알 수 없음';
+
+  @override
+  String get traceFailUnreachable => '연결 불가';
+
+  @override
+  String get traceFailVerifyMismatch => '키 불일치';
+
+  @override
+  String get traceFailFirstContact => '미확인';
+
+  @override
+  String get traceFailAuth => '인증 실패';
+
+  @override
+  String get traceFailProxyDenial => '프록시 거부';
+
+  @override
+  String get traceFailUserDecision => '취소됨';
+
+  @override
+  String get traceFailConfig => '설정 오류';
 }
