@@ -2440,5 +2440,6 @@
   "traceFailAuth": "驗證失敗",
   "traceFailProxyDenial": "代理拒絕",
   "traceFailUserDecision": "已取消",
-  "traceFailConfig": "設定錯誤"
+  "traceFailConfig": "設定錯誤",
+  "traceNodeLocal": "本機"
 }

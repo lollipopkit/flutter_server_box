@@ -8330,4 +8330,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get traceFailConfig => '설정 오류';
+
+  @override
+  String get traceNodeLocal => '로컬';
 }

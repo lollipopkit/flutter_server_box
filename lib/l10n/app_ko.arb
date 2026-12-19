@@ -2440,5 +2440,6 @@
   "traceFailAuth": "인증 실패",
   "traceFailProxyDenial": "프록시 거부",
   "traceFailUserDecision": "취소됨",
-  "traceFailConfig": "설정 오류"
+  "traceFailConfig": "설정 오류",
+  "traceNodeLocal": "로컬"
 }

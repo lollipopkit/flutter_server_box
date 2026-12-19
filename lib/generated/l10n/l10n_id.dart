@@ -8643,4 +8643,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get traceFailConfig => 'Kesalahan konfig.';
+
+  @override
+  String get traceNodeLocal => 'Lokal';
 }

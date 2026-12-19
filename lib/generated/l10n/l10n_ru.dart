@@ -8712,4 +8712,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get traceFailConfig => 'Ошибка конф.';
+
+  @override
+  String get traceNodeLocal => 'Локальный';
 }

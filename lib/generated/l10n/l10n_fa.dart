@@ -8698,4 +8698,7 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get traceFailConfig => 'خطای پیکربندی';
+
+  @override
+  String get traceNodeLocal => 'محلی';
 }

@@ -10388,5 +10388,9 @@
   "traceFailConfig": "Config error",
   "@traceFailConfig": {
     "description": "Label for route configuration failure class."
+  },
+  "traceNodeLocal": "Local",
+  "@traceNodeLocal": {
+    "description": "Label for local node kind in connection trace."
   }
 }

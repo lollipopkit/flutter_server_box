@@ -14782,6 +14782,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Config error'**
   String get traceFailConfig;
+
+  /// Label for local node kind in connection trace.
+  ///
+  /// In en, this message translates to:
+  /// **'Local'**
+  String get traceNodeLocal;
 }
 
 class _AppLocalizationsDelegate

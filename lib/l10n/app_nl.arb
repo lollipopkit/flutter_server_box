@@ -2440,5 +2440,6 @@
   "traceFailAuth": "Auth mislukt",
   "traceFailProxyDenial": "Proxy geweigerd",
   "traceFailUserDecision": "Geannuleerd",
-  "traceFailConfig": "Configuratiefout"
+  "traceFailConfig": "Configuratiefout",
+  "traceNodeLocal": "Lokaal"
 }

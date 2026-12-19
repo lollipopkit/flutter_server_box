@@ -1,4 +1,4 @@
-import 'package:fl_lib/fl_lib.dart' show libL10n;
+import 'package:fl_lib/fl_lib.dart' show Err, libL10n;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/route/dial_trace.dart';
 import 'package:server_box/core/route/failures.dart';
+import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
@@ -354,6 +355,7 @@ void main() {
     WidgetTester tester, {
     required DialTraceBuffer buffer,
     ConnectionStat? fallbackStat,
+    Err? fallbackError,
     DialTrace? preferredTrace,
     VoidCallback? onOpenServer,
     Size size = const Size(900, 760),
@@ -385,6 +387,7 @@ void main() {
                     serverId: 'srv-1',
                     serverName: 'prod-db',
                     fallbackStat: fallbackStat,
+                    fallbackError: fallbackError,
                     preferredTrace: preferredTrace,
                     buffer: buffer,
                     onOpenServer: onOpenServer,
@@ -429,7 +432,7 @@ void main() {
 
       await pumpHost(tester, buffer: buffer);
 
-      await tester.tap(find.text('#2.1 Proxy'));
+      await tester.tap(find.text('#2.1 ${l10n.sshProxy}'));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Auth failed'), findsNothing);
@@ -759,9 +762,22 @@ void main() {
     expect(find.text('Missing credential on route'), findsOneWidget);
   });
 
-  testWidgets('keeps fallback summary for unmatched fallbackStat while allowing history switch', (
+  testWidgets('keeps fallback summary for unmatched fallbackStat while allowing history switch and copies fallback', (
     tester,
   ) async {
+    String? copied;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
     final buffer = newBuffer();
     buffer.record(
       buildTrace(
@@ -775,19 +791,134 @@ void main() {
       serverName: 'prod-db',
       timestamp: DateTime(2026, 12, 19, 11, 0, 0),
       result: ConnectionResult.timeout,
-      errorMessage: 'Historical timeout event',
+      errorMessage: 'Historical timeout at 10.1.2.3',
       durationMs: 3000,
     );
 
     await pumpHost(tester, buffer: buffer, fallbackStat: oldStat);
     expect(find.text(l10n.traceEmpty), findsOneWidget);
-    expect(find.text('Historical timeout event'), findsOneWidget);
+    expect(find.text('Historical timeout at <ip>'), findsOneWidget);
     expect(find.textContaining('16:45:00 · 250ms'), findsOneWidget);
+
+    await tester.tap(find.text(l10n.copyConnectionTrace));
+    await tester.pumpAndSettle();
+    expect(copied, contains('Displayed error: Historical timeout at <ip>'));
+    expect(copied, contains('total=250ms'));
+    expect(copied, isNot(contains('10.1.2.3')));
 
     await tester.tap(find.textContaining('16:45:00 · 250ms'));
     await tester.pumpAndSettle();
     expect(find.text(l10n.traceTopology), findsOneWidget);
     expect(find.text('16:45:00'), findsOneWidget);
+  });
+
+  testWidgets('shows fallbackError summary instead of older buffered success', (
+    tester,
+  ) async {
+    final buffer = newBuffer();
+    buffer.record(
+      buildTrace(
+        succeeded: true,
+        timestamp: DateTime(2026, 12, 19, 16, 45, 0),
+        totalDurationMs: 250,
+      ),
+    );
+    await pumpHost(
+      tester,
+      buffer: buffer,
+      fallbackError: const SSHErr(
+        type: SSHErrType.connect,
+        message: 'Fresh connect error on 10.2.3.4',
+      ),
+    );
+
+    expect(find.text(l10n.traceEmpty), findsOneWidget);
+    expect(find.text('Fresh connect error on <ip>'), findsOneWidget);
+    expect(find.text(l10n.traceTopology), findsNothing);
+  });
+
+  testWidgets('keeps evicted preferredTrace selected across open and buffer updates', (
+    tester,
+  ) async {
+    final buffer = DialTraceBuffer(maxPerServer: 2);
+    addTearDown(buffer.dispose);
+    final evicted = buildTrace(
+      timestamp: DateTime(2026, 12, 19, 14, 0, 0),
+      totalDurationMs: 888,
+    );
+    buffer.record(
+      buildTrace(
+        succeeded: true,
+        timestamp: DateTime(2026, 12, 19, 14, 5, 0),
+        totalDurationMs: 200,
+      ),
+    );
+
+    await pumpHost(tester, buffer: buffer, preferredTrace: evicted);
+    expect(find.text('14:00:00'), findsOneWidget);
+    expect(find.text('888ms'), findsOneWidget);
+
+    buffer.record(
+      buildTrace(
+        succeeded: true,
+        timestamp: DateTime(2026, 12, 19, 14, 6, 0),
+        totalDurationMs: 210,
+      ),
+    );
+    buffer.record(
+      buildTrace(
+        succeeded: true,
+        timestamp: DateTime(2026, 12, 19, 14, 7, 0),
+        totalDurationMs: 220,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('14:00:00'), findsOneWidget);
+    expect(find.text('888ms'), findsOneWidget);
+    expect(find.text('14:07:00'), findsNothing);
+  });
+
+  testWidgets('renders localized generic node labels', (tester) async {
+    final buffer = newBuffer();
+    buffer.record(
+      buildTrace(
+        attempts: const [
+          DialAttemptTrace(
+            routeIndex: 0,
+            durationMs: 120,
+            succeeded: true,
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 'p0',
+                kind: NodeKind.proxy,
+                outcome: DialHopOutcome.ok,
+                transportMs: 40,
+              ),
+              DialHopTrace(
+                position: 1,
+                nodeId: 'c0',
+                kind: NodeKind.command,
+                outcome: DialHopOutcome.ok,
+                transportMs: 40,
+              ),
+              DialHopTrace(
+                position: 2,
+                nodeId: 'l0',
+                kind: NodeKind.local,
+                outcome: DialHopOutcome.ok,
+                transportMs: 40,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    await pumpHost(tester, buffer: buffer);
+    expect(find.text(l10n.sshProxy), findsWidgets);
+    expect(find.text(l10n.sshRouteCommand), findsWidgets);
+    expect(find.text(l10n.traceNodeLocal), findsWidgets);
   });
 
   testWidgets('onOpenServer runs after sheet pops', (tester) async {

@@ -8202,6 +8202,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get traceFailConfig => '配置错误';
+
+  @override
+  String get traceNodeLocal => '本地';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -16405,4 +16408,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get traceFailConfig => '設定錯誤';
+
+  @override
+  String get traceNodeLocal => '本機';
 }

@@ -2451,5 +2451,6 @@
   "traceFailAuth": "خطای احراز هویت",
   "traceFailProxyDenial": "پراکسی رد شد",
   "traceFailUserDecision": "لغو شد",
-  "traceFailConfig": "خطای پیکربندی"
+  "traceFailConfig": "خطای پیکربندی",
+  "traceNodeLocal": "محلی"
 }

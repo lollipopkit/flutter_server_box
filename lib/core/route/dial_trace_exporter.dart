@@ -189,6 +189,7 @@ abstract final class DialTraceExporter {
     Err? fallbackError,
     String? fallbackMessage,
     DialTrace? includeTrace,
+    bool includeFallbackWithTraces = false,
     DialTraceBuffer? buffer,
     int maxTraces = defaultMaxTraces,
   }) {
@@ -209,6 +210,7 @@ abstract final class DialTraceExporter {
       scrubFailed: scrubFailed,
       fallbackError: fallbackError,
       fallbackMessage: fallbackMessage,
+      includeFallbackWithTraces: includeFallbackWithTraces,
     );
   }
 
@@ -448,6 +450,7 @@ abstract final class DialTraceExporter {
     bool scrubFailed = false,
     Err? fallbackError,
     String? fallbackMessage,
+    bool includeFallbackWithTraces = false,
     String? appVersion,
     String? platform,
     String? osVersion,
@@ -490,16 +493,23 @@ abstract final class DialTraceExporter {
       ..writeln('OS: $os')
       ..writeln('Network: $networks');
 
+    final rawFallback = (fallbackMessage?.trim().isNotEmpty ?? false)
+        ? fallbackMessage
+        : fallbackError?.message;
     if (traces.isEmpty) {
       sb.writeln('');
       sb.writeln('No dial attempts recorded in this session.');
-      final rawFallback = (fallbackMessage?.trim().isNotEmpty ?? false)
-          ? fallbackMessage
-          : fallbackError?.message;
       if (rawFallback != null && rawFallback.trim().isNotEmpty) {
         sb.writeln('Error: ${scrubError(rawFallback)}');
       }
       return sb.toString().trimRight();
+    }
+    if (includeFallbackWithTraces &&
+        rawFallback != null &&
+        rawFallback.trim().isNotEmpty) {
+      sb
+        ..writeln('')
+        ..writeln('Displayed error: ${scrubError(rawFallback)}');
     }
 
     for (var i = 0; i < traces.length; i++) {

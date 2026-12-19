@@ -8642,4 +8642,7 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get traceFailConfig => 'Yapılandırma hatası';
+
+  @override
+  String get traceNodeLocal => 'Yerel';
 }

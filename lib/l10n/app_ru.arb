@@ -2440,5 +2440,6 @@
   "traceFailAuth": "Ошибка входа",
   "traceFailProxyDenial": "Отказ прокси",
   "traceFailUserDecision": "Отменено",
-  "traceFailConfig": "Ошибка конф."
+  "traceFailConfig": "Ошибка конф.",
+  "traceNodeLocal": "Локальный"
 }

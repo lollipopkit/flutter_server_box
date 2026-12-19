@@ -8643,4 +8643,7 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get traceFailConfig => 'Konfiqurasiya xətası';
+
+  @override
+  String get traceNodeLocal => 'Yerli';
 }

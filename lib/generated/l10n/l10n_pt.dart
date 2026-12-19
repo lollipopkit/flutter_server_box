@@ -8735,4 +8735,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get traceFailConfig => 'Erro de config.';
+
+  @override
+  String get traceNodeLocal => 'Local';
 }

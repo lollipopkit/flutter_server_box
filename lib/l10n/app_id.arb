@@ -2440,5 +2440,6 @@
   "traceFailAuth": "Autentikasi gagal",
   "traceFailProxyDenial": "Proxy ditolak",
   "traceFailUserDecision": "Dibatalkan",
-  "traceFailConfig": "Kesalahan konfig."
+  "traceFailConfig": "Kesalahan konfig.",
+  "traceNodeLocal": "Lokal"
 }

@@ -2440,5 +2440,6 @@
   "traceFailAuth": "Autentifikasiya xətası",
   "traceFailProxyDenial": "Proksi rədd edildi",
   "traceFailUserDecision": "Ləğv edildi",
-  "traceFailConfig": "Konfiqurasiya xətası"
+  "traceFailConfig": "Konfiqurasiya xətası",
+  "traceNodeLocal": "Yerli"
 }

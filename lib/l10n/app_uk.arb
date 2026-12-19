@@ -2440,5 +2440,6 @@
   "traceFailAuth": "Помилка входу",
   "traceFailProxyDenial": "Відмова проксі",
   "traceFailUserDecision": "Скасовано",
-  "traceFailConfig": "Помилка конф."
+  "traceFailConfig": "Помилка конф.",
+  "traceNodeLocal": "Локальний"
 }

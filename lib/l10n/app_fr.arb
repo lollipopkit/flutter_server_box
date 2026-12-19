@@ -2440,5 +2440,6 @@
   "traceFailAuth": "Échec d'auth",
   "traceFailProxyDenial": "Proxy refusé",
   "traceFailUserDecision": "Annulé",
-  "traceFailConfig": "Erreur de config."
+  "traceFailConfig": "Erreur de config.",
+  "traceNodeLocal": "Local"
 }

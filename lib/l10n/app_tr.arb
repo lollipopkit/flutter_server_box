@@ -2440,5 +2440,6 @@
   "traceFailAuth": "Kimlik doğrulama hatası",
   "traceFailProxyDenial": "Proxy reddetti",
   "traceFailUserDecision": "İptal edildi",
-  "traceFailConfig": "Yapılandırma hatası"
+  "traceFailConfig": "Yapılandırma hatası",
+  "traceNodeLocal": "Yerel"
 }

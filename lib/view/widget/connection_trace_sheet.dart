@@ -14,6 +14,7 @@ import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/connections.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/res/chart_palette.dart';
+import 'package:server_box/generated/l10n/l10n.dart';
 
 /// One flattened hop row for the waterfall timeline view.
 @immutable
@@ -224,6 +225,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
   int _selectedAttemptIdx = 0;
   int _selectedHopPos = 0;
   bool _showingFallbackForUnmatched = false;
+  bool _explicitSelection = false;
   bool _retrying = false;
   late String Function(String raw) _redact;
 
@@ -246,7 +248,8 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
       );
     } else if (oldWidget.serverId != widget.serverId ||
         oldWidget.preferredTrace != widget.preferredTrace ||
-        oldWidget.fallbackStat != widget.fallbackStat) {
+        oldWidget.fallbackStat != widget.fallbackStat ||
+        oldWidget.fallbackError != widget.fallbackError) {
       _refreshFromBuffer(
         isInitial: true,
         initialPreferred: widget.preferredTrace,
@@ -282,19 +285,25 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
       _selectedAttemptIdx = 0;
       _selectedHopPos = 0;
       _showingFallbackForUnmatched = false;
+      _explicitSelection = false;
       return;
     }
 
-    if (initialPreferred != null &&
-        traces.any((t) => identical(t, initialPreferred))) {
+    if (isInitial &&
+        initialPreferred != null &&
+        initialPreferred.serverId == widget.serverId) {
       _showingFallbackForUnmatched = false;
+      _explicitSelection = true;
       _lastNewest = newest;
       _selectTrace(initialPreferred);
       return;
     }
 
-    if (isInitial && widget.fallbackStat != null && initialPreferred == null) {
+    final hasFallback =
+        widget.fallbackStat != null || widget.fallbackError != null;
+    if (isInitial && hasFallback && initialPreferred == null) {
       _showingFallbackForUnmatched = true;
+      _explicitSelection = false;
       _selectedTrace = null;
       _lastNewest = newest;
       _selectedAttemptIdx = 0;
@@ -307,8 +316,14 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
       _lastNewest = newest;
       if (hasNewTrace) {
         _showingFallbackForUnmatched = false;
+        _explicitSelection = false;
         _selectTrace(newest);
       }
+      return;
+    }
+
+    if (_explicitSelection && _selectedTrace != null) {
+      _lastNewest = newest;
       return;
     }
 
@@ -347,6 +362,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
       fallbackError: widget.fallbackError,
       fallbackMessage: widget.fallbackStat?.errorMessage,
       includeTrace: _selectedTrace,
+      includeFallbackWithTraces: _selectedTrace == null,
       buffer: widget.buffer,
     );
     Pfs.copy(text);
@@ -414,6 +430,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
                   selected: null,
                   onSelect: (t) => setState(() {
                     _showingFallbackForUnmatched = false;
+                    _explicitSelection = !identical(t, _traces.firstOrNull);
                     _selectTrace(t);
                   }),
                 ),
@@ -427,6 +444,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
                   selected: trace,
                   onSelect: (t) => setState(() {
                     _showingFallbackForUnmatched = false;
+                    _explicitSelection = !identical(t, _traces.firstOrNull);
                     _selectTrace(t);
                   }),
                 ),
@@ -851,7 +869,7 @@ class _TopologyCard extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    _kindLabel(hop.kind),
+                                    _kindLabel(l10n, hop.kind),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -1154,7 +1172,7 @@ class _WaterfallRow extends StatelessWidget {
         hop.outcome == DialHopOutcome.notReached ||
         hop.outcome == DialHopOutcome.cancelled;
     final labelText =
-        '#${row.routeIndex + 1}.${hop.position + 1} ${_kindLabel(hop.kind)}';
+        '#${row.routeIndex + 1}.${hop.position + 1} ${_kindLabel(l10n, hop.kind)}';
     final durationText = switch (hop.outcome) {
       DialHopOutcome.notReached => '—',
       DialHopOutcome.cancelled when row.totalMs == 0 => l10n.traceCancelled,
@@ -1372,7 +1390,7 @@ class _SelectedDetailCard extends StatelessWidget {
               : libL10n.fail);
 
     final title = hop != null
-        ? '#${attempt.routeIndex + 1} · ${hop.position + 1} ${_kindLabel(hop.kind)}'
+        ? '#${attempt.routeIndex + 1} · ${hop.position + 1} ${_kindLabel(l10n, hop.kind)}'
         : '#${attempt.routeIndex + 1}';
 
     return _SectionCard(
@@ -1806,15 +1824,15 @@ String _failureClassLabel(DialFailureClass cls) => switch (cls) {
   DialFailureClass.configuration => l10n.traceFailConfig,
 };
 
-String _kindLabel(NodeKind kind) => switch (kind) {
+String _kindLabel(AppLocalizations loc, NodeKind kind) => switch (kind) {
   NodeKind.ssh => 'SSH',
   NodeKind.monitor => 'Monitor',
-  NodeKind.proxy => 'Proxy',
+  NodeKind.proxy => loc.sshProxy,
   NodeKind.tailscale => 'Tailscale',
   NodeKind.tailcat => 'Tailcat',
-  NodeKind.command => 'Command',
+  NodeKind.command => loc.sshRouteCommand,
   NodeKind.cloudflare => 'CF Access',
-  NodeKind.local => 'Local',
+  NodeKind.local => loc.traceNodeLocal,
 };
 
 IconData _kindIcon(NodeKind kind) => switch (kind) {

@@ -8710,4 +8710,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get traceFailConfig => 'Помилка конф.';
+
+  @override
+  String get traceNodeLocal => 'Локальний';
 }

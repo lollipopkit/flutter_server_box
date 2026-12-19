@@ -8726,4 +8726,7 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get traceFailConfig => 'Configuratiefout';
+
+  @override
+  String get traceNodeLocal => 'Lokaal';
 }

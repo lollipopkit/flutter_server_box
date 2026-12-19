@@ -8646,4 +8646,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get traceFailConfig => 'Config error';
+
+  @override
+  String get traceNodeLocal => 'Local';
 }

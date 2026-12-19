@@ -8329,4 +8329,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get traceFailConfig => '設定エラー';
+
+  @override
+  String get traceNodeLocal => 'ローカル';
 }

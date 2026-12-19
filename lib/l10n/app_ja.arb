@@ -2440,5 +2440,6 @@
   "traceFailAuth": "認証失敗",
   "traceFailProxyDenial": "プロキシ拒否",
   "traceFailUserDecision": "キャンセル",
-  "traceFailConfig": "設定エラー"
+  "traceFailConfig": "設定エラー",
+  "traceNodeLocal": "ローカル"
 }

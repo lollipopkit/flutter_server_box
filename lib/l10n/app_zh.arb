@@ -2440,5 +2440,6 @@
   "traceFailAuth": "认证失败",
   "traceFailProxyDenial": "代理拒绝",
   "traceFailUserDecision": "已取消",
-  "traceFailConfig": "配置错误"
+  "traceFailConfig": "配置错误",
+  "traceNodeLocal": "本地"
 }
