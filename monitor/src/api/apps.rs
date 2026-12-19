@@ -1305,7 +1305,7 @@ mod tests {
     #[test]
     fn auto_upgrade_policy_respects_approval_and_trust_direction() {
         let make_installed = |version: &str, signed_by: Option<&str>, approved: bool| Installed {
-            id: "lk.gpu".into(),
+            id: "serverbox.gpu".into(),
             manifest: manifest(),
             version: version.into(),
             sha256: "a".repeat(64),

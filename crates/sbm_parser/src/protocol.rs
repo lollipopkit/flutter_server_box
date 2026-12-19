@@ -21,8 +21,8 @@
 /// `/firewall`, `/storage`, `/shares`, `/iperf`, `/benchmark`) are served by
 /// standalone Wasm apps instead of dedicated HTTP endpoints.
 /// 4: extended hardware metrics (`sensors`, `disk_smart`, `gpus`, `batteries`)
-/// are served by standalone Wasm plugins (`lk.sensors`, `lk.storage`,
-/// `lk.gpu`, `lk.battery`) with isolated per-plugin SQLite stores instead of
+/// are served by standalone Wasm plugins (`serverbox.sensors`, `serverbox.storage`,
+/// `serverbox.gpu`, `serverbox.battery`) with isolated per-plugin SQLite stores instead of
 /// `/metrics` fields or `metrics_gpu`.
 pub const PROTOCOL: u32 = 4;
 

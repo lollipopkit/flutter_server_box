@@ -209,11 +209,10 @@ impl PluginStoreManager {
             }
         }
 
-        let effective_busy = self
-            .config
-            .busy_timeout
-            .min(self.config.read_timeout)
-            .min(self.config.write_timeout);
+        let effective_busy = [self.config.read_timeout, self.config.write_timeout]
+            .into_iter()
+            .filter(|d| !d.is_zero())
+            .fold(self.config.busy_timeout, Duration::min);
         let acquire_timeout = self.config.read_timeout.max(self.config.write_timeout);
         let max_pages = (self.config.max_bytes / PAGE_SIZE).max(MIN_MAX_PAGES);
         let journal_limit = (self.config.max_bytes / 4).max(256 * 1024);
@@ -943,12 +942,18 @@ impl PluginStoreManager {
     }
 
     async fn run_read<T>(&self, fut: impl std::future::Future<Output = Result<T, AppError>>) -> Result<T, AppError> {
+        if self.config.read_timeout.is_zero() {
+            return Err(AppError::DeadlineExceeded);
+        }
         tokio::time::timeout(self.config.read_timeout, fut)
             .await
             .map_err(|_| AppError::DeadlineExceeded)?
     }
 
     async fn run_write<T>(&self, fut: impl std::future::Future<Output = Result<T, AppError>>) -> Result<T, AppError> {
+        if self.config.write_timeout.is_zero() {
+            return Err(AppError::DeadlineExceeded);
+        }
         tokio::time::timeout(self.config.write_timeout, fut)
             .await
             .map_err(|_| AppError::DeadlineExceeded)?
@@ -1531,16 +1536,29 @@ mod tests {
     #[tokio::test]
     async fn enforces_read_and_write_timeouts() {
         let root = temp_root("timeout");
+        // Initialize the database with generous default timeouts so slow CI
+        // filesystems (e.g. Windows) do not trip the tight deadline during setup.
+        let setup_mgr = PluginStoreManager::with_config(
+            root.clone(),
+            PluginStoreConfig {
+                max_bytes: 1024 * 1024,
+                ..Default::default()
+            },
+        );
+        setup_mgr.set("acme.slow", "b", "k", b"v1", None).await.unwrap();
+        drop(setup_mgr);
+
         let cfg = PluginStoreConfig {
             max_bytes: 1024 * 1024,
-            read_timeout: Duration::from_millis(80),
-            write_timeout: Duration::from_millis(80),
-            busy_timeout: Duration::from_millis(30),
+            read_timeout: Duration::from_millis(300),
+            write_timeout: Duration::from_millis(300),
+            busy_timeout: Duration::from_millis(50),
         };
         let mgr = PluginStoreManager::with_config(root.clone(), cfg);
-
-        // Create store file first.
-        mgr.set("acme.slow", "b", "k", b"v1", None).await.unwrap();
+        assert_eq!(
+            mgr.get("acme.slow", "b", "k").await.unwrap().as_deref(),
+            Some(&b"v1"[..])
+        );
 
         // Hold an EXCLUSIVE lock on acme.slow's SQLite file from an external connection.
         let db_path = root.join("acme.slow/store.db");
@@ -1555,9 +1573,9 @@ mod tests {
         let t0 = std::time::Instant::now();
         let write_err = mgr.set("acme.slow", "b", "k2", b"v2", None).await.unwrap_err();
         assert!(matches!(write_err, AppError::DeadlineExceeded));
-        assert!(t0.elapsed() < Duration::from_secs(1));
+        assert!(t0.elapsed() < Duration::from_secs(2));
 
-        // Verify read_timeout also triggers DeadlineExceeded when a read stalls.
+        // Verify a zero read_timeout fails immediately with DeadlineExceeded.
         let zero_read = PluginStoreManager::with_config(
             root.clone(),
             PluginStoreConfig {

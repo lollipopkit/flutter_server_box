@@ -136,6 +136,18 @@ pub fn total_memory() -> Option<u64> {
     }
 }
 
+/// Whether this host is running Linux under WSL2.
+pub fn wsl() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        linux::wsl()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// Only asserts plausibility, not a value: this reads the real host.

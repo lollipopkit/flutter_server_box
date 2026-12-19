@@ -199,13 +199,9 @@ fn compose(runtime: ContainerType, id: &str, dir: &Path, package: &Package) -> S
     }
 }
 
-fn wsl() -> bool {
-    std::fs::read_to_string("/proc/sys/kernel/osrelease").is_ok_and(|r| r.to_ascii_lowercase().contains("microsoft"))
-}
-
 /// The vendors of the GPUs present on this machine, detected directly via
 /// Linux DRM sysfs PCI vendor IDs and NVIDIA device/driver presence (decoupled
-/// from `current_metrics`, since GPU telemetry moved to the `lk.gpu` plugin).
+/// from `current_metrics`, since GPU telemetry moved to the `serverbox.gpu` plugin).
 pub async fn gpus_seen(_state: &AppState) -> Vec<String> {
     let mut gpus: Vec<String> = Vec::new();
     if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {
@@ -235,7 +231,7 @@ pub async fn gpus_seen(_state: &AppState) -> Vec<String> {
         && (Path::new("/dev/nvidiactl").exists()
             || std::fs::read_dir("/proc/driver/nvidia/gpus")
                 .is_ok_and(|mut d| d.next().is_some())
-            || (wsl() && Path::new("/usr/lib/wsl/lib/nvidia-smi").exists()))
+            || (sbm_native::wsl() && Path::new("/usr/lib/wsl/lib/nvidia-smi").exists()))
     {
         gpus.push("nvidia".to_string());
     }
@@ -275,7 +271,7 @@ async fn container_gpus(state: &AppState, runtime: Option<ContainerType>, seen: 
 /// What a deploy dialog's defaults depend on, on this machine: its GPUs are
 /// those containers can be given, its free ports those [id] may publish.
 pub async fn machine(state: &AppState, id: &str) -> Machine {
-    let wsl = wsl();
+    let wsl = sbm_native::wsl();
     let runtime = crate::api::containers::detect_runtime(&state.remote_access.exec).await;
     let seen = gpus_seen(state).await;
     let gpus = container_gpus(state, runtime, &seen, wsl).await;

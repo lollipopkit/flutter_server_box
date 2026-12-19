@@ -161,7 +161,7 @@
         setKey(action.key, action.value)
         break
       case 'toggle':
-        setKey(action.key, !Boolean(store[action.key]))
+        setKey(action.key, !store[action.key])
         break
       case 'openSheet':
         applyRowContext(row, action.fromRow, action.set)
@@ -273,7 +273,9 @@
         try {
           await navigator.clipboard.writeText(interpolateTemplate(eff.text, store, computed))
           if (!destroyed && ownerSeq === actionSeq) showToast('Copied', 'info')
-        } catch {}
+        } catch {
+          if (!destroyed && ownerSeq === actionSeq) showToast('Copy failed', 'warning')
+        }
         break
       case 'trigger':
         if (depth < 3) await runRemote(eff.action, {}, false, depth + 1, ownerSeq)

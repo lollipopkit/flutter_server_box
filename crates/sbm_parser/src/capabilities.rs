@@ -95,7 +95,7 @@ pub fn capabilities(system: SystemType) -> Capabilities {
         sys: from_commands(system, &[commands::SYS]),
         host: from_commands(system, &[commands::HOST]),
         diskio: from_commands(system, &[commands::DISKIO]),
-        // TODO: remove once all clients migrate to `lk.sensors`, `lk.storage`, `lk.gpu`, and `lk.battery` plugins.
+        // TODO: remove once all clients migrate to `serverbox.sensors`, `serverbox.storage`, `serverbox.gpu`, and `serverbox.battery` plugins.
         batteries: FieldSupport::NotImplemented,
         sensors: FieldSupport::NotImplemented,
         nvidia: FieldSupport::NotImplemented,

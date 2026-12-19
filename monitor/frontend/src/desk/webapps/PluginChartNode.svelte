@@ -276,12 +276,13 @@
 
   function buildLineChartData(): { labels: string[]; series: ChartSeries[] } {
     if (node.type !== 'timeSeriesChart') return { labels: [], series: [] }
-    const tsSet = new Set<number>()
+    const rawTs: number[] = []
     for (const pts of fetchedSeries) {
-      for (const p of pts) tsSet.add(p.tsMs)
+      for (const p of pts) rawTs.push(p.tsMs)
     }
-    if (tsSet.size > 0) {
-      const sorted = Array.from(tsSet).sort((a, b) => a - b)
+    if (rawTs.length > 0) {
+      rawTs.sort((a, b) => a - b)
+      const sorted = rawTs.filter((ts, i) => i === 0 || ts !== rawTs[i - 1])
       const labels = sorted.map((ms) => new Date(ms).toISOString())
       const series: ChartSeries[] = node.series.map((s, idx) => {
         const pts = fetchedSeries[idx] ?? []
@@ -453,7 +454,7 @@
     {/if}
     {#if cells.length > 0}
       <div class="pc-heat-grid" style:grid-template-columns="repeat({cols}, minmax(0, 1fr))">
-        {#each cells as cell}
+        {#each cells as cell, idx (`${cell.label}:${idx}`)}
           {@const accent = heatAccent(cell)}
           <div class="pc-heat-tile" style:--pc-accent={accent}>
             <span class="pc-heat-label">{cell.label}</span>

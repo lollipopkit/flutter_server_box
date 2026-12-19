@@ -123,16 +123,11 @@
           ask: { title: appTitle(), body: label },
           remembered,
           run: async (given: SudoGiven) => {
-            try {
-              const out = await exec(given)
-              if (sudoPrompt === entry) sudoPrompt = null
-              if (!settled) {
-                settled = true
-                resolve(out)
-              }
-            } catch (err) {
-              // Keep dialog open on wrong sudo password so AppSudoDialog displays the error.
-              throw err
+            const out = await exec(given)
+            if (sudoPrompt === entry) sudoPrompt = null
+            if (!settled) {
+              settled = true
+              resolve(out)
             }
           },
           decline: () => {
@@ -302,7 +297,9 @@
   async function handleCancelJob() {
     try {
       await deskApi.cancelAppJob(desk.entry, win.appId)
-    } catch {}
+    } catch (e) {
+      console.warn('Failed to cancel app job:', e)
+    }
   }
 
   $effect(() => {

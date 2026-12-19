@@ -99,7 +99,7 @@
     if (!col.sortable || !tbl.sortKeyBind) return
     const curKey = String(readVal(tbl.sortKeyBind) ?? '')
     if (curKey === col.key && tbl.sortDescBind) {
-      onset(tbl.sortDescBind, !Boolean(readVal(tbl.sortDescBind)))
+      onset(tbl.sortDescBind, !readVal(tbl.sortDescBind))
     } else {
       onset(tbl.sortKeyBind, col.key)
       if (tbl.sortDescBind) onset(tbl.sortDescBind, Boolean(col.numeric))
@@ -109,7 +109,7 @@
 
 {#if node.type === 'column'}
   <div class="r-col" style:gap="{node.spacing ?? 10}px">
-    {#each node.children ?? [] as child}
+    {#each node.children ?? [] as child, i (`${child.type}:${i}`)}
       <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
     {/each}
   </div>
@@ -119,7 +119,7 @@
     style:gap="{node.spacing ?? 8}px"
     style:justify-content={node.justify === 'between' ? 'space-between' : node.justify === 'end' ? 'flex-end' : 'flex-start'}
   >
-    {#each node.children ?? [] as child}
+    {#each node.children ?? [] as child, i (`${child.type}:${i}`)}
       <div class:r-grow={child.type === 'stat' || child.type === 'input' || child.type === 'searchBar' || child.type === 'select' || child.type === 'progress' || child.type === 'sparkline'}>
         <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
       </div>
@@ -131,7 +131,7 @@
     style:grid-template-columns="repeat({Math.max(1, Math.min(6, node.columns || 2))}, minmax(0, 1fr))"
     style:gap="{node.spacing ?? 8}px"
   >
-    {#each node.children ?? [] as child}
+    {#each node.children ?? [] as child, i (`${child.type}:${i}`)}
       <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
     {/each}
   </div>
@@ -140,14 +140,14 @@
     <div class="r-col" style:gap="8px">
       {#if node.title}<h3 class="r-card-title">{node.title}</h3>{/if}
       {#if node.subtitle}<p class="r-muted">{node.subtitle}</p>{/if}
-      {#each node.children ?? [] as child}
+      {#each node.children ?? [] as child, i (`${child.type}:${i}`)}
         <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
       {/each}
     </div>
   </Card>
 {:else if node.type === 'settingsGroup'}
   <Group title={node.title ?? undefined}>
-    {#each node.children ?? [] as child}
+    {#each node.children ?? [] as child, i (`${child.type}:${i}`)}
       <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
     {/each}
   </Group>
@@ -340,11 +340,11 @@
     <div class="r-table-wrap">
       <table class="r-table">
         <thead>
-          <tr>{#each node.columns as col}<th>{col}</th>{/each}</tr>
+          <tr>{#each node.columns as col, i (`${col}:${i}`)}<th>{col}</th>{/each}</tr>
         </thead>
         <tbody>
-          {#each node.rows ?? [] as row}
-            <tr>{#each node.columns as _, i}<td>{row[i] ?? ''}</td>{/each}</tr>
+          {#each node.rows ?? [] as row, rIdx (rIdx)}
+            <tr>{#each node.columns as _, cIdx (cIdx)}<td>{row[cIdx] ?? ''}</td>{/each}</tr>
           {/each}
         </tbody>
       </table>
@@ -424,7 +424,7 @@
   {@const branch = matched ? (node.then ?? []) : (node.otherwise ?? [])}
   {#if branch.length > 0}
     <div class="r-col" style:gap="10px">
-      {#each branch as child}
+      {#each branch as child, i (`${child.type}:${i}`)}
         <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
       {/each}
     </div>
@@ -475,7 +475,7 @@
         </div>
       </summary>
       <div class="r-expand-body">
-        {#each node.children ?? [] as child}
+        {#each node.children ?? [] as child, i (`${child.type}:${i}`)}
           <ReactivePluginNode node={child} {store} {computed} {userBusy} {onset} {ondispatch} />
         {/each}
       </div>
@@ -546,7 +546,7 @@
               {/if}
               {#if (node.menuActions?.length ?? 0) > 0}
                 <div class="r-item-actions">
-                  {#each node.menuActions ?? [] as act}
+                  {#each node.menuActions ?? [] as act, i (`${act.label}:${i}`)}
                     <Button
                       variant={act.destructive ? 'destructive' : 'ghost'}
                       icon={act.icon ?? undefined}
