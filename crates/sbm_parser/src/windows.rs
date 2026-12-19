@@ -24,10 +24,10 @@ fn decode(raw: &str) -> Option<Value> {
 }
 
 /// Win32_Processor JSON(Dart `WindowsParser.parseCpu`)。
-/// Windows only exposes an instantaneous LoadPercentage; cumulative ticks are
-/// simulated by accumulating onto the previous pseudo-counters. Pass the previous
-/// parse result (with the "cpu" summary head) as `prev`; the first entry is the
-/// summary, matching Linux
+/// Windows only exposes instantaneous CPU percentages; cumulative ticks are
+/// simulated by accumulating 0-100 pseudo-ticks per sample onto the previous
+/// counters. Pass the previous parse result (with the "cpu" summary head) as
+/// `prev`; the first entry is the summary, matching Linux.
 pub fn parse_cpu(raw: &str, prev: &[CpuCore]) -> Vec<CpuCore> {
     let Some(json) = decode(raw) else {
         return Vec::new();
@@ -36,9 +36,10 @@ pub fn parse_cpu(raw: &str, prev: &[CpuCore]) -> Vec<CpuCore> {
     let mut offset = 0usize;
 
     for processor in as_list(json) {
-        // Strict rather than clamped: 150 and -1 both mean the WMI query came
-        // back wrong, and reporting a pegged or an idle CPU is worse than
-        // reporting none. -1 arrives as a negative, which `as_u64` rejects.
+        // Strict rather than clamped: this parser simulates 0-100% pseudo-ticks
+        // per sample, and `PercentProcessorUtility` can exceed 100% during
+        // turbo boost, so fall back to `LoadPercentage` when utility is absent,
+        // non-integer, or out of range.
         let load = ["PercentProcessorUtility", "LoadPercentage"]
             .iter()
             .find_map(|key| processor[*key].as_u64().filter(|v| *v <= 100));

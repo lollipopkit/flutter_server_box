@@ -607,6 +607,19 @@ fn windows_system_name_does_not_emit_get_computer_info_progress() {
     assert!(!win.contains("(Get-ComputerInfo).OsName"));
 }
 
+#[test]
+fn windows_scripts_avoid_write_host() {
+    let win = build_script(SystemType::Windows, &opts());
+    assert!(!win.to_ascii_lowercase().contains("write-host"));
+    assert!(win.contains("default { [Console]::Out.WriteLine("));
+    assert!(win.contains("-Property PercentProcessorUtility -ErrorAction Stop"));
+    assert!(win.contains("} catch {\n            $null"));
+
+    let custom = script::read_custom_cmds_script(SystemType::Windows);
+    assert!(!custom.to_ascii_lowercase().contains("write-host"));
+    assert!(custom.contains("[Console]::Out.WriteLine("));
+}
+
 /// Dart 'scripts handle all system types properly': env probes + Bsd == Linux
 #[test]
 fn system_types_and_probes() {

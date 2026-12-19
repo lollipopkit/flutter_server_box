@@ -1249,7 +1249,7 @@ fn build_windows_script(opts: &ScriptOptions) -> String {
     for func in ShellFunc::ALL {
         out.push_str(&format!("    \"-{}\" {{ {} }}\n", func.flag(), func.name()));
     }
-    out.push_str("    default { Write-Host \"Invalid argument $($args[0])\" }\n}\n");
+    out.push_str("    default { [Console]::Out.WriteLine(\"Invalid argument $($args[0])\") }\n}\n");
     out
 }
 
