@@ -46,8 +46,11 @@ MAX_HANDSHAKE_BYTES = 16 * 1024
 MAX_WS_MESSAGE_BYTES = 1024 * 1024
 MAX_STORE_PACKAGE_BYTES = 8 * 1024 * 1024
 DEFAULT_SIGNING_KEY_ID = "serverbox-2026"
+# Pinned to Debian glibc `rust:1-slim` (rustc 1.100.1) so emitted
+# `wasm32-wasip2` bytes match Debian F-Droid and Ubuntu CI runners bit-for-bit;
+# Alpine/musl host rustc produces a different byte order for the same source.
 DEFAULT_BUILDER_IMAGE = (
-    "rust@sha256:68c96a48cf7f805dc474b7f73379b03b79753d9894bf35d2fbdfa5c59b06e8b0"
+    "rust@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819"
 )
 DEFAULT_UI_BUILDER_IMAGE = (
     "node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f"
@@ -605,7 +608,10 @@ def _run_build_in_docker(args: argparse.Namespace, *, is_desk: bool) -> int:
         parts.append(
             "env -u SBM_APP_SIGNING_KEY sh -ceu "
             + shlex.quote(
-                "(command -v python3 >/dev/null && command -v openssl >/dev/null || apk add --no-cache python3 openssl >/dev/null) && "
+                "(command -v python3 >/dev/null && command -v openssl >/dev/null || "
+                "if command -v apk >/dev/null; then apk add --no-cache python3 openssl >/dev/null; "
+                "else DEBIAN_FRONTEND=noninteractive apt-get update -qq && "
+                "DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends python3 openssl >/dev/null; fi) && "
                 f"(rustup toolchain list | grep -Eq {shlex.quote('^' + re.escape(toolchain) + '(-|$| )')} || rustup toolchain install {q_tc} --profile minimal --no-self-update) && "
                 f"(rustup target list --installed --toolchain {q_tc} | grep -q '^wasm32-wasip2$' || rustup target add --toolchain {q_tc} wasm32-wasip2)"
             )
