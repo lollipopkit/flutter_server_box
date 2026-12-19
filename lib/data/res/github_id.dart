@@ -11,7 +11,7 @@ abstract final class GithubIds {
     'leganck',
     'azkadev',
     'kalashnikov',
-    'calvinweb',
+    'lin-calvin',
     'No06',
     'QazCetelic',
     'RainSunMe',
@@ -40,7 +40,21 @@ abstract final class GithubIds {
     'zintown',
     'fuzzbuster',
     'pwu2775-dev',
-    'Clementine-Miles'
+    'MilesClem',
+    'gaelthas',
+    'upbeat-backbone-bose',
+    'moli765',
+    'Neo1102',
+    'brushax',
+    'shamnad-sherief',
+    'Korb',
+    'lxdklp',
+    'loviuz',
+    'easychen',
+    'rock2z',
+    'udiram',
+    'Railgun-wiki',
+    'vlw',
   };
 
   static const participants = <GhId>{
@@ -275,7 +289,23 @@ abstract final class GithubIds {
     'MustaphaAlioglou',
     'danielw01',
     'horizonl',
-    '88860'
+    '88860',
+    'PrestarLin',
+    'carloscarotaa-coder',
+    'qin9125',
+    'kozeletsky-debug',
+    'pandaJuEned',
+    'lior-fun',
+    'ihsan-ramadhan',
+    'EnderAvaritia',
+    'Ronan0071',
+    'nanxu2019',
+    'wuhutakeoffyoo',
+    'panpan-dch',
+    'o2zo',
+    'SHPXd',
+    'nanyupro',
+    'Luzhanpeng23',
   };
 }
 

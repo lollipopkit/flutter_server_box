@@ -1817,5 +1817,51 @@ void main() {
       expect(attempt.hops[1].kind, NodeKind.monitor);
       expect(attempt.hops[1].outcome, DialHopOutcome.notReached);
     });
+
+    test('exports redacted fallbackMessage when buffer is empty', () {
+      final buffer = DialTraceBuffer();
+      addTearDown(buffer.dispose);
+
+      final exported = DialTraceExporter.exportForServer(
+        'srv-empty',
+        buffer: buffer,
+        fallbackMessage: 'connect to 10.9.8.7 failed',
+        fallbackError: const SSHErr(
+          type: SSHErrType.unknown,
+          message: 'secondary fallback',
+        ),
+      );
+
+      expect(exported, contains('No dial attempts recorded in this session.'));
+      expect(exported, contains('Error: connect to <ip> failed'));
+      expect(exported, isNot(contains('10.9.8.7')));
+      expect(exported, isNot(contains('secondary fallback')));
+    });
+
+    test('preserves startOffsetMs through CandidateTraceTracker and mapErrors', () {
+      final monDest = MonitorNode(
+        id: 'mon-1',
+        ownerServerId: 's1',
+        url: Uri.parse('http://127.0.0.1:1'),
+        credentialId: 'c1',
+      );
+      final candidate = RouteCandidate(
+        route: ServerRoute(nodeId: monDest.id),
+        chain: [monDest],
+        credentialsById: const {},
+        tailscaleAccountsById: const {},
+      );
+      final attempt = CandidateTraceTracker(
+        routeIndex: 1,
+        candidate: candidate,
+        startOffsetMs: 250,
+      ).finishFailure(
+        failingNodeId: monDest.id,
+        failureClass: DialFailureClass.unreachable,
+        error: 'timeout',
+      );
+      expect(attempt.startOffsetMs, 250);
+      expect(attempt.mapErrors((s) => s).startOffsetMs, 250);
+    });
   });
 }

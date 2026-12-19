@@ -7200,4 +7200,111 @@ class AppLocalizationsFa extends AppLocalizations {
   String pluginDiagExitCode(int code) {
     return 'خروج $code';
   }
+
+  @override
+  String get viewConnectionTrace => 'مشاهده ردیابی';
+
+  @override
+  String get traceTopology => 'مسیر اتصال';
+
+  @override
+  String get traceTimeline => 'زمان‌بندی مراحل';
+
+  @override
+  String get traceThisDevice => 'دستگاه';
+
+  @override
+  String get traceNotReached => 'نرسیده';
+
+  @override
+  String get traceCancelled => 'لغو شده';
+
+  @override
+  String get traceEmpty => 'ردیابی در حافظه نیست';
+
+  @override
+  String get traceStageTransport => 'اتصال';
+
+  @override
+  String get traceStageVerify => 'تأیید';
+
+  @override
+  String get traceStageAuth => 'احراز هویت';
+
+  @override
+  String get traceStageConfig => 'پیکربندی';
+
+  @override
+  String get traceModeRace => 'موازی';
+
+  @override
+  String get traceModeSequential => 'ترتیبی';
+
+  @override
+  String traceHops(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count گام',
+      one: '1 گام',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get traceOutcomeOk => 'موفق';
+
+  @override
+  String get traceOutcomeSkip => 'رد شد';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => 'داده همراه';
+
+  @override
+  String get traceNetEthernet => 'اترنت';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => 'بلوتوث';
+
+  @override
+  String get traceNetSatellite => 'ماهواره';
+
+  @override
+  String get traceNetOther => 'سایر';
+
+  @override
+  String get traceNetNone => 'آفلاین';
+
+  @override
+  String get traceNetUnknown => 'نامشخص';
+
+  @override
+  String get traceFailUnreachable => 'غیرقابل دسترس';
+
+  @override
+  String get traceFailVerifyMismatch => 'عدم تطابق کلید';
+
+  @override
+  String get traceFailFirstContact => 'تأییدنشده';
+
+  @override
+  String get traceFailAuth => 'خطای احراز هویت';
+
+  @override
+  String get traceFailProxyDenial => 'پراکسی رد شد';
+
+  @override
+  String get traceFailUserDecision => 'لغو شد';
+
+  @override
+  String get traceFailConfig => 'خطای پیکربندی';
+
+  @override
+  String get traceNodeLocal => 'محلی';
 }

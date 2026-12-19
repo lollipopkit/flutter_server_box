@@ -8500,5 +8500,142 @@
         "type": "int"
       }
     }
+  },
+  "viewConnectionTrace": "View trace",
+  "@viewConnectionTrace": {
+    "description": "Action label to open the graphical connection trace sheet."
+  },
+  "traceTopology": "Route path",
+  "@traceTopology": {
+    "description": "Section title for the route attempt topology graph."
+  },
+  "traceTimeline": "Stage timing",
+  "@traceTimeline": {
+    "description": "Section title for the per-hop stage timing waterfall."
+  },
+  "traceThisDevice": "Device",
+  "@traceThisDevice": {
+    "description": "Label for the local device origin node in the route trace graph."
+  },
+  "traceNotReached": "Not reached",
+  "@traceNotReached": {
+    "description": "Status label for a hop that was never reached."
+  },
+  "traceCancelled": "Cancelled",
+  "@traceCancelled": {
+    "description": "Status label for a cancelled hop or route attempt."
+  },
+  "traceEmpty": "No in-memory trace",
+  "@traceEmpty": {
+    "description": "Shown when no in-memory DialTrace is available for a server."
+  },
+  "traceStageTransport": "transport",
+  "@traceStageTransport": {
+    "description": "Label for the transport dial stage."
+  },
+  "traceStageVerify": "verify",
+  "@traceStageVerify": {
+    "description": "Label for the host key or certificate verification stage."
+  },
+  "traceStageAuth": "auth",
+  "@traceStageAuth": {
+    "description": "Label for the authentication dial stage."
+  },
+  "traceStageConfig": "config",
+  "@traceStageConfig": {
+    "description": "Label for the route configuration stage."
+  },
+  "traceModeRace": "Race",
+  "@traceModeRace": {
+    "description": "Badge label for parallel race dial mode."
+  },
+  "traceModeSequential": "Sequential",
+  "@traceModeSequential": {
+    "description": "Badge label for sequential fallback dial mode."
+  },
+  "traceHops": "{count, plural, =1{1 hop} other{{count} hops}}",
+  "@traceHops": {
+    "description": "Compact hop count badge in overview event rows.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "traceOutcomeOk": "OK",
+  "@traceOutcomeOk": {
+    "description": "Short label for a succeeded hop outcome."
+  },
+  "traceOutcomeSkip": "Skip",
+  "@traceOutcomeSkip": {
+    "description": "Short legend label for skipped or unreached hops."
+  },
+  "traceNetWifi": "Wi-Fi",
+  "@traceNetWifi": {
+    "description": "Label for Wi-Fi network kind in connection trace."
+  },
+  "traceNetCellular": "Cellular",
+  "@traceNetCellular": {
+    "description": "Label for cellular network kind in connection trace."
+  },
+  "traceNetEthernet": "Ethernet",
+  "@traceNetEthernet": {
+    "description": "Label for ethernet network kind in connection trace."
+  },
+  "traceNetVpn": "VPN",
+  "@traceNetVpn": {
+    "description": "Label for VPN network kind in connection trace."
+  },
+  "traceNetBluetooth": "Bluetooth",
+  "@traceNetBluetooth": {
+    "description": "Label for Bluetooth network kind in connection trace."
+  },
+  "traceNetSatellite": "Satellite",
+  "@traceNetSatellite": {
+    "description": "Label for satellite network kind in connection trace."
+  },
+  "traceNetOther": "Other",
+  "@traceNetOther": {
+    "description": "Label for other network kind in connection trace."
+  },
+  "traceNetNone": "Offline",
+  "@traceNetNone": {
+    "description": "Label for no network connectivity in connection trace."
+  },
+  "traceNetUnknown": "Unknown",
+  "@traceNetUnknown": {
+    "description": "Label for unknown network kind in connection trace."
+  },
+  "traceFailUnreachable": "Unreachable",
+  "@traceFailUnreachable": {
+    "description": "Label for unreachable dial failure class."
+  },
+  "traceFailVerifyMismatch": "Key mismatch",
+  "@traceFailVerifyMismatch": {
+    "description": "Label for host key or certificate mismatch failure class."
+  },
+  "traceFailFirstContact": "Unverified",
+  "@traceFailFirstContact": {
+    "description": "Label for first-contact host key or certificate confirmation failure class."
+  },
+  "traceFailAuth": "Auth failed",
+  "@traceFailAuth": {
+    "description": "Label for authentication failure class."
+  },
+  "traceFailProxyDenial": "Proxy denied",
+  "@traceFailProxyDenial": {
+    "description": "Label for proxy denial failure class."
+  },
+  "traceFailUserDecision": "Cancelled",
+  "@traceFailUserDecision": {
+    "description": "Label for user-cancelled or rejected dial failure class."
+  },
+  "traceFailConfig": "Config error",
+  "@traceFailConfig": {
+    "description": "Label for route configuration failure class."
+  },
+  "traceNodeLocal": "Local",
+  "@traceNodeLocal": {
+    "description": "Label for local node kind in connection trace."
   }
 }

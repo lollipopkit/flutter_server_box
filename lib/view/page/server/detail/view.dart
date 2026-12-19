@@ -69,6 +69,8 @@ import 'package:server_box/view/page/server/trust_cert.dart';
 import 'package:server_box/view/page/server/widget/server_func_btns.dart';
 import 'package:server_box/view/page/web_apps/status.dart';
 import 'package:server_box/view/widget/built_from.dart';
+import 'package:server_box/view/widget/connection_trace_sheet.dart';
+import 'package:server_box/view/widget/grant_permission_sheet.dart';
 import 'package:server_box/view/widget/plugin_server_card.dart';
 import 'package:server_box/view/widget/status/element_flight.dart';
 import 'package:server_box/view/widget/status/sizes.dart';

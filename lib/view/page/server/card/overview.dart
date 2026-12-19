@@ -4,14 +4,20 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route.dart';
+import 'package:server_box/core/route/dial_trace.dart';
+import 'package:server_box/core/route/dial_trace_exporter.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
 import 'package:server_box/data/model/server/server.dart';
+import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/metric.dart';
 import 'package:server_box/data/provider/server/reading_fmt.dart';
 import 'package:server_box/data/provider/server/single.dart';
 import 'package:server_box/data/res/chart_palette.dart';
 import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/view/page/server/card/style.dart';
+import 'package:server_box/view/page/server/detail/view.dart';
+import 'package:server_box/view/widget/connection_trace_sheet.dart';
 
 /// How long back the recent list looks.
 const _kRecentWindow = Duration(hours: 24);
@@ -67,6 +73,7 @@ final class _OverviewExpandedNotifier extends Notifier<bool> {
 class _ServerOverviewState extends ConsumerState<ServerOverview> {
   final _stateKey = Object();
   Timer? _eventsRefreshTimer;
+  final Map<String, String> _redactedErrorCache = {};
 
   bool get _expanded =>
       !widget.open && ref.watch(_overviewExpandedProvider(_stateKey));
@@ -82,7 +89,9 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     _eventsRefreshTimer = Timer.periodic(
       const Duration(seconds: 30),
       (_) {
-        if (mounted) setState(() {});
+        if (!mounted) return;
+        _redactedErrorCache.clear();
+        setState(() {});
       },
     );
   }
@@ -104,9 +113,27 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     }
   }
 
+  String Function(String raw) _cachedRedactor(List<ConnectionStat> events) {
+    final needed = <String>{
+      for (final e in events)
+        if (e.result != ConnectionResult.success && e.errorMessage.isNotEmpty)
+          e.errorMessage,
+    };
+    _redactedErrorCache.removeWhere((k, _) => !needed.contains(k));
+    final missing = needed.where((k) => !_redactedErrorCache.containsKey(k));
+    if (missing.isNotEmpty) {
+      final redact = DialTraceExporter.storedTextRedactor();
+      for (final raw in missing) {
+        _redactedErrorCache[raw] = redact(raw);
+      }
+    }
+    return (raw) => _redactedErrorCache[raw] ?? raw;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.ids.isEmpty) return const SizedBox.shrink();
+    ref.listen(serversProvider, (_, _) => _redactedErrorCache.clear());
 
     final style = widget.style ?? StatusLayoutPref.current;
     final totals = _read(ref);
@@ -123,11 +150,13 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     final latestSuccess = unresolvedCandidateIds.isEmpty
         ? const <String, DateTime>{}
         : Stores.connectionStats.latestSuccessTimes(unresolvedCandidateIds);
+    final redact = _cachedRedactor(events);
     final eventRows = [
       for (final e in events)
         _saidOf(
           e,
           resolved: _isResolved(e, totals, latestSuccess),
+          redact: redact,
         ),
     ];
 
@@ -626,14 +655,61 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
       if (includeOverRow && totals.over != null) _saidOver(totals.over!),
       ...eventRows,
     ];
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (i, said) in rows.indexed)
-          _RecentRow(said: said, drawTopBorder: i > 0),
-      ],
+    return ValueListenableBuilder<int>(
+      valueListenable: DialTraceBuffer.shared.version,
+      builder: (context, _, _) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, said) in rows.indexed)
+            () {
+              final matchedTrace = switch (said.stat) {
+                final stat? => matchTraceForConnectionStat(
+                  stat,
+                  DialTraceBuffer.shared.forServer(stat.serverId),
+                ),
+                null => null,
+              };
+              return _RecentRow(
+                said: said,
+                drawTopBorder: i > 0,
+                trace: matchedTrace,
+                onTap: _onTapEventRow(
+                  said,
+                  matchedTrace: matchedTrace,
+                ),
+              );
+            }(),
+        ],
+      ),
     );
+  }
+
+  VoidCallback? _onTapEventRow(
+    _Said said, {
+    DialTrace? matchedTrace,
+  }) {
+    final serverId = said.serverId;
+    if (serverId == null) return null;
+    if (said.stat case final stat?) {
+      return () => showConnectionTraceSheet(
+        context,
+        serverId: serverId,
+        serverName: said.name,
+        fallbackStat: stat,
+        preferredTrace: matchedTrace,
+        onOpenServer: () {
+          final spi = ref.read(serversProvider).servers[serverId];
+          if (spi == null || !mounted) return;
+          ServerDetailPage.route.go(context, SpiRequiredArgs(spi));
+        },
+      );
+    }
+    return () {
+      final spi = ref.read(serversProvider).servers[serverId];
+      if (spi == null || !mounted) return;
+      ServerDetailPage.route.go(context, SpiRequiredArgs(spi));
+    };
   }
 
   bool _isResolved(
@@ -663,7 +739,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
     var diskTotal = 0.0;
     var cpuSum = 0.0;
     var cpuCount = 0;
-    (String, ServerAlertSummary)? over;
+    (String, String, ServerAlertSummary)? over;
     final healthyServerIds = <String>{};
 
     for (final id in widget.ids) {
@@ -719,7 +795,7 @@ class _ServerOverviewState extends ConsumerState<ServerOverview> {
         cpuCount++;
       }
       if (over == null && snap.alert != null) {
-        over = (snap.name, snap.alert!);
+        over = (id, snap.name, snap.alert!);
       }
     }
 
@@ -826,26 +902,37 @@ typedef _Said = ({
   String text,
   String? at,
   bool resolved,
+  String? serverId,
+  ConnectionStat? stat,
 });
 
-_Said _saidOver((String, ServerAlertSummary) over) => (
+_Said _saidOver((String, String, ServerAlertSummary) over) => (
   color: StatePalette.warn,
-  name: over.$1,
-  text: '${over.$2.label} ${over.$2.value}',
+  name: over.$2,
+  text: '${over.$3.label} ${over.$3.value}',
   at: null,
   resolved: false,
+  serverId: over.$1,
+  stat: null,
 );
 
-_Said _saidOf(ConnectionStat e, {required bool resolved}) {
+_Said _saidOf(
+  ConnectionStat e, {
+  required bool resolved,
+  String Function(String raw)? redact,
+}) {
   final ok = e.result == ConnectionResult.success;
+  final displayErr = ok || e.errorMessage.isEmpty
+      ? e.result.name
+      : (redact?.call(e.errorMessage) ?? e.errorMessage);
   return (
     color: ok || resolved ? StatePalette.running : StatePalette.failed,
     name: e.serverName,
-    text: ok
-        ? '${libL10n.conn} · ${e.durationMs} ms'
-        : (e.errorMessage.isEmpty ? e.result.name : e.errorMessage),
+    text: ok ? '${libL10n.conn} · ${e.durationMs} ms' : displayErr,
     at: e.timestamp.toAgoStr(),
     resolved: !ok && resolved,
+    serverId: e.serverId,
+    stat: e,
   );
 }
 
@@ -867,7 +954,7 @@ class _Totals {
   final double? cpu;
   final double? mem;
   final double? disk;
-  final (String, ServerAlertSummary)? over;
+  final (String, String, ServerAlertSummary)? over;
   final Set<String> healthyServerIds;
 
   List<_Share> get shares => [
@@ -899,93 +986,163 @@ class _Dot extends StatelessWidget {
 }
 
 class _RecentRow extends StatelessWidget {
-  const _RecentRow({required this.said, required this.drawTopBorder});
+  const _RecentRow({
+    required this.said,
+    required this.drawTopBorder,
+    this.trace,
+    this.onTap,
+  });
 
   final _Said said;
   final bool drawTopBorder;
+  final DialTrace? trace;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final muted = said.resolved ? scheme.onSurfaceVariant : null;
-    return Container(
-      height: 35,
-      padding: const EdgeInsets.symmetric(horizontal: 13),
-      decoration: drawTopBorder
-          ? BoxDecoration(
-              border: Border(top: BorderSide(color: Hairline.color(context))),
-            )
-          : null,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 13,
-            child: Center(
-              child: said.resolved
-                  ? const Icon(
-                      Icons.check_circle_outline,
-                      size: 13,
-                      color: StatePalette.running,
-                    )
-                  : _Dot(said.color),
-            ),
-          ),
-          const SizedBox(width: 9),
-          SizedBox(
-            width: 96,
-            child: Text(
-              said.name,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.3,
-                fontWeight: FontWeight.w500,
-                color: muted,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(
-              said.text,
-              style: TextStyle(fontSize: 12, height: 1.3, color: muted),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (said.resolved) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-              decoration: BoxDecoration(
-                color: StatePalette.running.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                l10n.resolved,
-                style: const TextStyle(
-                  fontSize: 10.5,
-                  height: 1.2,
-                  fontWeight: FontWeight.w500,
-                  color: StatePalette.running,
+    final target = trace == null ? null : defaultSelectedTraceTarget(trace!);
+    final targetAttempt = target == null
+        ? null
+        : trace!.attempts[target.attemptIndex];
+    final hopCount = targetAttempt?.hops.length;
+
+    final row = LayoutBuilder(
+      builder: (context, cons) {
+        final showTraceChip =
+            cons.maxWidth >= _kCompactOverviewWidth &&
+            hopCount != null &&
+            hopCount > 0 &&
+            targetAttempt != null;
+        return Container(
+          constraints: const BoxConstraints(minHeight: 35),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+          decoration: drawTopBorder
+              ? BoxDecoration(
+                  border: Border(top: BorderSide(color: Hairline.color(context))),
+                )
+              : null,
+          child: Row(
+            children: [
+              SizedBox(
+                width: 13,
+                child: Center(
+                  child: said.resolved
+                      ? const Icon(
+                          Icons.check_circle_outline,
+                          size: 13,
+                          color: StatePalette.running,
+                        )
+                      : _Dot(said.color),
                 ),
               ),
-            ),
-          ],
-          if (said.at case final at?) ...[
-            const SizedBox(width: 9),
-            Text(
-              at,
-              style: const TextStyle(
-                fontSize: 11,
-                height: 1.3,
-                color: Colors.grey,
-                fontFeatures: kTabularFigures,
+              const SizedBox(width: 9),
+              SizedBox(
+                width: 84,
+                child: Text(
+                  said.name,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.3,
+                    fontWeight: FontWeight.w500,
+                    color: muted,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-          ],
-        ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  said.text,
+                  style: TextStyle(fontSize: 12, height: 1.3, color: muted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (showTraceChip) ...[
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: cons.maxWidth * 0.34),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${l10n.traceHops(hopCount)} · ${formatTraceDuration(targetAttempt.durationMs)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        height: 1.2,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: kTabularFigures,
+                        color: scheme.onPrimaryContainer,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (said.resolved) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: StatePalette.running.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    l10n.resolved,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      height: 1.2,
+                      fontWeight: FontWeight.w500,
+                      color: StatePalette.running,
+                    ),
+                  ),
+                ),
+              ],
+              if (said.at case final at?) ...[
+                const SizedBox(width: 8),
+                Text(
+                  at,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    height: 1.3,
+                    color: Colors.grey,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ],
+              if (onTap != null) ...[
+                const SizedBox(width: 3),
+                Icon(
+                  Icons.chevron_right,
+                  size: 16,
+                  color: scheme.outline,
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+
+    if (onTap == null) return row;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: onTap,
+        child: row,
       ),
     );
   }

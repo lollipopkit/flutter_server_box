@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:server_box/data/model/route/credential.dart' as rc;
 import 'package:server_box/data/model/route/node.dart';
 import 'package:server_box/data/model/route/server_route.dart';
 
@@ -182,9 +184,32 @@ final class RouteCanvasLayout {
     return trimmed.toLowerCase();
   }
 
+  static String _credentialGroupKey(
+    String? credentialId, {
+    required String serverId,
+    required Map<String, rc.Credential> credsById,
+  }) {
+    if (credentialId == null) return 'none';
+    final cred = credsById[credentialId];
+    if (cred == null || !cred.isOwned || cred.ownerServerId != serverId) {
+      return 'id:$credentialId';
+    }
+    return switch (cred) {
+      rc.SshCredential c =>
+        'ssh-cred:${jsonEncode([c.user, c.pwd ?? '', c.keyIds, c.identityFiles, c.identityAgent ?? '', c.forwardAgent])}',
+      rc.MonitorCredential c => 'mon-cred:${jsonEncode([c.pwd ?? ''])}',
+      _ => 'id:$credentialId',
+    };
+  }
+
   /// Computes a canonical endpoint identity key for visually converging
   /// identical owned pure destination nodes onto a single canvas card (#2156).
-  static String _endpointGroupKey(Node node, Map<String, Node> nodesById) =>
+  static String _endpointGroupKey(
+    Node node, {
+    required String serverId,
+    required Map<String, Node> nodesById,
+    required Map<String, rc.Credential> credsById,
+  }) =>
       switch (node) {
         SshNode n => () {
           final host = _normalizeHost(n.host);
@@ -193,14 +218,22 @@ final class RouteCanvasLayout {
               host == TailcatNode.displayHost && viaNode is TailcatNode
               ? 'tailcat:${viaNode.address.trim()}:${n.port}|${viaNode.derpMapUrl?.trim() ?? ''}'
               : 'tcp:$host:${n.port}';
-          return 'ssh|$addrKey|${n.credentialId}|${n.legacyAlgorithms}';
+          final credKey = _credentialGroupKey(
+            n.credentialId,
+            serverId: serverId,
+            credsById: credsById,
+          );
+          final controlPath = n.controlPath?.trim() ?? '';
+          final alias = n.normalizedAlias ?? '';
+          return 'ssh|$addrKey|$credKey|${n.legacyAlgorithms}|${jsonEncode([controlPath, alias])}';
         }(),
         MonitorNode n =>
           'monitor|${n.url.scheme.toLowerCase()}://'
               '${n.url.userInfo.isEmpty ? '' : '${n.url.userInfo}@'}'
               '${n.url.host.toLowerCase()}:${n.url.port}${n.url.path}'
               '${n.url.hasQuery ? '?${n.url.query}' : ''}|'
-              '${n.credentialId}|${n.allowInsecure}',
+              '${_credentialGroupKey(n.credentialId, serverId: serverId, credsById: credsById)}|'
+              '${n.allowInsecure}|${n.certSha256?.trim().toLowerCase() ?? ''}',
         LocalNode _ => 'local',
         _ => 'node:${node.id}',
       };
@@ -210,6 +243,7 @@ final class RouteCanvasLayout {
     required String serverId,
     required List<ServerRoute> routes,
     required Map<String, Node> nodesById,
+    Map<String, rc.Credential> credsById = const {},
     Map<String, String> pendingNodeVias = const {},
     Map<String, String> pendingNodeCreds = const {},
   }) {
@@ -392,7 +426,12 @@ final class RouteCanvasLayout {
         membersOf.putIfAbsent(id, () => <String>[]).add(id);
         continue;
       }
-      final key = _endpointGroupKey(nodesById[id]!, nodesById);
+      final key = _endpointGroupKey(
+        nodesById[id]!,
+        serverId: serverId,
+        nodesById: nodesById,
+        credsById: credsById,
+      );
       final canonical = canonicalByEndpointKey.putIfAbsent(key, () => id);
       canonicalOf[id] = canonical;
       final members = membersOf.putIfAbsent(canonical, () => <String>[]);

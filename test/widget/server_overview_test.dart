@@ -5,7 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/route/dial_trace.dart';
+import 'package:server_box/core/route/failures.dart';
 import 'package:server_box/data/model/app/scripts/cmd_types.dart';
+import 'package:server_box/data/model/route/node.dart';
+import 'package:server_box/data/model/route/server_route.dart';
 import 'package:server_box/data/model/server/connection_stat.dart';
 import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/status/conn.dart';
@@ -41,6 +45,7 @@ void main() {
   });
 
   tearDown(() async {
+    DialTraceBuffer.shared.clear();
     await closeTestDb();
     await tempDir.delete(recursive: true);
   });
@@ -77,17 +82,20 @@ void main() {
     return status;
   }
 
-  void record({required bool ok, DateTime? timestamp}) =>
-      Stores.connectionStats.recordConnection(
-        ConnectionStat(
-          serverId: id,
-          serverName: 'web',
-          timestamp: timestamp ?? DateTime.now(),
-          result: ok ? ConnectionResult.success : ConnectionResult.timeout,
-          errorMessage: ok ? '' : 'Connection timed out',
-          durationMs: 120,
-        ),
-      );
+  void record({
+    required bool ok,
+    DateTime? timestamp,
+    String errorMessage = 'Connection timed out',
+  }) => Stores.connectionStats.recordConnection(
+    ConnectionStat(
+      serverId: id,
+      serverName: 'web',
+      timestamp: timestamp ?? DateTime.now(),
+      result: ok ? ConnectionResult.success : ConnectionResult.timeout,
+      errorMessage: ok ? '' : errorMessage,
+      durationMs: 120,
+    ),
+  );
 
   Future<void> pump(
     WidgetTester tester, {
@@ -257,5 +265,171 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining(libL10n.disk), findsWidgets);
     expect(find.textContaining('120 ms'), findsOneWidget);
+  });
+
+  testWidgets('tapping failed event row opens graphical connection trace sheet', (
+    tester,
+  ) async {
+    final startedAt = DateTime.now();
+    record(ok: false, timestamp: startedAt);
+    DialTraceBuffer.shared.record(
+      DialTrace(
+        serverId: id,
+        timestamp: startedAt.toUtc().add(const Duration(milliseconds: 20)),
+        mode: DialMode.sequential,
+        totalDurationMs: 1450,
+        succeeded: false,
+        networks: const [DialNetworkKind.wifi],
+        appVersion: '1.0.2129',
+        platform: 'macos',
+        osVersion: '15.7',
+        attempts: const [
+          DialAttemptTrace(
+            routeIndex: 0,
+            durationMs: 1450,
+            succeeded: false,
+            failingHopPosition: 1,
+            failingStage: DialStage.transport,
+            failureClass: DialFailureClass.unreachable,
+            error: 'TimeoutException',
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 'p0',
+                kind: NodeKind.proxy,
+                outcome: DialHopOutcome.ok,
+                transportMs: 150,
+              ),
+              DialHopTrace(
+                position: 1,
+                nodeId: 'n1',
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.failed,
+                transportMs: 1300,
+                failedStage: DialStage.transport,
+                failureClass: DialFailureClass.unreachable,
+                error: 'Timeout to <host-1>',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    await pump(tester, width: 900, conn: ServerConn.failed);
+
+    await tester.tap(find.byIcon(Icons.expand_more));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('${l10n.traceHops(2)} · 1.45s'), findsOneWidget);
+    await tester.tap(find.text('Connection timed out'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.traceTopology), findsOneWidget);
+    expect(find.text(l10n.traceTimeline), findsOneWidget);
+    expect(find.text('Timeout to <host-1>'), findsOneWidget);
+  });
+
+  testWidgets('chip uses target attempt duration and skips mismatched traces', (
+    tester,
+  ) async {
+    final startedAt = DateTime.now();
+    record(ok: true, timestamp: startedAt.subtract(const Duration(minutes: 10)));
+    record(ok: false, timestamp: startedAt);
+    DialTraceBuffer.shared.record(
+      DialTrace(
+        serverId: id,
+        timestamp: startedAt.toUtc().add(const Duration(milliseconds: 10)),
+        mode: DialMode.sequential,
+        totalDurationMs: 5200,
+        succeeded: false,
+        networks: const [DialNetworkKind.wifi],
+        appVersion: '1.0.2129',
+        platform: 'macos',
+        osVersion: '15.7',
+        attempts: const [
+          DialAttemptTrace(
+            routeIndex: 0,
+            durationMs: 5000,
+            succeeded: false,
+            failingHopPosition: 0,
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 'n0',
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.failed,
+                transportMs: 5000,
+              ),
+            ],
+          ),
+          DialAttemptTrace(
+            routeIndex: 1,
+            durationMs: 200,
+            succeeded: false,
+            hops: [
+              DialHopTrace(
+                position: 0,
+                nodeId: 'p0',
+                kind: NodeKind.proxy,
+                outcome: DialHopOutcome.ok,
+                transportMs: 100,
+              ),
+              DialHopTrace(
+                position: 1,
+                nodeId: 'n1',
+                kind: NodeKind.ssh,
+                outcome: DialHopOutcome.failed,
+                transportMs: 100,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    await pump(tester, width: 900, conn: ServerConn.failed);
+    await tester.tap(find.byIcon(Icons.expand_more));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // Matches route 0 (1 hop · 5.00s), not totalDurationMs (5.20s), and only once.
+    expect(find.text('${l10n.traceHops(1)} · 5.00s'), findsOneWidget);
+    expect(find.textContaining('5.20s'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('redacts error text in overview drawer and avoids overflow at 460px', (
+    tester,
+  ) async {
+    record(
+      ok: false,
+      errorMessage: 'No route to host 192.168.1.42',
+    );
+    await pump(tester, width: 460, conn: ServerConn.finished);
+    await tester.tap(find.byIcon(Icons.expand_more));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.textContaining('192.168.1.42'), findsNothing);
+    expect(find.textContaining('<ip>'), findsOneWidget);
+    expect(find.text(l10n.resolved), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tapping failed event row without trace shows fallback summary', (
+    tester,
+  ) async {
+    record(ok: false);
+    await pump(tester, width: 390, conn: ServerConn.failed);
+
+    await tester.tap(find.byIcon(Icons.expand_more));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('Connection timed out'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(l10n.traceEmpty), findsOneWidget);
+    expect(find.text('Connection timed out'), findsWidgets);
   });
 }

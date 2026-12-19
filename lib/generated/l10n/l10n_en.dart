@@ -7173,4 +7173,111 @@ class AppLocalizationsEn extends AppLocalizations {
   String pluginDiagExitCode(int code) {
     return 'exit $code';
   }
+
+  @override
+  String get viewConnectionTrace => 'View trace';
+
+  @override
+  String get traceTopology => 'Route path';
+
+  @override
+  String get traceTimeline => 'Stage timing';
+
+  @override
+  String get traceThisDevice => 'Device';
+
+  @override
+  String get traceNotReached => 'Not reached';
+
+  @override
+  String get traceCancelled => 'Cancelled';
+
+  @override
+  String get traceEmpty => 'No in-memory trace';
+
+  @override
+  String get traceStageTransport => 'transport';
+
+  @override
+  String get traceStageVerify => 'verify';
+
+  @override
+  String get traceStageAuth => 'auth';
+
+  @override
+  String get traceStageConfig => 'config';
+
+  @override
+  String get traceModeRace => 'Race';
+
+  @override
+  String get traceModeSequential => 'Sequential';
+
+  @override
+  String traceHops(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hops',
+      one: '1 hop',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get traceOutcomeOk => 'OK';
+
+  @override
+  String get traceOutcomeSkip => 'Skip';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => 'Cellular';
+
+  @override
+  String get traceNetEthernet => 'Ethernet';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => 'Bluetooth';
+
+  @override
+  String get traceNetSatellite => 'Satellite';
+
+  @override
+  String get traceNetOther => 'Other';
+
+  @override
+  String get traceNetNone => 'Offline';
+
+  @override
+  String get traceNetUnknown => 'Unknown';
+
+  @override
+  String get traceFailUnreachable => 'Unreachable';
+
+  @override
+  String get traceFailVerifyMismatch => 'Key mismatch';
+
+  @override
+  String get traceFailFirstContact => 'Unverified';
+
+  @override
+  String get traceFailAuth => 'Auth failed';
+
+  @override
+  String get traceFailProxyDenial => 'Proxy denied';
+
+  @override
+  String get traceFailUserDecision => 'Cancelled';
+
+  @override
+  String get traceFailConfig => 'Config error';
+
+  @override
+  String get traceNodeLocal => 'Local';
 }

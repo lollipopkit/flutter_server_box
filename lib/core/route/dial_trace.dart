@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart' show ServicesBinding;
 import 'package:meta/meta.dart';
 import 'package:server_box/core/route/failures.dart';
@@ -94,6 +95,7 @@ final class DialAttemptTrace {
     required this.hops,
     required this.durationMs,
     required this.succeeded,
+    this.startOffsetMs = 0,
     this.verifiedOnly = false,
     this.cancelled = false,
     this.destinationKind,
@@ -106,6 +108,10 @@ final class DialAttemptTrace {
   final int routeIndex;
   final NodeKind? destinationKind;
   final List<DialHopTrace> hops;
+
+  /// Milliseconds elapsed from the start of the enclosing [DialTrace] when this
+  /// attempt began (captures Happy Eyeballs staggering and later waves).
+  final int startOffsetMs;
   final int durationMs;
   final bool succeeded;
   final bool verifiedOnly;
@@ -122,6 +128,7 @@ final class DialAttemptTrace {
         hops: List.unmodifiable([
           for (final h in hops) h.mapError(transform),
         ]),
+        startOffsetMs: startOffsetMs,
         durationMs: durationMs,
         succeeded: succeeded,
         verifiedOnly: verifiedOnly,
@@ -196,6 +203,7 @@ final class CandidateTraceTracker {
   CandidateTraceTracker({
     required this.routeIndex,
     required RouteCandidate candidate,
+    this.startOffsetMs = 0,
   }) : _orderedNodes = [
          for (final n in candidate.chain.reversed) (id: n.id, kind: n.kind),
        ],
@@ -203,6 +211,7 @@ final class CandidateTraceTracker {
        _started = Stopwatch()..start();
 
   final int routeIndex;
+  final int startOffsetMs;
   final List<({String id, NodeKind kind})> _orderedNodes;
   final NodeKind? _destinationKind;
   final Stopwatch _started;
@@ -281,6 +290,7 @@ final class CandidateTraceTracker {
       routeIndex: routeIndex,
       destinationKind: _destinationKind,
       hops: List.unmodifiable(hops),
+      startOffsetMs: startOffsetMs,
       durationMs: _started.elapsedMilliseconds,
       succeeded: succeeded,
       verifiedOnly: verifiedOnly,
@@ -330,6 +340,7 @@ final class CandidateTraceTracker {
       routeIndex: routeIndex,
       destinationKind: _destinationKind,
       hops: List.unmodifiable(hops),
+      startOffsetMs: startOffsetMs,
       durationMs: _started.elapsedMilliseconds,
       succeeded: false,
       cancelled: true,
@@ -408,6 +419,7 @@ final class CandidateTraceTracker {
       routeIndex: routeIndex,
       destinationKind: _destinationKind,
       hops: List.unmodifiable(hops),
+      startOffsetMs: startOffsetMs,
       durationMs: _started.elapsedMilliseconds,
       succeeded: false,
       failureClass: failureClass,
@@ -455,6 +467,9 @@ final class DialTraceBuffer {
   final Map<String, int> _generations = {};
   var _globalGeneration = 0;
 
+  /// Incremented whenever buffered traces change so UI views can refresh.
+  final ValueNotifier<int> version = ValueNotifier<int>(0);
+
   int get length => _all.length;
 
   /// Monotonic generation bumped by [clear].
@@ -496,6 +511,7 @@ final class DialTraceBuffer {
         if (q.isEmpty) _byServer.remove(evicted.serverId);
       }
     }
+    version.value++;
   }
 
   /// Recent traces for [serverId], newest first.
@@ -518,9 +534,11 @@ final class DialTraceBuffer {
   void removeServer(String serverId) {
     _generations[serverId] = generationOf(serverId) + 1;
     final removed = _byServer.remove(serverId);
-    if (removed == null || removed.isEmpty) return;
-    final set = removed.toSet();
-    _all.removeWhere(set.contains);
+    if (removed != null && removed.isNotEmpty) {
+      final set = removed.toSet();
+      _all.removeWhere(set.contains);
+    }
+    version.value++;
   }
 
   void clear() {
@@ -528,7 +546,11 @@ final class DialTraceBuffer {
     _all.clear();
     _byServer.clear();
     _generations.clear();
+    version.value++;
   }
+
+  /// Releases [version] for short-lived buffers created outside [shared].
+  void dispose() => version.dispose();
 }
 
 /// Detects the current coarse network types using `connectivity_plus` with a

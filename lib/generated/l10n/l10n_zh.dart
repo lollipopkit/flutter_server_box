@@ -6798,6 +6798,107 @@ class AppLocalizationsZh extends AppLocalizations {
   String pluginDiagExitCode(int code) {
     return '退出码 $code';
   }
+
+  @override
+  String get viewConnectionTrace => '查看追踪';
+
+  @override
+  String get traceTopology => '路径拓扑';
+
+  @override
+  String get traceTimeline => '阶段耗时';
+
+  @override
+  String get traceThisDevice => '本机';
+
+  @override
+  String get traceNotReached => '未到达';
+
+  @override
+  String get traceCancelled => '已取消';
+
+  @override
+  String get traceEmpty => '暂无内存追踪';
+
+  @override
+  String get traceStageTransport => '连接';
+
+  @override
+  String get traceStageVerify => '校验';
+
+  @override
+  String get traceStageAuth => '认证';
+
+  @override
+  String get traceStageConfig => '配置';
+
+  @override
+  String get traceModeRace => '竞速';
+
+  @override
+  String get traceModeSequential => '顺序';
+
+  @override
+  String traceHops(int count) {
+    return '$count 跳';
+  }
+
+  @override
+  String get traceOutcomeOk => '成功';
+
+  @override
+  String get traceOutcomeSkip => '跳过';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => '蜂窝网络';
+
+  @override
+  String get traceNetEthernet => '以太网';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => '蓝牙';
+
+  @override
+  String get traceNetSatellite => '卫星';
+
+  @override
+  String get traceNetOther => '其他';
+
+  @override
+  String get traceNetNone => '无网络';
+
+  @override
+  String get traceNetUnknown => '未知';
+
+  @override
+  String get traceFailUnreachable => '不可达';
+
+  @override
+  String get traceFailVerifyMismatch => '密钥不匹配';
+
+  @override
+  String get traceFailFirstContact => '未验证';
+
+  @override
+  String get traceFailAuth => '认证失败';
+
+  @override
+  String get traceFailProxyDenial => '代理拒绝';
+
+  @override
+  String get traceFailUserDecision => '已取消';
+
+  @override
+  String get traceFailConfig => '配置错误';
+
+  @override
+  String get traceNodeLocal => '本地';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -13599,4 +13700,105 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String pluginDiagExitCode(int code) {
     return '結束碼 $code';
   }
+
+  @override
+  String get viewConnectionTrace => '查看追蹤';
+
+  @override
+  String get traceTopology => '路徑拓撲';
+
+  @override
+  String get traceTimeline => '階段耗時';
+
+  @override
+  String get traceThisDevice => '本機';
+
+  @override
+  String get traceNotReached => '未到達';
+
+  @override
+  String get traceCancelled => '已取消';
+
+  @override
+  String get traceEmpty => '尚無記憶體追蹤';
+
+  @override
+  String get traceStageTransport => '連線';
+
+  @override
+  String get traceStageVerify => '驗證';
+
+  @override
+  String get traceStageAuth => '認證';
+
+  @override
+  String get traceStageConfig => '設定';
+
+  @override
+  String get traceModeRace => '競速';
+
+  @override
+  String get traceModeSequential => '順序';
+
+  @override
+  String traceHops(int count) {
+    return '$count 跳';
+  }
+
+  @override
+  String get traceOutcomeOk => '成功';
+
+  @override
+  String get traceOutcomeSkip => '略過';
+
+  @override
+  String get traceNetWifi => 'Wi-Fi';
+
+  @override
+  String get traceNetCellular => '行動網路';
+
+  @override
+  String get traceNetEthernet => '乙太網路';
+
+  @override
+  String get traceNetVpn => 'VPN';
+
+  @override
+  String get traceNetBluetooth => '藍牙';
+
+  @override
+  String get traceNetSatellite => '衛星';
+
+  @override
+  String get traceNetOther => '其他';
+
+  @override
+  String get traceNetNone => '無網路';
+
+  @override
+  String get traceNetUnknown => '未知';
+
+  @override
+  String get traceFailUnreachable => '無法連線';
+
+  @override
+  String get traceFailVerifyMismatch => '金鑰不符';
+
+  @override
+  String get traceFailFirstContact => '未驗證';
+
+  @override
+  String get traceFailAuth => '驗證失敗';
+
+  @override
+  String get traceFailProxyDenial => '代理拒絕';
+
+  @override
+  String get traceFailUserDecision => '已取消';
+
+  @override
+  String get traceFailConfig => '設定錯誤';
+
+  @override
+  String get traceNodeLocal => '本機';
 }

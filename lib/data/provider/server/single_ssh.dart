@@ -285,7 +285,12 @@ mixin _SshStatus on _ScriptStatus {
           serverName: spi.name,
           timestamp: at,
           result: result,
-          errorMessage: error?.toString() ?? '',
+          errorMessage: error == null
+              ? ''
+              : DialTraceExporter.redactForDisplay(
+                  error.toString(),
+                  maxChars: DialTraceExporter.maxStoredErrorChars,
+                ),
           durationMs: durationMs,
         ),
       );

@@ -184,26 +184,27 @@
 | Windows | [GitHub](https://github.com/lollipopkit/ServerBox/releases)（`.exe` 安装程序与便携版 `.zip`） / `winget install lollipopkit.serverbox` / `scoop bucket add extras && scoop install extras/serverbox` |
 | Linux | [GitHub](https://github.com/lollipopkit/ServerBox/releases)（`.deb`、`.rpm`、`.AppImage` 与便携版 `.tar.gz`） |
 
-请只从可信来源下载。
+请只从可信来源下载。CI 构建的 GitHub Release 产物附带 SLSA 构建溯源证明，可使用 `gh attestation verify` 验证来源（macOS `.dmg` 采用 Apple Developer ID 签名并经苹果公证）。
 
 ## 特点
 
 **连接**
 
-- 支持 SSH 直连、经跳板机、可复用 SSH 代理或 `ProxyCommand` 连接，以及带本地回显预测的 **Mosh** 传输。内置 [SSH 主机密钥与 CA 证书校验](https://serverbox.lollipopkit.com/docs/zh/advanced/host-keys/)、后量子 SSH（`mlkem768x25519-sha256`、`ssh-mldsa44-ed25519`）、`ssh-agent` 认证与转发、多密钥认证与私钥管理（含 ECDSA P-384/P-521）、主机发现（SSH config、Tailscale、Cloudflare Tunnel、局域网）、Wake-on-LAN 和 [JSON 批量导入](https://serverbox.lollipopkit.com/docs/zh/advanced/bulk-import/)。
-- 可通过 [Monitor](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-agent/) 使用 HTTP 连接（支持备用地址），适用于不希望暴露 SSH 端口的主机；同一台服务器可同时配置 SSH 与 Monitor，并在其中一种方式不可用时自动回退。
-- 在支持的平台上，可打开本机 shell，或安装 Linux 用户空间（[本机终端](https://serverbox.lollipopkit.com/docs/zh/advanced/local-terminal/)）。
+- 支持 SSH 直连、经跳板机、可复用代理或 `ProxyCommand` 连接，支持带本地回显预测的 **Mosh**、内置跨平台用户态 **Tailscale**（每台服务器独立账号与 Tailcat 传输）以及原生 **Cloudflare Access** SSH（无需安装 `cloudflared`）；可通过可视化路由拓扑画布编排多跳与故障转移链路，并导出脱敏连接追踪报告排查故障。
+- 内置 [SSH 主机密钥与 CA 证书校验](https://serverbox.lollipopkit.com/docs/zh/advanced/host-keys/)、后量子 SSH（`mlkem768x25519-sha256`、`ssh-mldsa44-ed25519`）、`ssh-agent` 认证与转发、多密钥认证与私钥管理（含 ECDSA P-384/P-521）、主机发现（SSH config、Tailscale、Cloudflare Tunnel、局域网）、Wake-on-LAN 和 [JSON 批量导入](https://serverbox.lollipopkit.com/docs/zh/advanced/bulk-import/)。
+- 可通过 [Monitor](https://serverbox.lollipopkit.com/docs/zh/advanced/monitor-agent/) 使用 HTTP 连接（支持备用地址与 `trusted_proxies`），适用于不希望暴露 SSH 端口的主机；同一台服务器可同时配置 SSH 与 Monitor，并在其中一种方式不可用时自动故障转移。
+- 在支持的平台上，可打开本机 Shell（桌面端支持自定义默认 Shell），或安装 Linux 用户空间（[本机终端](https://serverbox.lollipopkit.com/docs/zh/advanced/local-terminal/)）。
 
 **查看状态**
 
 - CPU、内存、交换分区、磁盘、磁盘 I/O 和网络的实时与历史图表，以及传感器、GPU（NVIDIA、AMD）、电池、磁盘 S.M.A.R.T. 和[自定义命令](https://serverbox.lollipopkit.com/docs/zh/advanced/custom-commands/)。
 - 在可自定义布局的状态页一览所有服务器、独立 BMC 主机与 **Uptimer** 可用性卡片，支持标签管理与分类筛选、将状态分享为海报或文本，也可在[地球视图](https://serverbox.lollipopkit.com/docs/zh/advanced/globe/)中查看。
-- 推送提醒（支持自定义阈值规则与推送渠道）、[桌面小组件](https://serverbox.lollipopkit.com/docs/zh/advanced/widgets/)、watchOS App，以及桌面端系统托盘（macOS、Windows、Linux，支持开机自启与启动时最小化到托盘）；App 关闭后，Monitor 仍会为告警、小组件和手表 App 提供支持。
+- 推送提醒（支持自定义阈值规则与推送渠道）、原生[桌面小组件](https://serverbox.lollipopkit.com/docs/zh/advanced/widgets/)（iOS、Android、macOS）、watchOS App，以及桌面端系统托盘（macOS、Windows、Linux，支持开机自启与启动时最小化到托盘）；App 关闭后，Monitor 仍会为告警、小组件和手表 App 提供支持。
 
 **管理服务器**
 
-- 完整的终端，移动端提供虚拟按键，支持 **Mosh** 传输、tmux（含窗格缩放）、终端[程序状态](https://serverbox.lollipopkit.com/docs/zh/advanced/program-status/)指示与通知（`OSC 7501`、`OSC 9;4`、`OSC 133`）、终端配色与明暗模式上报（`OSC 4/10/11/12`、`CSI ? 996 n`、`DEC Mode 2031`）、内置与自定义[终端配色方案](https://serverbox.lollipopkit.com/docs/zh/advanced/terminal-palettes/)（含配色工作室与 JSON 导入/导出），以及支持分屏和同步输入的[工作区](https://serverbox.lollipopkit.com/docs/zh/advanced/workspace/)。
-- 通过 SFTP、SCP 或 Monitor 文件 API 浏览、上传、下载并直接编辑文件，Markdown 文件支持渲染预览。
+- 完整的终端，移动端提供虚拟按键，支持自定义标题栏、**Mosh** 传输、tmux（支持 SSH 与 Monitor 控制模式及窗格缩放）、终端[程序状态](https://serverbox.lollipopkit.com/docs/zh/advanced/program-status/)指示与通知（`OSC 7501`、`OSC 9;4`、`OSC 133`）、终端配色与明暗模式上报（`OSC 4/10/11/12`、`CSI ? 996 n`、`DEC Mode 2031`）、内置与自定义[终端配色方案](https://serverbox.lollipopkit.com/docs/zh/advanced/terminal-palettes/)（含配色工作室与 JSON 导入/导出），以及支持分屏和同步输入的[工作区](https://serverbox.lollipopkit.com/docs/zh/advanced/workspace/)。
+- 通过 SFTP、SCP 或 Monitor 文件 API 浏览、上传、下载并编辑文件，内置多类型文件预览（Markdown、图片、SVG、压缩包与结构化数据）、适用于大文本与二进制/十六进制文件的分块查看器，以及支持增量语法高亮的高性能文本编辑器。
 - [RDP 和 VNC](https://serverbox.lollipopkit.com/docs/zh/advanced/remote-desktop/)，可以连服务器本身，也可以连它能访问到的其他桌面。
 - Docker 与 Podman、进程、systemd 服务、用户与用户组、防火墙规则（`ufw`、`firewalld`）、存储管理（磁盘、RAID、ZFS）、网络共享（SMB、NFS）、定时任务、电源控制、端口转发和代码片段。
 - 管理 libvirt 和 Proxmox VE 上的虚拟机与容器（快照、硬件配置、备份、VNC 与串口控制台），以及通过 Redfish 管理服务器硬件（[BMC](https://serverbox.lollipopkit.com/docs/zh/advanced/bmc/)：传感器、电源、日志、磁盘、启动项与虚拟介质）。
