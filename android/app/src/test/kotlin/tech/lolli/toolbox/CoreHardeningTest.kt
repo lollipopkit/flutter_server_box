@@ -40,6 +40,9 @@ class CoreHardeningTest {
         override fun getBoolean(key: String, defaultValue: Boolean): Boolean =
             (data[key] as? Boolean) ?: defaultValue
 
+        override fun getInt(key: String, defaultValue: Int): Int =
+            (data[key] as? Int) ?: defaultValue
+
         override fun contains(key: String): Boolean = data.containsKey(key)
 
         override fun markInProgress(signature: String): Boolean {
@@ -59,6 +62,18 @@ class CoreHardeningTest {
             data[ImpellerCompatibility.KEY_COMPLETE] = true
             data[ImpellerCompatibility.KEY_DISABLE] = result.disableImpeller
             data[ImpellerCompatibility.KEY_REASON] = result.reason
+            data.remove(ImpellerCompatibility.KEY_INCONCLUSIVE_ATTEMPTS)
+            return true
+        }
+
+        override fun saveRetryableAttempt(signature: String, attempts: Int): Boolean {
+            if (failSaveResult) return false
+            data[ImpellerCompatibility.KEY_SIGNATURE] = signature
+            data[ImpellerCompatibility.KEY_IN_PROGRESS] = false
+            data[ImpellerCompatibility.KEY_COMPLETE] = false
+            data[ImpellerCompatibility.KEY_INCONCLUSIVE_ATTEMPTS] = attempts
+            data.remove(ImpellerCompatibility.KEY_DISABLE)
+            data.remove(ImpellerCompatibility.KEY_REASON)
             return true
         }
 
@@ -181,11 +196,11 @@ class CoreHardeningTest {
         var probeCalls = 0
         val first = ImpellerCompatibility.checkWithStore(passStore, sig) {
             probeCalls++
-            ImpellerCompatibility.Result(false, "ok")
+            ImpellerCompatibility.ProbeOutcome(ImpellerCompatibility.Result(false, "ok"))
         }
         val second = ImpellerCompatibility.checkWithStore(passStore, sig) {
             probeCalls++
-            ImpellerCompatibility.Result(true, "should-not-run")
+            ImpellerCompatibility.ProbeOutcome(ImpellerCompatibility.Result(true, "should-not-run"))
         }
         assertFalse(first.disableImpeller)
         assertFalse(second.disableImpeller)
@@ -205,25 +220,53 @@ class CoreHardeningTest {
         assertEquals(false, crashStore.getBoolean(ImpellerCompatibility.KEY_IN_PROGRESS, true))
         assertEquals(true, crashStore.getBoolean(ImpellerCompatibility.KEY_COMPLETE, false))
 
-        // Inconclusive probe caches disable=false to avoid repeated main-thread probing.
+        // Transient inconclusive probe retries so a later launch can still catch Adreno 3xx.
+        val retryCatchStore = FakeProbeStore()
+        var retryCatchCalls = 0
+        val transient = ImpellerCompatibility.checkWithStore(retryCatchStore, sig) {
+            retryCatchCalls++
+            ImpellerCompatibility.ProbeOutcome(
+                ImpellerCompatibility.Result(false, "EGL unavailable"),
+                retryable = true,
+            )
+        }
+        val caughtAdreno = ImpellerCompatibility.checkWithStore(retryCatchStore, sig) {
+            retryCatchCalls++
+            ImpellerCompatibility.ProbeOutcome(ImpellerCompatibility.Result(true, "Adreno 330"))
+        }
+        val cachedAdreno = ImpellerCompatibility.checkWithStore(retryCatchStore, sig) {
+            retryCatchCalls++
+            error("Adreno result must be cached")
+        }
+        assertFalse(transient.disableImpeller)
+        assertTrue(caughtAdreno.disableImpeller)
+        assertTrue(cachedAdreno.disableImpeller)
+        assertEquals(2, retryCatchCalls)
+
+        // Repeatedly inconclusive probes stop retrying after MAX_INCONCLUSIVE_ATTEMPTS.
         val inconclusiveStore = FakeProbeStore()
         var inconclusiveCalls = 0
-        val inc1 = ImpellerCompatibility.checkWithStore(inconclusiveStore, sig) {
-            inconclusiveCalls++
-            ImpellerCompatibility.Result(false, "EGL unavailable")
+        repeat(ImpellerCompatibility.MAX_INCONCLUSIVE_ATTEMPTS) {
+            val res = ImpellerCompatibility.checkWithStore(inconclusiveStore, sig) {
+                inconclusiveCalls++
+                ImpellerCompatibility.ProbeOutcome(
+                    ImpellerCompatibility.Result(false, "EGL unavailable"),
+                    retryable = true,
+                )
+            }
+            assertFalse(res.disableImpeller)
         }
-        val inc2 = ImpellerCompatibility.checkWithStore(inconclusiveStore, sig) {
+        val settled = ImpellerCompatibility.checkWithStore(inconclusiveStore, sig) {
             inconclusiveCalls++
-            ImpellerCompatibility.Result(false, "should-not-run")
+            error("probe must stop after MAX_INCONCLUSIVE_ATTEMPTS")
         }
-        assertFalse(inc1.disableImpeller)
-        assertFalse(inc2.disableImpeller)
-        assertEquals(1, inconclusiveCalls)
+        assertFalse(settled.disableImpeller)
+        assertEquals(ImpellerCompatibility.MAX_INCONCLUSIVE_ATTEMPTS, inconclusiveCalls)
 
         // Adreno 3xx caches disable=true.
         val adrenoStore = FakeProbeStore()
         val adreno = ImpellerCompatibility.checkWithStore(adrenoStore, sig) {
-            ImpellerCompatibility.Result(true, "Adreno 330")
+            ImpellerCompatibility.ProbeOutcome(ImpellerCompatibility.Result(true, "Adreno 330"))
         }
         assertTrue(adreno.disableImpeller)
         assertTrue(adrenoStore.getBoolean(ImpellerCompatibility.KEY_DISABLE, false))
@@ -248,7 +291,7 @@ class CoreHardeningTest {
         // Result save failure clears cache and preserves the probe result.
         val saveFailStore = FakeProbeStore(failSaveResult = true)
         val saveFail = ImpellerCompatibility.checkWithStore(saveFailStore, sig) {
-            ImpellerCompatibility.Result(true, "Adreno 306")
+            ImpellerCompatibility.ProbeOutcome(ImpellerCompatibility.Result(true, "Adreno 306"))
         }
         assertTrue(saveFail.disableImpeller)
         assertEquals(1, saveFailStore.clearedCount)
