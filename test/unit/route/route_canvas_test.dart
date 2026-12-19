@@ -532,6 +532,7 @@ void main() {
           ServerRoute(nodeId: 's-cp-2'),
           ServerRoute(nodeId: 's-alias-1'),
           ServerRoute(nodeId: 's-alias-2'),
+          ServerRoute(nodeId: 's-owned-cred'),
           ServerRoute(nodeId: 's-foreign-cred'),
         ],
         nodesById: {
@@ -581,6 +582,13 @@ void main() {
             credentialId: 'c-same',
             alias: 'host-b',
           ),
+          's-owned-cred': const SshNode(
+            id: 's-owned-cred',
+            ownerServerId: 'srv-priv',
+            host: '172.31.20.10',
+            port: 22,
+            credentialId: 'c-same',
+          ),
           's-foreign-cred': const SshNode(
             id: 's-foreign-cred',
             ownerServerId: 'srv-priv',
@@ -625,7 +633,7 @@ void main() {
       );
       expect(
         guardedLayout.vertexOf('s-foreign-cred')?.id,
-        isNot(guardedLayout.vertexOf('s-cp-1')?.id),
+        isNot(guardedLayout.vertexOf('s-owned-cred')?.id),
       );
       expect(other.isConverged, isFalse);
 

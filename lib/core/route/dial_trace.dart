@@ -534,19 +534,19 @@ final class DialTraceBuffer {
   void removeServer(String serverId) {
     _generations[serverId] = generationOf(serverId) + 1;
     final removed = _byServer.remove(serverId);
-    if (removed == null || removed.isEmpty) return;
-    final set = removed.toSet();
-    _all.removeWhere(set.contains);
+    if (removed != null && removed.isNotEmpty) {
+      final set = removed.toSet();
+      _all.removeWhere(set.contains);
+    }
     version.value++;
   }
 
   void clear() {
     _globalGeneration++;
-    final hadEntries = _all.isNotEmpty || _byServer.isNotEmpty;
     _all.clear();
     _byServer.clear();
     _generations.clear();
-    if (hadEntries) version.value++;
+    version.value++;
   }
 
   /// Releases [version] for short-lived buffers created outside [shared].

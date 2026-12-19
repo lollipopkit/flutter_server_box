@@ -896,6 +896,37 @@ void main() {
     expect(find.text('13:30:00'), findsOneWidget);
     expect(find.text('654ms'), findsOneWidget);
     expect(find.text(l10n.traceEmpty), findsNothing);
+
+    // Recording a trace for another server must not clear srv-1's preferredTrace.
+    buffer.record(
+      buildTrace(
+        serverId: 'srv-other',
+        timestamp: DateTime(2026, 12, 19, 13, 31, 0),
+        totalDurationMs: 111,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('13:30:00'), findsOneWidget);
+    expect(find.text('654ms'), findsOneWidget);
+
+    // Clearing or removing srv-1 resets back to fallback.
+    buffer.removeServer('srv-1');
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.traceEmpty), findsOneWidget);
+  });
+
+  testWidgets('tapping failed route badge opens the failing intermediate hop', (
+    tester,
+  ) async {
+    final buffer = newBuffer();
+    buffer.record(buildTrace());
+
+    await pumpHost(tester, buffer: buffer);
+    await tester.tap(find.text('#2'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Auth rejected on <host-1>'), findsOneWidget);
+    expect(find.text(l10n.traceFailAuth), findsOneWidget);
   });
 
   testWidgets('renders localized generic node labels', (tester) async {
@@ -1003,9 +1034,13 @@ void main() {
     );
 
     await pumpHost(tester, buffer: buffer);
-    final sshRect = tester.getRect(find.text('SSH').first);
-    final monitorRect = tester.getRect(find.text('Monitor').first);
-    final unknownRect = tester.getRect(find.text(l10n.traceNetUnknown).first);
+    final sshRect = tester.getRect(find.byKey(const ValueKey('trace-dest-ssh')));
+    final monitorRect = tester.getRect(
+      find.byKey(const ValueKey('trace-dest-monitor')),
+    );
+    final unknownRect = tester.getRect(
+      find.byKey(const ValueKey('trace-dest-unknown')),
+    );
     expect(sshRect.overlaps(monitorRect), isFalse);
     expect(monitorRect.overlaps(unknownRect), isFalse);
     expect(sshRect.overlaps(unknownRect), isFalse);

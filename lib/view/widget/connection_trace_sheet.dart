@@ -226,6 +226,8 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
   int _selectedHopPos = 0;
   bool _showingFallbackForUnmatched = false;
   bool _explicitSelection = false;
+  int _lastServerGen = 0;
+  int _lastGlobalGen = 0;
   bool _retrying = false;
   late String Function(String raw) _redact;
 
@@ -273,6 +275,13 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
     DialTrace? initialPreferred,
   }) {
     final traces = widget.buffer.forServer(widget.serverId);
+    final serverGen = widget.buffer.generationOf(widget.serverId);
+    final globalGen = widget.buffer.globalGeneration;
+    final wasClearedOrRemoved =
+        !isInitial &&
+        (serverGen != _lastServerGen || globalGen != _lastGlobalGen);
+    _lastServerGen = serverGen;
+    _lastGlobalGen = globalGen;
     _traces = traces;
     _redact = DialTraceExporter.storedTextRedactor(
       maxChars: DialTraceExporter.maxStoredErrorChars,
@@ -290,6 +299,12 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
     }
 
     if (newest == null) {
+      if (!isInitial &&
+          _explicitSelection &&
+          _selectedTrace != null &&
+          !wasClearedOrRemoved) {
+        return;
+      }
       _selectedTrace = null;
       _lastNewest = null;
       _selectedAttemptIdx = 0;
@@ -830,11 +845,23 @@ class _TopologyCard extends StatelessWidget {
       final badgeText = showDur
           ? '#${attempt.routeIndex + 1} · ${formatTraceDuration(termDur)}'
           : '#${attempt.routeIndex + 1}';
+      final badgeTargetPos = switch (attempt.failingHopPosition) {
+        final failPos? when attempt.hops.any((h) => h.position == failPos) =>
+          failPos,
+        _ =>
+          attempt.hops
+                  .where((h) => h.outcome == DialHopOutcome.failed)
+                  .firstOrNull
+                  ?.position ??
+              termPos,
+      };
+      final badgeSelected =
+          aIdx == selectedAttemptIdx && badgeTargetPos == selectedHopPos;
       final badgeBg = Color.alphaBlend(
-        termColor.withValues(alpha: termSelected ? 0.24 : 0.14),
+        termColor.withValues(alpha: badgeSelected ? 0.24 : 0.14),
         scheme.surfaceContainerLowest,
       );
-      final badgeBorder = termSelected ? scheme.primary : termColor;
+      final badgeBorder = badgeSelected ? scheme.primary : termColor;
 
       routeBadges.add(
         Positioned(
@@ -845,13 +872,13 @@ class _TopologyCard extends StatelessWidget {
           child: Center(
             child: Semantics(
               button: true,
-              selected: termSelected,
+              selected: badgeSelected,
               child: Material(
                 color: badgeBg,
                 borderRadius: BorderRadius.circular(10),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(10),
-                  onTap: () => onSelect(aIdx, termPos),
+                  onTap: () => onSelect(aIdx, badgeTargetPos),
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
@@ -861,7 +888,7 @@ class _TopologyCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: badgeBorder,
-                        width: termSelected ? 1.6 : 0.9,
+                        width: badgeSelected ? 1.6 : 0.9,
                       ),
                     ),
                     child: Text(
@@ -923,6 +950,7 @@ class _TopologyCard extends StatelessWidget {
 
       nodeWidgets.add(
         Positioned(
+          key: ValueKey('trace-dest-${kind?.name ?? 'unknown'}'),
           left: rect.left,
           top: rect.top,
           width: rect.width,
