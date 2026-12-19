@@ -65,6 +65,13 @@
       "signedAt": "2026-09-08T21:42:14.601Z"
     },
     {
+      "login": "Neclyon",
+      "id": 162774918,
+      "pullRequest": 2226,
+      "commit": "7794c808241deae3f099bff2c13de0277ddc06fc",
+      "signedAt": "2026-12-19T12:40:11.373Z"
+    },
+    {
       "login": "pwu2775-dev",
       "id": 267844174,
       "pullRequest": 2000,
