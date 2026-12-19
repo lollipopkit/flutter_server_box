@@ -183,12 +183,17 @@ class MainActivity: FlutterFragmentActivity() {
      */
     private fun startKeepAlive() {
         if (!keepAliveInBackground || ForegroundService.isRunning || !notificationsAllowed()) return
+        if (ForegroundServicePolicy.isStartRestricted(isForeground = false, startBlock = ForegroundService.startBlock)) return
         try {
             val intent = Intent(this, ForegroundService::class.java)
                 .setAction(ACTION_UPDATE_SESSIONS)
+                .putExtra(ForegroundService.EXTRA_FOREGROUND_START, true)
                 .putExtra("payload", """{"sessions":[],"keepAlive":true}""")
             ContextCompat.startForegroundService(this, intent)
         } catch (e: Exception) {
+            if (ForegroundService.isStartNotAllowed(e)) {
+                ForegroundService.markStartBlocked(ForegroundStartBlock.BACKGROUND_ONLY)
+            }
             android.util.Log.e("MainActivity", "Failed to start keep-alive: ${e.message}")
         }
     }
@@ -196,6 +201,7 @@ class MainActivity: FlutterFragmentActivity() {
     override fun onResume() {
         super.onResume()
         isForeground = true
+        ForegroundService.clearStartBlockOnResume()
         // Paired with `activityPaused`; Flutter's `resumed` also waits for focus.
         if (::channel.isInitialized) channel.invokeMethod("activityResumed", null)
         if (!privacyLocked) applyPrivacyCover(false)
@@ -395,18 +401,41 @@ class MainActivity: FlutterFragmentActivity() {
                                 result.error("NOTIFICATION_PERMISSION_DENIED", "Notification permission not granted", null)
                                 return@setMethodCallHandler
                             }
+                            if (ForegroundServicePolicy.isStartRestricted(
+                                    isForeground = isForeground,
+                                    startBlock = ForegroundService.startBlock,
+                                )
+                            ) {
+                                result.error(
+                                    "SERVICE_START_BLOCKED",
+                                    "Foreground service restart deferred",
+                                    null,
+                                )
+                                return@setMethodCallHandler
+                            }
+                            if (isForeground) {
+                                ForegroundService.clearBackgroundStartBlock()
+                            }
                             val serviceIntent = Intent(this@MainActivity, ForegroundService::class.java)
                             serviceIntent.action = ACTION_UPDATE_SESSIONS
                             serviceIntent.putExtra("payload", method.arguments as String)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ForegroundService.isRunning) {
+                                serviceIntent.putExtra(ForegroundService.EXTRA_FOREGROUND_START, true)
                                 startForegroundService(serviceIntent)
                             } else {
                                 startService(serviceIntent)
                             }
                             result.success(null)
                         } catch (e: Exception) {
-                            android.util.Log.e("MainActivity", "Failed to update sessions: ${e.message}")
-                            result.error("SERVICE_ERROR", e.message, null)
+                            if (ForegroundService.isStartNotAllowed(e) ||
+                                (!isForeground && e is IllegalStateException)
+                            ) {
+                                ForegroundService.markStartBlocked(ForegroundStartBlock.BACKGROUND_ONLY)
+                                result.error("SERVICE_START_BLOCKED", e.message, null)
+                            } else {
+                                android.util.Log.e("MainActivity", "Failed to update sessions: ${e.message}")
+                                result.error("SERVICE_ERROR", e.message, null)
+                            }
                         }
                     }
                     else -> {
@@ -748,6 +777,7 @@ class MainActivity: FlutterFragmentActivity() {
                     .apply()
             } else if (grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 android.util.Log.i("MainActivity", "Notification permission granted")
+                ForegroundService.clearStartBlockOnResume()
                 // The permission request is asynchronous and `updateSessions`
                 // test the permission the moment after asking for it, so the
                 // first attempt is always refused and nothing retries it. With
