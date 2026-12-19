@@ -22221,8 +22221,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PluginInvokeRequest dco_decode_plugin_invoke_request(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return PluginInvokeRequest(
       pluginId: dco_decode_String(arr[0]),
       kind: dco_decode_plugin_export_kind(arr[1]),
@@ -22230,6 +22230,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       argsJson: dco_decode_String(arr[3]),
       scope: dco_decode_opt_String(arr[4]),
       targetId: dco_decode_opt_String(arr[5]),
+      locale: dco_decode_opt_String(arr[6]),
     );
   }
 
@@ -30620,6 +30621,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_argsJson = sse_decode_String(deserializer);
     var var_scope = sse_decode_opt_String(deserializer);
     var var_targetId = sse_decode_opt_String(deserializer);
+    var var_locale = sse_decode_opt_String(deserializer);
     return PluginInvokeRequest(
       pluginId: var_pluginId,
       kind: var_kind,
@@ -30627,6 +30629,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       argsJson: var_argsJson,
       scope: var_scope,
       targetId: var_targetId,
+      locale: var_locale,
     );
   }
 
@@ -38998,6 +39001,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.argsJson, serializer);
     sse_encode_opt_String(self.scope, serializer);
     sse_encode_opt_String(self.targetId, serializer);
+    sse_encode_opt_String(self.locale, serializer);
   }
 
   @protected

@@ -10,6 +10,13 @@ export interface UiOption {
   label: string
 }
 
+export interface UiSortOption {
+  value: string
+  label: string
+  icon?: string | null
+  defaultDesc?: boolean | null
+}
+
 export interface UiConfirmSpec {
   title: string
   message: string
@@ -186,6 +193,16 @@ export type UiNode =
       action?: UiActionSpec | null
     }
   | { type: 'searchBar'; id: string; bind: string; placeholder?: string | null }
+  | {
+      type: 'sort'
+      id: string
+      bind?: string | null
+      descBind?: string | null
+      value?: string | null
+      descending?: boolean
+      options: UiSortOption[]
+      action?: UiActionSpec | null
+    }
   | {
       type: 'dataTable'
       id: string

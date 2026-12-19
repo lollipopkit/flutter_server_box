@@ -2014,6 +2014,11 @@ const en = {
 	mcpScopeStacks: 'Web apps',
 	mcpScopePower: 'Power',
 	mcpOk: 'Done',
+	deskUiSort: 'Sort',
+	deskUiDescending: 'Descending',
+	deskUiAscending: 'Ascending',
+	deskUiSortDescending: 'Sort descending',
+	deskUiSortAscending: 'Sort ascending',
 } satisfies BaseTranslation
 
 export default en

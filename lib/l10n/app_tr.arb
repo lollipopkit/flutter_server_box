@@ -1967,6 +1967,7 @@
   "pluginJobs": "Görevler",
   "pluginServerUnavailable": "Hedef sunucu artık kullanılamıyor",
   "pluginUnsigned": "İmzasız",
+  "pluginBuiltIn": "Yerleşik",
   "pluginExitCode": "Çıkış {code}",
   "pluginErrNotInitialized": "Eklenti çalışma zamanı başlatılmadı",
   "pluginErrPackageTooLarge": "Paket boyut sınırını aşıyor",

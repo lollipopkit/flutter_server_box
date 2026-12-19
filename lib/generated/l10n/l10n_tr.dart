@@ -6972,6 +6972,9 @@ class AppLocalizationsTr extends AppLocalizations {
   String get pluginUnsigned => 'İmzasız';
 
   @override
+  String get pluginBuiltIn => 'Yerleşik';
+
+  @override
   String pluginExitCode(int code) {
     return 'Çıkış $code';
   }

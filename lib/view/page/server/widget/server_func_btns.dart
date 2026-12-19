@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter/foundation.dart';
@@ -390,10 +391,9 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
           final showPluginDivider =
               !widget.topStrip && hasLiveSlots && inlinePlugins;
           return EdgeFadeScroll(
-            builder: (context, controller) => ListView(
+            builder: (context, controller) => SingleChildScrollView(
               controller: controller,
               scrollDirection: Axis.horizontal,
-              shrinkWrap: !widget.topStrip,
               // Each slot carries the gap after it, so the gap closes with the
               // slot rather than being left behind as a hole. That is one gap
               // too many at the end, taken back off the trailing inset.
@@ -405,38 +405,41 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
                       _kPad - _kGap,
                       _kVPad,
                     ),
-              children: [
-                for (final slot in _slots)
-                  SizeTransition(
-                    key: ValueKey(slot.btn),
-                    axis: Axis.horizontal,
-                    // From its leading edge: a place opening from its middle
-                    // pushes the row both ways at once.
-                    alignment: AlignmentDirectional.centerStart,
-                    sizeFactor: slot.curve,
-                    child: FadeTransition(
-                      opacity: slot.curve,
-                      child: Padding(
-                        padding: EdgeInsetsDirectional.only(end: gap),
-                        child: widget._buildItem(
-                          context,
-                          slot.entry,
-                          ref,
-                          emphasized: slot.btn == primaryBtn,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final slot in _slots)
+                    SizeTransition(
+                      key: ValueKey(slot.btn),
+                      axis: Axis.horizontal,
+                      // From its leading edge: a place opening from its middle
+                      // pushes the row both ways at once.
+                      alignment: AlignmentDirectional.centerStart,
+                      sizeFactor: slot.curve,
+                      child: FadeTransition(
+                        opacity: slot.curve,
+                        child: Padding(
+                          padding: EdgeInsetsDirectional.only(end: gap),
+                          child: widget._buildItem(
+                            context,
+                            slot.entry,
+                            ref,
+                            emphasized: slot.btn == primaryBtn,
+                          ),
                         ),
                       ),
                     ),
+                  _AnimatedInlinePluginTrail(
+                    visible: inlinePlugins,
+                    showDivider: showPluginDivider,
+                    grouped: groupedPlugins,
+                    gap: gap,
+                    plugins: filteredPlugins,
+                    buildPluginItem: widget._buildPluginItem,
+                    buildPluginGroupItem: widget._buildPluginGroupItem,
                   ),
-                _AnimatedInlinePluginTrail(
-                  visible: inlinePlugins,
-                  showDivider: showPluginDivider,
-                  grouped: groupedPlugins,
-                  gap: gap,
-                  plugins: filteredPlugins,
-                  buildPluginItem: widget._buildPluginItem,
-                  buildPluginGroupItem: widget._buildPluginGroupItem,
-                ),
-              ],
+                ],
+              ),
             ),
           );
         }
@@ -456,18 +459,20 @@ class _ServerFuncBtnsState extends State<ServerFuncBtns>
               height: barHeight,
               child: buildList(detachPluginTrigger: canDetach),
             );
-            return Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (bounded) Flexible(child: mainCapsule) else mainCapsule,
-                if (fitsOrb)
-                  _AnimatedDetachedPluginOrb(
-                    visible: canDetach,
-                    size: barHeight,
-                    plugins: filteredPlugins,
-                    buildButton: widget._buildDetachedPluginButton,
-                  ),
-              ],
+            return BackdropGroup(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (bounded) Flexible(child: mainCapsule) else mainCapsule,
+                  if (fitsOrb)
+                    _AnimatedDetachedPluginOrb(
+                      visible: canDetach,
+                      size: barHeight,
+                      plugins: filteredPlugins,
+                      buildButton: widget._buildDetachedPluginButton,
+                    ),
+                ],
+              ),
             );
           },
         );
@@ -728,11 +733,11 @@ class _AnimatedDetachedPluginOrbState extends State<_AnimatedDetachedPluginOrb>
         key: active ? const ValueKey('plugin_func_group') : null,
         height: widget.size,
         width: widget.size,
-        circular: true,
         child: widget.buildButton(context, plugins),
       ),
     );
     final settled = active && _ctrl.isCompleted;
+    if (settled) return orb;
     return ExcludeSemantics(
       excluding: !active,
       child: IgnorePointer(
@@ -741,10 +746,10 @@ class _AnimatedDetachedPluginOrbState extends State<_AnimatedDetachedPluginOrb>
           animation: _curve,
           child: orb,
           builder: (context, child) {
-            final t = settled ? 1.0 : _curve.value.clamp(0.0, 1.0);
+            final t = _curve.value.clamp(0.0, 1.0);
             return Align(
               alignment: AlignmentDirectional.centerStart,
-              widthFactor: settled ? null : t,
+              widthFactor: t,
               child: Opacity(
                 opacity: t,
                 child: Transform.scale(scale: 0.78 + 0.22 * t, child: child),
@@ -764,13 +769,11 @@ class _FrostedDockSurface extends StatelessWidget {
     super.key,
     required this.height,
     this.width,
-    this.circular = false,
     required this.child,
   });
 
   final double height;
   final double? width;
-  final bool circular;
   final Widget child;
 
   @override
@@ -784,30 +787,29 @@ class _FrostedDockSurface extends StatelessWidget {
       color: scheme.outlineVariant.withValues(alpha: dark ? 0.36 : 0.45),
       width: 0.8,
     );
-    final ShapeBorder baseShape = circular
-        ? const CircleBorder()
-        : const StadiumBorder();
-    final ShapeBorder borderedShape = circular
-        ? CircleBorder(side: border)
-        : StadiumBorder(side: border);
+    final radius = BorderRadius.circular(height / 2);
     final shadow = BoxShadow(
       color: Colors.black.withValues(alpha: dark ? 0.32 : 0.11),
-      blurRadius: dark ? 18 : 14,
-      offset: Offset(0, dark ? 6 : 4),
+      blurRadius: dark ? 14 : 10,
+      offset: Offset(0, dark ? 5 : 3),
     );
     return DecoratedBox(
-      decoration: ShapeDecoration(shape: baseShape, shadows: [shadow]),
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: [shadow]),
       child: SizedBox(
         height: height,
         width: width,
-        child: DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: ShapeDecoration(shape: borderedShape),
-          child: Frosted(
-            shape: baseShape,
-            sigma: 20,
-            color: tint,
-            child: child,
+        child: ClipRRect(
+          borderRadius: radius,
+          child: BackdropFilter.grouped(
+            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.fromBorderSide(border),
+              ),
+              child: Material(color: tint, child: child),
+            ),
           ),
         ),
       ),

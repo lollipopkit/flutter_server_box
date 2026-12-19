@@ -11939,6 +11939,12 @@ abstract class AppLocalizations {
   /// **'Unsigned'**
   String get pluginUnsigned;
 
+  /// No description provided for @pluginBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in'**
+  String get pluginBuiltIn;
+
   /// No description provided for @pluginExitCode.
   ///
   /// In en, this message translates to:

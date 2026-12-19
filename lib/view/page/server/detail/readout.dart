@@ -637,6 +637,64 @@ class ServerDetailCardGrid extends StatelessWidget {
   }
 }
 
+/// Sliver counterpart of [ServerDetailCardGrid] that lazily virtualizes
+/// single-column card lists on mobile via [SliverList.builder] while keeping
+/// the balanced 2-column layout on wide viewports.
+class SliverServerDetailCardGrid extends StatelessWidget {
+  const SliverServerDetailCardGrid({super.key, required this.cards});
+
+  final List<Widget> cards;
+
+  @override
+  Widget build(BuildContext context) {
+    if (cards.isEmpty) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
+    return SliverLayoutBuilder(
+      builder: (_, cons) {
+        const gap = 13.0;
+        final columns = ((cons.crossAxisExtent + gap) /
+                (_kCardColumnWidth + gap))
+            .floor()
+            .clamp(1, 2);
+        if (columns == 1) {
+          final keyIndex = <Key, int>{};
+          for (var i = 0; i < cards.length; i++) {
+            final k = cards[i].key;
+            if (k != null) keyIndex[k] = i;
+          }
+          return SliverList.builder(
+            itemCount: cards.length,
+            itemBuilder: (_, i) => cards[i],
+            findChildIndexCallback: keyIndex.isEmpty
+                ? null
+                : (key) => keyIndex[key],
+          );
+        }
+        return SliverToBoxAdapter(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var col = 0; col < columns; col++) ...[
+                if (col > 0) const SizedBox(width: gap),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = col; i < cards.length; i += columns)
+                        cards[i],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// How much of a list is on screen, said whether or not any of it is
 /// missing.
 ///

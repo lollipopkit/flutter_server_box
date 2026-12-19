@@ -441,4 +441,52 @@ void main() {
     notifier.setPlacement('lk.services', null);
     expect(container.read(pluginCardPlacementsProvider), isEmpty);
   });
+
+  test(
+    'PluginMetricsRevisionsNotifier isolates core ticks and detects plugin gaps',
+    () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      var allWakeups = 0;
+      var pluginWakeups = 0;
+      container.listen(
+        pluginMetricsRevisionProvider('srv-iso'),
+        (_, _) => allWakeups++,
+      );
+      container.listen(
+        pluginOnlyMetricsRevisionProvider('srv-iso'),
+        (_, _) => pluginWakeups++,
+      );
+
+      final notifier = container.read(pluginMetricsRevisionsProvider.notifier);
+
+      // Sequential core ticks (+1) wake full subscribers but not plugin-only ones.
+      notifier.recordCoreRevision('srv-iso', 1);
+      expect(container.read(pluginMetricsRevisionProvider('srv-iso')), 1);
+      expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 0);
+      notifier.recordCoreRevision('srv-iso', 2);
+      expect(container.read(pluginMetricsRevisionProvider('srv-iso')), 2);
+      expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 0);
+      expect(allWakeups, 2);
+      expect(pluginWakeups, 0);
+
+      // A gap (> +1) means a concurrent Rust plugin publish/revocation occurred.
+      notifier.recordCoreRevision('srv-iso', 4);
+      expect(container.read(pluginMetricsRevisionProvider('srv-iso')), 4);
+      expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 4);
+      expect(allWakeups, 3);
+      expect(pluginWakeups, 1);
+
+      // Explicit plugin publish wakes both; stale older revisions never regress.
+      notifier.setRevision('srv-iso', 5);
+      expect(container.read(pluginMetricsRevisionProvider('srv-iso')), 5);
+      expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 5);
+      notifier.setRevision('srv-iso', 3);
+      expect(container.read(pluginMetricsRevisionProvider('srv-iso')), 5);
+      expect(container.read(pluginOnlyMetricsRevisionProvider('srv-iso')), 5);
+      expect(allWakeups, 4);
+      expect(pluginWakeups, 2);
+    },
+  );
 }

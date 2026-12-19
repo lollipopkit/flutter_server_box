@@ -165,6 +165,17 @@ void main() {
     await pump(tester, size: const Size(390, 844));
 
     expect(tester.takeException(), isNull);
+    final pageScrollable = find
+        .descendant(
+          of: find.byType(CustomScrollView).first,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('System & Hardware'),
+      200,
+      scrollable: pageScrollable,
+    );
     expect(
       find.text('System & Hardware'),
       findsOneWidget,
@@ -183,6 +194,17 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await pump(tester, size: const Size(390, 844));
 
+    final pageScrollable = find
+        .descendant(
+          of: find.byType(CustomScrollView).first,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('test-host'),
+      200,
+      scrollable: pageScrollable,
+    );
     final host = find.text('test-host');
     expect(tester.widget<Text>(host).textScaler, isNull);
     double scaled() =>
@@ -477,8 +499,8 @@ void main() {
   ) async {
     await pump(tester, size: const Size(390, 700), status: richStatus);
 
-    final scrollFinder = find.byType(SingleChildScrollView).first;
-    final scroll = tester.widget<SingleChildScrollView>(scrollFinder);
+    final scrollFinder = find.byType(CustomScrollView).first;
+    final scroll = tester.widget<CustomScrollView>(scrollFinder);
     final controller = scroll.controller!;
     // Scroll just enough that the top of the focus card slides above the
     // viewport while its metric pills (55px below card top) remain clickable.
@@ -826,7 +848,7 @@ void main() {
         expect(find.text('cpu0 · ${ReadingFmt.pct(3)}'), findsOneWidget);
 
         // Scrolling dismisses the active tooltip so it never floats over the bar.
-        await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -120));
+        await tester.drag(find.byType(CustomScrollView).first, const Offset(0, -120));
         await tester.pump();
         expect(find.text('cpu0 · ${ReadingFmt.pct(3)}'), findsNothing);
 
@@ -916,8 +938,8 @@ void main() {
       expect(find.text(libL10n.fold), findsOneWidget);
 
       // Expanding scrolls down so the cores card moves toward the viewport top.
-      final scrollView = tester.widget<SingleChildScrollView>(
-        find.byType(SingleChildScrollView).first,
+      final scrollView = tester.widget<CustomScrollView>(
+        find.byType(CustomScrollView).first,
       );
       final scrolledWhenExpanded = scrollView.controller!.offset;
       expect(scrolledWhenExpanded, greaterThan(0));

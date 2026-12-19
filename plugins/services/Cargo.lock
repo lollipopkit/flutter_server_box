@@ -113,7 +113,7 @@ dependencies = [
 
 [[package]]
 name = "sbm-plugin-services"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "sbm_plugin_sdk",
  "serde",

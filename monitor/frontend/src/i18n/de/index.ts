@@ -2015,6 +2015,11 @@ const de = {
 	mcpScopeStacks: 'Web-Apps',
 	mcpScopePower: 'Energie',
 	mcpOk: 'Fertig',
+	deskUiSort: 'Sortieren',
+	deskUiDescending: 'Absteigend',
+	deskUiAscending: 'Aufsteigend',
+	deskUiSortDescending: 'Absteigend sortieren',
+	deskUiSortAscending: 'Aufsteigend sortieren',
 } satisfies Translation
 
 export default de

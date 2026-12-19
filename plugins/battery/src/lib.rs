@@ -17,6 +17,7 @@ use model::summarize;
 use sbm_plugin_sdk::{
     UiActionResult, UiActionSpec, UiChartSeries, UiDerived, UiDerivedOp, UiHeaderAction, UiNode,
     UiSpec, UiTone,
+    i18n::{Lang, pick_zh_tw},
 };
 use serde_json::{Value, json};
 
@@ -32,14 +33,24 @@ fn patch_from(obj: Value) -> UiActionResult {
 
 pub use sbm_plugin_sdk::text::truncate_utf8;
 
-pub fn build_spec() -> UiSpec {
+fn battery_status_label(status: BatteryStatus, lang: Lang) -> &'static str {
+    match status {
+        BatteryStatus::Charging => pick_zh_tw(lang, "Charging", "充电中", "充電中"),
+        BatteryStatus::Discharging => pick_zh_tw(lang, "Discharging", "放电中", "放電中"),
+        BatteryStatus::Full => pick_zh_tw(lang, "Full", "已充满", "已充滿"),
+        BatteryStatus::NotCharging => pick_zh_tw(lang, "Not charging", "未充电", "未充電"),
+        BatteryStatus::Unknown => pick_zh_tw(lang, "Unknown", "未知", "未知"),
+    }
+}
+
+pub fn build_spec(lang: Lang) -> UiSpec {
     let root = UiNode::column(
         10.0,
         vec![
             UiNode::TimeSeriesChart {
-                title: Some("Battery Charge".into()),
+                title: Some(pick_zh_tw(lang, "Battery Charge", "电池电量", "電池電量").into()),
                 series: vec![UiChartSeries {
-                    label: "Charge".into(),
+                    label: pick_zh_tw(lang, "Charge", "电量", "電量").into(),
                     values: Vec::new(),
                     values_key: None,
                     metric_key: Some("plugin.lk.battery.percent".into()),
@@ -53,7 +64,7 @@ pub fn build_spec() -> UiSpec {
                 area_fill: true,
             },
             UiNode::SectionHeader {
-                label: "Batteries".into(),
+                label: pick_zh_tw(lang, "Batteries", "电池", "電池").into(),
                 count_key: Some("rowCount".into()),
             },
             UiNode::ItemList {
@@ -71,7 +82,15 @@ pub fn build_spec() -> UiSpec {
                 toggle_action: None,
                 row_action: None,
                 menu_actions: Vec::new(),
-                empty_text: Some("No batteries detected on this host".into()),
+                empty_text: Some(
+                    pick_zh_tw(
+                        lang,
+                        "No batteries detected on this host",
+                        "此主机未检测到电池",
+                        "此主機未偵測到電池",
+                    )
+                    .into(),
+                ),
                 empty_icon: Some("battery_full".into()),
             },
         ],
@@ -83,7 +102,7 @@ pub fn build_spec() -> UiSpec {
     spec.header_actions = vec![UiHeaderAction {
         id: "refresh".into(),
         icon: "refresh".into(),
-        label: "Refresh".into(),
+        label: pick_zh_tw(lang, "Refresh", "刷新", "重新整理").into(),
         action: UiActionSpec::remote("refresh"),
     }];
     spec.initial_state.insert("rows".into(), json!([]));
@@ -107,15 +126,20 @@ pub fn battery_tone(pct: Option<f64>, status: Option<BatteryStatus>) -> UiTone {
     }
 }
 
-pub fn build_rows(batteries: &[BatteryItem]) -> Vec<Value> {
+pub fn build_rows(batteries: &[BatteryItem], lang: Lang) -> Vec<Value> {
     batteries
         .iter()
         .take(MAX_UI_BATTERIES)
         .enumerate()
         .map(|(i, b)| {
-            let mut sub_parts = vec![b.status.label().to_string()];
+            let status_text = battery_status_label(b.status, lang);
+            let mut sub_parts = vec![status_text.to_string()];
             if let Some(c) = b.cycle {
-                sub_parts.push(format!("{c} cycles"));
+                sub_parts.push(match lang {
+                    Lang::Zh => format!("{c} 次循环"),
+                    Lang::ZhTw => format!("{c} 次循環"),
+                    _ => format!("{c} cycles"),
+                });
             }
             if let Some(t) = &b.tech {
                 sub_parts.push(t.clone());
@@ -129,16 +153,16 @@ pub fn build_rows(batteries: &[BatteryItem]) -> Vec<Value> {
                 "title": truncate_utf8(&b.name, 96),
                 "subtitle": truncate_utf8(&sub_parts.join(" · "), 160),
                 "badge": badge,
-                "tag": b.status.label(),
+                "tag": status_text,
                 "meta": b.tech.clone().unwrap_or_default(),
             })
         })
         .collect()
 }
 
-pub fn build_refresh_patch(batteries: &[BatteryItem]) -> UiActionResult {
+pub fn build_refresh_patch(batteries: &[BatteryItem], lang: Lang) -> UiActionResult {
     patch_from(json!({
-        "rows": build_rows(batteries),
+        "rows": build_rows(batteries, lang),
     }))
 }
 
@@ -146,11 +170,13 @@ pub fn build_card_node(
     count: usize,
     percent: Option<f64>,
     state_label: Option<&str>,
+    lang: Lang,
 ) -> UiNode {
     if count == 0 {
         return UiNode::Hidden;
     }
     let status = state_label.map(|s| BatteryStatus::parse_linux(Some(s)));
+    let localized_state = status.map(|st| battery_status_label(st, lang));
     let mut row = Vec::new();
     if let Some(p) = percent.filter(|v| v.is_finite()) {
         row.push(UiNode::Badge {
@@ -160,11 +186,19 @@ pub fn build_card_node(
             tone: Some(battery_tone(Some(p), status)),
         });
     }
-    let caption = match (count, state_label) {
+    let caption = match (count, localized_state) {
         (1, Some(st)) if !st.is_empty() => st.to_string(),
-        (n, Some(st)) if n > 1 && !st.is_empty() => format!("{n} batteries · {st}"),
-        (1, _) => "1 battery".to_string(),
-        (n, _) => format!("{n} batteries"),
+        (n, Some(st)) if n > 1 && !st.is_empty() => match lang {
+            Lang::Zh => format!("{n} 块电池 · {st}"),
+            Lang::ZhTw => format!("{n} 顆電池 · {st}"),
+            _ => format!("{n} batteries · {st}"),
+        },
+        (1, _) => pick_zh_tw(lang, "1 battery", "1 块电池", "1 顆電池").to_string(),
+        (n, _) => match lang {
+            Lang::Zh => format!("{n} 块电池"),
+            Lang::ZhTw => format!("{n} 顆電池"),
+            _ => format!("{n} batteries"),
+        },
     };
     row.push(UiNode::Text {
         text: caption,
@@ -178,7 +212,7 @@ pub fn build_card_node(
         vec![
             UiNode::row(8.0, row),
             UiNode::Sparkline {
-                label: Some("Charge".into()),
+                label: Some(pick_zh_tw(lang, "Charge", "电量", "電量").into()),
                 values: Vec::new(),
                 values_key: None,
                 metric_key: Some("plugin.lk.battery.percent".into()),
@@ -203,8 +237,12 @@ mod guest {
 
     use exports::lk::battery::api;
     use exports::sbm::app::{probes, ui};
-    use sbm::app::{metrics, shell};
+    use sbm::app::{host, metrics, shell};
     use sbm::app::types::{Error, Os};
+
+    fn current_lang() -> Lang {
+        Lang::from_tag(&host::locale())
+    }
 
     struct BatteryPlugin;
 
@@ -294,17 +332,18 @@ mod guest {
 
     impl ui::Guest for BatteryPlugin {
         fn spec() -> Result<String, Error> {
-            build_spec()
+            build_spec(current_lang())
                 .to_json()
                 .map_err(|e| Error::Internal(e.to_string()))
         }
 
         fn action(action_id: String, _payload: String) -> Result<String, Error> {
+            let lang = current_lang();
             let res = match action_id.as_str() {
                 "refresh" => {
                     let bats = probe_live_batteries()?;
                     let _ = publish_batteries(&bats);
-                    build_refresh_patch(&bats)
+                    build_refresh_patch(&bats, lang)
                 }
                 _ => UiActionResult::new(),
             };
@@ -312,6 +351,7 @@ mod guest {
         }
 
         fn card() -> Result<String, Error> {
+            let lang = current_lang();
             if let Ok(samples) = metrics::query_latest("plugin.lk.battery.") {
                 let count_sample = samples.iter().find_map(|s| {
                     if s.key == "plugin.lk.battery.count"
@@ -345,7 +385,7 @@ mod guest {
                             _ => {}
                         }
                     }
-                    let node = build_card_node(count, percent, state_label.as_deref());
+                    let node = build_card_node(count, percent, state_label.as_deref(), lang);
                     return serde_json::to_string(&node)
                         .map_err(|e| Error::Internal(e.to_string()));
                 }
@@ -357,7 +397,7 @@ mod guest {
             };
             let _ = publish_batteries(&bats);
             let (count, pct, status) = summarize(&bats);
-            let node = build_card_node(count, pct, status.map(BatteryStatus::label));
+            let node = build_card_node(count, pct, status.map(BatteryStatus::label), lang);
             serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()))
         }
     }
@@ -434,10 +474,12 @@ mod tests {
 
     #[test]
     fn spec_roundtrips_and_card_hides_when_absent() {
-        let json_str = build_spec().to_json().expect("spec json");
+        let json_str = build_spec(Lang::En).to_json().expect("spec json");
         let parsed: Value = serde_json::from_str(&json_str).expect("valid json");
         assert_eq!(parsed["initAction"], "refresh");
-        assert_eq!(build_card_node(0, Some(80.0), Some("Charging")), UiNode::Hidden);
-        assert_ne!(build_card_node(1, Some(80.0), Some("Charging")), UiNode::Hidden);
+        assert_eq!(build_card_node(0, Some(80.0), Some("Charging"), Lang::En), UiNode::Hidden);
+        assert_ne!(build_card_node(1, Some(80.0), Some("Charging"), Lang::En), UiNode::Hidden);
+        assert!(build_spec(Lang::Zh).to_json().expect("zh spec").contains("电池电量"));
+        assert!(build_spec(Lang::ZhTw).to_json().expect("zh-tw spec").contains("電池電量"));
     }
 }

@@ -1967,6 +1967,7 @@
   "pluginJobs": "Tâches",
   "pluginServerUnavailable": "Le serveur cible n’est plus disponible",
   "pluginUnsigned": "Non signé",
+  "pluginBuiltIn": "Intégré",
   "pluginExitCode": "Code {code}",
   "pluginErrNotInitialized": "Moteur de greffons non initialisé",
   "pluginErrPackageTooLarge": "Le paquet dépasse la taille maximale",

@@ -140,11 +140,42 @@ final class PluginCatalogEntry {
   static String? _localized(Object? field, String locale) {
     if (field is String && field.isNotEmpty) return field;
     if (field is Map) {
-      final exact = field[locale];
-      if (exact is String && exact.isNotEmpty) return exact;
-      final lang = locale.split(RegExp(r'[-_]')).first;
-      final base = field[lang];
-      if (base is String && base.isNotEmpty) return base;
+      final norm = locale.trim().replaceAll('_', '-').toLowerCase();
+      if (norm.isNotEmpty) {
+        for (final entry in field.entries) {
+          final k = entry.key;
+          final v = entry.value;
+          if (k is String &&
+              v is String &&
+              v.isNotEmpty &&
+              k.replaceAll('_', '-').toLowerCase() == norm) {
+            return v;
+          }
+        }
+        if (norm == 'zh-hk' || norm == 'zh-mo' || norm.startsWith('zh-hant')) {
+          for (final entry in field.entries) {
+            final k = entry.key;
+            final v = entry.value;
+            if (k is String &&
+                v is String &&
+                v.isNotEmpty &&
+                k.replaceAll('_', '-').toLowerCase() == 'zh-tw') {
+              return v;
+            }
+          }
+        }
+        final lang = norm.split('-').first;
+        for (final entry in field.entries) {
+          final k = entry.key;
+          final v = entry.value;
+          if (k is String &&
+              v is String &&
+              v.isNotEmpty &&
+              k.toLowerCase() == lang) {
+            return v;
+          }
+        }
+      }
       final en = field['en'];
       if (en is String && en.isNotEmpty) return en;
       for (final v in field.values) {

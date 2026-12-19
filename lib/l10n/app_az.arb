@@ -1967,6 +1967,7 @@
   "pluginJobs": "Tapşırıqlar",
   "pluginServerUnavailable": "Hədəf server artıq əlçatan deyil",
   "pluginUnsigned": "İmzasız",
+  "pluginBuiltIn": "Daxili",
   "pluginExitCode": "Çıxış {code}",
   "pluginErrNotInitialized": "Plagin işləmə mühiti başladılmayıb",
   "pluginErrPackageTooLarge": "Paket ölçü limitini aşır",

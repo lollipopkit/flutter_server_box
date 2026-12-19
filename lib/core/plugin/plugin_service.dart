@@ -737,6 +737,41 @@ final class PluginService {
     }
   }
 
+  /// Returns whether [plugin] is an unmodified copy of a first-party `.fsba`
+  /// shipped inside the signed App asset bundle.
+  ///
+  /// Compares the installed archive at [plugin.sourcePath] byte-for-byte
+  /// against the matching asset in [_bundledDefs] so tampered manifests,
+  /// third-party packages reusing a bundled ID, and dev mounts never match.
+  Future<bool> isVerifiedBundled(ffi.PluginInfo plugin) async {
+    if (plugin.isDev || plugin.sourcePath.isEmpty) return false;
+    final def = _bundledDefs.where((d) => d.id == plugin.id).firstOrNull;
+    if (def == null || def.version != plugin.version) return false;
+    try {
+      final bundledBytes = await _bundledLoader(def.assetPath);
+      if (bundledBytes == null || bundledBytes.isEmpty) return false;
+      final type = await FileSystemEntity.type(
+        plugin.sourcePath,
+        followLinks: false,
+      );
+      if (type != FileSystemEntityType.file) return false;
+      final raf = await File(plugin.sourcePath).open();
+      try {
+        if (await raf.length() != bundledBytes.length) return false;
+        final installedBytes = await raf.read(bundledBytes.length + 1);
+        if (installedBytes.length != bundledBytes.length) return false;
+        for (var i = 0; i < bundledBytes.length; i++) {
+          if (installedBytes[i] != bundledBytes[i]) return false;
+        }
+        return true;
+      } finally {
+        await raf.close();
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<ffi.PluginInfo> mountDevDir(
     String dir, {
     String locale = 'en',
@@ -798,6 +833,7 @@ final class PluginService {
     required String method,
     Map<String, Object?> args = const {},
     String? serverId,
+    String? locale,
     PluginSudoPrompt? sudoPrompt,
   }) async {
     final req = ffi.PluginInvokeRequest(
@@ -807,6 +843,7 @@ final class PluginService {
       argsJson: jsonEncode(args),
       scope: _residentScopeFor(container, serverId),
       targetId: serverId,
+      locale: locale,
     );
     try {
       return await _ffi.invoke(
@@ -990,9 +1027,11 @@ final class PluginService {
         ),
       );
       if ((_probeTargetEpochs[serverId] ?? 0) != startEpoch) return;
-      container
-          .read(pluginMetricsRevisionsProvider.notifier)
-          .setRevision(serverId, summary.metricsRevision.toInt());
+      if (summary.parsedPlugins.isNotEmpty || summary.failedPlugins.isNotEmpty) {
+        container
+            .read(pluginMetricsRevisionsProvider.notifier)
+            .setRevision(serverId, summary.metricsRevision.toInt());
+      }
     } catch (e, s) {
       _log.fine('Scheduled SSH probes failed for $serverId', e, s);
     } finally {
@@ -1028,9 +1067,11 @@ final class PluginService {
         ),
       );
       if ((_probeTargetEpochs[serverId] ?? 0) != startEpoch) return;
-      container
-          .read(pluginMetricsRevisionsProvider.notifier)
-          .setRevision(serverId, summary.metricsRevision.toInt());
+      if (summary.parsedPlugins.isNotEmpty || summary.failedPlugins.isNotEmpty) {
+        container
+            .read(pluginMetricsRevisionsProvider.notifier)
+            .setRevision(serverId, summary.metricsRevision.toInt());
+      }
     } catch (e, s) {
       _log.fine('Scheduled local probes failed for $serverId', e, s);
     } finally {
@@ -1239,6 +1280,7 @@ final class PluginService {
     required String method,
     Map<String, Object?> args = const {},
     String? serverId,
+    String? locale,
     PluginSudoPrompt? sudoPrompt,
   }) async {
     final raw = await invoke(
@@ -1248,6 +1290,7 @@ final class PluginService {
       method: method,
       args: args,
       serverId: serverId,
+      locale: locale,
       sudoPrompt: sudoPrompt,
     );
     return PluginUiNode.fromMap(await _decodeJsonObject(raw));
@@ -1259,6 +1302,7 @@ final class PluginService {
     required String pluginId,
     Map<String, Object?> args = const {},
     String? serverId,
+    String? locale,
     PluginSudoPrompt? sudoPrompt,
   }) async {
     final raw = await invoke(
@@ -1268,6 +1312,7 @@ final class PluginService {
       method: 'spec',
       args: args,
       serverId: serverId,
+      locale: locale,
       sudoPrompt: sudoPrompt,
     );
     return PluginUiSpec.fromMap(await _decodeJsonObject(raw));
@@ -1281,6 +1326,7 @@ final class PluginService {
     required String pluginId,
     required Map<String, Object?> args,
     String? serverId,
+    String? locale,
     PluginSudoPrompt? sudoPrompt,
   }) async {
     final raw = await invoke(
@@ -1290,6 +1336,7 @@ final class PluginService {
       method: 'action',
       args: args,
       serverId: serverId,
+      locale: locale,
       sudoPrompt: sudoPrompt,
     );
     return PluginUiActionResult.fromMap(await _decodeJsonObject(raw));
@@ -1306,6 +1353,7 @@ final class PluginService {
     required String method,
     Map<String, Object?> args = const {},
     String? serverId,
+    String? locale,
     PluginSudoPrompt? sudoPrompt,
     PluginJobLineCallback? onLine,
   }) {
@@ -1326,6 +1374,7 @@ final class PluginService {
             method: method,
             argsJson: jsonEncode(args),
             targetId: serverId,
+            locale: locale,
           ),
           cancel,
           (call) => handleHostCall(
@@ -1740,14 +1789,8 @@ final class PluginService {
 
   static Uint8List _boundedUtf8(String text) {
     final raw = utf8.encode(text);
-    if (raw.length <= _maxExecOutputBytes) {
-      return Uint8List.fromList(raw);
-    }
-    return Uint8List.sublistView(
-      Uint8List.fromList(raw),
-      0,
-      _maxExecOutputBytes,
-    );
+    if (raw.length <= _maxExecOutputBytes) return raw;
+    return Uint8List.sublistView(raw, 0, _maxExecOutputBytes);
   }
 
   /// Runs [script] inside POSIX `sh` across any remote login shell (including

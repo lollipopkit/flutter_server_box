@@ -8291,6 +8291,7 @@
   "pluginJobs": "Jobs",
   "pluginServerUnavailable": "Target server is no longer available",
   "pluginUnsigned": "Unsigned",
+  "pluginBuiltIn": "Built-in",
   "pluginExitCode": "Exit {code}",
   "@pluginExitCode": {
     "placeholders": {

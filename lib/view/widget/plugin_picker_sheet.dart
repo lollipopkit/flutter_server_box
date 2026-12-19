@@ -7,6 +7,7 @@ import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/widget/plugin_glyph.dart';
 import 'package:server_box/view/widget/search_pill.dart';
+import 'package:server_box/view/widget/sort_menu_button.dart';
 
 /// Sort modes supported by [showPluginPickerSheet].
 enum PluginPickerSort {
@@ -163,8 +164,7 @@ class _PluginPickerSheetState extends State<_PluginPickerSheet> {
     PluginPickerSort.name => libL10n.name,
   };
 
-  void _selectSort(PluginPickerSort next) {
-    final nextDesc = next == _sort ? !_desc : next.defaultDesc;
+  void _applySort(PluginPickerSort next, bool nextDesc) {
     setState(() {
       _sort = next;
       _desc = nextDesc;
@@ -181,7 +181,6 @@ class _PluginPickerSheetState extends State<_PluginPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final filtered = filterAndSortPlugins(
       plugins: widget.plugins,
       query: _query,
@@ -238,70 +237,20 @@ class _PluginPickerSheetState extends State<_PluginPickerSheet> {
               ),
             ),
             const SizedBox(width: 8),
-            Material(
-              color: scheme.surfaceContainer,
-              shape: const StadiumBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: ContextMenuButton(
-                key: const ValueKey('plugin_picker_sort_btn'),
-                tooltip: libL10n.sort,
-                actions: () => [
-                  for (final mode in PluginPickerSort.values)
-                    ContextMenuAction(
-                      icon: _sortIcon(mode),
-                      text: _sortLabel(mode),
-                      checked: _sort == mode,
-                      trailing: _sort == mode
-                          ? ContextMenuTrailing(
-                              icon: _desc
-                                  ? Icons.arrow_downward_rounded
-                                  : Icons.arrow_upward_rounded,
-                              tooltip: libL10n.sort,
-                              onTap: () => _selectSort(mode),
-                            )
-                          : null,
-                      onTap: () => _selectSort(mode),
-                    ),
-                ],
-                child: SizedBox(
-                  height: 36,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 11),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.swap_vert_rounded,
-                          size: 16,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 5),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 96),
-                          child: Text(
-                            _sortLabel(_sort),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: scheme.onSurface,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          _desc
-                              ? Icons.arrow_downward_rounded
-                              : Icons.arrow_upward_rounded,
-                          size: 15,
-                          color: scheme.onSurface,
-                        ),
-                      ],
-                    ),
+            SortMenuButton<PluginPickerSort>(
+              buttonKey: const ValueKey('plugin_picker_sort_btn'),
+              value: _sort,
+              descending: _desc,
+              options: [
+                for (final mode in PluginPickerSort.values)
+                  SortMenuOption<PluginPickerSort>(
+                    value: mode,
+                    label: _sortLabel(mode),
+                    icon: _sortIcon(mode),
+                    defaultDescending: mode.defaultDesc,
                   ),
-                ),
-              ),
+              ],
+              onChanged: _applySort,
             ),
           ],
         ),

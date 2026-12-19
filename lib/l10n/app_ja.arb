@@ -1967,6 +1967,7 @@
   "pluginJobs": "ジョブ",
   "pluginServerUnavailable": "対象サーバーは利用できなくなりました",
   "pluginUnsigned": "未署名",
+  "pluginBuiltIn": "組み込み",
   "pluginExitCode": "終了コード {code}",
   "pluginErrNotInitialized": "プラグインランタイムが初期化されていません",
   "pluginErrPackageTooLarge": "パッケージがサイズ上限を超えています",

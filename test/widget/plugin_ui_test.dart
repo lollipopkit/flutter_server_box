@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fl_lib/fl_lib.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
@@ -21,11 +23,14 @@ import 'package:server_box/view/page/plugin/list.dart';
 import 'package:server_box/view/page/plugin/run.dart';
 import 'package:server_box/view/page/server/card/style.dart';
 import 'package:server_box/view/page/server/chart.dart' show MetricChart;
+import 'package:server_box/view/widget/plugin_glyph.dart';
+import 'package:server_box/view/widget/plugin_permission_sheet.dart';
 import 'package:server_box/view/widget/plugin_reactive_view.dart';
 import 'package:server_box/view/widget/plugin_server_card.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 import 'package:server_box/view/widget/search_pill.dart';
+import 'package:server_box/view/widget/sort_menu_button.dart';
 import 'package:server_box/view/widget/surface_widgets.dart';
 
 import '../helpers/route_fixture.dart';
@@ -441,7 +446,7 @@ void main() {
 
     // Tap the pending-permission strip action to open the risk-grouped sheet,
     // then confirm approval on a 390px narrow screen with zero overflow.
-    await tester.tap(find.byType(FilledButton).first);
+    await tester.tap(find.text(AppLocalizationsEn().pluginGrant).first);
     await tester.pumpAndSettle();
     expect(find.text('process'), findsWidgets);
     await tester.tap(find.text(AppLocalizationsEn().pluginGrant).last);
@@ -516,7 +521,7 @@ void main() {
     expect(find.text('Native Demo'), findsOneWidget);
     expect(adapter.cardCalls, 1);
 
-    await tester.tap(find.byType(FilledButton).first);
+    await tester.tap(find.text(AppLocalizationsEn().pluginGrant).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text(AppLocalizationsEn().pluginGrant).last);
     await tester.pumpAndSettle();
@@ -699,6 +704,19 @@ void main() {
 
       expect(tester.takeException(), isNull);
       final appBarRect = tester.getRect(find.byType(CustomAppBar));
+      final titleRect = tester.getRect(
+        find.text('Very Long Plugin Title For Narrow Viewport Overflow Check'),
+      );
+      final subtitleFinder = find.text(
+        'Very Long Production Cluster Node Name Alpha-01',
+      );
+      final subtitleRect = tester.getRect(subtitleFinder);
+      expect(subtitleRect.left, closeTo(titleRect.left, 0.5));
+      final subCtx = tester.element(subtitleFinder);
+      expect(
+        tester.widget<Text>(subtitleFinder).style?.color,
+        Theme.of(subCtx).colorScheme.onSurfaceVariant,
+      );
       final chevronRect = tester.getRect(find.byIcon(Icons.expand_more));
       expect(chevronRect.right, lessThanOrEqualTo(appBarRect.right));
       final semantics = tester.getSemantics(find.byType(InkWell).first);
@@ -2863,6 +2881,371 @@ void main() {
       expect(
         find.ancestor(of: addIconFinder, matching: find.byType(Btn)),
         findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'PluginRunPage and PluginsPage show Built-in badge for verified bundled plugins and Unsigned for unverified ones',
+    (tester) async {
+      final tmp = Directory.systemTemp.createTempSync('plugin_ui_builtin_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final bundledBytes = Uint8List.fromList([0x1f, 0x8b, 9, 8, 7]);
+      final bundledFile = File('${tmp.path}/lk.firewall.fsba')
+        ..writeAsBytesSync(bundledBytes);
+
+      final adapter = _CardFfiAdapter();
+      final svc = PluginService(
+        ffiAdapter: adapter,
+        bundledDefs: const [
+          BundledPluginDef(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            assetPath: 'assets/plugins/lk.firewall.fsba',
+          ),
+        ],
+        bundledLoader: (path) async =>
+            path == 'assets/plugins/lk.firewall.fsba' ? bundledBytes : null,
+      );
+      final plugin = ffi.PluginInfo(
+        id: 'lk.firewall',
+        version: '0.2.1',
+        title: 'Firewall',
+        description: null,
+        glyph: 'shield',
+        tone: 'warn',
+        permissions: const ['process', 'root'],
+        os: const [],
+        approvedPermissions: const [],
+        pendingPermissions: const ['process', 'root'],
+        signer: null,
+        wasmDigest: 'digest',
+        generation: BigInt.one,
+        enabled: true,
+        isDev: false,
+        hasNativeUi: true,
+        hasServerCard: true,
+        hasProbes: false,
+        hasHooks: false,
+        subscribedHooks: const [],
+        hasWebUi: false,
+        methods: const [],
+        sourcePath: bundledFile.path,
+      );
+      final notifier = _StaticPluginsNotifier(PluginsState(plugins: [plugin]));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            pluginServiceProvider.overrideWithValue(svc),
+            pluginsProvider.overrideWith(() => notifier),
+            serversProvider.overrideWith(_EmptyServersNotifier.new),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const PluginRunPage(args: PluginRunArgs('lk.firewall')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> drainIoAndPump(Finder target) async {
+        for (var i = 0; i < 40 && target.evaluate().isEmpty; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+      }
+
+      await tester.tap(find.text(AppLocalizationsEn().pluginGrant).first);
+      final builtInFinder = find.text(AppLocalizationsEn().pluginBuiltIn);
+      await drainIoAndPump(builtInFinder);
+      expect(builtInFinder, findsOneWidget);
+      expect(find.text(AppLocalizationsEn().pluginUnsigned), findsNothing);
+      final ctx = tester.element(find.byType(PluginRunPage));
+      final okColor = PluginGlyphBadge.resolveTone(ctx, 'ok');
+      final warnColor = PluginGlyphBadge.resolveTone(ctx, 'warn');
+      expect(tester.widget<Text>(builtInFinder).style?.color, okColor);
+
+      // Dismiss sheet, then verify signed takes precedence over isBuiltIn and
+      // unverified unsigned shows Unsigned in warnColor.
+      await tester.tap(find.text(libL10n.cancel));
+      await tester.pumpAndSettle();
+
+      unawaited(
+        showPluginPermissionSheet(
+          ctx,
+          title: 'Firewall',
+          id: 'lk.firewall',
+          version: '0.2.1',
+          permissions: const ['process'],
+          signer: 'serverbox-2026',
+          isBuiltIn: true,
+          readOnly: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final signedFinder = find.text('serverbox-2026');
+      expect(signedFinder, findsOneWidget);
+      expect(tester.widget<Text>(signedFinder).style?.color, okColor);
+      expect(find.text(AppLocalizationsEn().pluginBuiltIn), findsNothing);
+      await tester.tap(find.text(libL10n.ok));
+      await tester.pumpAndSettle();
+
+      unawaited(
+        showPluginPermissionSheet(
+          ctx,
+          title: 'ThirdParty',
+          id: 'thirdparty.tool',
+          version: '1.0.0',
+          permissions: const ['process'],
+          signer: null,
+          isBuiltIn: false,
+          readOnly: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final unsignedFinder = find.text(AppLocalizationsEn().pluginUnsigned);
+      expect(unsignedFinder, findsOneWidget);
+      expect(tester.widget<Text>(unsignedFinder).style?.color, warnColor);
+      expect(find.text(AppLocalizationsEn().pluginBuiltIn), findsNothing);
+      await tester.tap(find.text(libL10n.ok));
+      await tester.pumpAndSettle();
+
+      // PluginsPage pending-permissions sheet also displays Built-in for verified bundled plugin.
+      final listNotifier = _StaticPluginsNotifier(
+        PluginsState(plugins: [plugin]),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            pluginServiceProvider.overrideWithValue(svc),
+            pluginsProvider.overrideWith(() => listNotifier),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: PluginsPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(AppLocalizationsEn().pluginGrant).first);
+      await drainIoAndPump(builtInFinder);
+      expect(builtInFinder, findsOneWidget);
+      expect(find.text(AppLocalizationsEn().pluginUnsigned), findsNothing);
+      await tester.tap(find.text(libL10n.cancel));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'PluginReactiveView renders SortMenuButton beside SearchBar, toggles direction, and switches field with defaultDesc',
+    (tester) async {
+      final spec = PluginUiSpec.fromMap({
+        'version': 1,
+        'initialState': {
+          'query': '',
+          'sortField': 'cpu',
+          'sortDesc': true,
+          'procs': [
+            {'key': '1', 'name': 'zeta', 'cpu': 10},
+            {'key': '2', 'name': 'alpha', 'cpu': 90},
+          ],
+        },
+        'derived': [
+          {
+            'id': 'sortedProcs',
+            'source': 'procs',
+            'ops': [
+              {'op': 'sort', 'fieldKey': 'sortField', 'descKey': 'sortDesc'},
+            ],
+          },
+        ],
+        'root': {
+          'type': 'column',
+          'spacing': 10,
+          'children': [
+            {
+              'type': 'row',
+              'spacing': 8,
+              'children': [
+                {'type': 'searchBar', 'id': 'q', 'bind': 'query'},
+                {
+                  'type': 'sort',
+                  'id': 'proc_sort',
+                  'bind': 'sortField',
+                  'descBind': 'sortDesc',
+                  'value': 'cpu',
+                  'descending': true,
+                  'options': [
+                    {'value': 'cpu', 'label': 'CPU', 'defaultDesc': true},
+                    {'value': 'name', 'label': 'Name', 'defaultDesc': false},
+                  ],
+                },
+              ],
+            },
+            {
+              'type': 'itemList',
+              'id': 'list',
+              'itemsKey': 'sortedProcs',
+              'itemKey': 'key',
+              'titleField': 'name',
+            },
+          ],
+        },
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            localizationsDelegates: appLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: PluginReactiveView(
+                sessionId: 'sort_menu_test',
+                spec: spec,
+                onRemoteAction: (_, _, {required isPoll}) async =>
+                    const PluginUiActionResult(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially CPU descending -> alpha (90) above zeta (10).
+      expect(find.byType(SortMenuButton<String>), findsOneWidget);
+      expect(find.byType(SearchPill), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('alpha')).dy,
+        lessThan(tester.getTopLeft(find.text('zeta')).dy),
+      );
+      expect(find.byIcon(Icons.arrow_downward_rounded), findsOneWidget);
+
+      // Tap sort button, tap active CPU -> flips to ascending (zeta above alpha).
+      await tester.tap(find.byType(SortMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CPU').last);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('zeta')).dy,
+        lessThan(tester.getTopLeft(find.text('alpha')).dy),
+      );
+
+      // Tap sort button, switch to Name (defaultDesc: false -> ascending -> alpha above zeta).
+      await tester.tap(find.byType(SortMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Name').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Name'), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('alpha')).dy,
+        lessThan(tester.getTopLeft(find.text('zeta')).dy),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'SortMenuButton handles unknown value fallback flip, tight width, large text scale, disabled, and field-only modes',
+    (tester) async {
+      (String, bool)? lastChange;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 640),
+              textScaler: TextScaler.linear(2.0),
+            ),
+            child: Scaffold(
+              body: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Empty options collapses to shrink.
+                  SortMenuButton<String>(
+                    options: const [],
+                    value: 'cpu',
+                    onChanged: (_, _) {},
+                  ),
+                  // Tight 90px width with unknown value still fits cleanly and flips fallback.
+                  SizedBox(
+                    width: 90,
+                    child: SortMenuButton<String>(
+                      buttonKey: const ValueKey('tight_sort'),
+                      value: 'unknown_field',
+                      descending: true,
+                      options: const [
+                        SortMenuOption(
+                          value: 'cpu',
+                          label: 'VeryLongSortLabel',
+                          defaultDescending: true,
+                        ),
+                        SortMenuOption(
+                          value: 'name',
+                          label: 'Name',
+                          defaultDescending: false,
+                        ),
+                      ],
+                      onChanged: (v, d) => lastChange = (v, d),
+                    ),
+                  ),
+                  // Disabled button ignores taps.
+                  SortMenuButton<String>(
+                    buttonKey: const ValueKey('disabled_sort'),
+                    value: 'cpu',
+                    options: const [
+                      SortMenuOption(value: 'cpu', label: 'CPU'),
+                    ],
+                    onChanged: null,
+                  ),
+                  // Field-only mode hides direction arrow.
+                  SortMenuButton<String>(
+                    buttonKey: const ValueKey('nodir_sort'),
+                    value: 'cpu',
+                    showDirection: false,
+                    options: const [
+                      SortMenuOption(value: 'cpu', label: 'CPU'),
+                      SortMenuOption(value: 'name', label: 'Name'),
+                    ],
+                    onChanged: (v, d) => lastChange = (v, d),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Tapping fallback item ('VeryLongSortLabel') flips descending true -> false.
+      await tester.tap(find.byKey(const ValueKey('tight_sort')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('VeryLongSortLabel').last);
+      await tester.pumpAndSettle();
+      expect(lastChange, ('cpu', false));
+
+      // Disabled sort button does not open menu.
+      await tester.tap(find.byKey(const ValueKey('disabled_sort')));
+      await tester.pumpAndSettle();
+      expect(find.text('Name'), findsNothing);
+
+      // Field-only sort hides direction arrow inside its button.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('nodir_sort')),
+          matching: find.byIcon(Icons.arrow_downward_rounded),
+        ),
+        findsNothing,
       );
       expect(tester.takeException(), isNull);
     },

@@ -77,6 +77,34 @@ class _EdgeFadeScrollState extends State<EdgeFadeScroll> {
     ).createShader(rect);
   }
 
+  double _lastBefore = 0;
+  double _lastAfter = 0;
+  bool _metricsCheckScheduled = false;
+
+  void _scheduleMetricsCheck() {
+    if (_metricsCheckScheduled) return;
+    _metricsCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _metricsCheckScheduled = false;
+      if (!mounted) return;
+      final position = _controller.positions.length == 1
+          ? _controller.position
+          : null;
+      final before = position?.extentBefore ?? 0;
+      final after = position?.extentAfter ?? 0;
+      final hadMask = _lastBefore >= 0.5 || _lastAfter >= 0.5;
+      final hasMask = before >= 0.5 || after >= 0.5;
+      if (hadMask != hasMask ||
+          (hasMask &&
+              ((before - _lastBefore).abs() >= 0.5 ||
+                  (after - _lastAfter).abs() >= 0.5))) {
+        _lastBefore = before;
+        _lastAfter = after;
+        setState(() {});
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     // Rebuilt on scroll through the controller, and on a change of metrics
@@ -84,9 +112,7 @@ class _EdgeFadeScrollState extends State<EdgeFadeScroll> {
     // them, which is what decides whether there is anything off the end.
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (_) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) setState(() {});
-        });
+        _scheduleMetricsCheck();
         return false;
       },
       child: AnimatedBuilder(
@@ -98,6 +124,8 @@ class _EdgeFadeScrollState extends State<EdgeFadeScroll> {
               : null;
           final before = position?.extentBefore ?? 0;
           final after = position?.extentAfter ?? 0;
+          _lastBefore = before;
+          _lastAfter = after;
           // Nothing off either end: no mask at all rather than one that does
           // nothing, because the mask is a `saveLayer`.
           if (before < 0.5 && after < 0.5) return child!;

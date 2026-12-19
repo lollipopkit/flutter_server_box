@@ -1978,6 +1978,7 @@
   "pluginJobs": "کارها",
   "pluginServerUnavailable": "سرور مقصد دیگر در دسترس نیست",
   "pluginUnsigned": "بدون امضا",
+  "pluginBuiltIn": "داخلی",
   "pluginExitCode": "کد خروج {code}",
   "pluginErrNotInitialized": "محیط اجرای افزونه راه‌اندازی نشده است",
   "pluginErrPackageTooLarge": "حجم بسته از حد مجاز بیشتر است",

@@ -8344,6 +8344,26 @@ type RootTranslation = {
 	 * D​o​n​e
 	 */
 	mcpOk: string
+	/**
+	 * S​o​r​t
+	 */
+	deskUiSort: string
+	/**
+	 * D​e​s​c​e​n​d​i​n​g
+	 */
+	deskUiDescending: string
+	/**
+	 * A​s​c​e​n​d​i​n​g
+	 */
+	deskUiAscending: string
+	/**
+	 * S​o​r​t​ ​d​e​s​c​e​n​d​i​n​g
+	 */
+	deskUiSortDescending: string
+	/**
+	 * S​o​r​t​ ​a​s​c​e​n​d​i​n​g
+	 */
+	deskUiSortAscending: string
 }
 
 export type TranslationFunctions = {
@@ -16403,6 +16423,26 @@ pveum acl modify / --tokens 'root@pam!serverbox' --roles PVEAuditor,PVEVMAdmin
 	 * Done
 	 */
 	mcpOk: () => LocalizedString
+	/**
+	 * Sort
+	 */
+	deskUiSort: () => LocalizedString
+	/**
+	 * Descending
+	 */
+	deskUiDescending: () => LocalizedString
+	/**
+	 * Ascending
+	 */
+	deskUiAscending: () => LocalizedString
+	/**
+	 * Sort descending
+	 */
+	deskUiSortDescending: () => LocalizedString
+	/**
+	 * Sort ascending
+	 */
+	deskUiSortAscending: () => LocalizedString
 }
 
 export type Formatters = {}

@@ -7032,6 +7032,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get pluginUnsigned => 'Без подписи';
 
   @override
+  String get pluginBuiltIn => 'Встроенный';
+
+  @override
   String pluginExitCode(int code) {
     return 'Код $code';
   }

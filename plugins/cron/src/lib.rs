@@ -9,6 +9,7 @@ pub mod crontab;
 use sbm_plugin_sdk::{
     UiActionSpec, UiConfirmSpec, UiDerived, UiDerivedOp, UiFabSpec, UiHeaderAction,
     UiItemMenuAction, UiNode, UiSheetSpec, UiSpec, UiTone,
+    i18n::{Lang, pick_zh_tw},
 };
 use serde_json::json;
 
@@ -21,37 +22,43 @@ fn open_editor_from_row() -> UiActionSpec {
         .with_from_row("draftEnabled", "enabled")
 }
 
-fn task_menu_actions() -> Vec<UiItemMenuAction> {
+fn task_menu_actions(lang: Lang) -> Vec<UiItemMenuAction> {
     vec![
         UiItemMenuAction {
-            label: "Run now".into(),
+            label: pick_zh_tw(lang, "Run now", "立即运行", "立即執行").into(),
             icon: Some("play_arrow".into()),
             destructive: false,
             action: UiActionSpec::remote("run_now").with_from_row("id", "id"),
         },
         UiItemMenuAction {
-            label: "Edit".into(),
+            label: pick_zh_tw(lang, "Edit", "编辑", "編輯").into(),
             icon: Some("edit".into()),
             destructive: false,
             action: open_editor_from_row(),
         },
         UiItemMenuAction {
-            label: "Delete".into(),
+            label: pick_zh_tw(lang, "Delete", "删除", "刪除").into(),
             icon: Some("delete".into()),
             destructive: true,
             action: UiActionSpec::remote("delete")
                 .with_from_row("id", "id")
                 .with_confirm(UiConfirmSpec {
-                    title: "Delete task".into(),
-                    message: "Remove `{{schedule}} {{command}}` from crontab?".into(),
-                    confirm_label: Some("Delete".into()),
+                    title: pick_zh_tw(lang, "Delete task", "删除任务", "刪除工作").into(),
+                    message: pick_zh_tw(
+                        lang,
+                        "Remove `{{schedule}} {{command}}` from crontab?",
+                        "要从 crontab 中移除 `{{schedule}} {{command}}` 吗？",
+                        "要從 crontab 中移除 `{{schedule}} {{command}}` 嗎？",
+                    )
+                    .into(),
+                    confirm_label: Some(pick_zh_tw(lang, "Delete", "删除", "刪除").into()),
                     destructive: true,
                 }),
         },
     ]
 }
 
-fn build_task_list(id: &str, items_key: &str, with_disabled_tag: bool) -> UiNode {
+fn build_task_list(id: &str, items_key: &str, with_disabled_tag: bool, lang: Lang) -> UiNode {
     UiNode::ItemList {
         id: id.into(),
         items_key: items_key.into(),
@@ -70,7 +77,7 @@ fn build_task_list(id: &str, items_key: &str, with_disabled_tag: bool) -> UiNode
                 .with_from_row("enabled", "__value"),
         ),
         row_action: Some(open_editor_from_row()),
-        menu_actions: task_menu_actions(),
+        menu_actions: task_menu_actions(lang),
         empty_text: None,
         empty_icon: None,
     }
@@ -80,7 +87,7 @@ fn build_task_list(id: &str, items_key: &str, with_disabled_tag: bool) -> UiNode
 /// compact user/summary bar, next-run highlight banner,
 /// enabled/disabled grouped task cards with inline switch and context menu,
 /// preserved-lines collapsible block, AppBar raw crontab preview, and primary add action.
-pub fn build_spec() -> UiSpec {
+pub fn build_spec(lang: Lang) -> UiSpec {
     let root = UiNode::column(
         10.0,
         vec![
@@ -106,7 +113,11 @@ pub fn build_spec() -> UiSpec {
                 key: "totalCount".into(),
                 equals: None,
                 truthy: Some(true),
-                then: vec![UiNode::search_bar("search", "search", "Filter tasks...")],
+                then: vec![UiNode::search_bar(
+                    "search",
+                    "search",
+                    pick_zh_tw(lang, "Filter tasks...", "筛选任务...", "篩選工作..."),
+                )],
                 otherwise: Vec::new(),
             },
             UiNode::Cond {
@@ -115,7 +126,7 @@ pub fn build_spec() -> UiSpec {
                 truthy: Some(true),
                 then: vec![UiNode::Banner {
                     icon: Some("alarm".into()),
-                    label: "Next run".into(),
+                    label: pick_zh_tw(lang, "Next run", "下次运行", "下次執行").into(),
                     title: String::new(),
                     title_key: Some("nextRunTitle".into()),
                     trailing: None,
@@ -130,7 +141,10 @@ pub fn build_spec() -> UiSpec {
                 key: "visibleCount".into(),
                 equals: None,
                 truthy: Some(false),
-                then: vec![UiNode::empty("No scheduled tasks", Some("alarm_off"))],
+                then: vec![UiNode::empty(
+                    pick_zh_tw(lang, "No scheduled tasks", "暂无定时任务", "尚無排程工作"),
+                    Some("alarm_off"),
+                )],
                 otherwise: Vec::new(),
             },
             UiNode::Cond {
@@ -139,10 +153,10 @@ pub fn build_spec() -> UiSpec {
                 truthy: Some(true),
                 then: vec![
                     UiNode::SectionHeader {
-                        label: "Enabled".into(),
+                        label: pick_zh_tw(lang, "Enabled", "已启用", "已啟用").into(),
                         count_key: Some("enabledCount".into()),
                     },
-                    build_task_list("enabled_tasks", "enabledTasks", false),
+                    build_task_list("enabled_tasks", "enabledTasks", false, lang),
                 ],
                 otherwise: Vec::new(),
             },
@@ -152,10 +166,10 @@ pub fn build_spec() -> UiSpec {
                 truthy: Some(true),
                 then: vec![
                     UiNode::SectionHeader {
-                        label: "Disabled".into(),
+                        label: pick_zh_tw(lang, "Disabled", "已停用", "已停用").into(),
                         count_key: Some("disabledCount".into()),
                     },
-                    build_task_list("disabled_tasks", "disabledTasks", true),
+                    build_task_list("disabled_tasks", "disabledTasks", true, lang),
                 ],
                 otherwise: Vec::new(),
             },
@@ -164,7 +178,7 @@ pub fn build_spec() -> UiSpec {
                 equals: None,
                 truthy: Some(true),
                 then: vec![UiNode::Expand {
-                    title: "Preserved lines".into(),
+                    title: pick_zh_tw(lang, "Preserved lines", "保留行", "保留行").into(),
                     subtitle: None,
                     subtitle_key: Some("preservedSubtitle".into()),
                     icon: Some("notes".into()),
@@ -179,13 +193,21 @@ pub fn build_spec() -> UiSpec {
     );
 
     let editor_sheet = UiSheetSpec {
-        title: "Scheduled task".into(),
+        title: pick_zh_tw(lang, "Scheduled task", "定时任务", "排程工作").into(),
         body: UiNode::column(
             10.0,
             vec![
                 UiNode::Input {
                     id: "draft_schedule".into(),
-                    label: Some("Schedule (5 fields or @daily / @reboot)".into()),
+                    label: Some(
+                        pick_zh_tw(
+                            lang,
+                            "Schedule (5 fields or @daily / @reboot)",
+                            "执行周期（5 个字段或 @daily / @reboot）",
+                            "執行週期（5 個欄位或 @daily / @reboot）",
+                        )
+                        .into(),
+                    ),
                     value: String::new(),
                     placeholder: Some("*/5 * * * *".into()),
                     obscure: false,
@@ -193,7 +215,7 @@ pub fn build_spec() -> UiSpec {
                 },
                 UiNode::Input {
                     id: "draft_command".into(),
-                    label: Some("Command".into()),
+                    label: Some(pick_zh_tw(lang, "Command", "命令", "命令").into()),
                     value: String::new(),
                     placeholder: Some("/usr/local/bin/backup.sh".into()),
                     obscure: false,
@@ -201,15 +223,17 @@ pub fn build_spec() -> UiSpec {
                 },
                 UiNode::Input {
                     id: "draft_comment".into(),
-                    label: Some("Comment".into()),
+                    label: Some(pick_zh_tw(lang, "Comment", "备注", "備註").into()),
                     value: String::new(),
-                    placeholder: Some("Optional note".into()),
+                    placeholder: Some(
+                        pick_zh_tw(lang, "Optional note", "可选备注", "選填備註").into(),
+                    ),
                     obscure: false,
                     bind: Some("draftComment".into()),
                 },
                 UiNode::Switch {
                     id: "draft_enabled".into(),
-                    label: "Enabled".into(),
+                    label: pick_zh_tw(lang, "Enabled", "启用", "啟用").into(),
                     subtitle: None,
                     value: true,
                     action: None,
@@ -217,7 +241,7 @@ pub fn build_spec() -> UiSpec {
                 },
             ],
         ),
-        submit_label: Some("Save".into()),
+        submit_label: Some(pick_zh_tw(lang, "Save", "保存", "儲存").into()),
         submit_action: Some(UiActionSpec::remote("save").with_send_keys([
             "editingId",
             "draftSchedule",
@@ -229,7 +253,7 @@ pub fn build_spec() -> UiSpec {
     };
 
     let raw_sheet = UiSheetSpec {
-        title: "Raw crontab".into(),
+        title: pick_zh_tw(lang, "Raw crontab", "原始 crontab", "原始 crontab").into(),
         body: UiNode::LogView { lines: Vec::new(), lines_key: Some("rawLines".into()) },
         submit_label: None,
         submit_action: None,
@@ -313,12 +337,12 @@ pub fn build_spec() -> UiSpec {
         .sheet("raw", raw_sheet)
         .header_action(UiHeaderAction {
             id: "raw".into(),
-            label: "Raw".into(),
+            label: pick_zh_tw(lang, "Raw", "原文", "原文").into(),
             icon: "code".into(),
             action: UiActionSpec::open_sheet("raw"),
         })
         .fab(UiFabSpec {
-            label: "Add task".into(),
+            label: pick_zh_tw(lang, "Add task", "添加任务", "新增工作").into(),
             icon: "alarm_add".into(),
             action: UiActionSpec::open_sheet("editor")
                 .with_set("editingId", "")
@@ -337,12 +361,13 @@ mod spec_tests {
 
     #[test]
     fn reactive_spec_serializes_cleanly() {
-        let json = build_spec().to_json().expect("serialize spec");
+        let json = build_spec(Lang::En).to_json().expect("serialize spec");
         assert!(json.contains("\"initAction\":\"load\""));
         assert!(json.contains("\"itemList\""));
         assert!(json.contains("\"sectionHeader\""));
         assert!(json.contains("\"editor\""));
         assert!(json.contains("\"raw\""));
+        assert!(build_spec(Lang::Zh).to_json().unwrap().contains("定时任务"));
     }
 }
 
@@ -362,7 +387,8 @@ mod guest {
     use exports::lk::cron::jobs::Guest as JobsGuest;
     use exports::sbm::app::ui::Guest as UiGuest;
     use sbm::app::types::Error;
-    use sbm::app::{job, shell};
+    use sbm::app::{host, job, shell};
+    use sbm_plugin_sdk::i18n::{Lang, pick_zh_tw};
     use sbm_plugin_sdk::{UiActionResult, UiEffect, UiNode, UiTone};
     use serde_json::{Value, json};
 
@@ -487,7 +513,9 @@ mod guest {
 
     impl UiGuest for CronPlugin {
         fn spec() -> Result<String, Error> {
-            build_spec().to_json().map_err(|e| Error::Internal(e.to_string()))
+            build_spec(Lang::from_tag(&host::locale()))
+                .to_json()
+                .map_err(|e| Error::Internal(e.to_string()))
         }
 
         fn action(action_id: String, payload: String) -> Result<String, Error> {
@@ -569,6 +597,7 @@ mod guest {
         }
 
         fn card() -> Result<String, Error> {
+            let lang = Lang::from_tag(&host::locale());
             let doc = read_crontab()?;
             let (_, clock) = read_host_meta();
             let tasks = doc.tasks_at(clock);
@@ -583,7 +612,7 @@ mod guest {
                 10.0,
                 vec![
                     UiNode::Stat {
-                        label: "Enabled".into(),
+                        label: pick_zh_tw(lang, "Enabled", "已启用", "已啟用").into(),
                         value: active.to_string(),
                         value_key: None,
                         delta: None,
@@ -591,7 +620,7 @@ mod guest {
                         tone: Some(UiTone::Success),
                     },
                     UiNode::Stat {
-                        label: "Total".into(),
+                        label: pick_zh_tw(lang, "Total", "总计", "總計").into(),
                         value: tasks.len().to_string(),
                         value_key: None,
                         delta: None,
@@ -603,7 +632,7 @@ mod guest {
             if let Some(next) = soonest {
                 children.push(UiNode::Banner {
                     icon: Some("alarm".into()),
-                    label: "Next run".into(),
+                    label: pick_zh_tw(lang, "Next run", "下次运行", "下次執行").into(),
                     title: format!("{} · {}", next.schedule, next.command),
                     title_key: None,
                     trailing: Some(next.next_run.clone()),

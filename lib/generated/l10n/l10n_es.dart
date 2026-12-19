@@ -7067,6 +7067,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get pluginUnsigned => 'Sin firmar';
 
   @override
+  String get pluginBuiltIn => 'Integrado';
+
+  @override
   String pluginExitCode(int code) {
     return 'Salida $code';
   }

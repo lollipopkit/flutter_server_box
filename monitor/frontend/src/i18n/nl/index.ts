@@ -2015,6 +2015,11 @@ const nl = {
 	mcpScopeStacks: 'Web-apps',
 	mcpScopePower: 'Stroom',
 	mcpOk: 'Klaar',
+	deskUiSort: 'Sorteren',
+	deskUiDescending: 'Aflopend',
+	deskUiAscending: 'Oplopend',
+	deskUiSortDescending: 'Aflopend sorteren',
+	deskUiSortAscending: 'Oplopend sorteren',
 } satisfies Translation
 
 export default nl

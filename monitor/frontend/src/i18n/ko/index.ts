@@ -2015,6 +2015,11 @@ const ko = {
 	mcpScopeStacks: '웹 앱',
 	mcpScopePower: '전원',
 	mcpOk: '완료',
+	deskUiSort: '정렬',
+	deskUiDescending: '내림차순',
+	deskUiAscending: '오름차순',
+	deskUiSortDescending: '내림차순 정렬',
+	deskUiSortAscending: '오름차순 정렬',
 } satisfies Translation
 
 export default ko

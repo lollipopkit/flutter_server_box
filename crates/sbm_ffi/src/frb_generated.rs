@@ -27,16 +27,16 @@
 
 // Section: imports
 
-use crate::api::mosh::*;
-use crate::api::virt::*;
-use crate::api::bmc::*;
-use crate::api::control_master::*;
-use crate::api::agent_pipe::*;
 use crate::api::remote_desktop::*;
-use crate::api::ssh_crypto::*;
 use crate::api::pve::*;
+use crate::api::virt::*;
+use crate::api::control_master::*;
 use crate::api::plugin::*;
-use crate::api::cloudflare::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::cloudflare::*;
+use crate::api::bmc::*;
+use crate::api::agent_pipe::*;
+use crate::api::ssh_crypto::*;
+use crate::api::mosh::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
 
@@ -9745,7 +9745,8 @@ let mut var_method = <String>::sse_decode(deserializer);
 let mut var_argsJson = <String>::sse_decode(deserializer);
 let mut var_scope = <Option<String>>::sse_decode(deserializer);
 let mut var_targetId = <Option<String>>::sse_decode(deserializer);
-return crate::api::plugin::PluginInvokeRequest{plugin_id: var_pluginId, kind: var_kind, method: var_method, args_json: var_argsJson, scope: var_scope, target_id: var_targetId};}
+let mut var_locale = <Option<String>>::sse_decode(deserializer);
+return crate::api::plugin::PluginInvokeRequest{plugin_id: var_pluginId, kind: var_kind, method: var_method, args_json: var_argsJson, scope: var_scope, target_id: var_targetId, locale: var_locale};}
                 }
                 
                 impl SseDecode for crate::api::plugin::PluginLogLevel {
@@ -14917,7 +14918,8 @@ self.kind.into_into_dart().into_dart(),
 self.method.into_into_dart().into_dart(),
 self.args_json.into_into_dart().into_dart(),
 self.scope.into_into_dart().into_dart(),
-self.target_id.into_into_dart().into_dart()
+self.target_id.into_into_dart().into_dart(),
+self.locale.into_into_dart().into_dart()
                 ].into_dart()
                 }
             }
@@ -20589,7 +20591,8 @@ crate::api::plugin::PluginHostReply::Internal{detail} => { <i32>::sse_encode(17,
 <String>::sse_encode(self.method, serializer);
 <String>::sse_encode(self.args_json, serializer);
 <Option<String>>::sse_encode(self.scope, serializer);
-<Option<String>>::sse_encode(self.target_id, serializer);}
+<Option<String>>::sse_encode(self.target_id, serializer);
+<Option<String>>::sse_encode(self.locale, serializer);}
                 }
                 
                 impl SseEncode for crate::api::plugin::PluginLogLevel {
@@ -22261,16 +22264,16 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
-use crate::api::mosh::*;
-use crate::api::virt::*;
-use crate::api::bmc::*;
-use crate::api::control_master::*;
-use crate::api::agent_pipe::*;
 use crate::api::remote_desktop::*;
-use crate::api::ssh_crypto::*;
 use crate::api::pve::*;
+use crate::api::virt::*;
+use crate::api::control_master::*;
 use crate::api::plugin::*;
-use crate::api::cloudflare::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::cloudflare::*;
+use crate::api::bmc::*;
+use crate::api::agent_pipe::*;
+use crate::api::ssh_crypto::*;
+use crate::api::mosh::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
 
@@ -22497,16 +22500,16 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::mosh::*;
-use crate::api::virt::*;
-use crate::api::bmc::*;
-use crate::api::control_master::*;
-use crate::api::agent_pipe::*;
 use crate::api::remote_desktop::*;
-use crate::api::ssh_crypto::*;
 use crate::api::pve::*;
+use crate::api::virt::*;
+use crate::api::control_master::*;
 use crate::api::plugin::*;
-use crate::api::cloudflare::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
+use crate::api::cloudflare::*;
+use crate::api::bmc::*;
+use crate::api::agent_pipe::*;
+use crate::api::ssh_crypto::*;
+use crate::api::mosh::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
                 use flutter_rust_bridge::for_generated::wasm_bindgen;

@@ -2015,6 +2015,11 @@ const id = {
 	mcpScopeStacks: 'Aplikasi web',
 	mcpScopePower: 'Daya',
 	mcpOk: 'Selesai',
+	deskUiSort: 'Urutkan',
+	deskUiDescending: 'Menurun',
+	deskUiAscending: 'Menaik',
+	deskUiSortDescending: 'Urutkan menurun',
+	deskUiSortAscending: 'Urutkan menaik',
 } satisfies Translation
 
 export default id

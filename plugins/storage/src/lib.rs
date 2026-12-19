@@ -24,6 +24,7 @@ use model::{
 use sbm_plugin_sdk::{
     UiActionResult, UiActionSpec, UiConfirmSpec, UiDataColumn, UiDerived, UiDerivedOp, UiEffect,
     UiHeaderAction, UiItemMenuAction, UiNode, UiOption, UiSheetSpec, UiSpec, UiTone,
+    i18n::{Lang, pick_zh_tw},
 };
 use serde_json::{Value, json};
 
@@ -37,14 +38,14 @@ fn patch_from(obj: Value) -> UiActionResult {
 /// host validation caps (Toast <= 1024 B) are never exceeded.
 pub use sbm_plugin_sdk::text::truncate_utf8_unicode_ellipsis as truncate_utf8;
 
-pub fn build_spec() -> UiSpec {
+pub fn build_spec(lang: Lang) -> UiSpec {
     let disks_tab = UiNode::column(
         10.0,
         vec![
             UiNode::SearchBar {
                 id: "storage_search".into(),
                 bind: "query".into(),
-                placeholder: Some("Filter disks and volumes by name, model, mount, fstype...".into()),
+                placeholder: Some(pick_zh_tw(lang, "Filter disks and volumes by name, model, mount, fstype...", "按名称、型号、挂载点或文件系统筛选磁盘和卷...", "依名稱、型號、掛載點或檔案系統篩選磁碟與卷...").into()),
             },
             UiNode::ChipGroup {
                 id: "volume_filter".into(),
@@ -52,16 +53,16 @@ pub fn build_spec() -> UiSpec {
                 bind: Some("volumeFilter".into()),
                 multi: false,
                 options: vec![
-                    UiOption::new("all", "All"),
-                    UiOption::new("mounted", "Mounted"),
-                    UiOption::new("free", "Free"),
+                    UiOption::new("all", pick_zh_tw(lang, "All", "全部", "全部")),
+                    UiOption::new("mounted", pick_zh_tw(lang, "Mounted", "已挂载", "已掛載")),
+                    UiOption::new("free", pick_zh_tw(lang, "Free", "空闲", "空閒")),
                     UiOption::new("luks", "LUKS"),
-                    UiOption::new("growable", "Growable"),
+                    UiOption::new("growable", pick_zh_tw(lang, "Growable", "可扩展", "可擴展")),
                 ],
                 action: None,
             },
             UiNode::SectionHeader {
-                label: "Physical Disks".into(),
+                label: pick_zh_tw(lang, "Physical Disks", "物理磁盘", "實體磁碟").into(),
                 count_key: Some("filteredDiskCount".into()),
             },
             UiNode::ItemList {
@@ -84,7 +85,7 @@ pub fn build_spec() -> UiSpec {
                 ),
                 menu_actions: vec![
                     UiItemMenuAction {
-                        label: "Inspect & SMART".into(),
+                        label: pick_zh_tw(lang, "Inspect & SMART", "详情与 SMART", "詳情與 SMART").into(),
                         icon: Some("visibility".into()),
                         destructive: false,
                         action: UiActionSpec::remote("open_disk")
@@ -92,7 +93,7 @@ pub fn build_spec() -> UiSpec {
                             .with_send_keys(["viewJson", "healthJson"]),
                     },
                     UiItemMenuAction {
-                        label: "Short SMART test".into(),
+                        label: pick_zh_tw(lang, "Short SMART test", "SMART 快速测试", "SMART 快速測試").into(),
                         icon: Some("play_arrow".into()),
                         destructive: false,
                         action: UiActionSpec::remote("smart_test")
@@ -100,11 +101,11 @@ pub fn build_spec() -> UiSpec {
                             .with_from_row("device", "path"),
                     },
                 ],
-                empty_text: Some("No physical disks found".into()),
+                empty_text: Some(pick_zh_tw(lang, "No physical disks found", "未找到物理磁盘", "找不到實體磁碟").into()),
                 empty_icon: Some("storage".into()),
             },
             UiNode::SectionHeader {
-                label: "Volumes & Partitions".into(),
+                label: pick_zh_tw(lang, "Volumes & Partitions", "卷与分区", "卷與分割區").into(),
                 count_key: Some("filteredVolumeCount".into()),
             },
             UiNode::ItemList {
@@ -126,14 +127,14 @@ pub fn build_spec() -> UiSpec {
                         .with_send_keys(["viewJson"]),
                 ),
                 menu_actions: vec![UiItemMenuAction {
-                    label: "Manage".into(),
+                    label: pick_zh_tw(lang, "Manage", "管理", "管理").into(),
                     icon: Some("tune".into()),
                     destructive: false,
                     action: UiActionSpec::remote("open_volume")
                         .with_from_row("path", "path")
                         .with_send_keys(["viewJson"]),
                 }],
-                empty_text: Some("No matching volumes".into()),
+                empty_text: Some(pick_zh_tw(lang, "No matching volumes", "无匹配卷", "無符合的卷").into()),
                 empty_icon: Some("storage".into()),
             },
         ],
@@ -147,8 +148,8 @@ pub fn build_spec() -> UiSpec {
                 equals: Some(json!("missing")),
                 truthy: None,
                 then: vec![UiNode::Empty {
-                    title: "mdadm not installed".into(),
-                    subtitle: Some("mdadm is not installed on this host.".into()),
+                    title: pick_zh_tw(lang, "mdadm not installed", "未安装 mdadm", "未安裝 mdadm").into(),
+                    subtitle: Some(pick_zh_tw(lang, "mdadm is not installed on this host.", "此主机未安装 mdadm。", "此主機未安裝 mdadm。").into()),
                     subtitle_key: None,
                     icon: Some("layers".into()),
                     action_label: None,
@@ -163,7 +164,7 @@ pub fn build_spec() -> UiSpec {
                             8.0,
                             vec![UiNode::Button {
                                 id: "create_raid_btn".into(),
-                                label: "Create RAID array".into(),
+                                label: pick_zh_tw(lang, "Create RAID array", "创建 RAID 阵列", "建立 RAID 陣列").into(),
                                 icon: Some("add".into()),
                                 primary: true,
                                 destructive: false,
@@ -178,7 +179,7 @@ pub fn build_spec() -> UiSpec {
                         otherwise: vec![],
                     },
                     UiNode::SectionHeader {
-                        label: "Software RAID Arrays".into(),
+                        label: pick_zh_tw(lang, "Software RAID Arrays", "软件 RAID 阵列", "軟體 RAID 陣列").into(),
                         count_key: Some("raidCount".into()),
                     },
                     UiNode::ItemList {
@@ -200,14 +201,14 @@ pub fn build_spec() -> UiSpec {
                                 .with_send_keys(["viewJson"]),
                         ),
                         menu_actions: vec![UiItemMenuAction {
-                            label: "Manage".into(),
+                            label: pick_zh_tw(lang, "Manage", "管理", "管理").into(),
                             icon: Some("tune".into()),
                             destructive: false,
                             action: UiActionSpec::remote("open_raid")
                                 .with_from_row("name", "name")
                                 .with_send_keys(["viewJson"]),
                         }],
-                        empty_text: Some("No software RAID arrays".into()),
+                        empty_text: Some(pick_zh_tw(lang, "No software RAID arrays", "暂无软件 RAID 阵列", "尚無軟體 RAID 陣列").into()),
                         empty_icon: Some("layers".into()),
                     },
                 ],
@@ -223,8 +224,8 @@ pub fn build_spec() -> UiSpec {
                 equals: Some(json!("missing")),
                 truthy: None,
                 then: vec![UiNode::Empty {
-                    title: "zpool not installed".into(),
-                    subtitle: Some("zpool is not installed on this host.".into()),
+                    title: pick_zh_tw(lang, "zpool not installed", "未安装 zpool", "未安裝 zpool").into(),
+                    subtitle: Some(pick_zh_tw(lang, "zpool is not installed on this host.", "此主机未安装 zpool。", "此主機未安裝 zpool。").into()),
                     subtitle_key: None,
                     icon: Some("layers".into()),
                     action_label: None,
@@ -239,7 +240,7 @@ pub fn build_spec() -> UiSpec {
                             8.0,
                             vec![UiNode::Button {
                                 id: "create_pool_btn".into(),
-                                label: "Create ZFS pool".into(),
+                                label: pick_zh_tw(lang, "Create ZFS pool", "创建 ZFS 存储池", "建立 ZFS 儲存池").into(),
                                 icon: Some("add".into()),
                                 primary: true,
                                 destructive: false,
@@ -255,7 +256,7 @@ pub fn build_spec() -> UiSpec {
                         otherwise: vec![],
                     },
                     UiNode::SectionHeader {
-                        label: "ZFS Pools".into(),
+                        label: pick_zh_tw(lang, "ZFS Pools", "ZFS 存储池", "ZFS 儲存池").into(),
                         count_key: Some("poolCount".into()),
                     },
                     UiNode::ItemList {
@@ -278,7 +279,7 @@ pub fn build_spec() -> UiSpec {
                         ),
                         menu_actions: vec![
                             UiItemMenuAction {
-                                label: "Manage".into(),
+                                label: pick_zh_tw(lang, "Manage", "管理", "管理").into(),
                                 icon: Some("tune".into()),
                                 destructive: false,
                                 action: UiActionSpec::remote("open_pool")
@@ -286,13 +287,13 @@ pub fn build_spec() -> UiSpec {
                                     .with_send_keys(["viewJson"]),
                             },
                             UiItemMenuAction {
-                                label: "Scrub".into(),
+                                label: pick_zh_tw(lang, "Scrub", "校验 (Scrub)", "校驗 (Scrub)").into(),
                                 icon: Some("play_arrow".into()),
                                 destructive: false,
                                 action: UiActionSpec::remote("scrub_pool").with_from_row("name", "name"),
                             },
                         ],
-                        empty_text: Some("No ZFS pools".into()),
+                        empty_text: Some(pick_zh_tw(lang, "No ZFS pools", "暂无 ZFS 存储池", "尚無 ZFS 儲存池").into()),
                         empty_icon: Some("layers".into()),
                     },
                 ],
@@ -325,7 +326,7 @@ pub fn build_spec() -> UiSpec {
             ),
             menu_actions: vec![
                 UiItemMenuAction {
-                    label: "Edit schedule".into(),
+                    label: pick_zh_tw(lang, "Edit schedule", "编辑计划", "編輯排程").into(),
                     icon: Some("schedule".into()),
                     destructive: false,
                     action: UiActionSpec::remote("open_schedule")
@@ -336,14 +337,14 @@ pub fn build_spec() -> UiSpec {
                         .with_from_row("day", "day"),
                 },
                 UiItemMenuAction {
-                    label: "Run now".into(),
+                    label: pick_zh_tw(lang, "Run now", "立即运行", "立即執行").into(),
                     icon: Some("play_arrow".into()),
                     destructive: false,
                     action: UiActionSpec::remote("run_maintenance")
                         .with_from_row("taskId", "id"),
                 },
             ],
-            empty_text: Some("Scheduled maintenance requires ServerBox Monitor.".into()),
+            empty_text: Some(pick_zh_tw(lang, "Scheduled maintenance requires ServerBox Monitor.", "定时维护需要 ServerBox Monitor。", "排程維護需要 ServerBox Monitor。").into()),
             empty_icon: Some("schedule".into()),
         }],
     );
@@ -356,7 +357,7 @@ pub fn build_spec() -> UiSpec {
                 spacing: Some(8.0),
                 children: vec![
                     UiNode::Stat {
-                        label: "Disks".into(),
+                        label: pick_zh_tw(lang, "Disks", "磁盘", "磁碟").into(),
                         value: String::new(),
                         value_key: Some("diskCountText".into()),
                         delta: None,
@@ -364,7 +365,7 @@ pub fn build_spec() -> UiSpec {
                         tone: None,
                     },
                     UiNode::Stat {
-                        label: "Mounted".into(),
+                        label: pick_zh_tw(lang, "Mounted", "已挂载", "已掛載").into(),
                         value: String::new(),
                         value_key: Some("mountedCountText".into()),
                         delta: None,
@@ -388,9 +389,9 @@ pub fn build_spec() -> UiSpec {
                 then: vec![UiNode::Banner {
                     icon: Some("lock".into()),
                     label: "SMART".into(),
-                    title: "Root privileges required to read SMART disk health".into(),
+                    title: pick_zh_tw(lang, "Root privileges required to read SMART disk health", "读取 SMART 磁盘健康状态需要 root 权限", "讀取 SMART 磁碟健康狀態需要 root 權限").into(),
                     title_key: None,
-                    trailing: Some("Read SMART".into()),
+                    trailing: Some(pick_zh_tw(lang, "Read SMART", "读取 SMART", "讀取 SMART").into()),
                     trailing_key: None,
                     monospace: false,
                     tone: Some(UiTone::Warning),
@@ -406,10 +407,10 @@ pub fn build_spec() -> UiSpec {
                 truthy: Some(true),
                 then: vec![UiNode::Banner {
                     icon: Some("info".into()),
-                    label: "ACTIVE".into(),
+                    label: pick_zh_tw(lang, "ACTIVE", "进行中", "進行中").into(),
                     title: String::new(),
                     title_key: Some("activityNotice".into()),
-                    trailing: Some("Refresh".into()),
+                    trailing: Some(pick_zh_tw(lang, "Refresh", "刷新", "重新整理").into()),
                     trailing_key: None,
                     monospace: false,
                     tone: Some(UiTone::Info),
@@ -422,7 +423,7 @@ pub fn build_spec() -> UiSpec {
                 equals: None,
                 truthy: Some(true),
                 then: vec![UiNode::Empty {
-                    title: "Unavailable".into(),
+                    title: pick_zh_tw(lang, "Unavailable", "不可用", "無法使用").into(),
                     subtitle: None,
                     subtitle_key: Some("unsupportedText".into()),
                     icon: Some("storage".into()),
@@ -435,10 +436,10 @@ pub fn build_spec() -> UiSpec {
                         selected: "disks".into(),
                         bind: Some("tab".into()),
                         options: vec![
-                            UiOption::new("disks", "Disks"),
+                            UiOption::new("disks", pick_zh_tw(lang, "Disks", "磁盘", "磁碟")),
                             UiOption::new("raid", "RAID"),
                             UiOption::new("zfs", "ZFS"),
-                            UiOption::new("maintenance", "Maintenance"),
+                            UiOption::new("maintenance", pick_zh_tw(lang, "Maintenance", "维护", "維護")),
                         ],
                         action: None,
                     },
@@ -1732,7 +1733,7 @@ pub fn build_spec() -> UiSpec {
         .sheet("schedule_sheet", schedule_sheet)
         .header_action(UiHeaderAction {
             id: "refresh".into(),
-            label: "Refresh".into(),
+            label: pick_zh_tw(lang, "Refresh", "刷新", "重新整理").into(),
             icon: "refresh".into(),
             action: UiActionSpec::remote("load"),
         })
@@ -3732,7 +3733,7 @@ mod wasm_entry {
 
     impl ui::Guest for StoragePlugin {
         fn spec() -> Result<String, Error> {
-            build_spec()
+            build_spec(Lang::from_tag(&sbm::app::host::locale()))
                 .to_json()
                 .map_err(|e| Error::Internal(e.to_string()))
         }
@@ -4025,6 +4026,7 @@ mod wasm_entry {
         }
 
         fn card() -> Result<String, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             // Strictly non-root probe only.
             let node = match probe_live()? {
                 ProbeOutcome::Ready { view, .. } => {
@@ -4046,7 +4048,11 @@ mod wasm_entry {
                     let smart_badge = cached_smart_summary_badge();
                     let mut badge_row = vec![
                         UiNode::Badge {
-                            text: format!("{} disks · {}", phys.len(), format_bytes(total)),
+                            text: match lang {
+                                Lang::Zh => format!("{} 块磁盘 · {}", phys.len(), format_bytes(total)),
+                                Lang::ZhTw => format!("{} 顆磁碟 · {}", phys.len(), format_bytes(total)),
+                                _ => format!("{} disks · {}", phys.len(), format_bytes(total)),
+                            },
                             text_key: None,
                             icon: Some("storage".into()),
                             tone: Some(if degraded > 0 {
@@ -4056,7 +4062,11 @@ mod wasm_entry {
                             }),
                         },
                         UiNode::Text {
-                            text: format!("{mounted} mounted · {} free", view.free.len()),
+                            text: match lang {
+                                Lang::Zh => format!("{mounted} 已挂载 · {} 空闲", view.free.len()),
+                                Lang::ZhTw => format!("{mounted} 已掛載 · {} 空閒", view.free.len()),
+                                _ => format!("{mounted} mounted · {} free", view.free.len()),
+                            },
                             text_key: None,
                             style: Some("caption".into()),
                             monospace: false,
@@ -4070,8 +4080,12 @@ mod wasm_entry {
                     if degraded > 0 {
                         children.push(UiNode::Banner {
                             icon: Some("warning".into()),
-                            label: "DEGRADED".into(),
-                            title: format!("{degraded} RAID/ZFS volume(s) degraded"),
+                            label: pick_zh_tw(lang, "DEGRADED", "降级", "降級").into(),
+                            title: match lang {
+                                Lang::Zh => format!("{degraded} 个 RAID/ZFS 卷已降级"),
+                                Lang::ZhTw => format!("{degraded} 個 RAID/ZFS 卷已降級"),
+                                _ => format!("{degraded} RAID/ZFS volume(s) degraded"),
+                            },
                             title_key: None,
                             trailing: None,
                             trailing_key: None,
@@ -4089,7 +4103,7 @@ mod wasm_entry {
                 ProbeOutcome::MissingLsblk => match cached_smart_summary_badge() {
                     Some(sb) => UiNode::row(8.0, vec![sb]),
                     None => UiNode::Text {
-                        text: "lsblk unavailable".into(),
+                        text: pick_zh_tw(lang, "lsblk unavailable", "lsblk 不可用", "lsblk 無法使用").into(),
                         text_key: None,
                         style: Some("caption".into()),
                         monospace: false,
@@ -4515,7 +4529,7 @@ mod tests {
 
     #[test]
     fn spec_stays_within_host_limits() {
-        let spec = build_spec();
+        let spec = build_spec(Lang::En);
         assert!(
             spec.initial_state.len() <= 64,
             "too many initial_state keys: {}",

@@ -6616,6 +6616,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pluginUnsigned => '未签名';
 
   @override
+  String get pluginBuiltIn => '内置';
+
+  @override
   String pluginExitCode(int code) {
     return '退出码 $code';
   }
@@ -13383,6 +13386,9 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get pluginUnsigned => '未簽章';
+
+  @override
+  String get pluginBuiltIn => '內建';
 
   @override
   String pluginExitCode(int code) {

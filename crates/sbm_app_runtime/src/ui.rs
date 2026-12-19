@@ -607,6 +607,28 @@ fn validate_node<'a>(node: &'a UiNode, depth: usize, state: &mut ValidationState
             state.account_text(bind)?;
             state.account_opt(placeholder)?;
         }
+        UiNode::Sort { id, bind, desc_bind, value, options, action, .. } => {
+            state.account_text(id)?;
+            state.account_opt_ident("sort.bind", bind)?;
+            state.account_opt_ident("sort.descBind", desc_bind)?;
+            let field_key = bind.as_deref().unwrap_or(id.as_str());
+            if !valid_ident(field_key) {
+                return Err(format!("invalid sort field key: {field_key}"));
+            }
+            if desc_bind.as_deref() == Some(field_key) {
+                return Err(format!("sort descBind collides with field key: {field_key}"));
+            }
+            state.account_opt(value)?;
+            validate_sort_options(options, state)?;
+            if let Some(v) = value
+                && !options.iter().any(|o| o.value == *v)
+            {
+                return Err(format!("sort default value references unknown option: {v}"));
+            }
+            if let Some(a) = action {
+                validate_action(a, state)?;
+            }
+        }
         UiNode::DataTable {
             id,
             items_key,
@@ -962,6 +984,25 @@ fn validate_options<'a>(options: &'a [UiOption], state: &mut ValidationState<'a>
         }
         state.account_text(&opt.value)?;
         state.account_text(&opt.label)?;
+    }
+    Ok(())
+}
+
+fn validate_sort_options<'a>(
+    options: &'a [UiSortOption],
+    state: &mut ValidationState<'a>,
+) -> Result<(), String> {
+    if options.is_empty() || options.len() > MAX_OPTIONS {
+        return Err(format!("sort options count must be 1..={MAX_OPTIONS}"));
+    }
+    let mut seen = HashSet::with_capacity(options.len());
+    for opt in options {
+        if !seen.insert(opt.value.as_str()) {
+            return Err(format!("duplicate sort option value: {}", opt.value));
+        }
+        state.account_text(&opt.value)?;
+        state.account_text(&opt.label)?;
+        state.account_opt(&opt.icon)?;
     }
     Ok(())
 }
@@ -1606,5 +1647,55 @@ mod tests {
         assert!(validate_tree_metric_permissions(&broad_heat, "acme.demo", false).is_err());
         let own_spark = UiNode::sparkline("plugin.acme.demo.latency");
         assert!(validate_tree_metric_permissions(&own_spark, "acme.demo", false).is_ok());
+    }
+
+    #[test]
+    fn validates_sort_primitive_bounds() {
+        let node = UiNode::Sort {
+            id: "proc_sort".into(),
+            bind: Some("sortField".into()),
+            desc_bind: Some("sortDesc".into()),
+            value: Some("cpu".into()),
+            descending: true,
+            options: vec![UiSortOption::desc("cpu", "CPU"), UiSortOption::asc("name", "Name")],
+            action: None,
+        };
+        let raw = serde_json::to_string(&node).unwrap();
+        assert_eq!(parse_ui_tree_str(&raw).unwrap(), node);
+
+        // Reject empty options, duplicate values, unknown default value, and invalid bind keys.
+        assert!(parse_ui_tree(&json!({ "type": "sort", "id": "s", "options": [] })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "sort",
+            "id": "s",
+            "options": [
+                { "value": "cpu", "label": "CPU" },
+                { "value": "cpu", "label": "CPU 2" }
+            ]
+        })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "sort",
+            "id": "s",
+            "value": "missing",
+            "options": [{ "value": "cpu", "label": "CPU" }]
+        })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "sort",
+            "id": "s",
+            "descBind": "bad key!",
+            "options": [{ "value": "cpu", "label": "CPU" }]
+        })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "sort",
+            "id": "s",
+            "bind": "sortKey",
+            "descBind": "sortKey",
+            "options": [{ "value": "cpu", "label": "CPU" }]
+        })).is_err());
+        assert!(parse_ui_tree(&json!({
+            "type": "sort",
+            "id": "bad id!",
+            "options": [{ "value": "cpu", "label": "CPU" }]
+        })).is_err());
     }
 }

@@ -2025,6 +2025,185 @@ void main() {
       );
       expect(validRun.isOk, isTrue);
     });
+
+    test('isVerifiedBundled matches exact bundled archive bytes and rejects tampering, dev mounts, and symlinks', () async {
+      final tmp = await Directory.systemTemp.createTemp('plugin_verify_bundled_');
+      addTearDown(() => tmp.delete(recursive: true));
+
+      final bundledBytes = Uint8List.fromList([0x1f, 0x8b, 1, 2, 3, 4, 5]);
+      final installedFile = File('${tmp.path}/lk.firewall.fsba');
+      await installedFile.writeAsBytes(bundledBytes);
+
+      final tamperedFile = File('${tmp.path}/lk.firewall.tampered.fsba');
+      final tamperedBytes = Uint8List.fromList(bundledBytes)..[6] ^= 0xff;
+      await tamperedFile.writeAsBytes(tamperedBytes);
+
+      final linkFile = Link('${tmp.path}/lk.firewall.link.fsba');
+      await linkFile.create(installedFile.path);
+
+      final svc = PluginService(
+        ffiAdapter: _FakeFfiAdapter(),
+        bundledDefs: const [
+          BundledPluginDef(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            assetPath: 'assets/plugins/lk.firewall.fsba',
+          ),
+        ],
+        bundledLoader: (path) async =>
+            path == 'assets/plugins/lk.firewall.fsba' ? bundledBytes : null,
+      );
+
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            sourcePath: installedFile.path,
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            sourcePath: tamperedFile.path,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            isDev: true,
+            sourcePath: installedFile.path,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.2',
+            sourcePath: installedFile.path,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'thirdparty.firewall',
+            version: '0.2.1',
+            sourcePath: installedFile.path,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            sourcePath: linkFile.path,
+          ),
+        ),
+        isFalse,
+      );
+
+      // Missing, empty, directory, and mismatched-length source paths fail closed.
+      final shorterFile = File('${tmp.path}/lk.firewall.short.fsba');
+      await shorterFile.writeAsBytes(bundledBytes.sublist(0, 3));
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            sourcePath: shorterFile.path,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            sourcePath: tmp.path,
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            sourcePath: '${tmp.path}/does_not_exist.fsba',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        await svc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            sourcePath: '',
+          ),
+        ),
+        isFalse,
+      );
+
+      // Throwing or empty asset loader degrades safely to false.
+      final throwingSvc = PluginService(
+        ffiAdapter: _FakeFfiAdapter(),
+        bundledDefs: const [
+          BundledPluginDef(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            assetPath: 'assets/plugins/lk.firewall.fsba',
+          ),
+        ],
+        bundledLoader: (_) async => throw StateError('asset error'),
+      );
+      expect(
+        await throwingSvc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            sourcePath: installedFile.path,
+          ),
+        ),
+        isFalse,
+      );
+      final emptySvc = PluginService(
+        ffiAdapter: _FakeFfiAdapter(),
+        bundledDefs: const [
+          BundledPluginDef(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            assetPath: 'assets/plugins/lk.firewall.fsba',
+          ),
+        ],
+        bundledLoader: (_) async => Uint8List(0),
+      );
+      expect(
+        await emptySvc.isVerifiedBundled(
+          _stubPluginInfo(
+            id: 'lk.firewall',
+            version: '0.2.1',
+            sourcePath: installedFile.path,
+          ),
+        ),
+        isFalse,
+      );
+    });
   });
 }
 
@@ -2042,6 +2221,8 @@ ffi.PluginInfo _stubPluginInfo({
   List<String> permissions = const [],
   List<String> approvedPermissions = const [],
   List<String> pendingPermissions = const [],
+  bool isDev = false,
+  String? sourcePath,
 }) => ffi.PluginInfo(
   id: id,
   version: version,
@@ -2055,7 +2236,7 @@ ffi.PluginInfo _stubPluginInfo({
   wasmDigest: 'digest-$id-$version',
   generation: BigInt.one,
   enabled: true,
-  isDev: false,
+  isDev: isDev,
   hasNativeUi: true,
   hasServerCard: true,
   hasProbes: false,
@@ -2063,7 +2244,7 @@ ffi.PluginInfo _stubPluginInfo({
   subscribedHooks: const [],
   hasWebUi: false,
   methods: const [],
-  sourcePath: '/tmp/$id.fsba',
+  sourcePath: sourcePath ?? '/tmp/$id.fsba',
 );
 
 final class _SeedFfiAdapter extends _FakeFfiAdapter {

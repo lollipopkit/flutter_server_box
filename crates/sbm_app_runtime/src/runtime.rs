@@ -335,6 +335,11 @@ pub trait AppHost: Send + Sync + 'static {
 
     async fn log(&self, _level: wit::sbm::app::host::Level, _message: String) {}
 
+    /// Current host UI locale as a BCP 47 tag (defaults to `"en"`).
+    fn locale(&self) -> String {
+        "en".into()
+    }
+
     async fn exec(&self, _script: String, _stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
         Err(AppError::PermissionDenied("process".into()))
     }
@@ -613,6 +618,10 @@ impl wit::sbm::app::host::Host for StoreState {
     async fn log(&mut self, level: wit::sbm::app::host::Level, message: String) {
         let trimmed: String = message.chars().take(MAX_LOG).collect();
         self.host.log(level, trimmed).await;
+    }
+
+    async fn locale(&mut self) -> String {
+        self.host.locale()
     }
 }
 

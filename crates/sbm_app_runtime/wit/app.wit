@@ -61,6 +61,9 @@ interface host {
   enum level { debug, info, warn, error }
 
   log: func(level: level, message: string);
+
+  /// Current host UI locale as a BCP 47 tag (e.g. `en`, `zh`, `zh-TW`, `ja`).
+  locale: func() -> string;
 }
 
 /// Unprivileged shell execution (`process` permission).

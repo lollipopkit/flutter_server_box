@@ -6973,6 +6973,9 @@ class AppLocalizationsAz extends AppLocalizations {
   String get pluginUnsigned => 'İmzasız';
 
   @override
+  String get pluginBuiltIn => 'Daxili';
+
+  @override
   String pluginExitCode(int code) {
     return 'Çıxış $code';
   }

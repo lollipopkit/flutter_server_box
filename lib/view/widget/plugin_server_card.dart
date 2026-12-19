@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:fl_lib/fl_lib.dart';
+import 'package:fl_lib/fl_lib.dart' hide Provider;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
+import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
@@ -83,39 +84,207 @@ class PluginInlineSlotGroup extends StatelessWidget {
   }
 }
 
+final class _CardLoadGate {
+  static const _maxConcurrent = 3;
+  static int _active = 0;
+  static final List<Completer<void>> _waiters = [];
+
+  static Future<void> acquire() {
+    if (_active < _maxConcurrent) {
+      _active++;
+      return Future<void>.value();
+    }
+    final c = Completer<void>();
+    _waiters.add(c);
+    return c.future;
+  }
+
+  static void release() {
+    if (_waiters.isNotEmpty) {
+      final next = _waiters.removeAt(0);
+      next.complete();
+    } else if (_active > 0) {
+      _active--;
+    }
+  }
+}
+
 class _PluginServerCardState extends ConsumerState<PluginServerCard> {
+  static final _cardCaches =
+      Expando<
+        Map<
+          (String, String, String, BigInt, String, String),
+          ({PluginUiNode node, DateTime fetchedAt, int revision})
+        >
+      >('plugin_card_cache');
+  static const _kCardCacheLimit = 96;
+  static const _kCacheFreshWindow = Duration(seconds: 15);
+
+  static Map<
+    (String, String, String, BigInt, String, String),
+    ({PluginUiNode node, DateTime fetchedAt, int revision})
+  >
+  _cacheFor(PluginService svc) => _cardCaches[svc] ??= {};
+
+  static ({PluginUiNode node, DateTime fetchedAt, int revision})?
+  _readCachedCard(
+    PluginService svc,
+    (String, String, String, BigInt, String, String) key,
+  ) {
+    final cache = _cacheFor(svc);
+    final hit = cache.remove(key);
+    if (hit != null) cache[key] = hit;
+    return hit;
+  }
+
+  static void _writeCachedCard(
+    PluginService svc,
+    (String, String, String, BigInt, String, String) key,
+    PluginUiNode node, {
+    required int revision,
+  }) {
+    final cache = _cacheFor(svc);
+    cache.remove(key);
+    cache[key] = (
+      node: node,
+      fetchedAt: DateTime.now(),
+      revision: revision,
+    );
+    if (cache.length > _kCardCacheLimit) {
+      cache.remove(cache.keys.first);
+    }
+  }
+
   int _seq = 0;
+  int _activeLoadSeq = 0;
   PluginUiNode? _node;
+  DateTime? _cachedFetchedAt;
   String? _error;
   bool _loading = false;
+  bool _inFlight = false;
   int _lastLoadedRevision = 0;
   bool _metricsRefreshPending = false;
   Timer? _metricsRefreshTimer;
   DateTime? _lastMetricsRefreshAt;
+  bool _initialLoadScheduled = false;
+  String _locale = 'en';
+  Animation<double>? _deferredRouteAnim;
 
   static const _metricsRefreshCooldown = Duration(seconds: 3);
+
+  (String, String, String, BigInt, String, String) get _cacheKey => (
+    widget.serverId,
+    widget.plugin.id,
+    widget.plugin.wasmDigest,
+    widget.plugin.generation,
+    widget.plugin.approvedPermissions.join(','),
+    _locale,
+  );
 
   @override
   void initState() {
     super.initState();
-    _loading = true;
-    unawaited(_loadCard(notifyStart: false));
+  }
+
+  bool _isCacheFresh() {
+    final fetchedAt = _cachedFetchedAt;
+    if (_node == null || fetchedAt == null) return false;
+    if (DateTime.now().difference(fetchedAt) >= _kCacheFreshWindow) {
+      return false;
+    }
+    if (_listensToMetrics) {
+      final currentRev = ref.read(_revisionProvider);
+      if (currentRev > _lastLoadedRevision) return false;
+    }
+    return true;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextLocale = Localizations.localeOf(context).toLanguageTag();
+    final localeChanged = _initialLoadScheduled && nextLocale != _locale;
+    _locale = nextLocale;
+    if (!_initialLoadScheduled) {
+      _initialLoadScheduled = true;
+      final hit = _readCachedCard(ref.read(pluginServiceProvider), _cacheKey);
+      if (hit != null) {
+        _node = hit.node;
+        _cachedFetchedAt = hit.fetchedAt;
+        _lastLoadedRevision = hit.revision;
+      }
+      _loading = _node == null;
+      if (!_isCacheFresh()) {
+        _startLoadAfterTransition();
+      }
+    } else if (localeChanged) {
+      _seq++;
+      _activeLoadSeq++;
+      _inFlight = false;
+      _detachRouteAnim();
+      _metricsRefreshTimer?.cancel();
+      _metricsRefreshTimer = null;
+      _metricsRefreshPending = false;
+      final hit = _readCachedCard(ref.read(pluginServiceProvider), _cacheKey);
+      _node = hit?.node;
+      _cachedFetchedAt = hit?.fetchedAt;
+      _lastLoadedRevision = hit?.revision ?? 0;
+      _error = null;
+      _loading = _node == null;
+      if (!_isCacheFresh()) {
+        unawaited(_loadCard(notifyStart: false));
+      }
+    }
+  }
+
+  void _detachRouteAnim() {
+    _deferredRouteAnim?.removeStatusListener(_onRouteStatus);
+    _deferredRouteAnim = null;
+  }
+
+  void _onRouteStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _detachRouteAnim();
+      if (mounted) unawaited(_loadCard(notifyStart: false));
+    } else if (status == AnimationStatus.dismissed) {
+      _detachRouteAnim();
+    }
+  }
+
+  void _startLoadAfterTransition() {
+    final anim = ModalRoute.of(context)?.animation;
+    if (anim == null || anim.isCompleted) {
+      unawaited(_loadCard(notifyStart: false));
+      return;
+    }
+    _detachRouteAnim();
+    _deferredRouteAnim = anim;
+    anim.addStatusListener(_onRouteStatus);
   }
 
   @override
   void dispose() {
+    _detachRouteAnim();
     _metricsRefreshTimer?.cancel();
     super.dispose();
   }
 
-  bool get _listensToMetrics =>
+  bool get _listensToPluginMetrics =>
       widget.plugin.hasProbes ||
-      widget.plugin.approvedPermissions.contains('status') ||
       widget.plugin.approvedPermissions.contains('metrics');
+
+  bool get _listensToCoreStatus =>
+      widget.plugin.approvedPermissions.contains('status');
+
+  bool get _listensToMetrics => _listensToPluginMetrics || _listensToCoreStatus;
+
+  Provider<int> get _revisionProvider => _listensToCoreStatus
+      ? pluginMetricsRevisionProvider(widget.serverId)
+      : pluginOnlyMetricsRevisionProvider(widget.serverId);
 
   void _scheduleMetricsRefresh() {
     if (!mounted || !_listensToMetrics) return;
-    if (_loading) {
+    if (_loading || _inFlight) {
       _metricsRefreshPending = true;
       return;
     }
@@ -127,7 +296,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
         () {
           _metricsRefreshTimer = null;
           if (!mounted) return;
-          if (_loading) {
+          if (_loading || _inFlight) {
             _metricsRefreshPending = true;
             return;
           }
@@ -149,23 +318,36 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
         widget.plugin.id != oldWidget.plugin.id;
     final versionOrGrantChanged =
         widget.plugin.generation != oldWidget.plugin.generation ||
+        widget.plugin.wasmDigest != oldWidget.plugin.wasmDigest ||
         !listEquals(
           widget.plugin.approvedPermissions,
           oldWidget.plugin.approvedPermissions,
         );
     if (identityChanged) {
+      _seq++;
+      _activeLoadSeq++;
+      _inFlight = false;
+      _detachRouteAnim();
       _metricsRefreshTimer?.cancel();
       _metricsRefreshTimer = null;
       _lastMetricsRefreshAt = null;
-      _lastLoadedRevision = 0;
       _metricsRefreshPending = false;
-      _node = null;
+      final hit = _readCachedCard(ref.read(pluginServiceProvider), _cacheKey);
+      _node = hit?.node;
+      _cachedFetchedAt = hit?.fetchedAt;
+      _lastLoadedRevision = hit?.revision ?? 0;
       _error = null;
-      _loading = true;
-      unawaited(_loadCard(notifyStart: false));
+      _loading = _node == null;
+      if (!_isCacheFresh()) {
+        unawaited(_loadCard(notifyStart: false));
+      }
     } else if (versionOrGrantChanged) {
+      _detachRouteAnim();
+      _metricsRefreshTimer?.cancel();
+      _metricsRefreshTimer = null;
+      _metricsRefreshPending = false;
       _error = null;
-      _loading = true;
+      _loading = _node == null;
       unawaited(_loadCard(notifyStart: false));
     }
   }
@@ -190,14 +372,19 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
 
   Future<void> _loadCard({bool notifyStart = true}) async {
     final reqSeq = ++_seq;
+    final loadSeq = ++_activeLoadSeq;
     final method = _findUiMethod('card');
+    final cacheKey = _cacheKey;
+    _inFlight = true;
     if (notifyStart && mounted) {
       setState(() {
         _loading = true;
         _error = null;
       });
     }
+    await _CardLoadGate.acquire();
     try {
+      if (!mounted || reqSeq != _seq) return;
       final svc = ref.read(pluginServiceProvider);
       final node = await svc.invokeUi(
         container: ProviderScope.containerOf(context, listen: false),
@@ -205,27 +392,42 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
         method: 'card',
         args: _filteredArgs(method, {'serverId': widget.serverId}),
         serverId: widget.serverId,
+        locale: _locale,
       );
       if (!mounted || reqSeq != _seq) return;
-      _lastLoadedRevision = ref.read(
-        pluginMetricsRevisionProvider(widget.serverId),
-      );
+      final loadedRev = _listensToMetrics ? ref.read(_revisionProvider) : 0;
+      _lastLoadedRevision = loadedRev;
+      _cachedFetchedAt = DateTime.now();
+      _writeCachedCard(svc, cacheKey, node, revision: loadedRev);
       setState(() {
         _node = node;
         _error = null;
+        _loading = false;
       });
     } on ffi.PluginBridgeError catch (e) {
       if (!mounted || reqSeq != _seq) return;
-      setState(() => _error = formatPluginBridgeError(e));
+      setState(() {
+        _error = formatPluginBridgeError(e);
+        _loading = false;
+      });
     } catch (e) {
       if (!mounted || reqSeq != _seq) return;
-      setState(() => _error = e.toString());
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
     } finally {
-      if (mounted && reqSeq == _seq) {
-        setState(() => _loading = false);
-        if (_metricsRefreshPending) {
-          _metricsRefreshPending = false;
-          _scheduleMetricsRefresh();
+      _CardLoadGate.release();
+      if (loadSeq == _activeLoadSeq) {
+        _inFlight = false;
+        if (mounted) {
+          if (reqSeq == _seq && _loading) {
+            setState(() => _loading = false);
+          }
+          if (_metricsRefreshPending) {
+            _metricsRefreshPending = false;
+            _scheduleMetricsRefresh();
+          }
         }
       }
     }
@@ -251,6 +453,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
           'serverId': widget.serverId,
         }),
         serverId: widget.serverId,
+        locale: _locale,
         sudoPrompt: (sid, label) => mounted
             ? SudoPassword.ask(context, sid, label: label)
             : Future.value(null),
@@ -280,10 +483,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
   @override
   Widget build(BuildContext context) {
     if (_listensToMetrics) {
-      ref.listen<int>(pluginMetricsRevisionProvider(widget.serverId), (
-        prev,
-        next,
-      ) {
+      ref.listen<int>(_revisionProvider, (prev, next) {
         if (prev != null && next != prev && next > _lastLoadedRevision) {
           _scheduleMetricsRefresh();
         }
@@ -605,6 +805,7 @@ class _PluginServerCardState extends ConsumerState<PluginServerCard> {
     PluginUiInput() ||
     PluginUiSwitch() ||
     PluginUiSelect() ||
+    PluginUiSort() ||
     PluginUiChipGroup() ||
     PluginUiSearchBar() ||
     PluginUiLogView() ||

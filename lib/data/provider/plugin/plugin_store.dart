@@ -254,25 +254,26 @@ final pluginKeyProvider = Provider.autoDispose
       );
     });
 
-/// Cached per-list per-field lowercase values automatically GC'd when a `rows`
-/// list is replaced on refresh. Per-field arrays prevent cross-field false
-/// positives and match Monitor's `.some(...)` search semantics identically.
-final Expando<Map<String, List<List<String>>>> _searchIndexCache =
-    Expando<Map<String, List<List<String>>>>('pluginSearchIndex');
+/// Cached per-row per-field lowercase values automatically GC'd when row maps
+/// are replaced on refresh. Keying on each row [Map] instead of the enclosing
+/// [List] keeps cache hits at 100% even when upstream ops (like `filterEq`)
+/// allocate a new filtered list before `search` runs.
+final Expando<Map<String, List<String>>> _rowSearchIndexCache =
+    Expando<Map<String, List<String>>>('pluginRowSearchIndex');
 
-List<List<String>> _getFieldSearchIndex(List<Object?> rows, List<String> fields) {
-  final map = _searchIndexCache[rows] ??= <String, List<List<String>>>{};
-  final key = fields.join('\x00');
-  return map.putIfAbsent(key, () {
-    return List<List<String>>.generate(rows.length, (i) {
-      final item = rows[i];
-      if (item is! Map<String, Object?>) {
-        return [item?.toString().toLowerCase() ?? ''];
-      }
-      return [
-        for (final f in fields) item[f]?.toString().toLowerCase() ?? '',
-      ];
-    }, growable: false);
+List<String> _getRowSearchValues(
+  Object? item,
+  String fieldsKey,
+  List<String> fields,
+) {
+  if (item is! Map<String, Object?>) {
+    return [item?.toString().toLowerCase() ?? ''];
+  }
+  final cache = _rowSearchIndexCache[item] ??= <String, List<String>>{};
+  return cache.putIfAbsent(fieldsKey, () {
+    return [
+      for (final f in fields) item[f]?.toString().toLowerCase() ?? '',
+    ];
   });
 }
 
@@ -305,11 +306,16 @@ final _pluginValueProvider = Provider.autoDispose
             combinedRev = Object.hash(combinedRev, qSlot.rev);
             final q = (qSlot.value?.toString() ?? '').trim().toLowerCase();
             if (q.isNotEmpty && current is List<Object?>) {
-              final idx = _getFieldSearchIndex(current, fields);
+              final fieldsKey = fields.join('\x00');
               final filtered = <Object?>[];
               for (var i = 0; i < current.length; i++) {
-                if (idx[i].any((fieldVal) => fieldVal.contains(q))) {
-                  filtered.add(current[i]);
+                final item = current[i];
+                final vals = _getRowSearchValues(item, fieldsKey, fields);
+                for (var j = 0; j < vals.length; j++) {
+                  if (vals[j].contains(q)) {
+                    filtered.add(item);
+                    break;
+                  }
                 }
               }
               current = filtered;
@@ -370,15 +376,12 @@ final _pluginValueProvider = Provider.autoDispose
                 sortField.isNotEmpty &&
                 current is List<Object?> &&
                 current.length > 1) {
-              final sorted = List<Object?>.of(current);
-              final sortKey = sortField;
-              sorted.sort((a, b) {
-                final av = a is Map<String, Object?> ? a[sortKey] : a;
-                final bv = b is Map<String, Object?> ? b[sortKey] : b;
-                final cmp = _compareValues(av, bv, numeric: numeric);
-                return isDesc ? -cmp : cmp;
-              });
-              current = sorted;
+              current = _sortRows(
+                current,
+                sortKey: sortField,
+                numeric: numeric,
+                descending: isDesc,
+              );
             }
           case PluginUiDerivedCount():
             final count = current is List ? current.length : 0;
@@ -423,16 +426,64 @@ final _pluginValueProvider = Provider.autoDispose
       return PluginKeySlot(current, combinedRev);
     });
 
-int _compareValues(Object? a, Object? b, {required bool numeric}) {
-  if (a == null && b == null) return 0;
-  if (a == null) return -1;
-  if (b == null) return 1;
-  if (numeric || (a is num && b is num)) {
-    final an = a is num ? a.toDouble() : double.tryParse(a.toString());
-    final bn = b is num ? b.toDouble() : double.tryParse(b.toString());
-    if (an != null && bn != null && an.isFinite && bn.isFinite) {
-      return an.compareTo(bn);
+final class _SortEntry {
+  final Object? item;
+  final Object? raw;
+  final double? numVal;
+  String? _lower;
+
+  _SortEntry(this.item, this.raw, this.numVal, this._lower);
+
+  String get lower => _lower ??= raw.toString().toLowerCase();
+}
+
+/// Schwarzian-transform sort: extracts numeric / lowercase sort keys in O(N)
+/// instead of re-parsing strings on every O(N log N) comparator call.
+List<Object?> _sortRows(
+  List<Object?> rows, {
+  required String sortKey,
+  required bool numeric,
+  required bool descending,
+}) {
+  final entries = List<_SortEntry>.generate(rows.length, (i) {
+    final item = rows[i];
+    final raw = item is Map<String, Object?> ? item[sortKey] : item;
+    if (raw == null) {
+      return _SortEntry(item, null, null, null);
     }
-  }
-  return a.toString().toLowerCase().compareTo(b.toString().toLowerCase());
+    double? n;
+    if (raw is num) {
+      final d = raw.toDouble();
+      if (d.isFinite) n = d;
+    } else if (numeric) {
+      final parsed = double.tryParse(raw.toString());
+      if (parsed != null && parsed.isFinite) n = parsed;
+    }
+    final lower = n == null ? raw.toString().toLowerCase() : null;
+    return _SortEntry(item, raw, n, lower);
+  }, growable: false);
+
+  entries.sort((a, b) {
+    final ar = a.raw;
+    final br = b.raw;
+    int cmp;
+    if (ar == null && br == null) {
+      cmp = 0;
+    } else if (ar == null) {
+      cmp = -1;
+    } else if (br == null) {
+      cmp = 1;
+    } else if (a.numVal != null && b.numVal != null) {
+      cmp = a.numVal!.compareTo(b.numVal!);
+    } else {
+      cmp = a.lower.compareTo(b.lower);
+    }
+    return descending ? -cmp : cmp;
+  });
+
+  return List<Object?>.generate(
+    entries.length,
+    (i) => entries[i].item,
+    growable: false,
+  );
 }

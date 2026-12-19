@@ -6720,6 +6720,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get pluginUnsigned => '未署名';
 
   @override
+  String get pluginBuiltIn => '組み込み';
+
+  @override
   String pluginExitCode(int code) {
     return '終了コード $code';
   }

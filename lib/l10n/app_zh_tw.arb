@@ -1967,6 +1967,7 @@
   "pluginJobs": "工作",
   "pluginServerUnavailable": "目標伺服器已無法使用",
   "pluginUnsigned": "未簽章",
+  "pluginBuiltIn": "內建",
   "pluginExitCode": "結束碼 {code}",
   "pluginErrNotInitialized": "外掛執行環境尚未初始化",
   "pluginErrPackageTooLarge": "外掛套件超過大小上限",

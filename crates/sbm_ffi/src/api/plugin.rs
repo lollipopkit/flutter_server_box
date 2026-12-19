@@ -518,6 +518,8 @@ pub struct PluginInvokeRequest {
     pub scope: Option<String>,
     /// Optional canonical target server ID used to partition `sbm:app/metrics`.
     pub target_id: Option<String>,
+    /// Optional BCP 47 UI locale tag returned by `sbm:app/host.locale`.
+    pub locale: Option<String>,
 }
 
 type HostCallback = dyn Fn(PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync;
@@ -528,6 +530,7 @@ struct DartHostBridge {
     plugin_id: String,
     scope: Option<String>,
     target_id: Option<String>,
+    locale: Option<String>,
     metrics: Arc<MetricStore>,
 }
 
@@ -640,6 +643,14 @@ impl AppHost for DartHostBridge {
 
     async fn log(&self, level: wit::sbm::app::host::Level, message: String) {
         let _ = (self.callback)(PluginHostCall::Log { level: level.into(), message }).await;
+    }
+
+    fn locale(&self) -> String {
+        self.locale
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("en")
+            .to_string()
     }
 
     async fn exec(&self, script: String, stdin: Option<Vec<u8>>) -> Result<ExecOutput, AppError> {
@@ -956,6 +967,7 @@ async fn invoke_inner(
         plugin_id: req.plugin_id.clone(),
         scope: req.scope.clone(),
         target_id: req.target_id.clone(),
+        locale: req.locale.clone(),
         metrics: mgr.metrics(),
     });
     let val = mgr
@@ -1052,6 +1064,7 @@ pub async fn plugin_dispatch_hook(
                 plugin_id: pid,
                 scope: target_id.as_ref().map(|t| format!("hook:{t}")),
                 target_id: target_id.clone(),
+                locale: None,
                 metrics: metrics.clone(),
             })
         })

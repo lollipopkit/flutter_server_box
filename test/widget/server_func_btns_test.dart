@@ -398,7 +398,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Split frosted dock renders 2 frosted surfaces: main capsule + detached plugins orb.
-    expect(find.byType(Frosted), findsNWidgets(2));
+    expect(find.byType(BackdropFilter), findsNWidgets(2));
     expect(find.byKey(const ValueKey('plugin_func_group')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('plugin_func_group')));
@@ -507,7 +507,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(Frosted), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsOneWidget);
     expect(find.byKey(const ValueKey('plugin_func_group')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
@@ -540,7 +540,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(Frosted), findsNWidgets(2));
+    expect(find.byType(BackdropFilter), findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 
@@ -594,7 +594,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Initially no plugins -> single capsule, no detached orb.
-    expect(find.byType(Frosted), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsOneWidget);
     expect(find.byKey(const ValueKey('plugin_func_group')), findsNothing);
     final capsuleScroll = tester.state<ScrollableState>(
       find.byType(Scrollable),
@@ -624,7 +624,7 @@ void main() {
     );
 
     await tester.pumpAndSettle();
-    expect(find.byType(Frosted), findsNWidgets(2));
+    expect(find.byType(BackdropFilter), findsNWidgets(2));
     expect(alignFinder, findsNothing);
     expect(tester.getRect(orbFinder).width, closeTo(kFuncBarHeight, 0.5));
     expect(tester.takeException(), isNull);

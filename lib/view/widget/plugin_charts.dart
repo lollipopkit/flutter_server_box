@@ -103,7 +103,11 @@ class PluginSparklineWidget extends ConsumerWidget {
         target.isNotEmpty &&
         metricKey != null &&
         metricKey.isNotEmpty) {
-      ref.watch(pluginMetricsRevisionProvider(target));
+      ref.watch(
+        metricKey.startsWith('core.')
+            ? pluginMetricsRevisionProvider(target)
+            : pluginOnlyMetricsRevisionProvider(target),
+      );
       final series = ref
           .read(pluginMetricsBackendProvider)
           .querySeries(
@@ -138,20 +142,22 @@ class PluginSparklineWidget extends ConsumerWidget {
       builder: (context, constraints) {
         final bounded = constraints.hasBoundedWidth;
         final hasLabel = node.label != null && node.label!.isNotEmpty;
-        final spark = SizedBox(
-          width: bounded ? null : 140.0,
-          height: height,
-          child: hasData
-              ? MiniSparkline(
-                  samples: samples,
-                  color: color,
-                  strokeWidth: compact ? 1.5 : 1.8,
-                  fill: !compact,
-                  showEndDot: !compact,
-                  maxSamples: maxPoints,
-                  ceiling: null,
-                )
-              : Center(child: Text('--', style: UIs.text12Grey)),
+        final spark = RepaintBoundary(
+          child: SizedBox(
+            width: bounded ? null : 140.0,
+            height: height,
+            child: hasData
+                ? MiniSparkline(
+                    samples: samples,
+                    color: color,
+                    strokeWidth: compact ? 1.5 : 1.8,
+                    fill: !compact,
+                    showEndDot: !compact,
+                    maxSamples: maxPoints,
+                    ceiling: null,
+                  )
+                : Center(child: Text('--', style: UIs.text12Grey)),
+          ),
         );
 
         if (!hasLabel) return spark;
@@ -239,6 +245,9 @@ class _PluginTimeSeriesChartWidgetState
   bool _syncScheduled = false;
   Spi? _pendingMonitorSpi;
   bool _appBackgrounded = false;
+  bool _tickersEnabled = true;
+
+  bool get _paused => _appBackgrounded || !_tickersEnabled;
 
   static bool _isBackgroundState(AppLifecycleState? state) =>
       state == AppLifecycleState.hidden ||
@@ -254,12 +263,8 @@ class _PluginTimeSeriesChartWidgetState
     WidgetsBinding.instance.addObserver(this);
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final backgrounded = _isBackgroundState(state);
-    if (backgrounded == _appBackgrounded) return;
-    _appBackgrounded = backgrounded;
-    if (backgrounded) {
+  void _syncPauseState() {
+    if (_paused) {
       _pollTimer?.cancel();
       _pollTimer = null;
       _activeCancel?.cancel();
@@ -268,6 +273,24 @@ class _PluginTimeSeriesChartWidgetState
       final nextReq = ++_reqSeq;
       unawaited(_pollLoop(_pendingMonitorSpi!, _bindingSeq, nextReq));
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tickers = TickerMode.valuesOf(context).enabled;
+    if (tickers != _tickersEnabled) {
+      _tickersEnabled = tickers;
+      _syncPauseState();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final backgrounded = _isBackgroundState(state);
+    if (backgrounded == _appBackgrounded) return;
+    _appBackgrounded = backgrounded;
+    _syncPauseState();
   }
 
   bool get _hasPluginMetricBinding => widget.node.series.any(
@@ -346,7 +369,7 @@ class _PluginTimeSeriesChartWidgetState
   }
 
   Future<void> _pollLoop(Spi spi, int bindingSeq, int reqSeq) async {
-    if (_appBackgrounded) return;
+    if (_paused) return;
     final seriesSnapshot = [
       for (final s in widget.node.series)
         (metricKey: s.metricKey, labels: List<(String, String)>.of(s.labels)),
@@ -424,13 +447,13 @@ class _PluginTimeSeriesChartWidgetState
       if (mounted &&
           bindingSeq == _bindingSeq &&
           reqSeq == _reqSeq &&
-          !_appBackgrounded) {
+          !_paused) {
         final interval = windowSecs <= 900
             ? const Duration(seconds: 5)
             : const Duration(seconds: 30);
         _pollTimer?.cancel();
         _pollTimer = Timer(interval, () {
-          if (!mounted || bindingSeq != _bindingSeq || _appBackgrounded) return;
+          if (!mounted || bindingSeq != _bindingSeq || _paused) return;
           final nextReq = ++_reqSeq;
           unawaited(_pollLoop(spi, bindingSeq, nextReq));
         });
@@ -498,7 +521,14 @@ class _PluginTimeSeriesChartWidgetState
         hasMetricBinding &&
         (monitorSpi == null || (!monitorHasData && windowSecs <= 900));
     if (useLocalFallback) {
-      ref.watch(pluginMetricsRevisionProvider(target));
+      final readsCore = node.series.any(
+        (s) => s.metricKey != null && s.metricKey!.startsWith('core.'),
+      );
+      ref.watch(
+        readsCore
+            ? pluginMetricsRevisionProvider(target)
+            : pluginOnlyMetricsRevisionProvider(target),
+      );
     }
 
     final backend = useLocalFallback
@@ -611,6 +641,7 @@ class _PluginTimeSeriesChartWidgetState
       areaFill: node.areaFill,
       showEndDot: true,
       yMax: yMax,
+      animate: false,
     );
 
     final showRangeSelector = !widget.compact && monitorSpi != null;
@@ -618,7 +649,7 @@ class _PluginTimeSeriesChartWidgetState
     return LayoutBuilder(
       builder: (context, constraints) {
         final chartBody = spec.hasData
-            ? MetricChart(spec)
+            ? RepaintBoundary(child: MetricChart(spec))
             : SizedBox(
                 height: height,
                 child: Center(
@@ -740,7 +771,11 @@ class PluginHeatGridWidget extends ConsumerWidget {
         target.isNotEmpty &&
         prefix != null &&
         prefix.isNotEmpty) {
-      ref.watch(pluginMetricsRevisionProvider(target));
+      ref.watch(
+        prefix.startsWith('core.')
+            ? pluginMetricsRevisionProvider(target)
+            : pluginOnlyMetricsRevisionProvider(target),
+      );
       final samples = ref
           .read(pluginMetricsBackendProvider)
           .queryLatest(target, prefix);
@@ -816,13 +851,16 @@ class PluginHeatGridWidget extends ConsumerWidget {
         ],
       );
     }
-    if (compact) return inner;
-    return CardX(
-      radius: kSurfaceCardRadius,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
-        child: inner,
-      ),
+    return RepaintBoundary(
+      child: compact
+          ? inner
+          : CardX(
+              radius: kSurfaceCardRadius,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+                child: inner,
+              ),
+            ),
     );
   }
 

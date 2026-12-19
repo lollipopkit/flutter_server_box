@@ -2015,6 +2015,11 @@ const zh_TW = {
 	mcpScopeStacks: 'Web 應用',
 	mcpScopePower: '電源控制',
 	mcpOk: '完成',
+	deskUiSort: '排序',
+	deskUiDescending: '降序',
+	deskUiAscending: '升序',
+	deskUiSortDescending: '降序排列',
+	deskUiSortAscending: '升序排列',
 } satisfies Translation
 
 export default zh_TW

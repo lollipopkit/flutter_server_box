@@ -8,10 +8,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugin_store.dart';
+import 'package:server_box/view/page/server/card/style.dart' show MiniProgressBar;
 import 'package:server_box/view/widget/plugin_charts.dart';
 import 'package:server_box/view/widget/plugin_ui.dart';
 import 'package:server_box/view/widget/progress_line.dart';
 import 'package:server_box/view/widget/search_pill.dart';
+import 'package:server_box/view/widget/sort_menu_button.dart';
 import 'package:server_box/view/widget/surface_widgets.dart';
 
 /// Invokes a plugin's remote `ui.action` handler and returns a validated
@@ -131,7 +133,8 @@ class PluginReactiveView extends ConsumerStatefulWidget {
   ConsumerState<PluginReactiveView> createState() => _PluginReactiveViewState();
 }
 
-class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
+class _PluginReactiveViewState extends ConsumerState<PluginReactiveView>
+    with WidgetsBindingObserver {
   static const _maxTriggerDepth = 3;
 
   Timer? _pollTimer;
@@ -142,17 +145,45 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
   bool _initInFlight = false;
   bool _initializing = false;
   bool _hasInitialized = false;
+  bool _tickersEnabled = true;
+  bool _appActive = true;
   final ValueNotifier<bool> _userBusy = ValueNotifier<bool>(false);
   int _sheetTokenSeq = 0;
   final List<({int token, BuildContext ctx})> _sheetStack = [];
   int _pushedSubPages = 0;
   bool _disposed = false;
 
+  static bool _isAppBackgrounded(AppLifecycleState? state) =>
+      state == AppLifecycleState.hidden ||
+      state == AppLifecycleState.paused ||
+      state == AppLifecycleState.detached;
+
   @override
   void initState() {
     super.initState();
+    _appActive = !_isAppBackgrounded(WidgetsBinding.instance.lifecycleState);
+    WidgetsBinding.instance.addObserver(this);
     _attachController(widget.controller);
     _mountSpec(preserve: false, runInit: true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tickers = TickerMode.valuesOf(context).enabled;
+    if (tickers != _tickersEnabled) {
+      _tickersEnabled = tickers;
+      _configurePoll();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final active = !_isAppBackgrounded(state);
+    if (active != _appActive) {
+      _appActive = active;
+      _configurePoll();
+    }
   }
 
   void _attachController(PluginReactiveController? ctrl) {
@@ -196,6 +227,7 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
   @override
   void dispose() {
     _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
     _detachController(widget.controller);
     _pollTimer?.cancel();
     _pollTimer = null;
@@ -272,13 +304,22 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
     }
   }
 
+  bool get _pollAllowed => _appActive && (_tickersEnabled || _pushedSubPages > 0);
+
   void _configurePoll() {
     _pollTimer?.cancel();
+    _pollTimer = null;
+    if (!_pollAllowed) return;
     final poll = widget.spec.poll;
     if (poll == null || poll.action.isEmpty) return;
     final ms = poll.intervalMs.clamp(1000, 3600000);
     _pollTimer = Timer.periodic(Duration(milliseconds: ms), (_) {
-      if (!mounted || _pollInFlight || _inFlightUser > 0) return;
+      if (!mounted ||
+          !_pollAllowed ||
+          _pollInFlight ||
+          _inFlightUser > 0) {
+        return;
+      }
       unawaited(_runRemote(poll.action, const {}, isPoll: true, depth: 0));
     });
   }
@@ -550,6 +591,7 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
     final sid = widget.sessionId;
     final title = interpolatePluginTemplate(ref, sid, page.title);
     _pushedSubPages++;
+    _configurePoll();
     try {
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
@@ -573,8 +615,10 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
       );
     } finally {
       _pushedSubPages = math.max(0, _pushedSubPages - 1);
-      if (_disposed && _pushedSubPages == 0) {
-        _userBusy.dispose();
+      if (_disposed) {
+        if (_pushedSubPages == 0) _userBusy.dispose();
+      } else {
+        _configurePoll();
       }
     }
   }
@@ -677,12 +721,10 @@ class _PluginReactiveViewState extends ConsumerState<PluginReactiveView> {
               ),
       );
     }
+    // Avoid AnimatedSwitcher (Opacity saveLayer) over the whole CustomScrollView.
     return _PluginTargetScope(
       serverId: widget.serverId,
-      child: AnimatedSwitcher(
-        duration: fadeDuration,
-        child: body,
-      ),
+      child: body,
     );
   }
 }
@@ -835,17 +877,30 @@ final class _BoundSliverSequence extends ConsumerWidget {
     required this.isTrailing,
   });
 
+  static bool _matchesCond(PluginUiCond n, Object? val) => n.hasEquals
+      ? val == n.equals
+      : (n.truthy != null
+            ? _isTruthyValue(val) == n.truthy
+            : _isTruthyValue(val));
+
+  static bool _hasRowMaps(Object? raw) {
+    if (raw is! List<Object?>) return false;
+    for (final e in raw) {
+      if (e is Map<String, Object?>) return true;
+    }
+    return false;
+  }
+
   List<PluginUiNode> _flattenVisible(WidgetRef ref, List<PluginUiNode> input) {
     final out = <PluginUiNode>[];
     for (final n in input) {
       if (n is PluginUiHidden) continue;
       if (n is PluginUiCond) {
-        final val = ref.watch(pluginValueProvider((sessionId, n.key))).value;
-        final matches = n.hasEquals
-            ? val == n.equals
-            : (n.truthy != null
-                  ? _isTruthyValue(val) == n.truthy
-                  : _isTruthyValue(val));
+        final matches = ref.watch(
+          pluginValueProvider(
+            (sessionId, n.key),
+          ).select((slot) => _matchesCond(n, slot.value)),
+        );
         final branch = matches ? n.then : n.otherwise;
         if (branch.isEmpty) continue;
         out.addAll(_flattenVisible(ref, branch));
@@ -853,11 +908,11 @@ final class _BoundSliverSequence extends ConsumerWidget {
       }
       if (n is PluginUiItemList &&
           (n.emptyText == null || n.emptyText!.isEmpty)) {
-        final raw = ref
-            .watch(pluginValueProvider((sessionId, n.itemsKey)))
-            .value;
-        final hasRows =
-            raw is List<Object?> && raw.any((e) => e is Map<String, Object?>);
+        final hasRows = ref.watch(
+          pluginValueProvider(
+            (sessionId, n.itemsKey),
+          ).select((slot) => _hasRowMaps(slot.value)),
+        );
         if (!hasRows) continue;
       }
       out.add(n);
@@ -991,7 +1046,9 @@ final class _ReactiveNode extends StatelessWidget {
                       ),
                     )
                   else if (children.any(_rowShouldExpand) &&
-                      (c is PluginUiButton || c is PluginUiBadge))
+                      (c is PluginUiButton ||
+                          c is PluginUiBadge ||
+                          c is PluginUiSort))
                     _ReactiveNode(
                       sessionId: sessionId,
                       node: c,
@@ -1218,6 +1275,11 @@ final class _ReactiveNode extends StatelessWidget {
       dispatch: dispatch,
     ),
     final PluginUiSearchBar n => _BoundSearchBar(sessionId: sessionId, node: n),
+    final PluginUiSort n => _BoundSort(
+      sessionId: sessionId,
+      node: n,
+      dispatch: dispatch,
+    ),
     final PluginUiDataTable n => _BoundDataTable(
       sessionId: sessionId,
       node: n,
@@ -1860,6 +1922,8 @@ class _BoundSearchBarState extends ConsumerState<_BoundSearchBar> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sessionId != widget.sessionId ||
         oldWidget.node.bind != widget.node.bind) {
+      _debounce?.cancel();
+      _debounce = null;
       final nextText = _readStoreText();
       if (_ctrl.text != nextText) {
         _ctrl.value = TextEditingValue(
@@ -1870,11 +1934,30 @@ class _BoundSearchBarState extends ConsumerState<_BoundSearchBar> {
     }
   }
 
+  Timer? _debounce;
+
   @override
   void dispose() {
+    _debounce?.cancel();
     _ctrl.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  void _handleSearchChanged(String v) {
+    _debounce?.cancel();
+    if (v.isEmpty) {
+      ref
+          .read(pluginStoreProvider(widget.sessionId).notifier)
+          .setLocal(widget.node.bind, v);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 50), () {
+      if (!mounted) return;
+      ref
+          .read(pluginStoreProvider(widget.sessionId).notifier)
+          .setLocal(widget.node.bind, v);
+    });
   }
 
   @override
@@ -1884,6 +1967,8 @@ class _BoundSearchBarState extends ConsumerState<_BoundSearchBar> {
       (_, next) {
         final nextText = next.value?.toString() ?? '';
         if (!_focus.hasFocus && _ctrl.text != nextText) {
+          _debounce?.cancel();
+          _debounce = null;
           _ctrl.value = TextEditingValue(
             text: nextText,
             selection: TextSelection.collapsed(offset: nextText.length),
@@ -1895,9 +1980,7 @@ class _BoundSearchBarState extends ConsumerState<_BoundSearchBar> {
       controller: _ctrl,
       focusNode: _focus,
       hint: widget.node.placeholder ?? libL10n.search,
-      onChanged: (v) => ref
-          .read(pluginStoreProvider(widget.sessionId).notifier)
-          .setLocal(widget.node.bind, v),
+      onChanged: _handleSearchChanged,
     );
   }
 }
@@ -2019,6 +2102,67 @@ final class _BoundSelect extends ConsumerWidget {
   }
 }
 
+final class _BoundSort extends ConsumerWidget {
+  final String sessionId;
+  final PluginUiSort node;
+  final _ActionDispatcher dispatch;
+
+  const _BoundSort({
+    required this.sessionId,
+    required this.node,
+    required this.dispatch,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unique = dedupePluginUiSortOptions(node.options);
+    if (unique.isEmpty) return const SizedBox.shrink();
+    final key = node.bind ?? node.id;
+    final rawField = ref
+        .watch(pluginKeyProvider((sessionId, key)))
+        .value
+        ?.toString();
+    final current = unique.firstWhere(
+      (o) => o.value == rawField,
+      orElse: () => unique.firstWhere(
+        (o) => o.value == node.value,
+        orElse: () => unique.first,
+      ),
+    );
+    final descKey = node.descBind;
+    final rawDesc = descKey != null
+        ? ref.watch(pluginKeyProvider((sessionId, descKey))).value
+        : null;
+    final descending = rawDesc is bool ? rawDesc : node.descending;
+    return SortMenuButton<String>(
+      value: current.value,
+      descending: descending,
+      showDirection: descKey != null,
+      options: [
+        for (final o in unique)
+          SortMenuOption<String>(
+            value: o.value,
+            label: o.label,
+            icon: o.icon != null ? resolvePluginUiIcon(o.icon!) : null,
+            defaultDescending: o.defaultDesc,
+          ),
+      ],
+      onChanged: (nextField, nextDesc) {
+        if (!context.mounted) return;
+        final store = ref.read(pluginStoreProvider(sessionId).notifier);
+        if (descKey != null) {
+          store.applyPatch({key: nextField, descKey: nextDesc});
+        } else {
+          store.setLocal(key, nextField);
+        }
+        if (node.action case final act?) {
+          unawaited(dispatch(act));
+        }
+      },
+    );
+  }
+}
+
 final class _BoundChipGroup extends ConsumerWidget {
   final String sessionId;
   final PluginUiChipGroup node;
@@ -2108,12 +2252,11 @@ final class _BoundCond extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final val = ref.watch(pluginValueProvider((sessionId, node.key))).value;
-    final matches = node.hasEquals
-        ? val == node.equals
-        : (node.truthy != null
-              ? _isTruthyValue(val) == node.truthy
-              : _isTruthyValue(val));
+    final matches = ref.watch(
+      pluginValueProvider((sessionId, node.key)).select(
+        (slot) => _BoundSliverSequence._matchesCond(node, slot.value),
+      ),
+    );
     final branch = matches ? node.then : node.otherwise;
     if (branch.isEmpty) return const SizedBox.shrink();
     if (branch.length == 1) {
@@ -2422,11 +2565,13 @@ final class _BoundDataTable extends ConsumerWidget {
         final notifier = ref.read(pluginStoreProvider(sessionId).notifier);
         if (active && node.sortDescBind != null) {
           notifier.toggleLocal(node.sortDescBind!);
+        } else if (node.sortDescBind != null) {
+          notifier.applyPatch({
+            node.sortKeyBind!: col.key,
+            node.sortDescBind!: col.numeric,
+          });
         } else {
           notifier.setLocal(node.sortKeyBind!, col.key);
-          if (node.sortDescBind != null) {
-            notifier.setLocal(node.sortDescBind!, col.numeric);
-          }
         }
       },
       child: padded,
@@ -2444,7 +2589,7 @@ final class _BoundDataTable extends ConsumerWidget {
       return Row(
         spacing: 6,
         children: [
-          Expanded(child: ProgressLine(value: ratio, height: 6)),
+          Expanded(child: MiniProgressBar(value: ratio, height: 6)),
           Text(
             '${(ratio * 100).round()}%',
             style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
@@ -2641,12 +2786,35 @@ final class _BoundItemList extends ConsumerWidget {
     this.isTrailing = false,
   });
 
+  static final _normalizedRowsCache =
+      Expando<
+        Map<String, (List<Map<String, Object?>>, List<String>)>
+      >('pluginItemListNormalized');
+
+  static (List<Map<String, Object?>>, List<String>) _resolveRowsAndKeys(
+    Object? raw,
+    String itemKey,
+  ) {
+    if (raw is! List<Object?>) {
+      return const (<Map<String, Object?>>[], <String>[]);
+    }
+    final perKey = _normalizedRowsCache[raw] ??= {};
+    return perKey.putIfAbsent(itemKey, () {
+      final rows = <Map<String, Object?>>[];
+      for (final item in raw) {
+        if (item is Map<String, Object?>) rows.add(item);
+      }
+      if (rows.isEmpty) {
+        return const (<Map<String, Object?>>[], <String>[]);
+      }
+      return (rows, _uniqueRowKeys(rows, itemKey));
+    });
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final raw = ref.watch(pluginValueProvider((sessionId, node.itemsKey))).value;
-    final rows = raw is List<Object?>
-        ? raw.whereType<Map<String, Object?>>().toList(growable: false)
-        : const <Map<String, Object?>>[];
+    final (rows, rowKeys) = _resolveRowsAndKeys(raw, node.itemKey);
     if (rows.isEmpty) {
       if (node.emptyText == null || node.emptyText!.isEmpty) {
         return asSliver
@@ -2674,8 +2842,12 @@ final class _BoundItemList extends ConsumerWidget {
       );
     }
 
-    final rowKeys = _uniqueRowKeys(rows, node.itemKey);
     final hairline = Hairline.color(context);
+    final bottomDivider = BoxDecoration(
+      border: Border(
+        bottom: BorderSide(color: hairline, width: Hairline.thickness),
+      ),
+    );
 
     if (asSliver) {
       final innerR = kSurfaceCardRadius.topLeft;
@@ -2687,36 +2859,29 @@ final class _BoundItemList extends ConsumerWidget {
                 : 360.0;
             final wide = rowMaxW >= 680;
             return SliverCard(
-              sliver: userBusy.listenVal(
-                (busy) => SliverList.separated(
-                  itemCount: rows.length,
-                  separatorBuilder: (_, _) => Divider(
-                    height: Hairline.thickness,
-                    thickness: Hairline.thickness,
-                    color: hairline,
-                  ),
-                  itemBuilder: (itemCtx, i) {
-                    final BorderRadius? radius;
-                    if (rows.length == 1) {
-                      radius = kSurfaceCardRadius;
-                    } else if (i == 0) {
-                      radius = BorderRadius.vertical(top: innerR);
-                    } else if (i == rows.length - 1) {
-                      radius = BorderRadius.vertical(bottom: innerR);
-                    } else {
-                      radius = null;
-                    }
-                    return _buildRowTile(
-                      itemCtx,
-                      rows[i],
-                      rowKey: rowKeys[i],
-                      wide: wide,
-                      rowMaxWidth: rowMaxW,
-                      busy: busy,
-                      borderRadius: radius,
-                    );
-                  },
-                ),
+              sliver: SliverList.builder(
+                itemCount: rows.length,
+                itemBuilder: (itemCtx, i) {
+                  final BorderRadius? radius;
+                  if (rows.length == 1) {
+                    radius = kSurfaceCardRadius;
+                  } else if (i == 0) {
+                    radius = BorderRadius.vertical(top: innerR);
+                  } else if (i == rows.length - 1) {
+                    radius = BorderRadius.vertical(bottom: innerR);
+                  } else {
+                    radius = null;
+                  }
+                  return _buildRowTile(
+                    itemCtx,
+                    rows[i],
+                    rowKey: rowKeys[i],
+                    wide: wide,
+                    rowMaxWidth: rowMaxW,
+                    borderRadius: radius,
+                    bottomDecoration: i < rows.length - 1 ? bottomDivider : null,
+                  );
+                },
               ),
             );
           },
@@ -2731,54 +2896,43 @@ final class _BoundItemList extends ConsumerWidget {
         final wide = rowMaxW >= 680;
         return CardX(
           radius: kSurfaceCardRadius,
-          child: userBusy.listenVal((busy) {
-            // Bounded fallback only when embedded inside a non-sliver container.
-            if (rows.length > 50) {
-              return ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 560),
-                child: ListView.separated(
-                  primary: false,
-                  padding: EdgeInsets.zero,
-                  itemCount: rows.length,
-                  separatorBuilder: (_, _) => Divider(
-                    height: Hairline.thickness,
-                    thickness: Hairline.thickness,
-                    color: hairline,
-                  ),
-                  itemBuilder: (itemCtx, i) => _buildRowTile(
-                    itemCtx,
-                    rows[i],
-                    rowKey: rowKeys[i],
-                    wide: wide,
-                    rowMaxWidth: rowMaxW,
-                    busy: busy,
-                  ),
-                ),
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < rows.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: Hairline.thickness,
-                      thickness: Hairline.thickness,
-                      color: hairline,
+          child: rows.length > 50
+              // Bounded fallback only when embedded inside a non-sliver container.
+              ? ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 560),
+                  child: ListView.builder(
+                    primary: false,
+                    padding: EdgeInsets.zero,
+                    itemCount: rows.length,
+                    itemBuilder: (itemCtx, i) => _buildRowTile(
+                      itemCtx,
+                      rows[i],
+                      rowKey: rowKeys[i],
+                      wide: wide,
+                      rowMaxWidth: rowMaxW,
+                      bottomDecoration: i < rows.length - 1
+                          ? bottomDivider
+                          : null,
                     ),
-                  _buildRowTile(
-                    context,
-                    rows[i],
-                    rowKey: rowKeys[i],
-                    wide: wide,
-                    rowMaxWidth: rowMaxW,
-                    busy: busy,
                   ),
-                ],
-              ],
-            );
-          }),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < rows.length; i++)
+                      _buildRowTile(
+                        context,
+                        rows[i],
+                        rowKey: rowKeys[i],
+                        wide: wide,
+                        rowMaxWidth: rowMaxW,
+                        bottomDecoration: i < rows.length - 1
+                            ? bottomDivider
+                            : null,
+                      ),
+                  ],
+                ),
         );
       },
     );
@@ -2789,15 +2943,14 @@ final class _BoundItemList extends ConsumerWidget {
     String itemKey,
   ) {
     final counts = <String, int>{};
-    return [
-      for (var i = 0; i < rows.length; i++)
-        () {
-          final base = rows[i][itemKey]?.toString() ?? '$i';
-          final n = counts[base] ?? 0;
-          counts[base] = n + 1;
-          return n == 0 ? base : '$base#$n';
-        }(),
-    ];
+    final out = List<String>.filled(rows.length, '');
+    for (var i = 0; i < rows.length; i++) {
+      final base = rows[i][itemKey]?.toString() ?? '$i';
+      final n = counts[base] ?? 0;
+      counts[base] = n + 1;
+      out[i] = n == 0 ? base : '$base#$n';
+    }
+    return out;
   }
 
   Widget _buildRowTile(
@@ -2806,34 +2959,33 @@ final class _BoundItemList extends ConsumerWidget {
     required String rowKey,
     required bool wide,
     required double rowMaxWidth,
-    required bool busy,
     BorderRadius? borderRadius,
+    Decoration? bottomDecoration,
   }) {
-    return KeyedSubtree(
-      key: ValueKey<String>(rowKey),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: borderRadius,
-          onTap: busy || node.rowAction == null
-              ? null
-              : () => unawaited(dispatch(node.rowAction!, row: row)),
-          child: wide
-              ? _buildWideRow(
-                  context,
-                  row,
-                  rowMaxWidth: rowMaxWidth,
-                  busy: busy,
-                )
-              : _buildNarrowRow(
-                  context,
-                  row,
-                  rowMaxWidth: rowMaxWidth,
-                  busy: busy,
-                ),
-        ),
-      ),
-    );
+    final content = wide
+        ? _buildWideRow(context, row, rowMaxWidth: rowMaxWidth)
+        : _buildNarrowRow(context, row, rowMaxWidth: rowMaxWidth);
+    Widget tile = node.rowAction == null
+        ? content
+        : Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: borderRadius,
+              onTap: () {
+                if (userBusy.value) return;
+                unawaited(dispatch(node.rowAction!, row: row));
+              },
+              child: content,
+            ),
+          );
+    if (bottomDecoration != null) {
+      tile = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: bottomDecoration,
+        child: tile,
+      );
+    }
+    return KeyedSubtree(key: ValueKey<String>(rowKey), child: tile);
   }
 
   bool _isEnabled(Map<String, Object?> row) {
@@ -2851,7 +3003,6 @@ final class _BoundItemList extends ConsumerWidget {
     BuildContext context,
     Map<String, Object?> row, {
     required double rowMaxWidth,
-    required bool busy,
   }) {
     final enabled = _isEnabled(row);
     final title = _str(row, node.titleField);
@@ -2865,13 +3016,14 @@ final class _BoundItemList extends ConsumerWidget {
         node.rowAction != null && !hasSwitch && node.menuActions.isEmpty;
     final chipMax = math.max(64.0, math.min(150.0, rowMaxWidth * 0.18));
     final metaMax = math.max(72.0, math.min(160.0, rowMaxWidth * 0.22));
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(15, 9, 12, 9),
       child: Row(
         children: [
           if (hasSwitch) ...[
-            _buildSwitch(row, enabled: enabled, busy: busy),
+            _buildSwitch(row, enabled: enabled),
             const SizedBox(width: 10),
           ],
           Expanded(
@@ -2926,7 +3078,7 @@ final class _BoundItemList extends ConsumerWidget {
                 textAlign: TextAlign.end,
                 style: TextStyle(
                   fontSize: 11.5,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: muted,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
@@ -2934,15 +3086,13 @@ final class _BoundItemList extends ConsumerWidget {
           ],
           if (node.menuActions.isNotEmpty) ...[
             const SizedBox(width: 6),
-            _buildMenu(row, busy: busy),
+            _buildMenu(row),
           ] else if (showChevron) ...[
             const SizedBox(width: 4),
             Icon(
               Icons.chevron_right_rounded,
               size: 16,
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+              color: muted.withValues(alpha: 0.7),
             ),
           ],
         ],
@@ -2954,7 +3104,6 @@ final class _BoundItemList extends ConsumerWidget {
     BuildContext context,
     Map<String, Object?> row, {
     required double rowMaxWidth,
-    required bool busy,
   }) {
     final enabled = _isEnabled(row);
     final title = _str(row, node.titleField);
@@ -2974,6 +3123,7 @@ final class _BoundItemList extends ConsumerWidget {
     final trailingInset = hasMenu ? 10.0 : 0.0;
     final innerW = math.max(0.0, rowMaxWidth - 30.0);
     final metaMax = math.max(0.0, math.min(185.0, innerW * 0.50));
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(
@@ -3001,19 +3151,17 @@ final class _BoundItemList extends ConsumerWidget {
               ),
               if (hasSwitch) ...[
                 const SizedBox(width: 8),
-                _buildSwitch(row, enabled: enabled, busy: busy),
+                _buildSwitch(row, enabled: enabled),
               ],
               if (hasMenu) ...[
                 const SizedBox(width: 2),
-                _buildMenu(row, busy: busy),
+                _buildMenu(row),
               ] else if (showChevron) ...[
                 const SizedBox(width: 4),
                 Icon(
                   Icons.chevron_right_rounded,
                   size: 16,
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                  color: muted.withValues(alpha: 0.7),
                 ),
               ],
             ],
@@ -3039,7 +3187,7 @@ final class _BoundItemList extends ConsumerWidget {
                         textAlign: TextAlign.end,
                         style: TextStyle(
                           fontSize: 11.5,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          color: muted,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
@@ -3070,9 +3218,7 @@ final class _BoundItemList extends ConsumerWidget {
                               textAlign: TextAlign.end,
                               style: TextStyle(
                                 fontSize: 11.5,
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
+                                color: muted,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
                                 ],
@@ -3089,39 +3235,42 @@ final class _BoundItemList extends ConsumerWidget {
     );
   }
 
-  Widget _buildSwitch(
-    Map<String, Object?> row, {
-    required bool enabled,
-    required bool busy,
-  }) {
-    return SwitchX(
-      value: enabled,
-      onChanged: busy
-          ? null
-          : (next) {
-              final act = node.toggleAction;
-              if (act == null) return;
-              unawaited(dispatch(act, row: {...row, '__value': next}));
-            },
+  Widget _buildSwitch(Map<String, Object?> row, {required bool enabled}) {
+    return userBusy.listenVal(
+      (busy) => SwitchX(
+        value: enabled,
+        onChanged: busy
+            ? null
+            : (next) {
+                final act = node.toggleAction;
+                if (act == null) return;
+                unawaited(dispatch(act, row: {...row, '__value': next}));
+              },
+      ),
     );
   }
 
-  Widget _buildMenu(Map<String, Object?> row, {required bool busy}) {
-    return ContextMenuButton(
-      enabled: !busy,
-      tooltip: libL10n.more,
-      actions: () => [
-        for (final item in node.menuActions)
-          ContextMenuAction(
-            text: item.label,
-            icon: item.icon != null ? resolvePluginUiIcon(item.icon!) : null,
-            destructive: item.destructive,
-            onTap: () => unawaited(dispatch(item.action, row: row)),
+  Widget _buildMenu(Map<String, Object?> row) {
+    return Semantics(
+      button: true,
+      label: libL10n.more,
+      child: userBusy.listenVal(
+        (busy) => ContextMenuButton(
+          enabled: !busy,
+          actions: () => [
+            for (final item in node.menuActions)
+              ContextMenuAction(
+                text: item.label,
+                icon: item.icon != null ? resolvePluginUiIcon(item.icon!) : null,
+                destructive: item.destructive,
+                onTap: () => unawaited(dispatch(item.action, row: row)),
+              ),
+          ],
+          child: const Padding(
+            padding: EdgeInsets.all(10),
+            child: Icon(Icons.more_horiz, size: 17),
           ),
-      ],
-      child: const Padding(
-        padding: EdgeInsets.all(10),
-        child: Icon(Icons.more_horiz, size: 17),
+        ),
       ),
     );
   }

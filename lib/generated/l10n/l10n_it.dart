@@ -7049,6 +7049,9 @@ class AppLocalizationsIt extends AppLocalizations {
   String get pluginUnsigned => 'Non firmato';
 
   @override
+  String get pluginBuiltIn => 'Integrato';
+
+  @override
   String pluginExitCode(int code) {
     return 'Codice $code';
   }

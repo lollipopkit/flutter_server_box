@@ -5,12 +5,23 @@ import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/view/widget/plugin_charts.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
 import 'package:server_box/view/widget/progress_line.dart';
+import 'package:server_box/view/widget/sort_menu_button.dart';
 import 'package:server_box/view/widget/surface_widgets.dart';
 
 /// Deduplicates plugin-provided option lists by value (first wins) so widgets
 /// keyed by option value (`ChoiceWidget`, `SegmentedTabs`, `InputDropdown`)
 /// never hit duplicate-key or duplicate-checked-item errors on untrusted input.
 List<PluginUiOption> dedupePluginUiOptions(List<PluginUiOption> options) {
+  final seen = <String>{};
+  return [
+    for (final o in options)
+      if (seen.add(o.value)) o,
+  ];
+}
+
+List<PluginUiSortOption> dedupePluginUiSortOptions(
+  List<PluginUiSortOption> options,
+) {
   final seen = <String>{};
   return [
     for (final o in options)
@@ -676,6 +687,36 @@ class _PluginUiViewState extends State<PluginUiView> {
             : (picked) {
                 if (!mounted) return;
                 if (picked != value) _emit(id, {'value': picked});
+              },
+      );
+    }(),
+    PluginUiSort(
+      :final id,
+      :final descBind,
+      :final value,
+      :final descending,
+      :final options,
+    ) => () {
+      final unique = dedupePluginUiSortOptions(options);
+      if (unique.isEmpty) return const SizedBox.shrink();
+      return SortMenuButton<String>(
+        value: value ?? unique.first.value,
+        descending: descending,
+        showDirection: descBind != null,
+        options: [
+          for (final o in unique)
+            SortMenuOption<String>(
+              value: o.value,
+              label: o.label,
+              icon: o.icon != null ? resolvePluginUiIcon(o.icon!) : null,
+              defaultDescending: o.defaultDesc,
+            ),
+        ],
+        onChanged: widget.busy
+            ? null
+            : (nextField, nextDesc) {
+                if (!mounted) return;
+                _emit(id, {'value': nextField, 'descending': nextDesc});
               },
       );
     }(),

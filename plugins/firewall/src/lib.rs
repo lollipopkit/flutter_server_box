@@ -21,6 +21,7 @@ use model::{FirewallAccess, FirewallProbeResult, FirewallReach};
 use sbm_plugin_sdk::{
     UiActionResult, UiActionSpec, UiDerived, UiDerivedOp, UiEffect, UiHeaderAction,
     UiItemMenuAction, UiNode, UiOption, UiSheetSpec, UiSpec, UiTone,
+    i18n::{Lang, pick_zh_tw},
 };
 use serde_json::{Value, json};
 
@@ -30,7 +31,7 @@ const MAX_ITEMS_IN_UI: usize = 2000;
 /// host validation caps (Toast <= 1024 B) are never exceeded.
 pub use sbm_plugin_sdk::text::truncate_utf8_unicode_ellipsis as truncate_utf8;
 
-pub fn build_spec() -> UiSpec {
+pub fn build_spec(lang: Lang) -> UiSpec {
     let ufw_section = UiNode::column(
         10.0,
         vec![
@@ -43,7 +44,7 @@ pub fn build_spec() -> UiSpec {
                         truthy: Some(true),
                         then: vec![UiNode::Button {
                             id: "ufw_disable".into(),
-                            label: "Disable".into(),
+                            label: pick_zh_tw(lang, "Disable", "禁用", "停用").into(),
                             icon: Some("stop".into()),
                             primary: false,
                             destructive: true,
@@ -56,7 +57,7 @@ pub fn build_spec() -> UiSpec {
                         }],
                         otherwise: vec![UiNode::Button {
                             id: "ufw_enable".into(),
-                            label: "Enable".into(),
+                            label: pick_zh_tw(lang, "Enable", "启用", "啟用").into(),
                             icon: Some("play_arrow".into()),
                             primary: true,
                             destructive: false,
@@ -70,7 +71,7 @@ pub fn build_spec() -> UiSpec {
                     },
                     UiNode::Button {
                         id: "ufw_reload".into(),
-                        label: "Reload".into(),
+                        label: pick_zh_tw(lang, "Reload", "重载", "重載").into(),
                         icon: Some("refresh".into()),
                         primary: false,
                         destructive: false,
@@ -83,7 +84,7 @@ pub fn build_spec() -> UiSpec {
                     },
                     UiNode::Button {
                         id: "ufw_settings_btn".into(),
-                        label: "Policies".into(),
+                        label: pick_zh_tw(lang, "Policies", "策略", "原則").into(),
                         icon: Some("tune".into()),
                         primary: false,
                         destructive: false,
@@ -93,7 +94,7 @@ pub fn build_spec() -> UiSpec {
                     },
                     UiNode::Button {
                         id: "ufw_add_btn".into(),
-                        label: "Add rule".into(),
+                        label: pick_zh_tw(lang, "Add rule", "添加规则", "新增規則").into(),
                         icon: Some("add".into()),
                         primary: false,
                         destructive: false,
@@ -106,7 +107,7 @@ pub fn build_spec() -> UiSpec {
             UiNode::SearchBar {
                 id: "ufw_search".into(),
                 bind: "query".into(),
-                placeholder: Some("Filter rules by port, address, app, comment...".into()),
+                placeholder: Some(pick_zh_tw(lang, "Filter rules by port, address, app, comment...", "按端口、地址、应用或备注筛选规则...", "依連接埠、位址、應用程式或備註篩選規則...").into()),
             },
             UiNode::ChipGroup {
                 id: "ufw_filter".into(),
@@ -114,16 +115,16 @@ pub fn build_spec() -> UiSpec {
                 bind: Some("actionFilter".into()),
                 multi: false,
                 options: vec![
-                    UiOption::new("all", "All"),
-                    UiOption::new("allow", "Allow"),
-                    UiOption::new("deny", "Deny"),
-                    UiOption::new("reject", "Reject"),
-                    UiOption::new("limit", "Limit"),
+                    UiOption::new("all", pick_zh_tw(lang, "All", "全部", "全部")),
+                    UiOption::new("allow", pick_zh_tw(lang, "Allow", "允许", "允許")),
+                    UiOption::new("deny", pick_zh_tw(lang, "Deny", "拒绝", "拒絕")),
+                    UiOption::new("reject", pick_zh_tw(lang, "Reject", "驳回", "駁回")),
+                    UiOption::new("limit", pick_zh_tw(lang, "Limit", "限流", "限流")),
                 ],
                 action: None,
             },
             UiNode::SectionHeader {
-                label: "Rules".into(),
+                label: pick_zh_tw(lang, "Rules", "规则", "規則").into(),
                 count_key: Some("filteredUfwCount".into()),
             },
             UiNode::ItemList {
@@ -146,7 +147,7 @@ pub fn build_spec() -> UiSpec {
                 ),
                 menu_actions: vec![
                     UiItemMenuAction {
-                        label: "Details".into(),
+                        label: pick_zh_tw(lang, "Details", "详情", "詳情").into(),
                         icon: Some("visibility".into()),
                         destructive: false,
                         action: UiActionSpec::open_sheet("rule_detail")
@@ -154,7 +155,7 @@ pub fn build_spec() -> UiSpec {
                             .with_from_row("detailBody", "detail"),
                     },
                     UiItemMenuAction {
-                        label: "Delete".into(),
+                        label: pick_zh_tw(lang, "Delete", "删除", "刪除").into(),
                         icon: Some("delete".into()),
                         destructive: true,
                         action: UiActionSpec::remote("propose")
@@ -162,7 +163,7 @@ pub fn build_spec() -> UiSpec {
                             .with_from_row("tuplesJson", "tuplesJson"),
                     },
                 ],
-                empty_text: Some("No firewall rules".into()),
+                empty_text: Some(pick_zh_tw(lang, "No firewall rules", "暂无防火墙规则", "尚無防火牆規則").into()),
                 empty_icon: Some("shield".into()),
             },
         ],
@@ -177,10 +178,10 @@ pub fn build_spec() -> UiSpec {
                 truthy: Some(true),
                 then: vec![UiNode::Banner {
                     icon: Some("warning".into()),
-                    label: "PANIC MODE".into(),
-                    title: "All packets are currently dropped".into(),
+                    label: pick_zh_tw(lang, "PANIC MODE", "紧急模式", "緊急模式").into(),
+                    title: pick_zh_tw(lang, "All packets are currently dropped", "当前已丢弃所有数据包", "目前已捨棄所有封包").into(),
                     title_key: None,
-                    trailing: Some("Disable".into()),
+                    trailing: Some(pick_zh_tw(lang, "Disable", "禁用", "停用").into()),
                     trailing_key: None,
                     monospace: false,
                     tone: Some(UiTone::Danger),
@@ -197,10 +198,10 @@ pub fn build_spec() -> UiSpec {
                 truthy: Some(true),
                 then: vec![UiNode::Banner {
                     icon: Some("info".into()),
-                    label: "UNSAVED RUNTIME CHANGES".into(),
-                    title: "Runtime differs from permanent config".into(),
+                    label: pick_zh_tw(lang, "UNSAVED RUNTIME CHANGES", "运行时变更未保存", "執行期變更未儲存").into(),
+                    title: pick_zh_tw(lang, "Runtime differs from permanent config", "运行时配置与永久配置不一致", "執行期設定與永久設定不一致").into(),
                     title_key: None,
-                    trailing: Some("Save".into()),
+                    trailing: Some(pick_zh_tw(lang, "Save", "保存", "儲存").into()),
                     trailing_key: None,
                     monospace: false,
                     tone: Some(UiTone::Warning),
@@ -213,10 +214,10 @@ pub fn build_spec() -> UiSpec {
             },
             UiNode::Banner {
                 icon: Some("layers".into()),
-                label: "ZONE".into(),
+                label: pick_zh_tw(lang, "ZONE", "区域", "區域").into(),
                 title: String::new(),
                 title_key: Some("fwdZoneBanner".into()),
-                trailing: Some("Switch".into()),
+                trailing: Some(pick_zh_tw(lang, "Switch", "切换", "切換").into()),
                 trailing_key: None,
                 monospace: false,
                 tone: Some(UiTone::Primary),
@@ -231,7 +232,7 @@ pub fn build_spec() -> UiSpec {
                         truthy: Some(true),
                         then: vec![UiNode::Button {
                             id: "fwd_stop".into(),
-                            label: "Stop".into(),
+                            label: pick_zh_tw(lang, "Stop", "停止", "停止").into(),
                             icon: Some("stop".into()),
                             primary: false,
                             destructive: true,
@@ -244,7 +245,7 @@ pub fn build_spec() -> UiSpec {
                         }],
                         otherwise: vec![UiNode::Button {
                             id: "fwd_start".into(),
-                            label: "Start".into(),
+                            label: pick_zh_tw(lang, "Start", "启动", "啟動").into(),
                             icon: Some("play_arrow".into()),
                             primary: true,
                             destructive: false,
@@ -262,7 +263,7 @@ pub fn build_spec() -> UiSpec {
                         truthy: Some(true),
                         then: vec![UiNode::Button {
                             id: "fwd_reload".into(),
-                            label: "Reload".into(),
+                            label: pick_zh_tw(lang, "Reload", "重载", "重載").into(),
                             icon: Some("refresh".into()),
                             primary: false,
                             destructive: false,
@@ -277,7 +278,7 @@ pub fn build_spec() -> UiSpec {
                     },
                     UiNode::Button {
                         id: "fwd_zone_settings_btn".into(),
-                        label: "Zone".into(),
+                        label: pick_zh_tw(lang, "Zone", "区域", "區域").into(),
                         icon: Some("tune".into()),
                         primary: false,
                         destructive: false,
@@ -287,7 +288,7 @@ pub fn build_spec() -> UiSpec {
                     },
                     UiNode::Button {
                         id: "fwd_add_btn".into(),
-                        label: "Add".into(),
+                        label: pick_zh_tw(lang, "Add", "添加", "新增").into(),
                         icon: Some("add".into()),
                         primary: false,
                         destructive: false,
@@ -300,7 +301,7 @@ pub fn build_spec() -> UiSpec {
             UiNode::SearchBar {
                 id: "fwd_search".into(),
                 bind: "query".into(),
-                placeholder: Some("Filter zone entries...".into()),
+                placeholder: Some(pick_zh_tw(lang, "Filter zone entries...", "筛选区域条目...", "篩選區域項目...").into()),
             },
             UiNode::ChipGroup {
                 id: "fwd_category".into(),
@@ -308,18 +309,18 @@ pub fn build_spec() -> UiSpec {
                 bind: Some("fwdCategory".into()),
                 multi: false,
                 options: vec![
-                    UiOption::new("all", "All"),
-                    UiOption::new("service", "Services"),
-                    UiOption::new("port", "Ports"),
-                    UiOption::new("rich_rule", "Rich rules"),
-                    UiOption::new("source", "Sources"),
-                    UiOption::new("interface", "Interfaces"),
-                    UiOption::new("forward_port", "Forward"),
+                    UiOption::new("all", pick_zh_tw(lang, "All", "全部", "全部")),
+                    UiOption::new("service", pick_zh_tw(lang, "Services", "服务", "服務")),
+                    UiOption::new("port", pick_zh_tw(lang, "Ports", "端口", "連接埠")),
+                    UiOption::new("rich_rule", pick_zh_tw(lang, "Rich rules", "富规则", "進階規則")),
+                    UiOption::new("source", pick_zh_tw(lang, "Sources", "来源", "來源")),
+                    UiOption::new("interface", pick_zh_tw(lang, "Interfaces", "接口", "介面")),
+                    UiOption::new("forward_port", pick_zh_tw(lang, "Forward", "转发", "轉發")),
                 ],
                 action: None,
             },
             UiNode::SectionHeader {
-                label: "Zone entries".into(),
+                label: pick_zh_tw(lang, "Zone entries", "区域条目", "區域項目").into(),
                 count_key: Some("filteredFwdCount".into()),
             },
             UiNode::ItemList {
@@ -342,7 +343,7 @@ pub fn build_spec() -> UiSpec {
                 ),
                 menu_actions: vec![
                     UiItemMenuAction {
-                        label: "Details".into(),
+                        label: pick_zh_tw(lang, "Details", "详情", "詳情").into(),
                         icon: Some("visibility".into()),
                         destructive: false,
                         action: UiActionSpec::open_sheet("rule_detail")
@@ -350,7 +351,7 @@ pub fn build_spec() -> UiSpec {
                             .with_from_row("detailBody", "detail"),
                     },
                     UiItemMenuAction {
-                        label: "Remove".into(),
+                        label: pick_zh_tw(lang, "Remove", "移除", "移除").into(),
                         icon: Some("delete".into()),
                         destructive: true,
                         action: UiActionSpec::remote("propose")
@@ -360,7 +361,7 @@ pub fn build_spec() -> UiSpec {
                             .with_from_row("value", "rawValue"),
                     },
                 ],
-                empty_text: Some("No entries in this zone".into()),
+                empty_text: Some(pick_zh_tw(lang, "No entries in this zone", "此区域暂无条目", "此區域尚無項目").into()),
                 empty_icon: Some("shield".into()),
             },
         ],
@@ -409,7 +410,7 @@ pub fn build_spec() -> UiSpec {
                 truthy: Some(true),
                 then: vec![UiNode::Banner {
                     icon: Some("warning".into()),
-                    label: "NOTICE".into(),
+                    label: pick_zh_tw(lang, "NOTICE", "提示", "提示").into(),
                     title: String::new(),
                     title_key: Some("noticeTitle".into()),
                     trailing: None,
@@ -425,7 +426,7 @@ pub fn build_spec() -> UiSpec {
                 equals: None,
                 truthy: Some(true),
                 then: vec![UiNode::KvRow {
-                    label: "Access".into(),
+                    label: pick_zh_tw(lang, "Access", "权限", "權限").into(),
                     value: String::new(),
                     value_key: Some("accessBadge".into()),
                     monospace: true,
@@ -437,11 +438,11 @@ pub fn build_spec() -> UiSpec {
                 equals: None,
                 truthy: Some(true),
                 then: vec![UiNode::Empty {
-                    title: "Root required".into(),
-                    subtitle: Some("Root privileges are required to read firewall rules.".into()),
+                    title: pick_zh_tw(lang, "Root required", "需要 root 权限", "需要 root 權限").into(),
+                    subtitle: Some(pick_zh_tw(lang, "Root privileges are required to read firewall rules.", "读取防火墙规则需要 root 权限。", "讀取防火牆規則需要 root 權限。").into()),
                     subtitle_key: None,
                     icon: Some("lock".into()),
-                    action_label: Some("Unlock".into()),
+                    action_label: Some(pick_zh_tw(lang, "Unlock", "解锁", "解鎖").into()),
                     action: Some(
                         UiActionSpec::remote("load")
                             .with_send_keys(["requestedKind", "fwdZone"]),
@@ -452,7 +453,7 @@ pub fn build_spec() -> UiSpec {
                     equals: None,
                     truthy: Some(true),
                     then: vec![UiNode::Empty {
-                        title: "Unavailable".into(),
+                        title: pick_zh_tw(lang, "Unavailable", "不可用", "無法使用").into(),
                         subtitle: None,
                         subtitle_key: Some("unsupportedText".into()),
                         icon: Some("shield".into()),
@@ -1123,7 +1124,7 @@ pub fn build_spec() -> UiSpec {
         .sheet("rule_detail", rule_detail_sheet)
         .header_action(UiHeaderAction {
             id: "fw_header_add".into(),
-            label: "Add".into(),
+            label: pick_zh_tw(lang, "Add", "添加", "新增").into(),
             icon: "add".into(),
             action: UiActionSpec::remote("open_add").with_send_keys(["kind", "needsRoot"]),
         })
@@ -2320,7 +2321,7 @@ mod guest {
 
     impl UiGuest for FirewallPlugin {
         fn spec() -> Result<String, Error> {
-            build_spec()
+            build_spec(Lang::from_tag(&sbm::app::host::locale()))
                 .to_json()
                 .map_err(|e| Error::Internal(e.to_string()))
         }
@@ -2401,6 +2402,7 @@ mod guest {
         }
 
         fn card() -> Result<String, Error> {
+            let lang = Lang::from_tag(&sbm::app::host::locale());
             // Non-root probe only so server detail cards never trigger a sudo prompt.
             let probe = probe_firewall()?;
             if !probe.is_linux() {
@@ -2422,7 +2424,11 @@ mod guest {
                         text: format!(
                             "{} · {}",
                             kind.as_str(),
-                            if active { "Active" } else { "Inactive" }
+                            if active {
+                                pick_zh_tw(lang, "Active", "已启用", "已啟用")
+                            } else {
+                                pick_zh_tw(lang, "Inactive", "未启用", "未啟用")
+                            }
                         ),
                         text_key: None,
                         icon: Some("shield".into()),
@@ -2444,8 +2450,14 @@ mod guest {
             if probe.both_active() {
                 children.push(UiNode::Banner {
                     icon: Some("warning".into()),
-                    label: "CONFLICT".into(),
-                    title: "Both ufw and firewalld are active".into(),
+                    label: pick_zh_tw(lang, "CONFLICT", "冲突", "衝突").into(),
+                    title: pick_zh_tw(
+                        lang,
+                        "Both ufw and firewalld are active",
+                        "ufw 与 firewalld 同时处于启用状态",
+                        "ufw 與 firewalld 同時處於啟用狀態",
+                    )
+                    .into(),
                     title_key: None,
                     trailing: None,
                     trailing_key: None,
@@ -2470,7 +2482,7 @@ mod tests {
 
     #[test]
     fn spec_stays_within_host_limits() {
-        let spec = build_spec();
+        let spec = build_spec(Lang::En);
         assert!(
             spec.initial_state.len() <= 64,
             "too many initial_state keys: {}",

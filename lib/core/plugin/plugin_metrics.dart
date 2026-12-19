@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -89,20 +90,75 @@ final pluginMetricsBackendProvider = Provider<PluginMetricsBackend>(
   (ref) => const _FfiPluginMetricsBackend(),
 );
 
-/// Tracks the latest monotonic metric revision per target server ID so chart
-/// widgets can subscribe narrowly to one server without polling.
-final class PluginMetricsRevisionsNotifier extends Notifier<Map<String, int>> {
-  @override
-  Map<String, int> build() => const {};
+/// Per-target metric revision counters separating frequent `core.*` host ticks
+/// from `plugin.*` probe/action publishes so core refreshes do not wake
+/// plugin-only cards, summaries, or charts.
+typedef TargetMetricsRevisions = ({int backend, int core, int plugin});
 
+/// Tracks the latest monotonic metric revisions per target server ID so chart
+/// and card widgets can subscribe narrowly to one server and namespace.
+final class PluginMetricsRevisionsNotifier
+    extends Notifier<Map<String, TargetMetricsRevisions>> {
+  @override
+  Map<String, TargetMetricsRevisions> build() => const {};
+
+  /// Records a `core.*` metric publish without waking `plugin.*`-only subscribers.
+  ///
+  /// If [revision] jumped by more than 1 past the last observed backend revision,
+  /// a concurrent plugin publish or revocation may have occurred in Rust before
+  /// [syncFromBackend] ran, so the plugin counter is advanced as well.
+  void recordCoreRevision(String targetId, int revision) {
+    if (targetId.isEmpty) return;
+    final cur = state[targetId];
+    final prevBackend = cur?.backend ?? 0;
+    final nextBackend = math.max(prevBackend, revision);
+    final nextCore = math.max(cur?.core ?? 0, revision);
+    final gap = revision > prevBackend + 1;
+    final nextPlugin = gap
+        ? math.max(cur?.plugin ?? 0, revision)
+        : (cur?.plugin ?? 0);
+    if (cur != null &&
+        cur.backend == nextBackend &&
+        cur.core == nextCore &&
+        cur.plugin == nextPlugin) {
+      return;
+    }
+    state = {
+      ...state,
+      targetId: (
+        backend: nextBackend,
+        core: nextCore,
+        plugin: nextPlugin,
+      ),
+    };
+  }
+
+  /// Records a plugin metric publish (wakes both full and plugin-only subscribers).
   void setRevision(String targetId, int revision) {
-    if (targetId.isEmpty || state[targetId] == revision) return;
-    state = {...state, targetId: revision};
+    if (targetId.isEmpty) return;
+    final cur = state[targetId];
+    final nextBackend = math.max(cur?.backend ?? 0, revision);
+    final nextPlugin = math.max(cur?.plugin ?? 0, revision);
+    if (cur != null &&
+        cur.backend == nextBackend &&
+        cur.plugin == nextPlugin) {
+      return;
+    }
+    state = {
+      ...state,
+      targetId: (
+        backend: nextBackend,
+        core: cur?.core ?? 0,
+        plugin: nextPlugin,
+      ),
+    };
   }
 
   void syncFromBackend(String targetId) {
     if (targetId.isEmpty) return;
     final rev = ref.read(pluginMetricsBackendProvider).revision(targetId);
+    final cur = state[targetId];
+    if (cur != null && cur.backend == rev) return;
     setRevision(targetId, rev);
   }
 
@@ -111,12 +167,16 @@ final class PluginMetricsRevisionsNotifier extends Notifier<Map<String, int>> {
   void syncAllFromBackend() {
     if (state.isEmpty) return;
     final backend = ref.read(pluginMetricsBackendProvider);
-    Map<String, int>? updated;
+    Map<String, TargetMetricsRevisions>? updated;
     for (final entry in state.entries) {
       final rev = backend.revision(entry.key);
-      if (rev != entry.value) {
-        updated ??= Map<String, int>.from(state);
-        updated[entry.key] = rev;
+      if (rev != entry.value.backend) {
+        updated ??= Map<String, TargetMetricsRevisions>.from(state);
+        updated[entry.key] = (
+          backend: rev,
+          core: entry.value.core,
+          plugin: rev,
+        );
       }
     }
     if (updated != null) {
@@ -128,22 +188,32 @@ final class PluginMetricsRevisionsNotifier extends Notifier<Map<String, int>> {
     if (targetId.isEmpty) return;
     ref.read(pluginMetricsBackendProvider).removeTarget(targetId);
     if (!state.containsKey(targetId)) return;
-    final next = Map<String, int>.from(state)..remove(targetId);
+    final next = Map<String, TargetMetricsRevisions>.from(state)
+      ..remove(targetId);
     state = next;
   }
 }
 
 final pluginMetricsRevisionsProvider =
-    NotifierProvider<PluginMetricsRevisionsNotifier, Map<String, int>>(
-      PluginMetricsRevisionsNotifier.new,
-    );
+    NotifierProvider<
+      PluginMetricsRevisionsNotifier,
+      Map<String, TargetMetricsRevisions>
+    >(PluginMetricsRevisionsNotifier.new);
 
-/// Monotonic revision counter for [targetId]'s metrics in the shared Rust
-/// `MetricStore`. Watch this from chart widgets and read series synchronously
-/// via [PluginMetricsBackend.querySeries].
+/// Monotonic revision counter for all metrics (`core.*` + `plugin.*`) of
+/// [targetId] in the shared Rust `MetricStore`.
 final pluginMetricsRevisionProvider = Provider.family<int, String>(
-  (ref, targetId) =>
-      ref.watch(pluginMetricsRevisionsProvider.select((m) => m[targetId] ?? 0)),
+  (ref, targetId) => ref.watch(
+    pluginMetricsRevisionsProvider.select((m) => m[targetId]?.backend ?? 0),
+  ),
+);
+
+/// Monotonic revision counter bumped only when plugin-published metrics
+/// (`plugin.*` / probes) change for [targetId], ignoring frequent `core.*` ticks.
+final pluginOnlyMetricsRevisionProvider = Provider.family<int, String>(
+  (ref, targetId) => ref.watch(
+    pluginMetricsRevisionsProvider.select((m) => m[targetId]?.plugin ?? 0),
+  ),
 );
 
 String _truncateLabel(String value) {
@@ -471,7 +541,7 @@ void publishCoreServerMetrics(
     if (rev > 0) {
       ref
           .read(pluginMetricsRevisionsProvider.notifier)
-          .setRevision(serverId, rev);
+          .recordCoreRevision(serverId, rev);
     }
   } catch (e, s) {
     _log.warning('Failed to publish core metrics for $serverId: $e', e, s);
@@ -530,7 +600,7 @@ final class PluginStorageSmartSummary {
 final pluginStorageSmartSummaryProvider =
     Provider.family<PluginStorageSmartSummary?, String>((ref, serverId) {
       if (serverId.isEmpty) return null;
-      ref.watch(pluginMetricsRevisionProvider(serverId));
+      ref.watch(pluginOnlyMetricsRevisionProvider(serverId));
       final samples = ref
           .read(pluginMetricsBackendProvider)
           .queryLatest(serverId, 'plugin.lk.storage.smart_');
@@ -620,7 +690,7 @@ final class PluginProcessSummary {
 final pluginProcessSummaryProvider =
     Provider.family<PluginProcessSummary?, String>((ref, serverId) {
       if (serverId.isEmpty) return null;
-      ref.watch(pluginMetricsRevisionProvider(serverId));
+      ref.watch(pluginOnlyMetricsRevisionProvider(serverId));
       final samples = ref
           .read(pluginMetricsBackendProvider)
           .queryLatest(serverId, 'plugin.lk.process.');

@@ -184,20 +184,42 @@ fn valid_segment(s: &str, min_len: usize, max_len: usize) -> bool {
 
 fn localized_text(v: &serde_json::Value, locale: &str) -> Option<String> {
     if let Some(s) = v.as_str() {
-        return Some(s.to_string());
+        return (!s.is_empty()).then(|| s.to_string());
     }
     let obj = v.as_object()?;
-    if let Some(s) = obj.get(locale).and_then(|v| v.as_str()) {
-        return Some(s.to_string());
+    fn non_empty(v: &serde_json::Value) -> Option<&str> {
+        v.as_str().filter(|s| !s.is_empty())
     }
-    if let Some((lang, _)) = locale.split_once(['-', '_'])
-        && let Some(s) = obj.get(lang).and_then(|v| v.as_str())
-    {
-        return Some(s.to_string());
+    let norm = locale.trim().replace('_', "-").to_ascii_lowercase();
+    if !norm.is_empty() {
+        if let Some(s) = obj
+            .iter()
+            .find(|(k, _)| k.replace('_', "-").to_ascii_lowercase() == norm)
+            .and_then(|(_, v)| non_empty(v))
+        {
+            return Some(s.to_string());
+        }
+        // Map Traditional Chinese regional/script tags to the `zh-TW` key used by manifests.
+        if (norm == "zh-hk" || norm == "zh-mo" || norm.starts_with("zh-hant"))
+            && let Some(s) = obj
+                .iter()
+                .find(|(k, _)| k.replace('_', "-").eq_ignore_ascii_case("zh-tw"))
+                .and_then(|(_, v)| non_empty(v))
+        {
+            return Some(s.to_string());
+        }
+        if let Some((lang, _)) = norm.split_once('-')
+            && let Some(s) = obj
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(lang))
+                .and_then(|(_, v)| non_empty(v))
+        {
+            return Some(s.to_string());
+        }
     }
     obj.get("en")
-        .and_then(|v| v.as_str())
-        .or_else(|| obj.values().find_map(|v| v.as_str()))
+        .and_then(non_empty)
+        .or_else(|| obj.values().find_map(non_empty))
         .map(str::to_string)
 }
 

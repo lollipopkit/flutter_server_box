@@ -7015,6 +7015,9 @@ class AppLocalizationsFa extends AppLocalizations {
   String get pluginUnsigned => 'بدون امضا';
 
   @override
+  String get pluginBuiltIn => 'داخلی';
+
+  @override
   String pluginExitCode(int code) {
     return 'کد خروج $code';
   }

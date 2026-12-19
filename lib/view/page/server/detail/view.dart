@@ -25,6 +25,7 @@ import 'package:server_box/data/model/server/server.dart';
 import 'package:server_box/data/model/server/server_private_info.dart'
     show Spi;
 import 'package:server_box/data/model/server/status/disk.dart';
+import 'package:server_box/data/model/server/status/status_history.dart';
 import 'package:server_box/data/model/server/system.dart';
 import 'package:server_box/data/model/virt/virt.dart';
 import 'package:server_box/data/provider/app/session_requests.dart';
@@ -330,6 +331,14 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
   /// in the order they are declared in. What is left of the setting is whether
   /// a card is drawn at all.
   final _cardsOff = <String>{};
+
+  /// Cached [MetricWindow] snapshots so multiple consumers in the same frame
+  /// (and UI-only rebuilds between polls) avoid re-copying every history FIFO.
+  StatusHistory? _cachedLiveHistory;
+  int _cachedLiveRev = -1;
+  MetricWindow? _cachedLiveWindow;
+  List<StatusHistorySample>? _cachedRangeSamples;
+  MetricWindow? _cachedRangeWindow;
 
   /// Active visual preset from [statusLayoutStyleProvider], updated at the top
   /// of [build] for part-file builders (`extra_cards.dart`, `bmc.dart`, etc.).
@@ -679,35 +688,81 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
 
     final taggedCards = <({CrispSubsystemTab tab, Widget card})>[
       if (topProcsCard case final card?)
-        (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
+        (
+          tab: CrispSubsystemTab.compute,
+          card: RepaintBoundary(
+            key: const ValueKey('detail_card_top_procs'),
+            child: card,
+          ),
+        ),
       if (storageCard case final card?)
-        (tab: CrispSubsystemTab.storage, card: RepaintBoundary(child: card)),
+        (
+          tab: CrispSubsystemTab.storage,
+          card: RepaintBoundary(
+            key: const ValueKey('detail_card_storage'),
+            child: card,
+          ),
+        ),
       if (netCard case final card?)
-        (tab: CrispSubsystemTab.network, card: RepaintBoundary(child: card)),
+        (
+          tab: CrispSubsystemTab.network,
+          card: RepaintBoundary(
+            key: const ValueKey('detail_card_net'),
+            child: card,
+          ),
+        ),
       if (sensorsResult case final sr?)
         (
           tab: CrispSubsystemTab.hardware,
-          card: RepaintBoundary(child: sr.card),
+          card: RepaintBoundary(
+            key: const ValueKey('detail_card_sensors'),
+            child: sr.card,
+          ),
         ),
       if (!_cardsOff.contains(ServerDetailCards.bmc.name))
         if (_buildBmc(srv) case final card?)
-          (tab: CrispSubsystemTab.hardware, card: RepaintBoundary(child: card)),
+          (
+            tab: CrispSubsystemTab.hardware,
+            card: RepaintBoundary(
+              key: const ValueKey('detail_card_bmc'),
+              child: card,
+            ),
+          ),
       if (!_cardsOff.contains(ServerDetailCards.pve.name))
         if (_buildPve(srv) case final card?)
-          (tab: CrispSubsystemTab.compute, card: RepaintBoundary(child: card)),
-      for (final infoCard in infoCards)
-        (tab: CrispSubsystemTab.hardware, card: infoCard),
+          (
+            tab: CrispSubsystemTab.compute,
+            card: RepaintBoundary(
+              key: const ValueKey('detail_card_pve'),
+              child: card,
+            ),
+          ),
+      for (var i = 0; i < infoCards.length; i++)
+        (
+          tab: CrispSubsystemTab.hardware,
+          card: RepaintBoundary(
+            key: ValueKey('detail_card_info_$i'),
+            child: infoCards[i],
+          ),
+        ),
       for (final key in [
         if (!inlinedWebApps) ServerDetailCards.webApps,
         ServerDetailCards.custom,
       ])
         if (!_cardsOff.contains(key.name))
           if (_cardBuildMap[key]?.call(srv) case final card?)
-            (tab: _categoryOf(key), card: RepaintBoundary(child: card)),
+            (
+              tab: _categoryOf(key),
+              card: RepaintBoundary(
+                key: ValueKey('detail_card_${key.name}'),
+                child: card,
+              ),
+            ),
       for (final plugin in [...fallbackStandalone, ...standalonePlugins])
         (
           tab: _categoryOfPlugin(plugin),
           card: RepaintBoundary(
+            key: ValueKey('detail_card_plugin_${plugin.id}'),
             child: PluginServerCard(
               key: ValueKey('plugin_card_${plugin.id}'),
               plugin: plugin,
@@ -721,7 +776,10 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     if (noAccess != null) {
       taggedCards.add((
         tab: CrispSubsystemTab.hardware,
-        card: RepaintBoundary(child: noAccess),
+        card: RepaintBoundary(
+          key: const ValueKey('detail_card_no_access'),
+          child: noAccess,
+        ),
       ));
     }
 
@@ -754,9 +812,11 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
             top: topStripH,
             left: 0,
             right: 0,
-            child: const LinearProgressIndicator(
-              minHeight: 3,
-              backgroundColor: Colors.transparent,
+            child: const RepaintBoundary(
+              child: LinearProgressIndicator(
+                minHeight: 3,
+                backgroundColor: Colors.transparent,
+              ),
             ),
           ),
         if (showFuncBar && !widget.bare)
@@ -764,15 +824,17 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
             left: 0,
             right: 0,
             bottom: 0,
-            child: HideOnScroll(
-              controller: _scrollCtrl,
-              child: BuiltFrom(
-                [srv.spi, targetOs, hasShellAccess, ...funcBtns],
-                builder: (_) => ServerFuncBar(
-                  spi: srv.spi,
-                  btns: funcBtns,
-                  targetOs: targetOs,
-                  hasShellAccess: hasShellAccess,
+            child: RepaintBoundary(
+              child: HideOnScroll(
+                controller: _scrollCtrl,
+                child: BuiltFrom(
+                  [srv.spi, targetOs, hasShellAccess, ...funcBtns],
+                  builder: (_) => ServerFuncBar(
+                    spi: srv.spi,
+                    btns: funcBtns,
+                    targetOs: targetOs,
+                    hasShellAccess: hasShellAccess,
+                  ),
                 ),
               ),
             ),
@@ -811,12 +873,13 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
     // Faded in where it is, with less motion asked for.
     if (context.reduceMotion) from = Offset.zero;
     return AnimatedBuilder(
+      key: child.key,
       animation: entrance,
       // Its own layer, so what happens each frame is an offset and an alpha on
       // a picture that is already drawn. Without it the whole column — every
       // card of facts, every table — is rasterised again for each frame of the
       // movement.
-      child: RepaintBoundary(child: child),
+      child: child is RepaintBoundary ? child : RepaintBoundary(child: child),
       builder: (_, child) {
         final t = Curves.easeInOutCubic.transform(
           entrance.value.clamp(0.0, 1.0),
@@ -905,119 +968,149 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
       },
     );
 
-    Widget buildLowerBody() {
-      if (!isCrisp) {
-        return ServerDetailCardGrid(
-          cards: [for (final item in taggedCards) item.card],
-        );
-      }
+    final sharedWindow = _window(srv);
+    final sharedViews = serverDetailMetrics(
+      srv,
+      sharedWindow,
+      deviceSeries: (kind) => _deviceSeries(srv, sharedWindow, kind),
+    );
 
-      return Consumer(
-        builder: (_, innerRef, _) {
-          final active = innerRef.watch(detailCrispTabProvider(serverId));
-          final effective =
-              active == CrispSubsystemTab.all || availableTabs.contains(active)
-              ? active
-              : CrispSubsystemTab.all;
-          bool show(CrispSubsystemTab tab) =>
-              effective == CrispSubsystemTab.all || effective == tab;
+    Widget buildCrispLowerBody() => Consumer(
+      builder: (_, innerRef, _) {
+        final active = innerRef.watch(detailCrispTabProvider(serverId));
+        final effective =
+            active == CrispSubsystemTab.all || availableTabs.contains(active)
+            ? active
+            : CrispSubsystemTab.all;
+        bool show(CrispSubsystemTab tab) =>
+            effective == CrispSubsystemTab.all || effective == tab;
 
-          List<Widget> cardsFor(CrispSubsystemTab tab) => [
-            for (final item in taggedCards)
-              if (item.tab == tab) item.card,
-          ];
+        List<Widget> cardsFor(CrispSubsystemTab tab) => [
+          for (final item in taggedCards)
+            if (item.tab == tab) item.card,
+        ];
 
-          final computeCards = cardsFor(CrispSubsystemTab.compute);
-          final storageCards = cardsFor(CrispSubsystemTab.storage);
-          final networkCards = cardsFor(CrispSubsystemTab.network);
-          final hardwareCards = cardsFor(CrispSubsystemTab.hardware);
+        final computeCards = cardsFor(CrispSubsystemTab.compute);
+        final storageCards = cardsFor(CrispSubsystemTab.storage);
+        final networkCards = cardsFor(CrispSubsystemTab.network);
+        final hardwareCards = cardsFor(CrispSubsystemTab.hardware);
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (show(CrispSubsystemTab.compute)) ...[
-                _buildCrispComputeSection(
-                  srv,
-                  wide: wide,
-                  inlinePlugins: computeInlinePlugins,
-                ),
-                if (computeCards.isNotEmpty) ...[
-                  UIs.height13,
-                  ServerDetailCardGrid(cards: computeCards),
-                ],
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (show(CrispSubsystemTab.compute)) ...[
+              _buildCrispComputeSection(
+                srv,
+                wide: wide,
+                inlinePlugins: computeInlinePlugins,
+                precomputedWindow: sharedWindow,
+                precomputedViews: sharedViews,
+              ),
+              if (computeCards.isNotEmpty) ...[
                 UIs.height13,
+                ServerDetailCardGrid(cards: computeCards),
               ],
-              if (show(CrispSubsystemTab.storage) &&
-                  storageCards.isNotEmpty) ...[
-                ServerDetailCardGrid(cards: storageCards),
-                UIs.height7,
-              ],
-              if (show(CrispSubsystemTab.network) &&
-                  networkCards.isNotEmpty) ...[
-                ServerDetailCardGrid(cards: networkCards),
-                UIs.height7,
-              ],
-              if (show(CrispSubsystemTab.hardware) &&
-                  hardwareCards.isNotEmpty)
-                ServerDetailCardGrid(cards: hardwareCards),
+              UIs.height13,
+            ],
+            if (show(CrispSubsystemTab.storage) && storageCards.isNotEmpty) ...[
+              ServerDetailCardGrid(cards: storageCards),
+              UIs.height7,
+            ],
+            if (show(CrispSubsystemTab.network) && networkCards.isNotEmpty) ...[
+              ServerDetailCardGrid(cards: networkCards),
+              UIs.height7,
+            ],
+            if (show(CrispSubsystemTab.hardware) && hardwareCards.isNotEmpty)
+              ServerDetailCardGrid(cards: hardwareCards),
+          ],
+        );
+      },
+    );
+
+    final bottomPad = bottomInset + 17 + MediaQuery.paddingOf(context).bottom;
+    final headerChildren = <Widget>[
+      if (!widget.bare)
+        _entering(
+          DetailHostStrip(srv: srv, style: style),
+          from: const Offset(0, -10),
+        ),
+      if (logo != null)
+        _entering(
+          Align(
+            alignment: Alignment.center,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 260),
+              child: logo,
+            ),
+          ),
+          from: const Offset(0, -16),
+        ),
+      if (_buildErrCard(srv) case final errCard?)
+        _handed(errCard, byCard: cardNotice, from: const Offset(0, 16)),
+      if (_buildStaleCard(srv) case final stale?)
+        _handed(
+          stale,
+          byCard: serverCardStaleSince(srv) != null,
+          from: const Offset(0, 16),
+        ),
+      _entering(
+        _buildMetrics(
+          srv,
+          wide: wide,
+          style: style,
+          crispFilterBar: isCrisp ? buildCrispFilterBar() : null,
+          precomputedWindow: sharedWindow,
+          precomputedViews: sharedViews,
+        ),
+        from: const Offset(0, 14),
+      ),
+      if (isCrisp) UIs.height13,
+    ];
+
+    return RepaintBoundary(
+      child: LayoutBuilder(
+        builder: (_, cons) {
+          final maxW = cons.maxWidth.isFinite ? cons.maxWidth : 1120.0;
+          final extraSide = maxW > 1120.0 ? (maxW - 1120.0) / 2 : 0.0;
+          final sidePad = extraSide > 13.0 ? extraSide : 13.0;
+          return CustomScrollView(
+            controller: _scrollCtrl,
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  sidePad,
+                  topInset + 10,
+                  sidePad,
+                  bottomPad,
+                ),
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: headerChildren,
+                      ),
+                    ),
+                    if (!isCrisp)
+                      SliverServerDetailCardGrid(
+                        cards: [
+                          for (final item in taggedCards)
+                            _entering(item.card, from: const Offset(0, 20)),
+                        ],
+                      )
+                    else
+                      SliverToBoxAdapter(
+                        child: _entering(
+                          buildCrispLowerBody(),
+                          from: const Offset(0, 20),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ],
           );
         },
-      );
-    }
-
-    return SingleChildScrollView(
-      controller: _scrollCtrl,
-      padding: EdgeInsets.fromLTRB(
-        13,
-        topInset + 10,
-        13,
-        bottomInset + 17 + MediaQuery.paddingOf(context).bottom,
-      ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1120),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (!widget.bare)
-                _entering(
-                  DetailHostStrip(srv: srv, style: style),
-                  from: const Offset(0, -10),
-                ),
-              if (logo != null)
-                _entering(
-                  Align(
-                    alignment: Alignment.center,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 260),
-                      child: logo,
-                    ),
-                  ),
-                  from: const Offset(0, -16),
-                ),
-              if (_buildErrCard(srv) case final errCard?)
-                _handed(errCard, byCard: cardNotice, from: const Offset(0, 16)),
-              if (_buildStaleCard(srv) case final stale?)
-                _handed(
-                  stale,
-                  byCard: serverCardStaleSince(srv) != null,
-                  from: const Offset(0, 16),
-                ),
-              _entering(
-                _buildMetrics(
-                  srv,
-                  wide: wide,
-                  style: style,
-                  crispFilterBar: isCrisp ? buildCrispFilterBar() : null,
-                ),
-                from: const Offset(0, 14),
-              ),
-              if (isCrisp) UIs.height13,
-              _entering(buildLowerBody(), from: const Offset(0, 20)),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1179,7 +1272,6 @@ class _ServerDetailPageState extends ConsumerState<ServerDetailPage> {
                         // As `ExtendedImage.network` has it: the failure
                         // below is drawn by `loadStateChanged`.
                         enableLoadState: true,
-                        clearMemoryCacheWhenDispose: true,
                         fit: BoxFit.contain,
                         // The outline rather than a broken-image box, which is
                         // what a 404 reads as: GitHub answers a missing file

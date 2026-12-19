@@ -1967,6 +1967,7 @@
   "pluginJobs": "Завдання",
   "pluginServerUnavailable": "Цільовий сервер більше недоступний",
   "pluginUnsigned": "Без підпису",
+  "pluginBuiltIn": "Вбудований",
   "pluginExitCode": "Код {code}",
   "pluginErrNotInitialized": "Середовище виконання плагінів не ініціалізовано",
   "pluginErrPackageTooLarge": "Розмір пакунка перевищує ліміт",

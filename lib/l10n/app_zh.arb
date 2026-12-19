@@ -1967,6 +1967,7 @@
   "pluginJobs": "任务",
   "pluginServerUnavailable": "目标服务器已不可用",
   "pluginUnsigned": "未签名",
+  "pluginBuiltIn": "内置",
   "pluginExitCode": "退出码 {code}",
   "pluginErrNotInitialized": "插件运行时未初始化",
   "pluginErrPackageTooLarge": "插件包超出大小限制",

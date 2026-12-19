@@ -2015,6 +2015,11 @@ const ru = {
 	mcpScopeStacks: 'Веб-приложения',
 	mcpScopePower: 'Питание',
 	mcpOk: 'Готово',
+	deskUiSort: 'Сортировка',
+	deskUiDescending: 'По убыванию',
+	deskUiAscending: 'По возрастанию',
+	deskUiSortDescending: 'Сортировать по убыванию',
+	deskUiSortAscending: 'Сортировать по возрастанию',
 } satisfies Translation
 
 export default ru

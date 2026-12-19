@@ -33,6 +33,29 @@ final class PluginUiOption {
   );
 }
 
+/// Sort option item used by [PluginUiSort].
+final class PluginUiSortOption {
+  final String value;
+  final String label;
+  final String? icon;
+  final bool? defaultDesc;
+
+  const PluginUiSortOption({
+    required this.value,
+    required this.label,
+    this.icon,
+    this.defaultDesc,
+  });
+
+  static PluginUiSortOption fromMap(Map<String, Object?> map) =>
+      PluginUiSortOption(
+        value: map['value'] as String? ?? '',
+        label: map['label'] as String? ?? '',
+        icon: map['icon'] as String?,
+        defaultDesc: map['defaultDesc'] as bool?,
+      );
+}
+
 /// Native confirmation prompt displayed before executing a remote action.
 final class PluginUiConfirmSpec {
   final String title;
@@ -416,6 +439,18 @@ sealed class PluginUiNode {
         id: map['id'] as String? ?? '',
         bind: map['bind'] as String? ?? '',
         placeholder: map['placeholder'] as String?,
+      ),
+      'sort' => PluginUiSort(
+        id: map['id'] as String? ?? '',
+        bind: map['bind'] as String?,
+        descBind: map['descBind'] as String?,
+        value: map['value'] as String?,
+        descending: map['descending'] as bool? ?? false,
+        options: [
+          for (final raw in map['options'] as List<Object?>? ?? const [])
+            if (raw is Map<String, Object?>) PluginUiSortOption.fromMap(raw),
+        ],
+        action: PluginUiActionSpec.tryParse(map['action']),
       ),
       'dataTable' => PluginUiDataTable(
         id: map['id'] as String? ?? '',
@@ -817,6 +852,25 @@ final class PluginUiSearchBar extends PluginUiNode {
     required this.id,
     required this.bind,
     this.placeholder,
+  });
+}
+
+final class PluginUiSort extends PluginUiNode {
+  final String id;
+  final String? bind;
+  final String? descBind;
+  final String? value;
+  final bool descending;
+  final List<PluginUiSortOption> options;
+  final PluginUiActionSpec? action;
+  const PluginUiSort({
+    required this.id,
+    this.bind,
+    this.descBind,
+    this.value,
+    this.descending = false,
+    required this.options,
+    this.action,
   });
 }
 

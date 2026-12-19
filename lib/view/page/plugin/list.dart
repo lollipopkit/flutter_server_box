@@ -33,6 +33,7 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
   _PluginsTab _tab = _PluginsTab.installed;
   bool _installing = false;
   bool _loadingCatalog = false;
+  bool _openingPermissionSheet = false;
   int _catalogRequestSeq = 0;
   String? _customCatalogUrl;
   String _activeCatalogUrl = Urls.pluginCatalog;
@@ -304,26 +305,37 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     BuildContext context,
     ffi.PluginInfo plugin,
   ) async {
-    final ok = await showPluginPermissionSheet(
-      context,
-      title: plugin.title,
-      id: plugin.id,
-      version: plugin.version,
-      permissions: plugin.permissions,
-      glyph: plugin.glyph,
-      tone: plugin.tone,
-      signer: plugin.signer,
-    );
-    if (!ok || !context.mounted) return;
+    if (_openingPermissionSheet) return;
+    _openingPermissionSheet = true;
     try {
-      await ref
-          .read(pluginsProvider.notifier)
-          .approvePermissions(
-            plugin.id,
-            expectedPermissions: plugin.permissions,
-          );
-    } on ffi.PluginBridgeError catch (e) {
-      Toast.error(formatPluginBridgeError(e));
+      final isBuiltIn =
+          plugin.signer == null &&
+          await ref.read(pluginServiceProvider).isVerifiedBundled(plugin);
+      if (!context.mounted) return;
+      final ok = await showPluginPermissionSheet(
+        context,
+        title: plugin.title,
+        id: plugin.id,
+        version: plugin.version,
+        permissions: plugin.permissions,
+        glyph: plugin.glyph,
+        tone: plugin.tone,
+        signer: plugin.signer,
+        isBuiltIn: isBuiltIn,
+      );
+      if (!ok || !context.mounted) return;
+      try {
+        await ref
+            .read(pluginsProvider.notifier)
+            .approvePermissions(
+              plugin.id,
+              expectedPermissions: plugin.permissions,
+            );
+      } on ffi.PluginBridgeError catch (e) {
+        Toast.error(formatPluginBridgeError(e));
+      }
+    } finally {
+      _openingPermissionSheet = false;
     }
   }
 
@@ -899,7 +911,6 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     PluginCatalogEntry? catalogEntry,
   ) {
     final scheme = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     final hasPending = plugin.pendingPermissions.isNotEmpty;
     final hasUpdate =
         !plugin.isDev &&
@@ -1008,14 +1019,13 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
                       ],
                     ),
                   ),
-                  FilledButton.tonal(
-                    onPressed: () => _approvePending(context, plugin),
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      backgroundColor: warnColor,
-                      foregroundColor: dark ? Colors.black : Colors.white,
+                  Btn.text(
+                    text: l10n.pluginGrant,
+                    textStyle: TextStyle(
+                      color: warnColor,
+                      fontWeight: FontWeight.w600,
                     ),
-                    child: Text(l10n.pluginGrant),
+                    onTap: () => _approvePending(context, plugin),
                   ),
                 ],
               ),

@@ -1967,6 +1967,7 @@
   "pluginJobs": "Tarefas",
   "pluginServerUnavailable": "O servidor de destino não está mais disponível",
   "pluginUnsigned": "Sem assinatura",
+  "pluginBuiltIn": "Integrado",
   "pluginExitCode": "Saída {code}",
   "pluginErrNotInitialized": "Runtime de plugins não inicializado",
   "pluginErrPackageTooLarge": "O pacote excede o limite de tamanho",

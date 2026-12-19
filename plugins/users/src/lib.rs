@@ -10,6 +10,7 @@ pub mod model;
 use sbm_plugin_sdk::{
     UiActionSpec, UiConfirmSpec, UiDerived, UiDerivedOp, UiFabSpec, UiHeaderAction,
     UiItemMenuAction, UiNode, UiOption, UiPageSpec, UiSheetSpec, UiSpec, UiTone,
+    i18n::{Lang, pick_zh_tw},
 };
 use serde_json::json;
 
@@ -39,22 +40,22 @@ fn open_user_delete_from_row() -> UiActionSpec {
         .with_from_row("deleteUserName", "name")
 }
 
-fn user_menu_actions() -> Vec<UiItemMenuAction> {
+fn user_menu_actions(lang: Lang) -> Vec<UiItemMenuAction> {
     vec![
         UiItemMenuAction {
-            label: "Details".into(),
+            label: pick_zh_tw(lang, "Details", "详情", "詳情").into(),
             icon: Some("visibility".into()),
             destructive: false,
             action: UiActionSpec::remote("inspect_user").with_from_row("name", "name"),
         },
         UiItemMenuAction {
-            label: "Edit".into(),
+            label: pick_zh_tw(lang, "Edit", "编辑", "編輯").into(),
             icon: Some("edit".into()),
             destructive: false,
             action: open_user_editor_from_row(),
         },
         UiItemMenuAction {
-            label: "Delete".into(),
+            label: pick_zh_tw(lang, "Delete", "删除", "刪除").into(),
             icon: Some("delete".into()),
             destructive: true,
             action: open_user_delete_from_row(),
@@ -62,7 +63,7 @@ fn user_menu_actions() -> Vec<UiItemMenuAction> {
     ]
 }
 
-fn build_user_list(id: &str, items_key: &str) -> UiNode {
+fn build_user_list(id: &str, items_key: &str, lang: Lang) -> UiNode {
     UiNode::ItemList {
         id: id.into(),
         items_key: items_key.into(),
@@ -77,7 +78,7 @@ fn build_user_list(id: &str, items_key: &str) -> UiNode {
         enabled_field: None,
         toggle_action: None,
         row_action: Some(UiActionSpec::remote("inspect_user").with_from_row("name", "name")),
-        menu_actions: user_menu_actions(),
+        menu_actions: user_menu_actions(lang),
         empty_text: None,
         empty_icon: None,
     }
@@ -92,37 +93,42 @@ fn open_group_editor_from_row() -> UiActionSpec {
         .with_from_row("origGroupMembers", "membersCsv")
 }
 
-fn group_menu_actions() -> Vec<UiItemMenuAction> {
+fn group_menu_actions(lang: Lang) -> Vec<UiItemMenuAction> {
     vec![
         UiItemMenuAction {
-            label: "Details".into(),
+            label: pick_zh_tw(lang, "Details", "详情", "詳情").into(),
             icon: Some("visibility".into()),
             destructive: false,
             action: UiActionSpec::remote("inspect_group").with_from_row("name", "name"),
         },
         UiItemMenuAction {
-            label: "Edit".into(),
+            label: pick_zh_tw(lang, "Edit", "编辑", "編輯").into(),
             icon: Some("edit".into()),
             destructive: false,
             action: open_group_editor_from_row(),
         },
         UiItemMenuAction {
-            label: "Delete".into(),
+            label: pick_zh_tw(lang, "Delete", "删除", "刪除").into(),
             icon: Some("delete".into()),
             destructive: true,
             action: UiActionSpec::remote("delete_group")
                 .with_from_row("name", "name")
                 .with_confirm(UiConfirmSpec {
-                    title: "Delete group".into(),
-                    message: "Remove local group `{{name}}` (GID {{gid}})?".into(),
-                    confirm_label: Some("Delete".into()),
+                    title: pick_zh_tw(lang, "Delete group", "删除用户组", "刪除群組").into(),
+                    message: pick_zh_tw(
+                        lang,
+                        "Remove local group `{{name}}` (GID {{gid}})?",
+                        "移除本地用户组 `{{name}}` (GID {{gid}})？",
+                        "移除本機群組 `{{name}}` (GID {{gid}})？",
+                    ).into(),
+                    confirm_label: Some(pick_zh_tw(lang, "Delete", "删除", "刪除").into()),
                     destructive: true,
                 }),
         },
     ]
 }
 
-fn build_group_list(id: &str, items_key: &str) -> UiNode {
+fn build_group_list(id: &str, items_key: &str, lang: Lang) -> UiNode {
     UiNode::ItemList {
         id: id.into(),
         items_key: items_key.into(),
@@ -137,7 +143,7 @@ fn build_group_list(id: &str, items_key: &str) -> UiNode {
         enabled_field: None,
         toggle_action: None,
         row_action: Some(UiActionSpec::remote("inspect_group").with_from_row("name", "name")),
-        menu_actions: group_menu_actions(),
+        menu_actions: group_menu_actions(lang),
         empty_text: None,
         empty_icon: None,
     }
@@ -145,7 +151,7 @@ fn build_group_list(id: &str, items_key: &str) -> UiNode {
 
 /// Builds the reactive `UiSpec` matching ServerBox's native `UsersPage`,
 /// `UserDetailPage`, and `GroupDetailPage`.
-pub fn build_spec() -> UiSpec {
+pub fn build_spec(lang: Lang) -> UiSpec {
     let users_section = UiNode::column(
         10.0,
         vec![
@@ -155,10 +161,10 @@ pub fn build_spec() -> UiSpec {
                 bind: Some("userFilter".into()),
                 multi: false,
                 options: vec![
-                    UiOption::new("all", "All"),
-                    UiOption::new("regular", "Regular"),
-                    UiOption::new("system", "System"),
-                    UiOption::new("disabled", "No login"),
+                    UiOption::new("all", pick_zh_tw(lang, "All", "全部", "全部")),
+                    UiOption::new("regular", pick_zh_tw(lang, "Regular", "普通", "一般")),
+                    UiOption::new("system", pick_zh_tw(lang, "System", "系统", "系統")),
+                    UiOption::new("disabled", pick_zh_tw(lang, "No login", "禁止登录", "禁止登入")),
                 ],
                 action: None,
             },
@@ -166,7 +172,7 @@ pub fn build_spec() -> UiSpec {
                 key: "visibleUsersCount".into(),
                 equals: None,
                 truthy: Some(false),
-                then: vec![UiNode::empty("No matching accounts", Some("person"))],
+                then: vec![UiNode::empty(pick_zh_tw(lang, "No matching accounts", "无匹配账号", "無符合的帳號"), Some("person"))],
                 otherwise: Vec::new(),
             },
             UiNode::Cond {
@@ -175,10 +181,10 @@ pub fn build_spec() -> UiSpec {
                 truthy: Some(true),
                 then: vec![
                     UiNode::SectionHeader {
-                        label: "Accounts".into(),
+                        label: pick_zh_tw(lang, "Accounts", "账号", "帳號").into(),
                         count_key: Some("regularUsersCount".into()),
                     },
-                    build_user_list("regular_users", "regularUsers"),
+                    build_user_list("regular_users", "regularUsers", lang),
                 ],
                 otherwise: Vec::new(),
             },
@@ -191,18 +197,18 @@ pub fn build_spec() -> UiSpec {
                     equals: Some(json!("all")),
                     truthy: None,
                     then: vec![UiNode::Expand {
-                        title: "System accounts".into(),
+                        title: pick_zh_tw(lang, "System accounts", "系统账号", "系統帳號").into(),
                         subtitle: None,
                         subtitle_key: Some("systemUsersSubtitle".into()),
                         icon: Some("shield".into()),
-                        children: vec![build_user_list("system_users_exp", "systemUsers")],
+                        children: vec![build_user_list("system_users_exp", "systemUsers", lang)],
                     }],
                     otherwise: vec![
                         UiNode::SectionHeader {
-                            label: "System accounts".into(),
+                            label: pick_zh_tw(lang, "System accounts", "系统账号", "系統帳號").into(),
                             count_key: Some("systemUsersCount".into()),
                         },
-                        build_user_list("system_users", "systemUsers"),
+                        build_user_list("system_users", "systemUsers", lang),
                     ],
                 }],
                 otherwise: Vec::new(),
@@ -219,9 +225,9 @@ pub fn build_spec() -> UiSpec {
                 bind: Some("groupFilter".into()),
                 multi: false,
                 options: vec![
-                    UiOption::new("all", "All"),
-                    UiOption::new("regular", "Regular"),
-                    UiOption::new("system", "System"),
+                    UiOption::new("all", pick_zh_tw(lang, "All", "全部", "全部")),
+                    UiOption::new("regular", pick_zh_tw(lang, "Regular", "普通", "一般")),
+                    UiOption::new("system", pick_zh_tw(lang, "System", "系统", "系統")),
                 ],
                 action: None,
             },
@@ -229,7 +235,7 @@ pub fn build_spec() -> UiSpec {
                 key: "visibleGroupsCount".into(),
                 equals: None,
                 truthy: Some(false),
-                then: vec![UiNode::empty("No matching groups", Some("group"))],
+                then: vec![UiNode::empty(pick_zh_tw(lang, "No matching groups", "无匹配用户组", "無符合的群組"), Some("group"))],
                 otherwise: Vec::new(),
             },
             UiNode::Cond {
@@ -238,10 +244,10 @@ pub fn build_spec() -> UiSpec {
                 truthy: Some(true),
                 then: vec![
                     UiNode::SectionHeader {
-                        label: "Groups".into(),
+                        label: pick_zh_tw(lang, "Groups", "用户组", "群組").into(),
                         count_key: Some("regularGroupsCount".into()),
                     },
-                    build_group_list("regular_groups", "regularGroups"),
+                    build_group_list("regular_groups", "regularGroups", lang),
                 ],
                 otherwise: Vec::new(),
             },
@@ -254,18 +260,18 @@ pub fn build_spec() -> UiSpec {
                     equals: Some(json!("all")),
                     truthy: None,
                     then: vec![UiNode::Expand {
-                        title: "System groups".into(),
+                        title: pick_zh_tw(lang, "System groups", "系统用户组", "系統群組").into(),
                         subtitle: None,
                         subtitle_key: Some("systemGroupsSubtitle".into()),
                         icon: Some("shield".into()),
-                        children: vec![build_group_list("system_groups_exp", "systemGroups")],
+                        children: vec![build_group_list("system_groups_exp", "systemGroups", lang)],
                     }],
                     otherwise: vec![
                         UiNode::SectionHeader {
-                            label: "System groups".into(),
+                            label: pick_zh_tw(lang, "System groups", "系统用户组", "系統群組").into(),
                             count_key: Some("systemGroupsCount".into()),
                         },
-                        build_group_list("system_groups", "systemGroups"),
+                        build_group_list("system_groups", "systemGroups", lang),
                     ],
                 }],
                 otherwise: Vec::new(),
@@ -281,8 +287,8 @@ pub fn build_spec() -> UiSpec {
                 equals: None,
                 truthy: Some(true),
                 then: vec![UiNode::Empty {
-                    title: "Linux only".into(),
-                    subtitle: Some("Account and group management requires a Linux host.".into()),
+                    title: pick_zh_tw(lang, "Linux only", "仅支持 Linux", "僅支援 Linux").into(),
+                    subtitle: Some(pick_zh_tw(lang, "Account and group management requires a Linux host.", "账号与用户组管理需要 Linux 主机。", "帳號與群組管理需要 Linux 主機。").into()),
                     subtitle_key: None,
                     icon: Some("person".into()),
                     action_label: None,
@@ -313,12 +319,12 @@ pub fn build_spec() -> UiSpec {
                         selected: "users".into(),
                         bind: Some("subject".into()),
                         options: vec![
-                            UiOption::new("users", "Users"),
-                            UiOption::new("groups", "Groups"),
+                            UiOption::new("users", pick_zh_tw(lang, "Users", "用户", "使用者")),
+                            UiOption::new("groups", pick_zh_tw(lang, "Groups", "用户组", "群組")),
                         ],
                         action: None,
                     },
-                    UiNode::search_bar("search", "search", "Filter users or groups..."),
+                    UiNode::search_bar("search", "search", pick_zh_tw(lang, "Filter users or groups...", "筛选用户或用户组...", "篩選使用者或群組...")),
                     UiNode::Cond {
                         key: "subject".into(),
                         equals: Some(json!("users")),
@@ -1057,7 +1063,7 @@ pub fn build_spec() -> UiSpec {
         .sheet("group_editor", group_editor_sheet)
         .header_action(UiHeaderAction {
             id: "add_group".into(),
-            label: "Add group".into(),
+            label: pick_zh_tw(lang, "Add group", "添加用户组", "新增群組").into(),
             icon: "group_add".into(),
             action: UiActionSpec::open_sheet("group_editor")
                 .with_set("draftGroupIsEdit", false)
@@ -1066,7 +1072,7 @@ pub fn build_spec() -> UiSpec {
                 .with_set("draftGroupSystem", false),
         })
         .fab(UiFabSpec {
-            label: "Add user".into(),
+            label: pick_zh_tw(lang, "Add user", "添加用户", "新增使用者").into(),
             icon: "person_add".into(),
             action: UiActionSpec::open_sheet("user_editor")
                 .with_set("draftUserIsEdit", false)
@@ -1091,13 +1097,14 @@ mod spec_tests {
 
     #[test]
     fn reactive_spec_serializes_cleanly() {
-        let json = build_spec().to_json().expect("serialize spec");
+        let json = build_spec(Lang::En).to_json().expect("serialize spec");
         assert!(json.contains("\"initAction\":\"load\""));
         assert!(json.contains("\"user_detail\""));
         assert!(json.contains("\"group_detail\""));
         assert!(json.contains("\"user_editor\""));
         assert!(json.contains("\"group_editor\""));
         assert!(json.contains("\"delete_user\""));
+        assert!(build_spec(Lang::Zh).to_json().unwrap().contains("系统账号"));
     }
 }
 
@@ -1330,7 +1337,9 @@ mod guest {
 
     impl UiGuest for UsersPlugin {
         fn spec() -> Result<String, Error> {
-            build_spec().to_json().map_err(|e| Error::Internal(e.to_string()))
+            build_spec(crate::Lang::from_tag(&sbm::app::host::locale()))
+                .to_json()
+                .map_err(|e| Error::Internal(e.to_string()))
         }
 
         fn action(action_id: String, payload: String) -> Result<String, Error> {
@@ -1648,6 +1657,7 @@ mod guest {
         }
 
         fn card() -> Result<String, Error> {
+            let lang = crate::Lang::from_tag(&sbm::app::host::locale());
             let node = match read_catalog() {
                 Ok(CatalogRead::Ok(cat)) => {
                     let regular = cat.users.iter().filter(|u| !u.is_system(cat.uid_min)).count();
@@ -1659,7 +1669,7 @@ mod guest {
                             spacing: Some(8.0),
                             children: vec![
                                 UiNode::Stat {
-                                    label: "Regular".into(),
+                                    label: crate::pick_zh_tw(lang, "Regular", "普通", "一般").into(),
                                     value: regular.to_string(),
                                     value_key: None,
                                     delta: None,
@@ -1667,7 +1677,7 @@ mod guest {
                                     tone: Some(UiTone::Primary),
                                 },
                                 UiNode::Stat {
-                                    label: "Admins".into(),
+                                    label: crate::pick_zh_tw(lang, "Admins", "管理员", "管理員").into(),
                                     value: admins.to_string(),
                                     value_key: None,
                                     delta: None,
@@ -1675,7 +1685,7 @@ mod guest {
                                     tone: Some(UiTone::Warning),
                                 },
                                 UiNode::Stat {
-                                    label: "Groups".into(),
+                                    label: crate::pick_zh_tw(lang, "Groups", "用户组", "群組").into(),
                                     value: cat.groups.len().to_string(),
                                     value_key: None,
                                     delta: None,

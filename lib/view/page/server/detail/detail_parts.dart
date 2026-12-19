@@ -804,6 +804,7 @@ class DetailMatrixCharts extends StatelessWidget {
               fill: false,
               areaFill: !isCrisp,
               showEndDot: isCrisp,
+              animate: false,
             ),
           ),
         );
@@ -1854,6 +1855,7 @@ class DetailSensorsGrid extends StatelessWidget {
     }
 
     Widget cell(({String name, String value, double temp}) item) {
+      final valueFontSize = isCrisp ? 14.5 : 16.0;
       final body = Padding(
         padding: EdgeInsets.symmetric(
           horizontal: isCrisp ? 10 : 12,
@@ -1867,7 +1869,12 @@ class DetailSensorsGrid extends StatelessWidget {
               item.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: UIs.text11Grey,
+              style: UIs.text11Grey.copyWith(height: 1.25),
+              strutStyle: const StrutStyle(
+                fontSize: 11,
+                height: 1.25,
+                forceStrutHeight: true,
+              ),
             ),
             const SizedBox(height: 4),
             Text(
@@ -1875,10 +1882,16 @@ class DetailSensorsGrid extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: isCrisp ? 14.5 : 16,
+                fontSize: valueFontSize,
+                height: 1.2,
                 fontWeight: FontWeight.w700,
                 color: valueColor(item.temp),
                 fontFeatures: kTabularFigures,
+              ),
+              strutStyle: StrutStyle(
+                fontSize: valueFontSize,
+                height: 1.2,
+                forceStrutHeight: true,
               ),
             ),
           ],
@@ -1918,38 +1931,38 @@ class DetailSensorsGrid extends StatelessWidget {
         final rows = <Widget>[];
         for (var start = 0; start < items.length; start += cols) {
           if (start > 0 && gap > 0) rows.add(SizedBox(height: gap));
-          rows.add(
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = start; i < start + cols; i++) ...[
-                    if (i > start && gap > 0) SizedBox(width: gap),
-                    Expanded(
-                      child: i < items.length
-                          ? cell(items[i])
-                          : (isCrisp
-                                ? DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      border: Border(
-                                        right: BorderSide(
-                                          color: hairline,
-                                          width: 0.8,
-                                        ),
-                                        bottom: BorderSide(
-                                          color: hairline,
-                                          width: 0.8,
-                                        ),
-                                      ),
+          final needsIntrinsic = isCrisp && start + cols > items.length;
+          final row = Row(
+            crossAxisAlignment: needsIntrinsic
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.start,
+            children: [
+              for (var i = start; i < start + cols; i++) ...[
+                if (i > start && gap > 0) SizedBox(width: gap),
+                Expanded(
+                  child: i < items.length
+                      ? cell(items[i])
+                      : (isCrisp
+                            ? DecoratedBox(
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    right: BorderSide(
+                                      color: hairline,
+                                      width: 0.8,
                                     ),
-                                  )
-                                : const SizedBox.shrink()),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+                                    bottom: BorderSide(
+                                      color: hairline,
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink()),
+                ),
+              ],
+            ],
           );
+          rows.add(needsIntrinsic ? IntrinsicHeight(child: row) : row);
         }
 
         if (isCrisp) {

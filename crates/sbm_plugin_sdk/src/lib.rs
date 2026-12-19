@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 pub use serde as __serde;
 
 pub mod helpers;
+pub mod i18n;
 pub mod store;
 
 pub use helpers::{Payload, is_monitor_sudo_denied, shell, text};
@@ -29,6 +30,39 @@ pub struct UiOption {
 impl UiOption {
     pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
         Self { value: value.into(), label: label.into() }
+    }
+}
+
+/// Single sort option used by `UiNode::Sort`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct UiSortOption {
+    pub value: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Default direction when switching to this option (`Some(true)` =
+    /// descending, `Some(false)` = ascending, `None` = preserve direction).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_desc: Option<bool>,
+}
+
+impl UiSortOption {
+    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
+        Self { value: value.into(), label: label.into(), icon: None, default_desc: None }
+    }
+
+    pub fn desc(value: impl Into<String>, label: impl Into<String>) -> Self {
+        Self { value: value.into(), label: label.into(), icon: None, default_desc: Some(true) }
+    }
+
+    pub fn asc(value: impl Into<String>, label: impl Into<String>) -> Self {
+        Self { value: value.into(), label: label.into(), icon: None, default_desc: Some(false) }
+    }
+
+    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
+        self.icon = Some(icon.into());
+        self
     }
 }
 
@@ -599,6 +633,21 @@ pub enum UiNode {
         bind: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         placeholder: Option<String>,
+    },
+    /// Compact sort-field + direction popup button bound directly to local store keys.
+    Sort {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        desc_bind: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        #[serde(default)]
+        descending: bool,
+        options: Vec<UiSortOption>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<UiActionSpec>,
     },
     /// Virtualized, sortable, responsive table backed by a store/derived array key.
     DataTable {

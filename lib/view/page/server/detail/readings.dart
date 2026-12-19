@@ -65,13 +65,17 @@ extension on _ServerDetailPageState {
     required bool wide,
     required StatusLayoutStyle style,
     Widget? crispFilterBar,
+    MetricWindow? precomputedWindow,
+    List<DetailMetric>? precomputedViews,
   }) {
-    final window = _window(srv);
-    final views = serverDetailMetrics(
-      srv,
-      window,
-      deviceSeries: (kind) => _deviceSeries(srv, window, kind),
-    );
+    final window = precomputedWindow ?? _window(srv);
+    final views =
+        precomputedViews ??
+        serverDetailMetrics(
+          srv,
+          window,
+          deviceSeries: (kind) => _deviceSeries(srv, window, kind),
+        );
     if (views.isEmpty) return UIs.placeholder;
     final canMatrix = detailCanMatrix(views);
     final serverId = srv.spi.id;
@@ -469,13 +473,17 @@ extension on _ServerDetailPageState {
     ServerState srv, {
     required bool wide,
     List<ffi.PluginInfo> inlinePlugins = const [],
+    MetricWindow? precomputedWindow,
+    List<DetailMetric>? precomputedViews,
   }) {
-    final window = _window(srv);
-    final views = serverDetailMetrics(
-      srv,
-      window,
-      deviceSeries: (kind) => _deviceSeries(srv, window, kind),
-    );
+    final window = precomputedWindow ?? _window(srv);
+    final views =
+        precomputedViews ??
+        serverDetailMetrics(
+          srv,
+          window,
+          deviceSeries: (kind) => _deviceSeries(srv, window, kind),
+        );
     final cores = _cpuCores(srv.status);
     final staleAt = serverStaleSince(srv);
     final scheme = Theme.of(context).colorScheme;

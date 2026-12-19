@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
 import 'package:server_box/core/local/device.dart';
+import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/core/utils/sudo_password.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
@@ -58,17 +59,53 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
   late String _reactiveSessionBase;
   final PluginReactiveController _reactiveController =
       PluginReactiveController();
-  (BigInt, String?, String)? _attemptedRenderKey;
+  (String, BigInt, String?, String, String)? _attemptedRenderKey;
   int _uiRequestSeq = 0;
   PluginUiSpec? _uiSpec;
   String? _uiTreeServerId;
   String? _uiError;
   bool _loadingUi = false;
 
+  // Cached reactive `PluginUiSpec`s scoped per `PluginService` (only specs with
+  // `initAction != null` so non-reactive specs embedding live data directly in
+  // `spec()` are never stale).
+  static final _specCaches =
+      Expando<
+        Map<(String, String, BigInt, String, String?, String), PluginUiSpec>
+      >('plugin_spec_cache');
+  static const _kSpecCacheLimit = 24;
+
+  static Map<(String, String, BigInt, String, String?, String), PluginUiSpec>
+  _specCacheFor(PluginService svc) => _specCaches[svc] ??= {};
+
+  static PluginUiSpec? _readCachedSpec(
+    PluginService svc,
+    (String, String, BigInt, String, String?, String) key,
+  ) {
+    final cache = _specCacheFor(svc);
+    final hit = cache.remove(key);
+    if (hit != null) cache[key] = hit;
+    return hit;
+  }
+
+  static void _writeCachedSpec(
+    PluginService svc,
+    (String, String, BigInt, String, String?, String) key,
+    PluginUiSpec spec,
+  ) {
+    final cache = _specCacheFor(svc);
+    cache.remove(key);
+    cache[key] = spec;
+    if (cache.length > _kSpecCacheLimit) {
+      cache.remove(cache.keys.first);
+    }
+  }
+
   // Latest embedded-bar action inputs so busyListenable updates republish to actionsSink.
   List<PluginUiHeaderAction> _sinkHeaderActions = const [];
   bool _sinkHasRefresh = false;
   PluginUiFabSpec? _sinkPrimaryAction;
+  Object? _lastSinkSignature;
   /// Actions last written into the sink, cleared on dispose if still shown.
   List<BarAction>? _appliedActions;
 
@@ -78,6 +115,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
   String? _lastCallError;
   bool _calling = false;
   bool _openingWebUi = false;
+  bool _openingPermissionSheet = false;
   String? _usageRecordedPluginId;
 
   @override
@@ -96,6 +134,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     final nextServerId = widget.args?.initialServerId;
     if (oldWidget.actionsSink != widget.actionsSink) {
       oldWidget.actionsSink?.publish(this, const []);
+      _lastSinkSignature = null;
     }
     if (nextPluginId != _pluginId ||
         (widget.actionsSink != null && nextServerId != _serverId) ||
@@ -125,6 +164,19 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     final sink = widget.actionsSink;
     if (sink == null) return;
     final busy = _reactiveController.busyListenable.value;
+    final sig = (
+      identityHashCode(_uiSpec),
+      busy,
+      _sinkHasRefresh,
+      _sinkHasRefresh ? libL10n.refresh : null,
+      _sinkPrimaryAction?.icon,
+      _sinkPrimaryAction?.label,
+      Object.hashAll([
+        for (final ha in _sinkHeaderActions) (ha.icon, ha.label),
+      ]),
+    );
+    if (_lastSinkSignature == sig) return;
+    _lastSinkSignature = sig;
     final actions = <BarAction>[
       for (final ha in _sinkHeaderActions)
         BarAction(
@@ -220,10 +272,17 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     }
   }
 
-  static (BigInt, String?, String) _renderKeyFor(
+  static (String, BigInt, String?, String, String) _renderKeyFor(
     ffi.PluginInfo plugin,
     String? serverId,
-  ) => (plugin.generation, serverId, plugin.approvedPermissions.join(','));
+    String locale,
+  ) => (
+    plugin.wasmDigest,
+    plugin.generation,
+    serverId,
+    plugin.approvedPermissions.join(','),
+    locale,
+  );
 
   ffi.PluginMethodInfo? _findUiMethod(ffi.PluginInfo plugin, String name) {
     for (final m in plugin.methods) {
@@ -248,8 +307,29 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     final reqSeq = ++_uiRequestSeq;
     final targetServerId = _serverId;
     final uiMethod = _findUiMethod(plugin, 'spec');
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final cacheKey = (
+      plugin.id,
+      plugin.wasmDigest,
+      plugin.generation,
+      locale,
+      targetServerId,
+      plugin.approvedPermissions.join(','),
+    );
+    final svc = ref.read(pluginServiceProvider);
+    final cached = _readCachedSpec(svc, cacheKey);
+    if (cached != null) {
+      setState(() {
+        _attemptedRenderKey = _renderKeyFor(plugin, targetServerId, locale);
+        _uiSpec = cached;
+        _uiTreeServerId = targetServerId;
+        _loadingUi = false;
+        _uiError = null;
+      });
+      return;
+    }
     setState(() {
-      _attemptedRenderKey = _renderKeyFor(plugin, targetServerId);
+      _attemptedRenderKey = _renderKeyFor(plugin, targetServerId, locale);
       if (_uiTreeServerId != targetServerId) {
         _uiSpec = null;
         _uiTreeServerId = null;
@@ -258,9 +338,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       _uiError = null;
     });
     try {
-      final svc = ref.read(pluginServiceProvider);
       final container = ProviderScope.containerOf(context, listen: false);
-      final locale = Localizations.localeOf(context).toLanguageTag();
       final args = _filteredArgs(uiMethod, {
         'serverId': ?targetServerId,
         'locale': locale,
@@ -270,23 +348,30 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
         pluginId: plugin.id,
         args: args,
         serverId: targetServerId,
+        locale: locale,
         sudoPrompt: _sudoPrompt,
       );
       if (!mounted || reqSeq != _uiRequestSeq) return;
+      if (spec.initAction != null && spec.initAction!.isNotEmpty) {
+        _writeCachedSpec(svc, cacheKey, spec);
+      }
       setState(() {
         _uiSpec = spec;
         _uiTreeServerId = targetServerId;
+        _loadingUi = false;
       });
     } on ffi.PluginBridgeError catch (e) {
       if (!mounted || reqSeq != _uiRequestSeq) return;
-      setState(() => _uiError = formatPluginBridgeError(e));
+      setState(() {
+        _uiError = formatPluginBridgeError(e);
+        _loadingUi = false;
+      });
     } catch (e) {
       if (!mounted || reqSeq != _uiRequestSeq) return;
-      setState(() => _uiError = e.toString());
-    } finally {
-      if (mounted && reqSeq == _uiRequestSeq) {
-        setState(() => _loadingUi = false);
-      }
+      setState(() {
+        _uiError = e.toString();
+        _loadingUi = false;
+      });
     }
   }
 
@@ -310,38 +395,50 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
         'locale': locale,
       }),
       serverId: targetServerId,
+      locale: locale,
       // Suppress interactive sudo prompts on background poll ticks.
       sudoPrompt: isPoll ? null : _sudoPrompt,
     );
   }
 
   Future<void> _approvePendingPermissions(ffi.PluginInfo plugin) async {
-    final hasPending = plugin.pendingPermissions.isNotEmpty;
-    final ok = await showPluginPermissionSheet(
-      context,
-      title: plugin.title,
-      id: plugin.id,
-      version: plugin.version,
-      permissions: plugin.permissions,
-      glyph: plugin.glyph,
-      tone: plugin.tone,
-      signer: plugin.signer,
-      readOnly: !hasPending,
-    );
-    if (!ok || !hasPending || !mounted) return;
+    if (_openingPermissionSheet) return;
+    _openingPermissionSheet = true;
     try {
-      await ref
-          .read(pluginsProvider.notifier)
-          .approvePermissions(
-            plugin.id,
-            expectedPermissions: plugin.permissions,
-          );
-      // Updated approvedPermissions changes `_renderKeyFor`, so build() triggers
-      // a single fresh `_renderUi` without duplicate concurrent invocations.
-    } on ffi.PluginBridgeError catch (e) {
-      Toast.error(formatPluginBridgeError(e));
-    } catch (e) {
-      Toast.error(e.toString());
+      final hasPending = plugin.pendingPermissions.isNotEmpty;
+      final isBuiltIn =
+          plugin.signer == null &&
+          await ref.read(pluginServiceProvider).isVerifiedBundled(plugin);
+      if (!mounted) return;
+      final ok = await showPluginPermissionSheet(
+        context,
+        title: plugin.title,
+        id: plugin.id,
+        version: plugin.version,
+        permissions: plugin.permissions,
+        glyph: plugin.glyph,
+        tone: plugin.tone,
+        signer: plugin.signer,
+        isBuiltIn: isBuiltIn,
+        readOnly: !hasPending,
+      );
+      if (!ok || !hasPending || !mounted) return;
+      try {
+        await ref
+            .read(pluginsProvider.notifier)
+            .approvePermissions(
+              plugin.id,
+              expectedPermissions: plugin.permissions,
+            );
+        // Updated approvedPermissions changes `_renderKeyFor`, so build() triggers
+        // a single fresh `_renderUi` without duplicate concurrent invocations.
+      } on ffi.PluginBridgeError catch (e) {
+        Toast.error(formatPluginBridgeError(e));
+      } catch (e) {
+        Toast.error(e.toString());
+      }
+    } finally {
+      _openingPermissionSheet = false;
     }
   }
 
@@ -750,40 +847,26 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                       overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 2),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5.5,
-                        vertical: 0.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: scheme.onSurface.withValues(alpha: 0.055),
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(
-                          color: scheme.outlineVariant.withValues(alpha: 0.25),
-                          width: 0.7,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              selectedLabel,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                height: 1.1,
-                                color: subColor,
-                                fontWeight: FontWeight.w500,
-                              ),
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            selectedLabel,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.15,
+                              color: subColor,
+                              fontWeight: FontWeight.w400,
                             ),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(width: 2),
-                          Icon(Icons.expand_more, size: 12, color: subColor),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(Icons.expand_more, size: 13, color: subColor),
+                      ],
                     ),
                   ],
                 ),
@@ -797,10 +880,14 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
 
   @override
   Widget build(BuildContext context) {
-    final asyncState = ref.watch(pluginsProvider);
-    final serversState = ref.watch(serversProvider);
-    final plugin = asyncState.asData?.value.byId(_pluginId);
-    final choices = _targetChoices(serversState);
+    final (pluginsLoading, plugin) = ref.watch(
+      pluginsProvider.select(
+        (async) => (async.isLoading, async.asData?.value.byId(_pluginId)),
+      ),
+    );
+    final choices = ref
+        .watch(serversProvider.select((s) => _TargetChoices(_targetChoices(s))))
+        .items;
     _ensureTargetSelected(choices);
 
     if (plugin != null && _usageRecordedPluginId != plugin.id) {
@@ -811,7 +898,8 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     }
 
     if (plugin != null && plugin.hasNativeUi && plugin.enabled) {
-      final desiredKey = _renderKeyFor(plugin, _serverId);
+      final locale = Localizations.localeOf(context).toLanguageTag();
+      final desiredKey = _renderKeyFor(plugin, _serverId, locale);
       if (_attemptedRenderKey != desiredKey) {
         _attemptedRenderKey = desiredKey;
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -935,7 +1023,7 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                       ),
                   ],
                 ),
-          body: asyncState.isLoading && plugin == null
+          body: pluginsLoading && plugin == null
               ? const Center(child: LoadingRing.medium)
               : plugin == null
               ? Center(child: Text(libL10n.empty, style: UIs.text13Grey))
@@ -968,9 +1056,13 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
-              trailing: FilledButton.tonal(
-                onPressed: () => _approvePendingPermissions(plugin),
-                child: Text(l10n.pluginGrant),
+              trailing: Btn.text(
+                text: l10n.pluginGrant,
+                textStyle: TextStyle(
+                  color: warnColor,
+                  fontWeight: FontWeight.w600,
+                ),
+                onTap: () => _approvePendingPermissions(plugin),
               ),
             ),
           );
@@ -1006,7 +1098,8 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
           ),
       ];
       return PluginReactiveView(
-        sessionId: '${_reactiveSessionBase}_${_serverId ?? ''}',
+        sessionId:
+            '${_reactiveSessionBase}_${_serverId ?? ''}_${Localizations.localeOf(context).toLanguageTag()}',
         spec: currentSpec,
         serverId: _serverId,
         controller: _reactiveController,
@@ -1136,6 +1229,26 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
       ],
     );
   }
+}
+
+final class _TargetChoices {
+  final List<(String id, String label)> items;
+  const _TargetChoices(this.items);
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! _TargetChoices || other.items.length != items.length) {
+      return false;
+    }
+    for (var i = 0; i < items.length; i++) {
+      if (other.items[i] != items[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hashAll(items);
 }
 
 bool _isDuplicateRefreshHeaderAction(

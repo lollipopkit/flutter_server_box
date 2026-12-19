@@ -1967,6 +1967,7 @@
   "pluginJobs": "Tareas",
   "pluginServerUnavailable": "El servidor de destino ya no está disponible",
   "pluginUnsigned": "Sin firmar",
+  "pluginBuiltIn": "Integrado",
   "pluginExitCode": "Salida {code}",
   "pluginErrNotInitialized": "Entorno de complementos no inicializado",
   "pluginErrPackageTooLarge": "El paquete supera el límite de tamaño",

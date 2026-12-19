@@ -8,8 +8,9 @@ const kSurfaceCardRadius = BorderRadius.all(Radius.circular(14));
 
 /// Unified tracked circular loading ring shared across plugin surfaces.
 ///
-/// Wraps [SizedLoading.circularBuilder] so plugin views never fall back to
-/// [SizedLoading]'s default bare `LinearProgressIndicator`.
+/// Renders a fixed-size [CircularProgressIndicator] inside a [RepaintBoundary]
+/// so plugin views never fall back to [SizedLoading]'s default bare
+/// `LinearProgressIndicator`.
 class LoadingRing extends StatelessWidget {
   final double size;
   final double padding;
@@ -33,11 +34,22 @@ class LoadingRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedLoading(
-      size,
-      padding: padding,
-      valueColor: valueColor,
-      builder: SizedLoading.circularBuilder,
+    final inner = math.max(0.0, size - padding * 2);
+    final stroke = (inner * 0.14).clamp(1.5, 3.0);
+    return RepaintBoundary(
+      child: SizedBox.square(
+        dimension: size,
+        child: Padding(
+          padding: EdgeInsets.all(padding),
+          child: CircularProgressIndicator(
+            strokeWidth: stroke,
+            backgroundColor: Theme.of(
+              context,
+            ).colorScheme.onSurface.withValues(alpha: 0.10),
+            valueColor: valueColor,
+          ),
+        ),
+      ),
     );
   }
 }

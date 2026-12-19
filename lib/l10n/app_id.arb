@@ -1967,6 +1967,7 @@
   "pluginJobs": "Tugas",
   "pluginServerUnavailable": "Server target tidak lagi tersedia",
   "pluginUnsigned": "Tanpa tanda tangan",
+  "pluginBuiltIn": "Bawaan",
   "pluginExitCode": "Keluar {code}",
   "pluginErrNotInitialized": "Runtime plugin belum diinisialisasi",
   "pluginErrPackageTooLarge": "Paket melebihi batas ukuran",

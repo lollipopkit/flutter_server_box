@@ -1967,6 +1967,7 @@
   "pluginJobs": "작업",
   "pluginServerUnavailable": "대상 서버를 더 이상 사용할 수 없습니다",
   "pluginUnsigned": "서명 없음",
+  "pluginBuiltIn": "기본 제공",
   "pluginExitCode": "종료 코드 {code}",
   "pluginErrNotInitialized": "플러그인 런타임이 초기화되지 않았습니다",
   "pluginErrPackageTooLarge": "패키지가 크기 제한을 초과했습니다",

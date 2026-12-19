@@ -2015,6 +2015,11 @@ const uk = {
 	mcpScopeStacks: 'Вебзастосунки',
 	mcpScopePower: 'Живлення',
 	mcpOk: 'Готово',
+	deskUiSort: 'Сортування',
+	deskUiDescending: 'За спаданням',
+	deskUiAscending: 'За зростанням',
+	deskUiSortDescending: 'Сортувати за спаданням',
+	deskUiSortAscending: 'Сортувати за зростанням',
 } satisfies Translation
 
 export default uk

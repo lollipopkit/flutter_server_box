@@ -1,6 +1,7 @@
 <script lang="ts">
   /// Fine-grained Svelte 5 reactive renderer for a single `UiNode` bound to a
   /// host `$state` store + `$derived` computed map, built on `desk/lk`.
+  import { LL } from '../../i18n/i18n-svelte'
   import Badge from '../lk/Badge.svelte'
   import Button from '../lk/Button.svelte'
   import Card from '../lk/Card.svelte'
@@ -236,6 +237,40 @@
     placeholder={node.placeholder ?? 'Search...'}
     oninput={(e) => onset(node.bind, (e.currentTarget as HTMLInputElement).value)}
   />
+{:else if node.type === 'sort'}
+  {#if node.options.length > 0}
+    {@const key = node.bind ?? node.id}
+    {@const current = resolveOptionValue(node.options, readVal(key), node.value ?? undefined)}
+    {@const descKey = node.descBind}
+    {@const rawDesc = descKey ? readVal(descKey) : undefined}
+    {@const desc = typeof rawDesc === 'boolean' ? rawDesc : Boolean(node.descending)}
+    <div class="r-sort">
+      <Select
+        aria-label={$LL.deskUiSort()}
+        value={current}
+        options={node.options.map((o) => ({ value: o.value, label: o.label }))}
+        onchange={(e) => {
+          const next = (e.currentTarget as HTMLSelectElement).value
+          const opt = node.options.find((o) => o.value === next)
+          onset(key, next)
+          if (descKey) onset(descKey, opt?.defaultDesc ?? desc)
+          if (node.action) ondispatch(node.action)
+        }}
+      />
+      {#if descKey}
+        <button
+          type="button"
+          class="r-chip"
+          title={desc ? $LL.deskUiDescending() : $LL.deskUiAscending()}
+          aria-label={desc ? $LL.deskUiSortDescending() : $LL.deskUiSortAscending()}
+          onclick={() => {
+            onset(descKey, !desc)
+            if (node.action) ondispatch(node.action)
+          }}
+        >{desc ? '↓' : '↑'}</button>
+      {/if}
+    </div>
+  {/if}
 {:else if node.type === 'switch'}
   {@const key = node.bind ?? node.id}
   <Row label={node.label} sub={node.subtitle ?? undefined}>
@@ -575,6 +610,7 @@
     to { transform: translateX(185%); }
   }
   .r-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .r-sort { display: inline-flex; align-items: center; gap: 6px; }
   .r-chip {
     border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
     background: transparent; color: var(--text-primary);

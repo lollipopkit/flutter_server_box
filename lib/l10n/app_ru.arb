@@ -1967,6 +1967,7 @@
   "pluginJobs": "Задачи",
   "pluginServerUnavailable": "Целевой сервер больше недоступен",
   "pluginUnsigned": "Без подписи",
+  "pluginBuiltIn": "Встроенный",
   "pluginExitCode": "Код {code}",
   "pluginErrNotInitialized": "Среда выполнения плагинов не инициализирована",
   "pluginErrPackageTooLarge": "Размер пакета превышает лимит",

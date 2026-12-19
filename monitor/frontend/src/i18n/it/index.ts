@@ -2015,6 +2015,11 @@ const it = {
 	mcpScopeStacks: 'App web',
 	mcpScopePower: 'Alimentazione',
 	mcpOk: 'Fatto',
+	deskUiSort: 'Ordina',
+	deskUiDescending: 'Decrescente',
+	deskUiAscending: 'Crescente',
+	deskUiSortDescending: 'Ordine decrescente',
+	deskUiSortAscending: 'Ordine crescente',
 } satisfies Translation
 
 export default it

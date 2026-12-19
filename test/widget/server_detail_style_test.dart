@@ -289,11 +289,33 @@ void main() {
           await pump(tester, size: size, style: style);
           expect(tester.takeException(), isNull);
 
-          // Core bars are rendered persistently; verify zero overflow.
-          expect(find.byType(ServerCpuCoreBars), findsOneWidget);
+          // Core bars are rendered persistently; scroll into view on tall 1.5x layouts.
+          final coreFinder = find.byType(ServerCpuCoreBars);
+          if (coreFinder.evaluate().isEmpty) {
+            final pageScrollable = find
+                .descendant(
+                  of: find.byType(CustomScrollView).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first;
+            await tester.scrollUntilVisible(
+              coreFinder,
+              200,
+              scrollable: pageScrollable,
+            );
+          }
+          expect(coreFinder, findsOneWidget);
+          expect(tester.takeException(), isNull);
 
           // Toggle 2x2 Matrix mode and verify zero overflow. At 1.5x the
           // toggle can sit past the end of its scrolling header row.
+          final pageCtrl = tester
+              .widget<CustomScrollView>(find.byType(CustomScrollView).first)
+              .controller!;
+          if (pageCtrl.offset > 0) {
+            pageCtrl.jumpTo(0);
+            await tester.pump();
+          }
           await tester.ensureVisible(find.byIcon(Icons.grid_view_rounded));
           await tester.pump();
           await tester.tap(find.byIcon(Icons.grid_view_rounded));

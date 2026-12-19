@@ -2015,6 +2015,11 @@ const ja = {
 	mcpScopeStacks: 'Web アプリ',
 	mcpScopePower: '電源',
 	mcpOk: '完了',
+	deskUiSort: '並べ替え',
+	deskUiDescending: '降順',
+	deskUiAscending: '昇順',
+	deskUiSortDescending: '降順で並べ替え',
+	deskUiSortAscending: '昇順で並べ替え',
 } satisfies Translation
 
 export default ja

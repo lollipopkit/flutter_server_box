@@ -117,6 +117,11 @@ class MetricChartSpec {
   /// percentage charts and auto-scales otherwise.
   final double? yMax;
 
+  /// Whether live data updates interpolate over 150ms in `fl_chart`.
+  /// Disabled for multi-chart matrix grids and polling plugin charts so
+  /// updates do not spin concurrent 120fps lerp tickers during scroll.
+  final bool animate;
+
   const MetricChartSpec({
     required this.series,
     required this.format,
@@ -130,6 +135,7 @@ class MetricChartSpec {
     this.areaFill = true,
     this.showEndDot = false,
     this.yMax,
+    this.animate = true,
   });
 
   bool get hasData => series.any((s) => s.hasSpots);
@@ -239,6 +245,7 @@ class MetricChart extends StatelessWidget {
                 window: spec.window,
                 bands: spec.bands,
                 axis: spec.axis.clamp(0.0, 1.0),
+                animate: spec.animate,
               ),
             );
             return spec.fill
@@ -516,6 +523,7 @@ Widget buildHistoryLineChart(
   ({int from, int to})? window,
   List<ChartBand> bands = const [],
   double axis = 1,
+  bool animate = true,
 }) {
   // fl_chart throws a LateInitializationError on `mostLeftSpot` when handed a
   // bar with no spots at all
@@ -574,7 +582,7 @@ Widget buildHistoryLineChart(
       // list card on every poll tick spins dozens of concurrent 120fps tickers
       // and saturates the raster thread. Keep smooth interpolation only for the
       // open detail chart (`axis >= 1`).
-      duration: axis < 1
+      duration: (!animate || axis < 1)
           ? Duration.zero
           : const Duration(milliseconds: 150),
       LineChartData(

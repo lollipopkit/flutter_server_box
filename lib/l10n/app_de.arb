@@ -1967,6 +1967,7 @@
   "pluginJobs": "Aufgaben",
   "pluginServerUnavailable": "Zielserver ist nicht mehr verfügbar",
   "pluginUnsigned": "Unsigniert",
+  "pluginBuiltIn": "Integriert",
   "pluginExitCode": "Exit-Code {code}",
   "pluginErrNotInitialized": "Plugin-Laufzeit nicht initialisiert",
   "pluginErrPackageTooLarge": "Paket überschreitet Größenlimit",

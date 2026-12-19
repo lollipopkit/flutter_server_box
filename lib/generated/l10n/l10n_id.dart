@@ -6972,6 +6972,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get pluginUnsigned => 'Tanpa tanda tangan';
 
   @override
+  String get pluginBuiltIn => 'Bawaan';
+
+  @override
   String pluginExitCode(int code) {
     return 'Keluar $code';
   }

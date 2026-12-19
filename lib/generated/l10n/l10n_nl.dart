@@ -7030,6 +7030,9 @@ class AppLocalizationsNl extends AppLocalizations {
   String get pluginUnsigned => 'Niet ondertekend';
 
   @override
+  String get pluginBuiltIn => 'Ingebouwd';
+
+  @override
   String pluginExitCode(int code) {
     return 'Code $code';
   }

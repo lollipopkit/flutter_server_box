@@ -7074,6 +7074,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get pluginUnsigned => 'Non signé';
 
   @override
+  String get pluginBuiltIn => 'Intégré';
+
+  @override
   String pluginExitCode(int code) {
     return 'Code $code';
   }

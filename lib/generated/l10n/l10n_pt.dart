@@ -7036,6 +7036,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get pluginUnsigned => 'Sem assinatura';
 
   @override
+  String get pluginBuiltIn => 'Integrado';
+
+  @override
   String pluginExitCode(int code) {
     return 'Saída $code';
   }

@@ -14,6 +14,7 @@ use model::{SensorKind, summarize};
 use sbm_plugin_sdk::{
     UiActionResult, UiActionSpec, UiChartSeries, UiDerived, UiDerivedOp, UiHeaderAction, UiNode,
     UiOption, UiSpec, UiTone,
+    i18n::{Lang, pick_zh_tw},
 };
 use serde_json::{Value, json};
 
@@ -26,14 +27,17 @@ fn patch_from(obj: Value) -> UiActionResult {
     UiActionResult::from_object(obj)
 }
 
-pub fn build_spec() -> UiSpec {
+pub fn build_spec(lang: Lang) -> UiSpec {
     let root = UiNode::column(
         10.0,
         vec![
             UiNode::TimeSeriesChart {
-                title: Some("Peak Sensor Temperature".into()),
+                title: Some(
+                    pick_zh_tw(lang, "Peak Sensor Temperature", "最高传感器温度", "最高感測器溫度")
+                        .into(),
+                ),
                 series: vec![UiChartSeries {
-                    label: "Peak".into(),
+                    label: pick_zh_tw(lang, "Peak", "最高", "最高").into(),
                     values: Vec::new(),
                     values_key: None,
                     metric_key: Some("plugin.lk.sensors.max_temp".into()),
@@ -49,7 +53,15 @@ pub fn build_spec() -> UiSpec {
             UiNode::SearchBar {
                 id: "sensors_search".into(),
                 bind: "query".into(),
-                placeholder: Some("Filter chips, adapters, or sensor labels...".into()),
+                placeholder: Some(
+                    pick_zh_tw(
+                        lang,
+                        "Filter chips, adapters, or sensor labels...",
+                        "筛选芯片、适配器或传感器名称...",
+                        "篩選晶片、介面卡或感測器名稱...",
+                    )
+                    .into(),
+                ),
             },
             UiNode::ChipGroup {
                 id: "kind_filter".into(),
@@ -57,16 +69,16 @@ pub fn build_spec() -> UiSpec {
                 bind: Some("kindFilter".into()),
                 multi: false,
                 options: vec![
-                    UiOption::new("all", "All"),
-                    UiOption::new("temp", "Temp"),
-                    UiOption::new("fan", "Fan"),
-                    UiOption::new("power", "Power"),
-                    UiOption::new("voltage", "Voltage"),
+                    UiOption::new("all", pick_zh_tw(lang, "All", "全部", "全部")),
+                    UiOption::new("temp", pick_zh_tw(lang, "Temp", "温度", "溫度")),
+                    UiOption::new("fan", pick_zh_tw(lang, "Fan", "风扇", "風扇")),
+                    UiOption::new("power", pick_zh_tw(lang, "Power", "功耗", "功耗")),
+                    UiOption::new("voltage", pick_zh_tw(lang, "Voltage", "电压", "電壓")),
                 ],
                 action: None,
             },
             UiNode::SectionHeader {
-                label: "Readings".into(),
+                label: pick_zh_tw(lang, "Readings", "读数", "讀數").into(),
                 count_key: Some("filteredCount".into()),
             },
             UiNode::ItemList {
@@ -84,7 +96,15 @@ pub fn build_spec() -> UiSpec {
                 toggle_action: None,
                 row_action: None,
                 menu_actions: Vec::new(),
-                empty_text: Some("No hardware sensors detected".into()),
+                empty_text: Some(
+                    pick_zh_tw(
+                        lang,
+                        "No hardware sensors detected",
+                        "未检测到硬件传感器",
+                        "未偵測到硬體感測器",
+                    )
+                    .into(),
+                ),
                 empty_icon: Some("thermostat".into()),
             },
         ],
@@ -95,7 +115,7 @@ pub fn build_spec() -> UiSpec {
     spec.refresh_action = Some("refresh".into());
     spec.header_actions = vec![UiHeaderAction {
         id: "refresh".into(),
-        label: "Refresh".into(),
+        label: pick_zh_tw(lang, "Refresh", "刷新", "重新整理").into(),
         icon: "refresh".into(),
         action: UiActionSpec::remote("refresh"),
     }];
@@ -190,7 +210,12 @@ pub fn temp_tone(celsius: f64) -> UiTone {
     }
 }
 
-pub fn build_card_node(chip_count: usize, max_temp: Option<f64>, hottest_label: Option<&str>) -> UiNode {
+pub fn build_card_node(
+    chip_count: usize,
+    max_temp: Option<f64>,
+    hottest_label: Option<&str>,
+    lang: Lang,
+) -> UiNode {
     if chip_count == 0 {
         return UiNode::Hidden;
     }
@@ -204,10 +229,18 @@ pub fn build_card_node(chip_count: usize, max_temp: Option<f64>, hottest_label: 
         });
     }
     let caption = match (chip_count, hottest_label) {
-        (n, Some(lbl)) if n > 0 => format!("{n} chips · {lbl}"),
-        (n, None) if n > 0 => format!("{n} sensor chips"),
+        (n, Some(lbl)) if n > 0 => match lang {
+            Lang::Zh => format!("{n} 个芯片 · {lbl}"),
+            Lang::ZhTw => format!("{n} 個晶片 · {lbl}"),
+            _ => format!("{n} chips · {lbl}"),
+        },
+        (n, None) if n > 0 => match lang {
+            Lang::Zh => format!("{n} 个传感器芯片"),
+            Lang::ZhTw => format!("{n} 個感測器晶片"),
+            _ => format!("{n} sensor chips"),
+        },
         (_, Some(lbl)) => lbl.to_string(),
-        _ => "Hardware sensors".to_string(),
+        _ => pick_zh_tw(lang, "Hardware sensors", "硬件传感器", "硬體感測器").to_string(),
     };
     row.push(UiNode::Text {
         text: caption,
@@ -221,7 +254,7 @@ pub fn build_card_node(chip_count: usize, max_temp: Option<f64>, hottest_label: 
         vec![
             UiNode::row(8.0, row),
             UiNode::Sparkline {
-                label: Some("Peak".into()),
+                label: Some(pick_zh_tw(lang, "Peak", "最高", "最高").into()),
                 values: Vec::new(),
                 values_key: None,
                 metric_key: Some("plugin.lk.sensors.max_temp".into()),
@@ -246,8 +279,12 @@ mod guest {
 
     use exports::lk::sensors::api;
     use exports::sbm::app::{probes, ui};
-    use sbm::app::{metrics, shell};
+    use sbm::app::{host, metrics, shell};
     use sbm::app::types::{Error, Os};
+
+    fn current_lang() -> Lang {
+        Lang::from_tag(&host::locale())
+    }
 
     struct SensorsPlugin;
 
@@ -327,7 +364,7 @@ mod guest {
 
     impl ui::Guest for SensorsPlugin {
         fn spec() -> Result<String, Error> {
-            build_spec()
+            build_spec(current_lang())
                 .to_json()
                 .map_err(|e| Error::Internal(e.to_string()))
         }
@@ -410,7 +447,12 @@ mod guest {
                                 _ => {}
                             }
                         }
-                        let node = build_card_node(chip_count, max_temp, hottest_label.as_deref());
+                        let node = build_card_node(
+                chip_count,
+                max_temp,
+                hottest_label.as_deref(),
+                current_lang(),
+            );
                         return serde_json::to_string(&node)
                             .map_err(|e| Error::Internal(e.to_string()));
                     }
@@ -424,7 +466,12 @@ mod guest {
             };
             let _ = publish_chips(&chips);
             let (chip_count, _, max_temp, hottest_label) = summarize(&chips);
-            let node = build_card_node(chip_count, max_temp, hottest_label.as_deref());
+            let node = build_card_node(
+                chip_count,
+                max_temp,
+                hottest_label.as_deref(),
+                current_lang(),
+            );
             serde_json::to_string(&node).map_err(|e| Error::Internal(e.to_string()))
         }
     }
@@ -481,12 +528,17 @@ mod tests {
 
     #[test]
     fn spec_roundtrips_and_card_hides_when_absent() {
-        let spec = build_spec();
+        let spec = build_spec(Lang::En);
         let encoded = spec.to_json().unwrap();
         let decoded: UiSpec = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded, spec);
 
-        assert_eq!(build_card_node(0, None, None), UiNode::Hidden);
-        assert_ne!(build_card_node(2, Some(54.0), Some("coretemp · Package id 0")), UiNode::Hidden);
+        assert_eq!(build_card_node(0, None, None, Lang::En), UiNode::Hidden);
+        assert_ne!(
+            build_card_node(2, Some(54.0), Some("coretemp · Package id 0"), Lang::En),
+            UiNode::Hidden
+        );
+        assert!(build_spec(Lang::Zh).to_json().unwrap().contains("最高传感器温度"));
+        assert!(build_spec(Lang::ZhTw).to_json().unwrap().contains("最高感測器溫度"));
     }
 }

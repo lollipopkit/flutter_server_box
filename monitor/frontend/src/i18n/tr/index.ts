@@ -2015,6 +2015,11 @@ const tr = {
 	mcpScopeStacks: 'Web uygulamaları',
 	mcpScopePower: 'Güç',
 	mcpOk: 'Tamam',
+	deskUiSort: 'Sırala',
+	deskUiDescending: 'Azalan',
+	deskUiAscending: 'Artan',
+	deskUiSortDescending: 'Azalan sırala',
+	deskUiSortAscending: 'Artan sırala',
 } satisfies Translation
 
 export default tr

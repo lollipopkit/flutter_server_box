@@ -16,6 +16,7 @@ Future<bool> showPluginPermissionSheet(
   String glyph = 'extension',
   String tone = 'teal',
   String? signer,
+  bool isBuiltIn = false,
   bool readOnly = false,
 }) async {
   const highRiskSet = {'root', 'process'};
@@ -27,6 +28,9 @@ Future<bool> showPluginPermissionSheet(
   final scheme = Theme.of(context).colorScheme;
   final okColor = PluginGlyphBadge.resolveTone(context, 'ok');
   final warnColor = PluginGlyphBadge.resolveTone(context, 'warn');
+  final badgeColor = (signer != null || isBuiltIn) ? okColor : warnColor;
+  final badgeLabel =
+      signer ?? (isBuiltIn ? l10n.pluginBuiltIn : l10n.pluginUnsigned);
 
   String? describePermission(String perm) {
     return switch (perm) {
@@ -141,17 +145,15 @@ Future<bool> showPluginPermissionSheet(
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: (signer != null ? okColor : warnColor).withValues(
-                      alpha: 0.14,
-                    ),
+                    color: badgeColor.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
-                    signer ?? l10n.pluginUnsigned,
+                    badgeLabel,
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: signer != null ? okColor : warnColor,
+                      color: badgeColor,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

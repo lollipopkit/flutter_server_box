@@ -1967,6 +1967,7 @@
   "pluginJobs": "Taken",
   "pluginServerUnavailable": "Doelserver is niet meer beschikbaar",
   "pluginUnsigned": "Niet ondertekend",
+  "pluginBuiltIn": "Ingebouwd",
   "pluginExitCode": "Code {code}",
   "pluginErrNotInitialized": "Plugin-runtime is niet geïnitialiseerd",
   "pluginErrPackageTooLarge": "Pakket overschrijdt de groottelimiet",

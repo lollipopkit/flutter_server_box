@@ -7029,6 +7029,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pluginUnsigned => 'Без підпису';
 
   @override
+  String get pluginBuiltIn => 'Вбудований';
+
+  @override
   String pluginExitCode(int code) {
     return 'Код $code';
   }

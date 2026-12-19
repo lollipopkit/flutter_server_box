@@ -6723,6 +6723,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get pluginUnsigned => '서명 없음';
 
   @override
+  String get pluginBuiltIn => '기본 제공';
+
+  @override
   String pluginExitCode(int code) {
     return '종료 코드 $code';
   }
