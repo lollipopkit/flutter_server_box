@@ -327,7 +327,12 @@ pub const WINDOWS: &[CommandSpec] = &[
     },
     CommandSpec {
         key: CPU,
-        cmd: "Get-WmiObject -Class Win32_Processor | Select-Object Name, LoadPercentage, NumberOfCores, NumberOfLogicalProcessors | ConvertTo-Json",
+        cmd: r#"$cpus = @(Get-WmiObject -Class Win32_Processor | Select-Object Name, LoadPercentage, NumberOfCores, NumberOfLogicalProcessors)
+if ($cpus.Count -eq 1) {
+    $utility = (Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" -Property PercentProcessorUtility -ErrorAction SilentlyContinue).PercentProcessorUtility
+    $cpus[0] | Add-Member -NotePropertyName PercentProcessorUtility -NotePropertyValue $utility
+}
+$cpus | ConvertTo-Json"#,
     },
     CommandSpec {
         key: UPTIME,

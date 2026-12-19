@@ -39,7 +39,10 @@ pub fn parse_cpu(raw: &str, prev: &[CpuCore]) -> Vec<CpuCore> {
         // Strict rather than clamped: 150 and -1 both mean the WMI query came
         // back wrong, and reporting a pegged or an idle CPU is worse than
         // reporting none. -1 arrives as a negative, which `as_u64` rejects.
-        let Some(load) = processor["LoadPercentage"].as_u64().filter(|v| *v <= 100) else {
+        let load = ["PercentProcessorUtility", "LoadPercentage"]
+            .iter()
+            .find_map(|key| processor[*key].as_u64().filter(|v| *v <= 100));
+        let Some(load) = load else {
             continue;
         };
         let physical = processor["NumberOfCores"]

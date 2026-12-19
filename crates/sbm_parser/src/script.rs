@@ -21,7 +21,7 @@ use std::collections::HashMap;
 /// changes: the name is what decides whether a server reuses the copy it
 /// already has. Two builds writing different scripts under one name is the
 /// failure this exists to prevent.
-pub const SCRIPT_VERSION: u32 = 95;
+pub const SCRIPT_VERSION: u32 = 96;
 
 pub const SCRIPT_DIR_TMP_UNIX: &str = "/tmp/server_box";
 pub const SCRIPT_DIR_HOME_UNIX: &str = "~/.config/server_box";
@@ -409,15 +409,15 @@ pub fn read_custom_cmds_script(system: SystemType) -> String {
             "$d = {CUSTOM_CMD_DIR_WINDOWS}\n\
              if (-not (Test-Path $d) -and (Test-Path \"$d.bak\")) {{ $d = \"$d.bak\" }}\n\
              if (Test-Path $d) {{\n\
-             \x20 Write-Host '{CUSTOM_CMD_DIR_MARKER}'\n\
+             \x20 [Console]::Out.WriteLine('{CUSTOM_CMD_DIR_MARKER}')\n\
              \x20 Get-ChildItem -File $d | Sort-Object Name | ForEach-Object {{\n\
              \x20   if ($_.Name -match '^[0-9]{{5}}_[A-Za-z0-9_=-]+\\.ps1$') {{\n\
-             \x20     Write-Host (\"{{0}} {{1}}\" -f $_.Name, [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)))\n\
+             \x20     [Console]::Out.WriteLine((\"{{0}} {{1}}\" -f $_.Name, [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))))\n\
              \x20   }}\n\
              \x20 }}\n\
-             \x20 Write-Host '{CUSTOM_CMD_DIR_END_MARKER}'\n\
+             \x20 [Console]::Out.WriteLine('{CUSTOM_CMD_DIR_END_MARKER}')\n\
              }} else {{\n\
-             \x20 Write-Host '{CUSTOM_CMD_DIR_MISSING_MARKER}'\n\
+             \x20 [Console]::Out.WriteLine('{CUSTOM_CMD_DIR_MISSING_MARKER}')\n\
              }}\n"
         ),
         SystemType::Linux | SystemType::Bsd => format!(
@@ -1281,7 +1281,7 @@ fn windows_custom_cmds(func: ShellFunc) -> String {
          \x20   if (Test-Path $d) {{\n\
          \x20     Get-ChildItem -File $d | Sort-Object Name | ForEach-Object {{\n\
          \x20       if ($_.Name -notmatch '^[0-9]{{5}}_[A-Za-z0-9_=-]+\\.ps1$') {{ return }}\n\
-         \x20       Write-Host \"{CUSTOM_CMD_SEPARATOR}.{ENCODED_NAME_PREFIX}$($_.BaseName -replace '^[0-9]+_','')\"\n\
+         \x20       [Console]::Out.WriteLine(\"{CUSTOM_CMD_SEPARATOR}.{ENCODED_NAME_PREFIX}$($_.BaseName -replace '^[0-9]+_','')\")\n\
          \x20       $i = New-Object System.Diagnostics.ProcessStartInfo 'powershell'\n\
          \x20       $i.Arguments = '-NoProfile -ExecutionPolicy Bypass -File \"' + $_.FullName + '\"'\n\
          \x20       $i.UseShellExecute = $false; $i.CreateNoWindow = $true\n\
@@ -1305,8 +1305,7 @@ fn windows_custom_cmds(func: ShellFunc) -> String {
          \x20         if (-not $p.HasExited) {{ taskkill /PID $p.Id /T /F | Out-Null }}\n\
          \x20         [void]$p.WaitForExit(1000)\n\
          \x20       }}\n\
-         \x20       [Console]::Out.Write('{CUSTOM_CMD_OUTPUT_PREFIX}' + [Convert]::ToBase64String($b, 0, $c))\n\
-         \x20       Write-Host ''\n\
+         \x20       [Console]::Out.WriteLine('{CUSTOM_CMD_OUTPUT_PREFIX}' + [Convert]::ToBase64String($b, 0, $c))\n\
          \x20     }}\n\
          \x20   }}\n"
     )
@@ -1319,7 +1318,7 @@ fn windows_command(func: ShellFunc, opts: &ScriptOptions) -> String {
             "Windows",
             opts,
             func == ShellFunc::StatusExt,
-            |key| format!("\n    Write-Host \"{}\"\n    ", cmd_marker(key)),
+            |key| format!("\n    [Console]::Out.WriteLine('{}')\n    ", cmd_marker(key)),
         ),
         ShellFunc::Process => WINDOWS_PROCESS.to_string(),
         ShellFunc::Shutdown => "Stop-Computer -Force".to_string(),
