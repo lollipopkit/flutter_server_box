@@ -16,6 +16,7 @@ import 'package:server_box/data/store/setting.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/widget/actions_sink.dart';
+import 'package:server_box/view/widget/plugin_diagnostics_sheet.dart';
 import 'package:server_box/view/widget/plugin_glyph.dart';
 import 'package:server_box/view/widget/plugin_job_sheet.dart';
 import 'package:server_box/view/widget/plugin_permission_sheet.dart';
@@ -655,6 +656,31 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
           onTap: () => sheetCtx.popSheet('perms'),
         ),
         ListTile(
+          leading: const Icon(Icons.dns_outlined),
+          title: Text(l10n.pluginServerScope),
+          trailing: Text(
+            () {
+              final allowed = ref
+                  .read(pluginServiceProvider)
+                  .allowedServersFor(plugin.id);
+              return allowed == null
+                  ? l10n.pluginAllServers
+                  : '${allowed.length}';
+            }(),
+            style: UIs.text12Grey,
+          ),
+          onTap: () => sheetCtx.popSheet('scope'),
+        ),
+        ListTile(
+          leading: const Icon(Icons.analytics_outlined),
+          title: Text(l10n.pluginDiagnostics),
+          trailing: Text(
+            '${ref.read(pluginServiceProvider).diagnostics.callsFor(plugin.id).length}',
+            style: UIs.text12Grey,
+          ),
+          onTap: () => sheetCtx.popSheet('diag'),
+        ),
+        ListTile(
           leading: const Icon(Icons.refresh),
           title: Text(l10n.pluginReload),
           trailing: Text(
@@ -708,6 +734,19 @@ class _PluginRunPageState extends ConsumerState<PluginRunPage> {
     switch (action) {
       case 'perms':
         await _approvePendingPermissions(plugin);
+      case 'scope':
+        await showPluginServerScopeSheet(
+          context,
+          plugin: plugin,
+          service: ref.read(pluginServiceProvider),
+          choices: _targetChoices(ref.read(serversProvider)),
+        );
+      case 'diag':
+        await showPluginDiagnosticsSheet(
+          context,
+          plugin: plugin,
+          service: ref.read(pluginServiceProvider),
+        );
       case 'reload':
         try {
           final next = await ref

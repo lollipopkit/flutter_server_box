@@ -63,5 +63,8 @@
   "min_size": {
     "width": 360,
     "height": 400
-  }
+  },
+  "hosts": [
+    "monitor"
+  ]
 }

@@ -295,7 +295,15 @@ export type UiNode =
     }
   | { type: 'divider' }
   | { type: 'hidden' }
-  | { type: 'empty'; title: string; icon?: string | null }
+  | {
+      type: 'empty'
+      title: string
+      subtitle?: string | null
+      subtitleKey?: string | null
+      icon?: string | null
+      actionLabel?: string | null
+      action?: UiActionSpec | null
+    }
 
 export type UiDerivedOp =
   | { op: 'search'; queryKey: string; fields: string[] }

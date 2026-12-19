@@ -1,4 +1,4 @@
-//! Standalone `lk.firewall` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.firewall` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
 //! dependency: UFW and firewalld probing, parsing, validation, lockout reachability
@@ -1871,12 +1871,12 @@ mod guest {
     use model::{FirewallKind, PROBE_SCRIPT, parse_probe, script};
 
     wit_bindgen::generate!({
-        world: "lk:firewall/firewall@0.1.0",
+        world: "serverbox:firewall/firewall@0.1.0",
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
         generate_all,
     });
 
-    use exports::lk::firewall::api::Guest as ApiGuest;
+    use exports::serverbox::firewall::api::Guest as ApiGuest;
     use exports::sbm::app::ui::Guest as UiGuest;
     use sbm::app::{root, shell};
     use sbm::app::types::Error;

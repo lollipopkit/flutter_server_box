@@ -1,4 +1,4 @@
-//! Standalone `lk.storage` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.storage` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
 //! dependency: Linux block device probing (`lsblk`), `/proc/mdstat`, ZFS pools
@@ -3161,7 +3161,7 @@ mod wasm_entry {
     use super::*;
 
     wit_bindgen::generate!({
-        world: "lk:storage/storage@0.1.0",
+        world: "serverbox:storage/storage@0.1.0",
         path: [
             "../../crates/sbm_app_runtime/wit",
             "../../crates/sbm_app_runtime/wit-monitor",
@@ -3170,7 +3170,7 @@ mod wasm_entry {
         generate_all,
     });
 
-    use exports::lk::storage::api;
+    use exports::serverbox::storage::api;
     use exports::sbm::app::{probes, ui};
     use exports::sbm::monitor::background;
     use sbm::app::{metrics, root, shell};
@@ -3439,7 +3439,7 @@ mod wasm_entry {
         per_disk_temps.sort_by(|a, b| b.1.total_cmp(&a.1));
         for (dev, t) in per_disk_temps.into_iter().take(MAX_SMART_METRIC_DISKS) {
             samples.push(metrics::MetricSample {
-                key: "plugin.lk.storage.disk_temp".into(),
+                key: "plugin.serverbox.storage.disk_temp".into(),
                 labels: vec![("dev".into(), dev)],
                 value: metrics::MetricValue::Gauge(t),
                 ts_ms: 0,
@@ -3447,21 +3447,21 @@ mod wasm_entry {
             });
         }
         samples.push(metrics::MetricSample {
-            key: "plugin.lk.storage.smart_healthy".into(),
+            key: "plugin.serverbox.storage.smart_healthy".into(),
             labels: Vec::new(),
             value: metrics::MetricValue::Gauge(healthy as f64),
             ts_ms: 0,
             unit: None,
         });
         samples.push(metrics::MetricSample {
-            key: "plugin.lk.storage.smart_warning".into(),
+            key: "plugin.serverbox.storage.smart_warning".into(),
             labels: Vec::new(),
             value: metrics::MetricValue::Gauge(warning as f64),
             ts_ms: 0,
             unit: None,
         });
         samples.push(metrics::MetricSample {
-            key: "plugin.lk.storage.smart_failed".into(),
+            key: "plugin.serverbox.storage.smart_failed".into(),
             labels: Vec::new(),
             value: metrics::MetricValue::Gauge(failed as f64),
             ts_ms: 0,
@@ -3469,7 +3469,7 @@ mod wasm_entry {
         });
         if let Some(mt) = max_temp {
             samples.push(metrics::MetricSample {
-                key: "plugin.lk.storage.smart_max_temp".into(),
+                key: "plugin.serverbox.storage.smart_max_temp".into(),
                 labels: Vec::new(),
                 value: metrics::MetricValue::Gauge(mt),
                 ts_ms: 0,
@@ -4116,7 +4116,7 @@ mod wasm_entry {
     }
 
     fn cached_smart_summary_badge() -> Option<UiNode> {
-        let samples = metrics::query_latest("plugin.lk.storage.smart_").ok()?;
+        let samples = metrics::query_latest("plugin.serverbox.storage.smart_").ok()?;
         let mut healthy = 0u64;
         let mut warning = 0u64;
         let mut failed = 0u64;
@@ -4129,19 +4129,19 @@ mod wasm_entry {
                 _ => continue,
             };
             match s.key.as_str() {
-                "plugin.lk.storage.smart_healthy" => {
+                "plugin.serverbox.storage.smart_healthy" => {
                     healthy = val.max(0.0).round() as u64;
                     count_ts_ms = Some(count_ts_ms.map_or(s.ts_ms, |m| m.max(s.ts_ms)));
                 }
-                "plugin.lk.storage.smart_warning" => {
+                "plugin.serverbox.storage.smart_warning" => {
                     warning = val.max(0.0).round() as u64;
                     count_ts_ms = Some(count_ts_ms.map_or(s.ts_ms, |m| m.max(s.ts_ms)));
                 }
-                "plugin.lk.storage.smart_failed" => {
+                "plugin.serverbox.storage.smart_failed" => {
                     failed = val.max(0.0).round() as u64;
                     count_ts_ms = Some(count_ts_ms.map_or(s.ts_ms, |m| m.max(s.ts_ms)));
                 }
-                "plugin.lk.storage.smart_max_temp" if val.is_finite() => {
+                "plugin.serverbox.storage.smart_max_temp" if val.is_finite() => {
                     max_temp = Some((val, s.ts_ms));
                 }
                 _ => {}
@@ -4230,14 +4230,14 @@ mod wasm_entry {
                             {
                                 let (devices, inflight) = parse_proc_diskstats_summary(text);
                                 samples.push(metrics::MetricSample {
-                                    key: "plugin.lk.storage.block_devices".into(),
+                                    key: "plugin.serverbox.storage.block_devices".into(),
                                     labels: Vec::new(),
                                     value: metrics::MetricValue::Gauge(devices as f64),
                                     ts_ms: 0,
                                     unit: None,
                                 });
                                 samples.push(metrics::MetricSample {
-                                    key: "plugin.lk.storage.inflight_io".into(),
+                                    key: "plugin.serverbox.storage.inflight_io".into(),
                                     labels: Vec::new(),
                                     value: metrics::MetricValue::Gauge(inflight as f64),
                                     ts_ms: 0,
@@ -4264,14 +4264,14 @@ mod wasm_entry {
                                     })
                                     .count();
                                 samples.push(metrics::MetricSample {
-                                    key: "plugin.lk.storage.raid_arrays".into(),
+                                    key: "plugin.serverbox.storage.raid_arrays".into(),
                                     labels: Vec::new(),
                                     value: metrics::MetricValue::Gauge(arrays.len() as f64),
                                     ts_ms: 0,
                                     unit: None,
                                 });
                                 samples.push(metrics::MetricSample {
-                                    key: "plugin.lk.storage.raid_degraded".into(),
+                                    key: "plugin.serverbox.storage.raid_degraded".into(),
                                     labels: Vec::new(),
                                     value: metrics::MetricValue::Gauge(degraded as f64),
                                     ts_ms: 0,

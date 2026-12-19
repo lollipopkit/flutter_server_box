@@ -7128,4 +7128,33 @@ class AppLocalizationsTr extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'Kurulum sırası';
+
+  @override
+  String get pluginServerScope => 'Sunucu kapsamı';
+
+  @override
+  String get pluginDiagnostics => 'Tanılama';
+
+  @override
+  String get pluginExecAudit => 'Komut denetimi';
+
+  @override
+  String get pluginAllServers => 'Tüm sunucular';
+
+  @override
+  String get pluginDiagCalls => 'Çağrılar';
+
+  @override
+  String get pluginDiagAvg => 'Ort.';
+
+  @override
+  String get pluginDiagErrors => 'Hatalar';
+
+  @override
+  String get pluginDiagHostCalls => 'Ana makine';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'çıkış $code';
+  }
 }

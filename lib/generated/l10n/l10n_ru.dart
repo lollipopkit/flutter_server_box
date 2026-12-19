@@ -7189,4 +7189,33 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'По установке';
+
+  @override
+  String get pluginServerScope => 'Область серверов';
+
+  @override
+  String get pluginDiagnostics => 'Диагностика';
+
+  @override
+  String get pluginExecAudit => 'Аудит команд';
+
+  @override
+  String get pluginAllServers => 'Все серверы';
+
+  @override
+  String get pluginDiagCalls => 'Вызовы';
+
+  @override
+  String get pluginDiagAvg => 'Сред.';
+
+  @override
+  String get pluginDiagErrors => 'Ошибки';
+
+  @override
+  String get pluginDiagHostCalls => 'Хост';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'код $code';
+  }
 }

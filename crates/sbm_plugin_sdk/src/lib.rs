@@ -1269,4 +1269,24 @@ mod tests {
         let res_parsed: UiActionResult = serde_json::from_str(&res.to_json().unwrap()).unwrap();
         assert_eq!(res_parsed, res);
     }
+
+    #[test]
+    fn golden_fixture_roundtrips_all_variants() {
+        let raw: serde_json::Value = serde_json::from_str(include_str!(
+            "../../sbm_app_runtime/tests/fixtures/ui_node_golden.json"
+        ))
+        .expect("valid golden fixture JSON");
+        let spec: UiSpec = serde_json::from_value(raw["spec"].clone()).expect("sdk spec decode");
+        let spec_roundtrip: UiSpec =
+            serde_json::from_str(&spec.to_json().expect("sdk spec encode"))
+                .expect("sdk spec re-decode");
+        assert_eq!(spec_roundtrip, spec);
+
+        let res: UiActionResult =
+            serde_json::from_value(raw["actionResult"].clone()).expect("sdk actionResult decode");
+        let res_roundtrip: UiActionResult =
+            serde_json::from_str(&res.to_json().expect("sdk actionResult encode"))
+                .expect("sdk actionResult re-decode");
+        assert_eq!(res_roundtrip, res);
+    }
 }

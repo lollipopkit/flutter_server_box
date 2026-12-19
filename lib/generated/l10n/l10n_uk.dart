@@ -7186,4 +7186,33 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'За встановленням';
+
+  @override
+  String get pluginServerScope => 'Область серверів';
+
+  @override
+  String get pluginDiagnostics => 'Діагностика';
+
+  @override
+  String get pluginExecAudit => 'Аудит команд';
+
+  @override
+  String get pluginAllServers => 'Усі сервери';
+
+  @override
+  String get pluginDiagCalls => 'Виклики';
+
+  @override
+  String get pluginDiagAvg => 'Сер.';
+
+  @override
+  String get pluginDiagErrors => 'Помилки';
+
+  @override
+  String get pluginDiagHostCalls => 'Хост';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'код $code';
+  }
 }

@@ -2003,5 +2003,14 @@
   "pluginSmartFailCount": "{count, plural, =1{1 erreur SMART} other{{count} erreurs SMART}}",
   "pluginLoadFmt": "charge {value}",
   "pluginSortFrequent": "Fréquents",
-  "pluginSortInstalled": "Installés"
+  "pluginSortInstalled": "Installés",
+  "pluginServerScope": "Portée des serveurs",
+  "pluginDiagnostics": "Diagnostic",
+  "pluginExecAudit": "Audit des commandes",
+  "pluginAllServers": "Tous les serveurs",
+  "pluginDiagCalls": "Appels",
+  "pluginDiagAvg": "Moy.",
+  "pluginDiagErrors": "Erreurs",
+  "pluginDiagHostCalls": "Hôte",
+  "pluginDiagExitCode": "code {code}"
 }

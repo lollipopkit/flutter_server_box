@@ -1,9 +1,9 @@
-//! Standalone `lk.battery` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.battery` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
 //! dependency. Exports:
 //! - `probes.spec` / `probes.parse`: Slow-tier battery probes across Linux,
-//!   macOS, and Windows publishing `plugin.lk.battery.*` metrics.
+//!   macOS, and Windows publishing `plugin.serverbox.battery.*` metrics.
 //! - `ui.card`: Compact battery level & state summary card with sparkline;
 //!   automatically returns `UiNode::Hidden` when the host has no batteries.
 //! - `ui.spec` / `ui.action`: Reactive battery detail page with charge history
@@ -53,7 +53,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     label: pick_zh_tw(lang, "Charge", "电量", "電量").into(),
                     values: Vec::new(),
                     values_key: None,
-                    metric_key: Some("plugin.lk.battery.percent".into()),
+                    metric_key: Some("plugin.serverbox.battery.percent".into()),
                     labels: Vec::new(),
                     tone: Some(UiTone::Success),
                 }],
@@ -215,7 +215,7 @@ pub fn build_card_node(
                 label: Some(pick_zh_tw(lang, "Charge", "电量", "電量").into()),
                 values: Vec::new(),
                 values_key: None,
-                metric_key: Some("plugin.lk.battery.percent".into()),
+                metric_key: Some("plugin.serverbox.battery.percent".into()),
                 labels: Vec::new(),
                 window_secs: Some(3600),
                 tone: Some(battery_tone(percent, status)),
@@ -230,12 +230,12 @@ mod guest {
     use super::*;
 
     wit_bindgen::generate!({
-        world: "lk:battery/battery@0.1.0",
+        world: "serverbox:battery/battery@0.1.0",
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
         generate_all,
     });
 
-    use exports::lk::battery::api;
+    use exports::serverbox::battery::api;
     use exports::sbm::app::{probes, ui};
     use sbm::app::{host, metrics, shell};
     use sbm::app::types::{Error, Os};
@@ -279,7 +279,7 @@ mod guest {
         let (count, pct, status) = summarize(batteries);
         let mut samples = Vec::new();
         samples.push(metrics::MetricSample {
-            key: "plugin.lk.battery.count".into(),
+            key: "plugin.serverbox.battery.count".into(),
             labels: Vec::new(),
             value: metrics::MetricValue::Gauge(count as f64),
             ts_ms: 0,
@@ -287,7 +287,7 @@ mod guest {
         });
         if let Some(p) = pct {
             samples.push(metrics::MetricSample {
-                key: "plugin.lk.battery.percent".into(),
+                key: "plugin.serverbox.battery.percent".into(),
                 labels: Vec::new(),
                 value: metrics::MetricValue::Gauge(p),
                 ts_ms: 0,
@@ -296,7 +296,7 @@ mod guest {
         }
         if let Some(st) = status {
             samples.push(metrics::MetricSample {
-                key: "plugin.lk.battery.state".into(),
+                key: "plugin.serverbox.battery.state".into(),
                 labels: Vec::new(),
                 value: metrics::MetricValue::State(st.label().into()),
                 ts_ms: 0,
@@ -311,7 +311,7 @@ mod guest {
                     truncate_utf8(&b.name, MAX_LABEL_BYTES)
                 };
                 samples.push(metrics::MetricSample {
-                    key: "plugin.lk.battery.charge".into(),
+                    key: "plugin.serverbox.battery.charge".into(),
                     labels: vec![("name".into(), name)],
                     value: metrics::MetricValue::Gauge(p as f64),
                     ts_ms: 0,
@@ -352,9 +352,9 @@ mod guest {
 
         fn card() -> Result<String, Error> {
             let lang = current_lang();
-            if let Ok(samples) = metrics::query_latest("plugin.lk.battery.") {
+            if let Ok(samples) = metrics::query_latest("plugin.serverbox.battery.") {
                 let count_sample = samples.iter().find_map(|s| {
-                    if s.key == "plugin.lk.battery.count"
+                    if s.key == "plugin.serverbox.battery.count"
                         && let metrics::MetricValue::Gauge(v) = s.value
                     {
                         Some((v.max(0.0).round() as usize, s.ts_ms))
@@ -374,12 +374,12 @@ mod guest {
                             continue;
                         }
                         match (&s.key[..], &s.value) {
-                            ("plugin.lk.battery.percent", metrics::MetricValue::Gauge(v))
+                            ("plugin.serverbox.battery.percent", metrics::MetricValue::Gauge(v))
                                 if v.is_finite() =>
                             {
                                 percent = Some(*v);
                             }
-                            ("plugin.lk.battery.state", metrics::MetricValue::State(st)) => {
+                            ("plugin.serverbox.battery.state", metrics::MetricValue::State(st)) => {
                                 state_label = Some(st.clone());
                             }
                             _ => {}

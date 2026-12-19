@@ -18,82 +18,99 @@ final class BundledPluginDef {
   });
 }
 
-/// First-party pilot plugins shipped with the App binary.
+/// First-party plugins shipped with the App binary.
 ///
 /// `.fsba` bundles are gitignored build artifacts generated into
-/// `assets/plugins/` via `python3 scripts/plugin-dev.py build-bundled` prior to
-/// building release/profile binaries (missing bundles are skipped cleanly on
-/// fresh checkouts).
+/// `assets/plugins/` via `python3 scripts/plugin-dev.py build-bundled --docker`
+/// prior to building release/profile binaries (missing bundles are skipped
+/// cleanly on fresh checkouts). Committed `plugins/*/SIGNATURE` files verify
+/// every `serverbox.*` bundle against `crates/sbm_app_runtime/src/sign.rs`.
 ///
 /// Installed on first launch with their declared first-party permissions
 /// granted once (root operations still require sudo/confirmation), never
 /// overwriting a locally mounted dev directory, respecting explicit user
 /// removal via [BundledPluginTracker], and never re-granting permissions after
 /// the user explicitly revokes them.
-// TODO: switch bundled first-party plugins (`lk.*`) to Ed25519-signed
-// `serverbox.*` packages once release signing covers bundled App `.fsba` assets.
 const kBundledPlugins = <BundledPluginDef>[
   BundledPluginDef(
-    id: 'lk.cron',
+    id: 'serverbox.cron',
     version: '0.2.3',
-    assetPath: 'assets/plugins/lk.cron.fsba',
+    assetPath: 'assets/plugins/serverbox.cron.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.users',
+    id: 'serverbox.users',
     version: '0.2.2',
-    assetPath: 'assets/plugins/lk.users.fsba',
+    assetPath: 'assets/plugins/serverbox.users.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.services',
+    id: 'serverbox.services',
     version: '0.2.3',
-    assetPath: 'assets/plugins/lk.services.fsba',
+    assetPath: 'assets/plugins/serverbox.services.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.firewall',
+    id: 'serverbox.firewall',
     version: '0.2.2',
-    assetPath: 'assets/plugins/lk.firewall.fsba',
+    assetPath: 'assets/plugins/serverbox.firewall.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.storage',
+    id: 'serverbox.storage',
     version: '0.2.2',
-    assetPath: 'assets/plugins/lk.storage.fsba',
+    assetPath: 'assets/plugins/serverbox.storage.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.sensors',
+    id: 'serverbox.sensors',
     version: '0.2.3',
-    assetPath: 'assets/plugins/lk.sensors.fsba',
+    assetPath: 'assets/plugins/serverbox.sensors.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.gpu',
+    id: 'serverbox.gpu',
     version: '0.2.2',
-    assetPath: 'assets/plugins/lk.gpu.fsba',
+    assetPath: 'assets/plugins/serverbox.gpu.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.battery',
+    id: 'serverbox.battery',
     version: '0.2.2',
-    assetPath: 'assets/plugins/lk.battery.fsba',
+    assetPath: 'assets/plugins/serverbox.battery.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.shares',
+    id: 'serverbox.shares',
     version: '0.2.2',
-    assetPath: 'assets/plugins/lk.shares.fsba',
+    assetPath: 'assets/plugins/serverbox.shares.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.iperf',
+    id: 'serverbox.iperf',
     version: '0.2.3',
-    assetPath: 'assets/plugins/lk.iperf.fsba',
+    assetPath: 'assets/plugins/serverbox.iperf.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.process',
+    id: 'serverbox.process',
     version: '0.2.2',
-    assetPath: 'assets/plugins/lk.process.fsba',
+    assetPath: 'assets/plugins/serverbox.process.fsba',
   ),
   BundledPluginDef(
-    id: 'lk.benchmark',
+    id: 'serverbox.benchmark',
     version: '0.2.1',
-    assetPath: 'assets/plugins/lk.benchmark.fsba',
+    assetPath: 'assets/plugins/serverbox.benchmark.fsba',
   ),
 ];
+
+/// Maps retired pre-signing `lk.*` bundled plugin IDs to `serverbox.*`.
+///
+/// TODO: remove after legacy `lk.*` installs have migrated to `serverbox.*`.
+const kLegacyBundledPluginAliases = <String, String>{
+  'lk.cron': 'serverbox.cron',
+  'lk.users': 'serverbox.users',
+  'lk.services': 'serverbox.services',
+  'lk.firewall': 'serverbox.firewall',
+  'lk.storage': 'serverbox.storage',
+  'lk.sensors': 'serverbox.sensors',
+  'lk.gpu': 'serverbox.gpu',
+  'lk.battery': 'serverbox.battery',
+  'lk.shares': 'serverbox.shares',
+  'lk.iperf': 'serverbox.iperf',
+  'lk.process': 'serverbox.process',
+  'lk.benchmark': 'serverbox.benchmark',
+};
 
 /// Asset loader hook overridable in unit tests.
 typedef BundledAssetLoader = Future<Uint8List?> Function(String assetPath);

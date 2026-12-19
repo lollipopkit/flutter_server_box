@@ -659,9 +659,14 @@ class SettingStore extends SqliteStore with ThemeSettings {
     'paneListCollapsed',
     'fullScreen',
     'rightHanded',
-    // Local plugin usage frequencies and installation order on this device.
+    // Local plugin usage frequencies, installation order, card placements,
+    // and catalog URL (placements + catalog URL sync under `SyncCategory.plugins`).
+    'pluginCardPlacements',
     'pluginUsageCounts',
     'pluginInstallOrder',
+    'pluginCustomCatalogUrl',
+    'pluginAllowedServers',
+    'pluginStateUpdatedAtMs',
   };
 
   /// [deviceLocalKeys]: neither stamped nor counted — a change to one is not
@@ -1001,6 +1006,40 @@ class SettingStore extends SqliteStore with ThemeSettings {
         };
       }
       return <String, String>{};
+    },
+  );
+
+  /// Custom plugin catalog JSON URL (empty string means official catalog).
+  /// Synced under `SyncCategory.plugins` via `BackupV2.plugins`.
+  late final pluginCustomCatalogUrl = propertyDefault<String>(
+    'pluginCustomCatalogUrl',
+    '',
+  );
+
+  /// Monotonic local edit timestamp for `SyncCategory.plugins` dirty checks.
+  late final pluginStateUpdatedAtMs = propertyDefault<int>(
+    'pluginStateUpdatedAtMs',
+    0,
+  );
+
+  /// Per-plugin allowed server IDs on this device. Absent entry allows all
+  /// servers; an explicit empty list denies all servers. Kept device-local so
+  /// restrictions are never weakened unexpectedly by sync.
+  late final pluginAllowedServers = propertyDefault<Map<String, List<String>>>(
+    'pluginAllowedServers',
+    const {},
+    fromObj: (raw) {
+      if (raw is Map) {
+        return <String, List<String>>{
+          for (final entry in raw.entries)
+            if (entry.value is List)
+              entry.key.toString(): [
+                for (final v in entry.value as List)
+                  if (v is String && v.isNotEmpty) v,
+              ],
+        };
+      }
+      return <String, List<String>>{};
     },
   );
 

@@ -1,0 +1,366 @@
+{
+  "spec": {
+    "version": 1,
+    "initialState": {
+      "query": "",
+      "statusFilter": "all",
+      "sortField": "cpu",
+      "sortDesc": true,
+      "enabled": true,
+      "selectedId": "row-1",
+      "items": [
+        { "id": "row-1", "name": "nginx", "state": "active", "cpu": 12.5, "mem": 64, "enabled": true, "tag": "web" },
+        { "id": "row-2", "name": "postgres", "state": "inactive", "cpu": 42.0, "mem": 256, "enabled": false, "tag": "db" }
+      ],
+      "logs": ["boot ok", "listening on :8080"],
+      "progressVal": 0.65,
+      "seriesVals": [10.0, 20.5, 15.0],
+      "heatCells": [
+        { "label": "core0", "value": 0.4, "display": "40%", "tone": "success" },
+        { "label": "core1", "value": 0.9, "display": "90%", "tone": "danger" }
+      ]
+    },
+    "derived": [
+      {
+        "id": "filteredItems",
+        "source": "items",
+        "ops": [
+          { "op": "search", "queryKey": "query", "fields": ["name", "tag"] },
+          { "op": "filterEq", "field": "state", "valueKey": "statusFilter", "ignoreValues": ["all"] },
+          { "op": "sort", "fieldKey": "sortField", "descKey": "sortDesc", "numeric": true }
+        ]
+      },
+      {
+        "id": "itemCount",
+        "source": "filteredItems",
+        "ops": [{ "op": "count" }]
+      },
+      {
+        "id": "totalMem",
+        "source": "filteredItems",
+        "ops": [{ "op": "sum", "field": "mem" }]
+      },
+      {
+        "id": "selectedItem",
+        "source": "items",
+        "ops": [{ "op": "findBy", "field": "id", "valueKey": "selectedId" }]
+      }
+    ],
+    "initAction": "init",
+    "poll": {
+      "intervalMs": 5000,
+      "action": "poll"
+    },
+    "refreshAction": "refresh",
+    "headerActions": [
+      {
+        "id": "hdr_add",
+        "label": "Add",
+        "icon": "add",
+        "action": {
+          "kind": "openSheet",
+          "sheet": "editor",
+          "set": { "selectedId": "row-1" },
+          "fromRow": { "selectedId": "id" }
+        }
+      }
+    ],
+    "fab": {
+      "label": "Run",
+      "icon": "play",
+      "action": {
+        "kind": "remote",
+        "action": "run_all",
+        "sendKeys": ["sortField", "sortDesc"],
+        "args": { "dryRun": false },
+        "fromRow": { "targetId": "id" },
+        "confirm": {
+          "title": "Run task",
+          "message": "Execute on current server?",
+          "confirmLabel": "Run",
+          "destructive": true
+        }
+      }
+    },
+    "root": {
+      "type": "column",
+      "spacing": 12.0,
+      "children": [
+        {
+          "type": "row",
+          "spacing": 8.0,
+          "justify": "between",
+          "children": [
+            { "type": "searchBar", "id": "search", "bind": "query", "placeholder": "Search..." },
+            {
+              "type": "sort",
+              "id": "sortCtl",
+              "bind": "sortField",
+              "descBind": "sortDesc",
+              "value": "cpu",
+              "descending": true,
+              "options": [
+                { "value": "cpu", "label": "CPU", "icon": "speed", "defaultDesc": true },
+                { "value": "name", "label": "Name", "icon": "sort_by_alpha", "defaultDesc": false }
+              ],
+              "action": { "kind": "set", "key": "selectedId", "value": "row-1" }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "columns": 2,
+          "spacing": 8.0,
+          "children": [
+            { "type": "stat", "label": "Count", "value": "2", "valueKey": "itemCount", "delta": "+1", "deltaKey": "itemCount", "tone": "primary" },
+            { "type": "badge", "text": "Healthy", "textKey": "statusFilter", "icon": "check", "tone": "success" }
+          ]
+        },
+        {
+          "type": "card",
+          "title": "Summary",
+          "subtitle": "Golden card",
+          "children": [
+            { "type": "kvRow", "label": "Host", "value": "node-1", "monospace": true },
+            { "type": "text", "text": "Plain text", "textKey": "query", "style": "body", "monospace": false, "tone": "info" },
+            { "type": "markdown", "data": "**Bold** text" },
+            { "type": "progress", "value": 0.65, "valueKey": "progressVal", "label": "65%" },
+            { "type": "divider" },
+            { "type": "hidden" }
+          ]
+        },
+        {
+          "type": "settingsGroup",
+          "title": "Controls",
+          "children": [
+            {
+              "type": "listTile",
+              "title": "Details",
+              "subtitle": "Open subpage",
+              "leadingIcon": "info",
+              "trailingText": "v1",
+              "action": { "kind": "pushPage", "page": "detail", "set": { "selectedId": "row-1" } }
+            },
+            {
+              "type": "switch",
+              "id": "sw_enabled",
+              "label": "Enabled",
+              "subtitle": "Toggle state",
+              "value": true,
+              "bind": "enabled",
+              "action": { "kind": "toggle", "key": "enabled" }
+            },
+            {
+              "type": "input",
+              "id": "in_query",
+              "label": "Filter",
+              "placeholder": "Type here",
+              "value": "",
+              "bind": "query",
+              "obscure": false
+            },
+            {
+              "type": "select",
+              "id": "sel_state",
+              "label": "State",
+              "value": "all",
+              "bind": "statusFilter",
+              "options": [
+                { "value": "all", "label": "All" },
+                { "value": "active", "label": "Active" }
+              ],
+              "action": { "kind": "copy", "text": "copied" }
+            },
+            {
+              "type": "tabs",
+              "id": "tab_state",
+              "selected": "all",
+              "bind": "statusFilter",
+              "options": [
+                { "value": "all", "label": "All" },
+                { "value": "inactive", "label": "Inactive" }
+              ],
+              "action": { "kind": "popPage" }
+            },
+            {
+              "type": "chipGroup",
+              "id": "chip_state",
+              "selected": ["all"],
+              "bind": "statusFilter",
+              "multi": false,
+              "options": [{ "value": "all", "label": "All" }],
+              "action": { "kind": "closeSheet" }
+            },
+            {
+              "type": "button",
+              "id": "btn_run",
+              "label": "Run",
+              "icon": "play",
+              "primary": true,
+              "destructive": false,
+              "disabled": false,
+              "action": {
+                "kind": "remote",
+                "action": "run_one",
+                "sendKeys": ["query"],
+                "args": { "k": "v" }
+              }
+            }
+          ]
+        },
+        { "type": "sectionHeader", "label": "Items", "countKey": "itemCount" },
+        {
+          "type": "banner",
+          "icon": "warning",
+          "label": "Notice",
+          "title": "Sample alert",
+          "trailing": "Now",
+          "monospace": false,
+          "tone": "warning",
+          "action": { "kind": "openSheet", "sheet": "editor" }
+        },
+        {
+          "type": "expand",
+          "title": "More",
+          "subtitle": "Logs and static table",
+          "icon": "list",
+          "children": [
+            { "type": "logView", "lines": ["line 1"], "linesKey": "logs" },
+            { "type": "table", "columns": ["Col A", "Col B"], "rows": [["1", "2"]] }
+          ]
+        },
+        {
+          "type": "cond",
+          "key": "statusFilter",
+          "equals": "all",
+          "truthy": false,
+          "then": [
+            {
+              "type": "dataTable",
+              "id": "tbl_items",
+              "itemsKey": "filteredItems",
+              "itemKey": "id",
+              "columns": [
+                { "key": "name", "label": "Name", "flex": 2, "sortable": true },
+                { "key": "cpu", "label": "CPU", "numeric": true, "progress": true, "sortable": true },
+                { "key": "state", "label": "State", "badge": true, "hideOnNarrow": true }
+              ],
+              "sortKeyBind": "sortField",
+              "sortDescBind": "sortDesc",
+              "rowAction": { "kind": "pushPage", "page": "detail", "fromRow": { "selectedId": "id" } },
+              "emptyText": "No rows",
+              "dense": true
+            }
+          ],
+          "otherwise": [
+            {
+              "type": "empty",
+              "title": "Disabled",
+              "subtitle": "Enable to view rows",
+              "icon": "block",
+              "actionLabel": "Enable",
+              "action": { "kind": "toggle", "key": "enabled" }
+            }
+          ]
+        },
+        {
+          "type": "itemList",
+          "id": "list_items",
+          "itemsKey": "filteredItems",
+          "itemKey": "id",
+          "titleField": "name",
+          "subtitleField": "state",
+          "subtitlePrefix": "status: ",
+          "subtitleMonospace": true,
+          "badgeField": "state",
+          "tagField": "tag",
+          "metaField": "cpu",
+          "enabledField": "enabled",
+          "toggleAction": { "kind": "remote", "action": "toggle_item", "fromRow": { "id": "id" } },
+          "rowAction": { "kind": "pushPage", "page": "detail", "fromRow": { "selectedId": "id" } },
+          "menuActions": [
+            {
+              "label": "Delete",
+              "icon": "delete",
+              "destructive": true,
+              "action": { "kind": "remote", "action": "delete_item", "fromRow": { "id": "id" } }
+            }
+          ],
+          "emptyText": "No items",
+          "emptyIcon": "inbox"
+        },
+        {
+          "type": "sparkline",
+          "values": [1.0, 2.0, 3.0],
+          "valuesKey": "seriesVals",
+          "metricKey": "core.cpu.total",
+          "labels": [["host", "node-1"]],
+          "windowSecs": 300,
+          "tone": "primary",
+          "height": 32.0,
+          "label": "Trend"
+        },
+        {
+          "type": "timeSeriesChart",
+          "title": "CPU",
+          "series": [
+            {
+              "label": "Load",
+              "values": [1.0, 2.0, 3.0],
+              "valuesKey": "seriesVals",
+              "metricKey": "core.cpu.total",
+              "labels": [["core", "0"]],
+              "tone": "info"
+            }
+          ],
+          "windowSecs": 300,
+          "unit": "%",
+          "yMax": 100.0,
+          "height": 140.0,
+          "areaFill": true
+        },
+        {
+          "type": "heatGrid",
+          "title": "Cores",
+          "cells": [
+            { "label": "c0", "value": 0.4, "display": "40%", "tone": "success" }
+          ],
+          "cellsKey": "heatCells",
+          "maxValue": 1.0,
+          "columns": 4
+        }
+      ]
+    },
+    "sheets": {
+      "editor": {
+        "title": "Edit",
+        "body": { "type": "input", "id": "sheet_in", "label": "Name", "bind": "query" },
+        "submitLabel": "Save",
+        "submitAction": { "kind": "remote", "action": "save", "sendKeys": ["query"] },
+        "destructive": false
+      }
+    },
+    "pages": {
+      "detail": {
+        "title": "Item {{selectedId}}",
+        "body": { "type": "kvRow", "label": "Selected", "valueKey": "selectedId", "monospace": true }
+      }
+    }
+  },
+  "actionResult": {
+    "patch": {
+      "enabled": false,
+      "selectedId": "row-2"
+    },
+    "effects": [
+      { "type": "toast", "message": "Saved", "tone": "success" },
+      { "type": "openSheet", "sheet": "editor" },
+      { "type": "closeSheet" },
+      { "type": "pushPage", "page": "detail" },
+      { "type": "popPage" },
+      { "type": "copy", "text": "hello" },
+      { "type": "trigger", "action": "refresh" },
+      { "type": "runJob", "method": "reindex", "args": { "force": true }, "title": "Reindexing" }
+    ]
+  }
+}

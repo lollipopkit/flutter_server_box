@@ -7204,4 +7204,33 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'Instalados';
+
+  @override
+  String get pluginServerScope => 'Escopo de servidores';
+
+  @override
+  String get pluginDiagnostics => 'Diagnóstico';
+
+  @override
+  String get pluginExecAudit => 'Auditoria de comandos';
+
+  @override
+  String get pluginAllServers => 'Todos os servidores';
+
+  @override
+  String get pluginDiagCalls => 'Chamadas';
+
+  @override
+  String get pluginDiagAvg => 'Média';
+
+  @override
+  String get pluginDiagErrors => 'Erros';
+
+  @override
+  String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'saída $code';
+  }
 }

@@ -61,5 +61,8 @@
   "os": [
     "debian",
     "ubuntu"
+  ],
+  "hosts": [
+    "monitor"
   ]
 }

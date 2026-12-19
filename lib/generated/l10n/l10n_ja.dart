@@ -6873,4 +6873,33 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'インストール順';
+
+  @override
+  String get pluginServerScope => '対象サーバー';
+
+  @override
+  String get pluginDiagnostics => '診断';
+
+  @override
+  String get pluginExecAudit => 'コマンド監査';
+
+  @override
+  String get pluginAllServers => 'すべてのサーバー';
+
+  @override
+  String get pluginDiagCalls => '呼び出し';
+
+  @override
+  String get pluginDiagAvg => '平均';
+
+  @override
+  String get pluginDiagErrors => 'エラー';
+
+  @override
+  String get pluginDiagHostCalls => 'ホスト';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return '終了コード $code';
+  }
 }

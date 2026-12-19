@@ -1,4 +1,4 @@
-//! Standalone `lk.process` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.process` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
 //! dependency: Linux (procps/BusyBox) and macOS/BSD process probing, I/O rate
@@ -556,12 +556,12 @@ mod wasm_entry {
     use super::*;
 
     wit_bindgen::generate!({
-        world: "lk:process/process@0.1.0",
+        world: "serverbox:process/process@0.1.0",
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
         generate_all,
     });
 
-    use exports::lk::process::api;
+    use exports::serverbox::process::api;
     use exports::sbm::app::{probes, ui};
     use sbm::app::{metrics, root, shell, types::{Error, Os}};
 
@@ -806,21 +806,21 @@ mod wasm_entry {
                             && let Some((load1, running, total)) = parse_proc_loadavg(text)
                         {
                             samples.push(metrics::MetricSample {
-                                key: "plugin.lk.process.load_1m".into(),
+                                key: "plugin.serverbox.process.load_1m".into(),
                                 labels: Vec::new(),
                                 value: metrics::MetricValue::Gauge(load1),
                                 ts_ms: 0,
                                 unit: None,
                             });
                             samples.push(metrics::MetricSample {
-                                key: "plugin.lk.process.tasks_running".into(),
+                                key: "plugin.serverbox.process.tasks_running".into(),
                                 labels: Vec::new(),
                                 value: metrics::MetricValue::Gauge(running as f64),
                                 ts_ms: 0,
                                 unit: None,
                             });
                             samples.push(metrics::MetricSample {
-                                key: "plugin.lk.process.tasks_total".into(),
+                                key: "plugin.serverbox.process.tasks_total".into(),
                                 labels: Vec::new(),
                                 value: metrics::MetricValue::Gauge(total as f64),
                                 ts_ms: 0,

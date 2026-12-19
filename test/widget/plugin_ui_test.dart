@@ -82,6 +82,8 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
     String locale, {
     required bool approvePermissions,
     List<String>? reviewedPermissions,
+    List<String>? preApprovedPermissions,
+    bool? initialEnabled,
   }) => throw UnimplementedError();
 
   @override
@@ -163,6 +165,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
+    List<String>? excludedPlugins,
   }) async => const [];
 
   @override
@@ -176,6 +179,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
   }) async => null;
 
   @override
@@ -183,6 +187,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
     required ffi.PluginProbeBatch batch,
     required Uint8List stdout,
     required String targetId,
+    List<String>? excludedPlugins,
     required FutureOr<ffi.PluginHostReply> Function(
       String pluginId,
       ffi.PluginHostCall,
@@ -191,6 +196,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
   }) async => ffi.PluginProbeRunSummary(
     parsedPlugins: const [],
     failedPlugins: const [],
+    timings: const [],
     metricsRevision: BigInt.zero,
   );
 
@@ -199,6 +205,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
     required FutureOr<ffi.PluginHostReply> Function(
       String pluginId,
       ffi.PluginHostCall,
@@ -207,6 +214,7 @@ final class _CardFfiAdapter implements PluginFfiAdapter {
   }) async => ffi.PluginProbeRunSummary(
     parsedPlugins: const [],
     failedPlugins: const [],
+    timings: const [],
     metricsRevision: BigInt.zero,
   );
 
@@ -1887,7 +1895,7 @@ void main() {
     );
     final svc = PluginService(ffiAdapter: adapter, bundledDefs: const []);
     final plugin = ffi.PluginInfo(
-      id: 'lk.gpu',
+      id: 'serverbox.gpu',
       version: '0.1.0',
       title: 'GPU',
       description: null,
@@ -1915,7 +1923,7 @@ void main() {
           params: [],
         ),
       ],
-      sourcePath: '/tmp/lk.gpu.fsba',
+      sourcePath: '/tmp/serverbox.gpu.fsba',
     );
 
     await tester.pumpWidget(
@@ -1975,7 +1983,7 @@ void main() {
       addTearDown(svc.dispose);
 
       final servicesPlugin = ffi.PluginInfo(
-        id: 'lk.services',
+        id: 'serverbox.services',
         version: '1.0.0',
         title: 'Services',
         description: 'System services',
@@ -2003,7 +2011,7 @@ void main() {
             params: [],
           ),
         ],
-        sourcePath: '/tmp/lk.services.fsba',
+        sourcePath: '/tmp/serverbox.services.fsba',
       );
 
       await tester.pumpWidget(
@@ -2082,31 +2090,31 @@ void main() {
       final metrics = _FakePluginMetricsBackend();
       metrics.latest['srv-1'] = [
         ffi.PluginMetricSample(
-          key: 'plugin.lk.storage.smart_healthy',
+          key: 'plugin.serverbox.storage.smart_healthy',
           labels: const [],
           value: const ffi.PluginMetricValue.gauge(value: 2),
           tsMs: BigInt.from(1000),
         ),
         ffi.PluginMetricSample(
-          key: 'plugin.lk.storage.smart_warning',
+          key: 'plugin.serverbox.storage.smart_warning',
           labels: const [],
           value: const ffi.PluginMetricValue.gauge(value: 1),
           tsMs: BigInt.from(1000),
         ),
         ffi.PluginMetricSample(
-          key: 'plugin.lk.storage.smart_max_temp',
+          key: 'plugin.serverbox.storage.smart_max_temp',
           labels: const [],
           value: const ffi.PluginMetricValue.gauge(value: 44.6),
           tsMs: BigInt.from(1000),
         ),
         ffi.PluginMetricSample(
-          key: 'plugin.lk.process.tasks_total',
+          key: 'plugin.serverbox.process.tasks_total',
           labels: const [],
           value: const ffi.PluginMetricValue.gauge(value: 304),
           tsMs: BigInt.from(1000),
         ),
         ffi.PluginMetricSample(
-          key: 'plugin.lk.process.load_1m',
+          key: 'plugin.serverbox.process.load_1m',
           labels: const [],
           value: const ffi.PluginMetricValue.gauge(value: 6.77),
           tsMs: BigInt.from(1000),
@@ -2803,7 +2811,7 @@ void main() {
       final adapter = _GatedSpecFfiAdapter(specGate.future);
       final svc = PluginService(ffiAdapter: adapter);
       final plugin = ffi.PluginInfo(
-        id: 'lk.cron',
+        id: 'serverbox.cron',
         version: '1.0.0',
         title: 'Cron Tasks',
         description: null,
@@ -2849,7 +2857,7 @@ void main() {
           child: MaterialApp(
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: const PluginRunPage(args: PluginRunArgs('lk.cron')),
+            home: const PluginRunPage(args: PluginRunArgs('serverbox.cron')),
           ),
         ),
       );
@@ -2892,7 +2900,7 @@ void main() {
       final tmp = Directory.systemTemp.createTempSync('plugin_ui_builtin_');
       addTearDown(() => tmp.deleteSync(recursive: true));
       final bundledBytes = Uint8List.fromList([0x1f, 0x8b, 9, 8, 7]);
-      final bundledFile = File('${tmp.path}/lk.firewall.fsba')
+      final bundledFile = File('${tmp.path}/serverbox.firewall.fsba')
         ..writeAsBytesSync(bundledBytes);
 
       final adapter = _CardFfiAdapter();
@@ -2900,16 +2908,16 @@ void main() {
         ffiAdapter: adapter,
         bundledDefs: const [
           BundledPluginDef(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
-            assetPath: 'assets/plugins/lk.firewall.fsba',
+            assetPath: 'assets/plugins/serverbox.firewall.fsba',
           ),
         ],
         bundledLoader: (path) async =>
-            path == 'assets/plugins/lk.firewall.fsba' ? bundledBytes : null,
+            path == 'assets/plugins/serverbox.firewall.fsba' ? bundledBytes : null,
       );
       final plugin = ffi.PluginInfo(
-        id: 'lk.firewall',
+        id: 'serverbox.firewall',
         version: '0.2.1',
         title: 'Firewall',
         description: null,
@@ -2945,7 +2953,7 @@ void main() {
           child: MaterialApp(
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
-            home: const PluginRunPage(args: PluginRunArgs('lk.firewall')),
+            home: const PluginRunPage(args: PluginRunArgs('serverbox.firewall')),
           ),
         ),
       );
@@ -2980,7 +2988,7 @@ void main() {
         showPluginPermissionSheet(
           ctx,
           title: 'Firewall',
-          id: 'lk.firewall',
+          id: 'serverbox.firewall',
           version: '0.2.1',
           permissions: const ['process'],
           signer: 'serverbox-2026',

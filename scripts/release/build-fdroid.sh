@@ -138,7 +138,11 @@ dart --packages="$REPO_ROOT/scripts/release/empty-package-config.json" \
   "$REPO_ROOT/scripts/release/map_plugin_registrant_package.dart"
 
 # Build all first-party Wasm plugins deterministically into `assets/plugins/`
-# before Flutter bundles assets into the APK.
+# before Flutter bundles assets into the APK. Never pass
+# `--skip-verify-signature`: shipping a mismatched `SIGNATURE` causes the app
+# to reject the bundled plugin with `badSignature`.
+# TODO: run F-Droid plugin builds inside `DEFAULT_BUILDER_IMAGE` if host
+# toolchain output ever diverges from the committed `plugins/*/SIGNATURE`.
 plugin_build_args=(--toolchain "$rust_toolchain")
 if [ "${FDROID_OFFLINE:-false}" = true ]; then
   plugin_build_args+=(--offline)

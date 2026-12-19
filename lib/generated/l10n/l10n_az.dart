@@ -7129,4 +7129,33 @@ class AppLocalizationsAz extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'Quraşdırma sırası';
+
+  @override
+  String get pluginServerScope => 'Server əhatəsi';
+
+  @override
+  String get pluginDiagnostics => 'Diaqnostika';
+
+  @override
+  String get pluginExecAudit => 'Əmr auditi';
+
+  @override
+  String get pluginAllServers => 'Bütün serverlər';
+
+  @override
+  String get pluginDiagCalls => 'Çağırışlar';
+
+  @override
+  String get pluginDiagAvg => 'Ort.';
+
+  @override
+  String get pluginDiagErrors => 'Xətalar';
+
+  @override
+  String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'çıxış $code';
+  }
 }

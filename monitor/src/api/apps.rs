@@ -114,6 +114,10 @@ pub struct Manifest {
     /// on its own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub os: Vec<String>,
+    /// Target host runtimes (`app`, `monitor`). Empty keeps backward
+    /// compatibility with manifests that predate the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
     /// Optional server-detail host card slot (`card`, `compute`, `storage`,
     /// `network`, `hardware`, `system`) used by the App to blend `ui.card`.
     #[serde(default, rename = "cardSlot", skip_serializing_if = "Option::is_none")]
@@ -121,6 +125,10 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    pub fn supports_host(&self, host: &str) -> bool {
+        sbm_app_runtime::package::supports_host(&self.hosts, &self.kind, host)
+    }
+
     /// Whether it is for a machine that is [systems]
     /// (`api::machine::systems`).
     pub fn for_os(&self, systems: &[String]) -> bool {
@@ -249,9 +257,14 @@ pub fn check_manifest(m: &Manifest, first_party: bool) -> Result<(), Refusal> {
     if m.os.len() > 16 || !m.os.iter().all(|o| (1..=32).contains(&o.len()) && o.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))) {
         return Err(refused("invalidOs"));
     }
-    const CARD_SLOTS: &[&str] = &["card", "compute", "storage", "network", "hardware", "system"];
-    if m.card_slot.as_deref().is_some_and(|s| !CARD_SLOTS.contains(&s)) {
+    if m.card_slot.as_deref().is_some_and(|s| !sbm_app_runtime::package::KNOWN_CARD_SLOTS.contains(&s)) {
         return Err(refused("invalidCardSlot"));
+    }
+    if sbm_app_runtime::package::validate_hosts(&m.hosts).is_err() {
+        return Err(refused("invalidHosts"));
+    }
+    if !m.supports_host("monitor") {
+        return Err(refused("unsupportedHost"));
     }
     Ok(())
 }
@@ -783,15 +796,10 @@ fn later(a: &str, b: &str) -> bool {
 
 /// Whether an offered package is a first-party app that Monitor installs and
 /// updates automatically (respecting explicit admin uninstall in
-/// `desk_app_declined`):
-/// - Any package signed with a trusted first-party key (`serverbox-2026`),
-///   whether shipped embedded or fetched from a store repository.
-/// - First-party `lk.*` Wasm plugins bundled locally alongside the Monitor
-///   binary (`Source::Bundled`, never from remote untrusted stores).
+/// `desk_app_declined`): any package signed with a trusted first-party key
+/// (`serverbox-2026`), whether shipped embedded or fetched from a store.
 fn is_first_party_auto_install(offered: &crate::apps::catalog::Offered) -> bool {
     offered.package.signed_by.is_some()
-        || (offered.source == crate::apps::catalog::Source::Bundled
-            && offered.package.manifest.publisher == "lk")
 }
 
 /// Whether an already-installed app should be auto-upgraded to [package].
@@ -811,11 +819,10 @@ fn should_auto_upgrade(installed: &Installed, package: &Package) -> bool {
 }
 
 /// The desk apps the agent ships signed with a first-party key (and the
-/// store's later first-party versions of them), plus locally bundled
-/// first-party `lk.*` plugins, are installed and approved on their own on the
-/// systems they are for, and kept at the latest version. One the admin
-/// removed (`desk_app_declined`) stays removed until installed again; an
-/// installed app of another signature, or a later version, is left alone.
+/// store's later first-party versions of them) are installed and approved on
+/// their own on the systems they are for, and kept at the latest version. One
+/// the admin removed (`desk_app_declined`) stays removed until installed again;
+/// an installed app of another signature, or a later version, is left alone.
 /// Run at start and after the catalog is read.
 pub async fn keep_first_party(state: &AppState) {
     let _one = state.apps.first_party.lock().await;
@@ -1172,6 +1179,7 @@ mod tests {
             opens: Some(Opens { dirs: false, ext: vec!["md".into(), "txt".into()] }),
             keywords: vec![],
             os: Vec::new(),
+            hosts: Vec::new(),
             card_slot: None,
         }
     }
@@ -1220,6 +1228,9 @@ mod tests {
             (|m| m.size = Some(Size { width: 10, height: 10 }), "invalidSize"),
             (|m| m.opens = Some(Opens { dirs: false, ext: vec![".md".into()] }), "invalidOpens"),
             (|m| m.os = vec!["Ubuntu 26.04".into()], "invalidOs"),
+            (|m| m.hosts = vec!["cli".into()], "invalidHosts"),
+            (|m| m.hosts = vec!["monitor".into(), "monitor".into()], "invalidHosts"),
+            (|m| m.hosts = vec!["app".into()], "unsupportedHost"),
         ];
         for (change, code) in cases {
             let mut m = manifest();
@@ -1250,7 +1261,13 @@ mod tests {
             let text = std::fs::read_to_string(&manifest_path).unwrap();
             let m: Manifest = serde_json::from_str(&text)
                 .unwrap_or_else(|e| panic!("{}: {e}", manifest_path.display()));
-            assert_eq!(check_manifest(&m, false), Ok(()), "{}", manifest_path.display());
+            assert_eq!(check_manifest(&m, true), Ok(()), "{}", manifest_path.display());
+            assert_eq!(
+                check_manifest(&m, false),
+                Err(refused("invalidId")),
+                "{}: unsigned serverbox.* manifest must be rejected",
+                manifest_path.display()
+            );
             assert!(
                 !m.os.iter().any(|o| o == "darwin"),
                 "{}: use \"macos\" rather than \"darwin\" in os list",
@@ -1280,7 +1297,7 @@ mod tests {
             }
         };
         assert!(is_first_party_auto_install(&make("serverbox", Some("serverbox-2026"), Source::Store)));
-        assert!(is_first_party_auto_install(&make("lk", None, Source::Bundled)));
+        assert!(!is_first_party_auto_install(&make("lk", None, Source::Bundled)));
         assert!(!is_first_party_auto_install(&make("lk", None, Source::Store)));
         assert!(!is_first_party_auto_install(&make("acme", None, Source::Bundled)));
     }
@@ -1300,7 +1317,7 @@ mod tests {
         };
         let make_pkg = |version: &str, signed_by: Option<&'static str>| {
             let mut m = manifest();
-            m.publisher = "lk".into();
+            m.publisher = "serverbox".into();
             m.name = "gpu".into();
             m.version = version.into();
             Package {

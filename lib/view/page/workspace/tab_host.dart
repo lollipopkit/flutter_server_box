@@ -229,11 +229,11 @@ class WsTabHost extends ConsumerWidget {
         actionsSink: runtime.actions,
       ),
       WorkspaceView.proc => PluginRunPage(
-        args: PluginRunArgs('lk.process', initialServerId: spi.id),
+        args: PluginRunArgs('serverbox.process', initialServerId: spi.id),
         actionsSink: runtime.actions,
       ),
       WorkspaceView.systemd => PluginRunPage(
-        args: PluginRunArgs('lk.services', initialServerId: spi.id),
+        args: PluginRunArgs('serverbox.services', initialServerId: spi.id),
         actionsSink: runtime.actions,
       ),
       WorkspaceView.snippet => _SnippetView(spi: spi, paneId: paneId),

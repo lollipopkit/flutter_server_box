@@ -11,7 +11,7 @@ part 'plugin.freezed.dart';
 
 // These functions are ignored because they are not marked as `pub`: `fan_out_and_parse`, `get_manager`, `host_store_clear_bucket`, `host_store_delete`, `host_store_get`, `host_store_list`, `host_store_set`, `host_store_usage`, `invoke_inner`, `reply_err`, `run_local_probe_cmd`, `shared_metrics`, `slot_lock`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `DartHostBridge`, `ProbeParseHost`, `RuntimeSlot`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `http_fetch`, `job_line`, `job_run_root`, `job_run`, `locale`, `locale`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `schedule_list`, `schedule_run_now`, `schedule_set`, `store_clear_bucket`, `store_clear_bucket`, `store_delete`, `store_delete`, `store_get`, `store_get`, `store_list`, `store_list`, `store_set`, `store_set`, `store_usage`, `store_usage`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `exec_root`, `exec_root`, `exec`, `exec`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `http_fetch`, `http_fetch`, `job_line`, `job_run_root`, `job_run`, `locale`, `log`, `log`, `metric_store`, `metric_store`, `metric_target`, `metric_target`, `plugin_id`, `plugin_id`, `resident_key`, `resident_key`, `schedule_list`, `schedule_run_now`, `schedule_set`, `store_clear_bucket`, `store_clear_bucket`, `store_delete`, `store_delete`, `store_get`, `store_get`, `store_list`, `store_list`, `store_set`, `store_set`, `store_usage`, `store_usage`
 
 /// Allocates a fresh cancellation token for [`plugin_invoke_cancellable`].
 PluginCancelToken pluginCancelToken() =>
@@ -50,11 +50,15 @@ Future<PluginInfo> pluginInstallFsba({
   required String locale,
   required bool approvePermissions,
   List<String>? reviewedPermissions,
+  List<String>? preApprovedPermissions,
+  bool? initialEnabled,
 }) => RustLib.instance.api.crateApiPluginPluginInstallFsba(
   bytes: bytes,
   locale: locale,
   approvePermissions: approvePermissions,
   reviewedPermissions: reviewedPermissions,
+  preApprovedPermissions: preApprovedPermissions,
+  initialEnabled: initialEnabled,
 );
 
 /// Mounts a local development directory (`manifest.json` + `backend.wasm`)
@@ -141,10 +145,12 @@ Future<String> pluginInvokeCancellable({
 Future<List<String>> pluginDispatchHook({
   required PluginHookEvent event,
   String? targetId,
+  List<String>? excludedPlugins,
   required FutureOr<PluginHostReply> Function(String, PluginHostCall) hostCall,
 }) => RustLib.instance.api.crateApiPluginPluginDispatchHook(
   event: event,
   targetId: targetId,
+  excludedPlugins: excludedPlugins,
   hostCall: hostCall,
 );
 
@@ -208,10 +214,12 @@ Future<PluginProbeBatch?> pluginPlanSshProbes({
   required String targetId,
   required String targetOs,
   required bool focused,
+  List<String>? excludedPlugins,
 }) => RustLib.instance.api.crateApiPluginPluginPlanSshProbes(
   targetId: targetId,
   targetOs: targetOs,
   focused: focused,
+  excludedPlugins: excludedPlugins,
 );
 
 /// Parses raw stdout from a [`PluginProbeBatch`] SSH execution and dispatches
@@ -220,11 +228,13 @@ Future<PluginProbeRunSummary> pluginCompleteSshProbes({
   required PluginProbeBatch batch,
   required List<int> stdout,
   required String targetId,
+  List<String>? excludedPlugins,
   required FutureOr<PluginHostReply> Function(String, PluginHostCall) hostCall,
 }) => RustLib.instance.api.crateApiPluginPluginCompleteSshProbes(
   batch: batch,
   stdout: stdout,
   targetId: targetId,
+  excludedPlugins: excludedPlugins,
   hostCall: hostCall,
 );
 
@@ -235,11 +245,13 @@ Future<PluginProbeRunSummary> pluginRunLocalProbes({
   required String targetId,
   required String targetOs,
   required bool focused,
+  List<String>? excludedPlugins,
   required FutureOr<PluginHostReply> Function(String, PluginHostCall) hostCall,
 }) => RustLib.instance.api.crateApiPluginPluginRunLocalProbes(
   targetId: targetId,
   targetOs: targetOs,
   focused: focused,
+  excludedPlugins: excludedPlugins,
   hostCall: hostCall,
 );
 
@@ -773,11 +785,13 @@ class PluginPreview {
 class PluginProbeRunSummary {
   final List<String> parsedPlugins;
   final List<String> failedPlugins;
+  final List<PluginProbeTiming> timings;
   final BigInt metricsRevision;
 
   const PluginProbeRunSummary({
     required this.parsedPlugins,
     required this.failedPlugins,
+    required this.timings,
     required this.metricsRevision,
   });
 
@@ -785,6 +799,7 @@ class PluginProbeRunSummary {
   int get hashCode =>
       parsedPlugins.hashCode ^
       failedPlugins.hashCode ^
+      timings.hashCode ^
       metricsRevision.hashCode;
 
   @override
@@ -794,7 +809,33 @@ class PluginProbeRunSummary {
           runtimeType == other.runtimeType &&
           parsedPlugins == other.parsedPlugins &&
           failedPlugins == other.failedPlugins &&
+          timings == other.timings &&
           metricsRevision == other.metricsRevision;
+}
+
+/// Per-plugin timing and outcome captured during `probes.parse()`.
+class PluginProbeTiming {
+  final String pluginId;
+  final BigInt durationMs;
+  final bool ok;
+
+  const PluginProbeTiming({
+    required this.pluginId,
+    required this.durationMs,
+    required this.ok,
+  });
+
+  @override
+  int get hashCode => pluginId.hashCode ^ durationMs.hashCode ^ ok.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PluginProbeTiming &&
+          runtimeType == other.runtimeType &&
+          pluginId == other.pluginId &&
+          durationMs == other.durationMs &&
+          ok == other.ok;
 }
 
 @freezed

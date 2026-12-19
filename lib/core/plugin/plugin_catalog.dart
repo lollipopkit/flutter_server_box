@@ -11,6 +11,7 @@ final class PluginCatalogEntry {
     r'^[a-z][a-z0-9_]{1,23}\.[a-z][a-z0-9_]{0,23}$',
   );
   static final _sha256Pattern = RegExp(r'^[0-9a-fA-F]{64}$');
+  static const _knownHosts = <String>{'app', 'monitor'};
 
   final String id;
   final String version;
@@ -22,6 +23,8 @@ final class PluginCatalogEntry {
   final String glyph;
   final String tone;
   final List<String> os;
+  final List<String> hosts;
+  final String kind;
   final int? size;
   final List<String> permissions;
 
@@ -36,9 +39,20 @@ final class PluginCatalogEntry {
     this.glyph = 'extension',
     this.tone = 'sky',
     this.os = const [],
+    this.hosts = const [],
+    this.kind = 'wasm',
     this.size,
     this.permissions = const [],
   });
+
+  bool supportsHost(String host) {
+    if (hosts.isNotEmpty) return hosts.contains(host);
+    return switch (host) {
+      'monitor' => true,
+      'app' => kind == 'wasm',
+      _ => false,
+    };
+  }
 
   bool get hasTrustedFirstPartyClaim =>
       signedBy != null && PluginCatalog.trustedFirstPartyKeys.contains(signedBy);
@@ -118,6 +132,24 @@ final class PluginCatalogEntry {
         ? [for (final o in rawOs) if (o is String && o.isNotEmpty) o]
         : const <String>[];
 
+    final rawKind = raw['kind'] ?? manifest['kind'];
+    final kind = rawKind is String && rawKind.trim().isNotEmpty
+        ? rawKind.trim()
+        : 'wasm';
+
+    final rawHosts = raw['hosts'] ?? manifest['hosts'];
+    final hosts = <String>[];
+    if (rawHosts != null) {
+      if (rawHosts is! List) return null;
+      final seenHosts = <String>{};
+      for (final h in rawHosts) {
+        if (h is! String || !_knownHosts.contains(h) || !seenHosts.add(h)) {
+          return null;
+        }
+        hosts.add(h);
+      }
+    }
+
     final rawSize = raw['size'];
     final size = rawSize is int && rawSize > 0 ? rawSize : null;
 
@@ -132,6 +164,8 @@ final class PluginCatalogEntry {
       glyph: glyph,
       tone: tone,
       os: os,
+      hosts: hosts,
+      kind: kind,
       size: size,
       permissions: perms,
     );
@@ -361,6 +395,7 @@ final class PluginCatalog {
     };
     final out = <PluginCatalogEntry>[];
     final seen = <String>{};
+    var validSeen = 0;
     for (final item in rawList) {
       if (out.length >= maxEntries) break;
       if (item is! Map) continue;
@@ -374,11 +409,13 @@ final class PluginCatalog {
           (entry.sha256 == null || !entry.hasTrustedFirstPartyClaim)) {
         continue;
       }
+      validSeen += 1;
+      if (!entry.supportsHost('app')) continue;
       if (seen.add(entry.id)) {
         out.add(entry);
       }
     }
-    if (rawList.isNotEmpty && out.isEmpty) {
+    if (rawList.isNotEmpty && validSeen == 0) {
       throw const FormatException('Catalog contains no valid plugin entries');
     }
     return out;

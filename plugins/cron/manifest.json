@@ -1,5 +1,5 @@
 {
-  "publisher": "lk",
+  "publisher": "serverbox",
   "name": "cron",
   "version": "0.2.3",
   "api": 2,
@@ -57,5 +57,9 @@
     "linux",
     "macos"
   ],
-  "cardSlot": "system"
+  "cardSlot": "system",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
 }

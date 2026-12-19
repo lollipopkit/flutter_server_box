@@ -2003,5 +2003,14 @@
   "pluginSmartFailCount": "{count} SMART hatası",
   "pluginLoadFmt": "yük {value}",
   "pluginSortFrequent": "Sık kullanılan",
-  "pluginSortInstalled": "Kurulum sırası"
+  "pluginSortInstalled": "Kurulum sırası",
+  "pluginServerScope": "Sunucu kapsamı",
+  "pluginDiagnostics": "Tanılama",
+  "pluginExecAudit": "Komut denetimi",
+  "pluginAllServers": "Tüm sunucular",
+  "pluginDiagCalls": "Çağrılar",
+  "pluginDiagAvg": "Ort.",
+  "pluginDiagErrors": "Hatalar",
+  "pluginDiagHostCalls": "Ana makine",
+  "pluginDiagExitCode": "çıkış {code}"
 }

@@ -7128,4 +7128,33 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'Urutan pasang';
+
+  @override
+  String get pluginServerScope => 'Cakupan server';
+
+  @override
+  String get pluginDiagnostics => 'Diagnostik';
+
+  @override
+  String get pluginExecAudit => 'Audit perintah';
+
+  @override
+  String get pluginAllServers => 'Semua server';
+
+  @override
+  String get pluginDiagCalls => 'Panggilan';
+
+  @override
+  String get pluginDiagAvg => 'Rata-rata';
+
+  @override
+  String get pluginDiagErrors => 'Galat';
+
+  @override
+  String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'keluar $code';
+  }
 }

@@ -6876,4 +6876,33 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => '설치 순';
+
+  @override
+  String get pluginServerScope => '서버 범위';
+
+  @override
+  String get pluginDiagnostics => '진단';
+
+  @override
+  String get pluginExecAudit => '명령 감사';
+
+  @override
+  String get pluginAllServers => '모든 서버';
+
+  @override
+  String get pluginDiagCalls => '호출';
+
+  @override
+  String get pluginDiagAvg => '평균';
+
+  @override
+  String get pluginDiagErrors => '오류';
+
+  @override
+  String get pluginDiagHostCalls => '호스트';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return '종료 코드 $code';
+  }
 }

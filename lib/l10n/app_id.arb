@@ -2003,5 +2003,14 @@
   "pluginSmartFailCount": "{count} kegagalan SMART",
   "pluginLoadFmt": "beban {value}",
   "pluginSortFrequent": "Sering dipakai",
-  "pluginSortInstalled": "Urutan pasang"
+  "pluginSortInstalled": "Urutan pasang",
+  "pluginServerScope": "Cakupan server",
+  "pluginDiagnostics": "Diagnostik",
+  "pluginExecAudit": "Audit perintah",
+  "pluginAllServers": "Semua server",
+  "pluginDiagCalls": "Panggilan",
+  "pluginDiagAvg": "Rata-rata",
+  "pluginDiagErrors": "Galat",
+  "pluginDiagHostCalls": "Host",
+  "pluginDiagExitCode": "keluar {code}"
 }

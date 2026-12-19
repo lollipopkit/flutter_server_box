@@ -12160,6 +12160,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Installed'**
   String get pluginSortInstalled;
+
+  /// No description provided for @pluginServerScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Server scope'**
+  String get pluginServerScope;
+
+  /// No description provided for @pluginDiagnostics.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostics'**
+  String get pluginDiagnostics;
+
+  /// No description provided for @pluginExecAudit.
+  ///
+  /// In en, this message translates to:
+  /// **'Command audit'**
+  String get pluginExecAudit;
+
+  /// No description provided for @pluginAllServers.
+  ///
+  /// In en, this message translates to:
+  /// **'All servers'**
+  String get pluginAllServers;
+
+  /// No description provided for @pluginDiagCalls.
+  ///
+  /// In en, this message translates to:
+  /// **'Calls'**
+  String get pluginDiagCalls;
+
+  /// No description provided for @pluginDiagAvg.
+  ///
+  /// In en, this message translates to:
+  /// **'Avg'**
+  String get pluginDiagAvg;
+
+  /// No description provided for @pluginDiagErrors.
+  ///
+  /// In en, this message translates to:
+  /// **'Errors'**
+  String get pluginDiagErrors;
+
+  /// No description provided for @pluginDiagHostCalls.
+  ///
+  /// In en, this message translates to:
+  /// **'Host'**
+  String get pluginDiagHostCalls;
+
+  /// No description provided for @pluginDiagExitCode.
+  ///
+  /// In en, this message translates to:
+  /// **'exit {code}'**
+  String pluginDiagExitCode(int code);
 }
 
 class _AppLocalizationsDelegate

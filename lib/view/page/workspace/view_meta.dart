@@ -47,8 +47,8 @@ extension WorkspaceViewX on WorkspaceView {
   };
 
   String? get pluginId => switch (this) {
-    WorkspaceView.proc => 'lk.process',
-    WorkspaceView.systemd => 'lk.services',
+    WorkspaceView.proc => 'serverbox.process',
+    WorkspaceView.systemd => 'serverbox.services',
     _ => null,
   };
 

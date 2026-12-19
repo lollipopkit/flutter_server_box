@@ -470,8 +470,8 @@ void main() {
       final svc = PluginService(ffiAdapter: _StaticCardFfiAdapter());
       addTearDown(svc.dispose);
 
-      final sysPlugin = mkCardPlugin('lk.services', 'Services', 'system');
-      final netPlugin = mkCardPlugin('lk.firewall', 'Firewall', 'network');
+      final sysPlugin = mkCardPlugin('serverbox.services', 'Services', 'system');
+      final netPlugin = mkCardPlugin('serverbox.firewall', 'Firewall', 'network');
 
       tester.view.physicalSize = const Size(1200, 1200);
       tester.view.devicePixelRatio = 1;
@@ -514,35 +514,35 @@ void main() {
           .updateStatus(status, latency: (ms: 12, transport: ServerTransport.ssh));
       await settle(tester);
 
-      // `lk.services` declares `system` -> embedded inline inside ServerDetailInfoCard.
+      // `serverbox.services` declares `system` -> embedded inline inside ServerDetailInfoCard.
       expect(
         find.descendant(
           of: find.byType(ServerDetailInfoCard),
-          matching: find.byKey(const ValueKey('plugin_inline_lk.services')),
+          matching: find.byKey(const ValueKey('plugin_inline_serverbox.services')),
         ),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('plugin_card_lk.services')), findsNothing);
+      expect(find.byKey(const ValueKey('plugin_card_serverbox.services')), findsNothing);
 
-      // `lk.firewall` declares `network`, but no network interfaces exist on this
+      // `serverbox.firewall` declares `network`, but no network interfaces exist on this
       // snapshot -> falls back to a standalone PluginServerCard.
-      expect(find.byKey(const ValueKey('plugin_card_lk.firewall')), findsOneWidget);
+      expect(find.byKey(const ValueKey('plugin_card_serverbox.firewall')), findsOneWidget);
 
-      // Override `lk.services` to standalone card.
+      // Override `serverbox.services` to standalone card.
       container
           .read(pluginCardPlacementsProvider.notifier)
-          .setPlacement('lk.services', PluginCardPlacement.card);
+          .setPlacement('serverbox.services', PluginCardPlacement.card);
       await settle(tester);
-      expect(find.byKey(const ValueKey('plugin_inline_lk.services')), findsNothing);
-      expect(find.byKey(const ValueKey('plugin_card_lk.services')), findsOneWidget);
+      expect(find.byKey(const ValueKey('plugin_inline_serverbox.services')), findsNothing);
+      expect(find.byKey(const ValueKey('plugin_card_serverbox.services')), findsOneWidget);
 
-      // Override `lk.services` to hidden.
+      // Override `serverbox.services` to hidden.
       container
           .read(pluginCardPlacementsProvider.notifier)
-          .setPlacement('lk.services', PluginCardPlacement.hidden);
+          .setPlacement('serverbox.services', PluginCardPlacement.hidden);
       await settle(tester);
-      expect(find.byKey(const ValueKey('plugin_inline_lk.services')), findsNothing);
-      expect(find.byKey(const ValueKey('plugin_card_lk.services')), findsNothing);
+      expect(find.byKey(const ValueKey('plugin_inline_serverbox.services')), findsNothing);
+      expect(find.byKey(const ValueKey('plugin_card_serverbox.services')), findsNothing);
     },
   );
 }

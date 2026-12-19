@@ -1,8 +1,8 @@
-//! Standalone `lk.sensors` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.sensors` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies: collects Linux `lm-sensors` and Windows WMI
 //! `Win32_TemperatureProbe` readings via host-orchestrated probes, publishes
-//! numeric temperature series (`plugin.lk.sensors.*`), auto-hides `card()` on
+//! numeric temperature series (`plugin.serverbox.sensors.*`), auto-hides `card()` on
 //! hosts without hardware sensors, and renders a reactive sensor explorer with
 //! multi-day history charts on Monitor-backed hosts.
 
@@ -40,7 +40,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     label: pick_zh_tw(lang, "Peak", "最高", "最高").into(),
                     values: Vec::new(),
                     values_key: None,
-                    metric_key: Some("plugin.lk.sensors.max_temp".into()),
+                    metric_key: Some("plugin.serverbox.sensors.max_temp".into()),
                     labels: Vec::new(),
                     tone: Some(UiTone::Warning),
                 }],
@@ -257,7 +257,7 @@ pub fn build_card_node(
                 label: Some(pick_zh_tw(lang, "Peak", "最高", "最高").into()),
                 values: Vec::new(),
                 values_key: None,
-                metric_key: Some("plugin.lk.sensors.max_temp".into()),
+                metric_key: Some("plugin.serverbox.sensors.max_temp".into()),
                 labels: Vec::new(),
                 window_secs: Some(300),
                 tone: max_temp.map(temp_tone),
@@ -272,12 +272,12 @@ mod guest {
     use super::*;
 
     wit_bindgen::generate!({
-        world: "lk:sensors/sensors@0.1.0",
+        world: "serverbox:sensors/sensors@0.1.0",
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
         generate_all,
     });
 
-    use exports::lk::sensors::api;
+    use exports::serverbox::sensors::api;
     use exports::sbm::app::{probes, ui};
     use sbm::app::{host, metrics, shell};
     use sbm::app::types::{Error, Os};
@@ -305,14 +305,14 @@ mod guest {
         let (chip_count, _, max_temp, _) = summarize(chips);
         let mut samples = Vec::new();
         samples.push(metrics::MetricSample {
-            key: "plugin.lk.sensors.chip_count".into(),
+            key: "plugin.serverbox.sensors.chip_count".into(),
             labels: Vec::new(),
             value: metrics::MetricValue::Gauge(chip_count as f64),
             ts_ms: 0,
             unit: None,
         });
         samples.push(metrics::MetricSample {
-            key: "plugin.lk.sensors.probe_ver".into(),
+            key: "plugin.serverbox.sensors.probe_ver".into(),
             labels: Vec::new(),
             value: metrics::MetricValue::Gauge(SENSORS_PROBE_VER),
             ts_ms: 0,
@@ -320,7 +320,7 @@ mod guest {
         });
         if let Some(mt) = max_temp {
             samples.push(metrics::MetricSample {
-                key: "plugin.lk.sensors.max_temp".into(),
+                key: "plugin.serverbox.sensors.max_temp".into(),
                 labels: Vec::new(),
                 value: metrics::MetricValue::Gauge(mt),
                 ts_ms: 0,
@@ -341,7 +341,7 @@ mod guest {
         temp_readings.sort_by(|a, b| b.2.total_cmp(&a.2));
         for (chip, label, c) in temp_readings.into_iter().take(MAX_METRIC_SENSORS) {
             samples.push(metrics::MetricSample {
-                key: "plugin.lk.sensors.temp".into(),
+                key: "plugin.serverbox.sensors.temp".into(),
                 labels: vec![
                     ("chip".into(), truncate_utf8(chip, MAX_LABEL_BYTES)),
                     ("sensor".into(), truncate_utf8(label, MAX_LABEL_BYTES)),
@@ -382,9 +382,9 @@ mod guest {
         }
 
         fn card() -> Result<String, Error> {
-            if let Ok(samples) = metrics::query_latest("plugin.lk.sensors.") {
+            if let Ok(samples) = metrics::query_latest("plugin.serverbox.sensors.") {
                 let chip_count_sample = samples.iter().find_map(|s| {
-                    if s.key == "plugin.lk.sensors.chip_count"
+                    if s.key == "plugin.serverbox.sensors.chip_count"
                         && let metrics::MetricValue::Gauge(v) = s.value
                     {
                         Some((v.max(0.0).round() as usize, s.ts_ms))
@@ -398,7 +398,7 @@ mod guest {
                         // version (which includes sysfs fallback), avoiding stale 0.2.0
                         // caches without repeatedly re-probing hosts that truly lack sensors.
                         let has_current_ver = samples.iter().any(|s| {
-                            s.key == "plugin.lk.sensors.probe_ver"
+                            s.key == "plugin.serverbox.sensors.probe_ver"
                                 && s.ts_ms >= batch_ts
                                 && matches!(
                                     s.value,
@@ -423,10 +423,10 @@ mod guest {
                                 _ => continue,
                             };
                             match s.key.as_str() {
-                                "plugin.lk.sensors.max_temp" if val.is_finite() => {
+                                "plugin.serverbox.sensors.max_temp" if val.is_finite() => {
                                     max_temp = Some(val);
                                 }
-                                "plugin.lk.sensors.temp" if val.is_finite() && val > hottest_temp => {
+                                "plugin.serverbox.sensors.temp" if val.is_finite() && val > hottest_temp => {
                                     hottest_temp = val;
                                     let chip = s
                                         .labels

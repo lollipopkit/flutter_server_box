@@ -79,6 +79,7 @@ final class _StubInvokeFfiAdapter implements PluginFfiAdapter {
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
+    List<String>? excludedPlugins,
   }) async {
     hookTargets.add(targetId);
     onHook?.call(targetId);
@@ -399,7 +400,7 @@ void main() {
       sourcePath: '/tmp/$id.fsba',
     );
 
-    final sys = mk('lk.services', cardSlot: 'system');
+    final sys = mk('serverbox.services', cardSlot: 'system');
     final standalone = mk('acme.custom', cardSlot: 'card');
     final none = mk('acme.legacy');
 
@@ -414,11 +415,11 @@ void main() {
 
     // User overrides take precedence, except `inline` degrades to `card` when no host slot is declared.
     expect(
-      sys.effectiveCardPlacement(const {'lk.services': 'card'}),
+      sys.effectiveCardPlacement(const {'serverbox.services': 'card'}),
       PluginCardPlacement.card,
     );
     expect(
-      sys.effectiveCardPlacement(const {'lk.services': 'hidden'}),
+      sys.effectiveCardPlacement(const {'serverbox.services': 'hidden'}),
       PluginCardPlacement.hidden,
     );
     expect(
@@ -433,12 +434,12 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final notifier = container.read(pluginCardPlacementsProvider.notifier);
-    notifier.setPlacement('lk.services', PluginCardPlacement.card);
+    notifier.setPlacement('serverbox.services', PluginCardPlacement.card);
     expect(
       container.read(pluginCardPlacementsProvider),
-      const {'lk.services': 'card'},
+      const {'serverbox.services': 'card'},
     );
-    notifier.setPlacement('lk.services', null);
+    notifier.setPlacement('serverbox.services', null);
     expect(container.read(pluginCardPlacementsProvider), isEmpty);
   });
 

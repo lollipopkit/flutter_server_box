@@ -2003,5 +2003,14 @@
   "pluginSmartFailCount": "{count} 個 SMART 故障",
   "pluginLoadFmt": "負載 {value}",
   "pluginSortFrequent": "常用",
-  "pluginSortInstalled": "安裝順序"
+  "pluginSortInstalled": "安裝順序",
+  "pluginServerScope": "適用伺服器",
+  "pluginDiagnostics": "執行診斷",
+  "pluginExecAudit": "指令稽核",
+  "pluginAllServers": "全部伺服器",
+  "pluginDiagCalls": "呼叫",
+  "pluginDiagAvg": "平均",
+  "pluginDiagErrors": "錯誤",
+  "pluginDiagHostCalls": "宿主",
+  "pluginDiagExitCode": "結束碼 {code}"
 }

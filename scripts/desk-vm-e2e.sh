@@ -19,8 +19,8 @@
 # password, a systemd user service started at boot, over TLS with a
 # self-signed certificate; then runs frontend/e2e/<spec>.e2e.ts against it.
 # A `<name>_app` spec gets the package of `monitor/apps/<name>` built here
-# into store/desk/ (`scripts/build-desk-app.sh --store`), so the agent offers
-# it in the App Store.
+# into store/desk/ (`scripts/build-desk-app.sh <name> --store`, wrapping
+# `scripts/plugin-dev.py build-desk --docker`), so the agent offers it in the App Store.
 # For `kernel_app` it picks a version of the running kernel's flavour older than
 # it (SBM_E2E_KERNEL_VERSION). SBM_E2E_VM_PROXY (an HTTP proxy) reaches the
 # agent's environment. The passwords are made for the run and never

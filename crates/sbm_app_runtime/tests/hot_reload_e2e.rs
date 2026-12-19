@@ -443,7 +443,7 @@ impl AppHost for MockCronHost {
 
 fn find_cron_fsba() -> Option<Vec<u8>> {
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let bundled = base.join("assets/plugins/lk.cron.fsba");
+    let bundled = base.join("assets/plugins/serverbox.cron.fsba");
     if let Ok(bytes) = std::fs::read(&bundled) {
         return Some(bytes);
     }
@@ -469,7 +469,7 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
     let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
 
     let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
-    assert_eq!(snap.id, "lk.cron");
+    assert_eq!(snap.id, "serverbox.cron");
     assert!(snap.has_native_ui);
     assert!(snap.has_server_card);
 
@@ -480,7 +480,7 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
     });
 
     // 1. Validate ui.spec
-    let spec_val = mgr.invoke("lk.cron", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec_val = mgr.invoke("serverbox.cron", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
     assert_eq!(spec.init_action.as_deref(), Some("load"));
     assert!(spec.fab.is_some());
@@ -488,7 +488,7 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
 
     // 2. Load tasks
     let load_val = mgr
-        .invoke("lk.cron", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .invoke("serverbox.cron", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
@@ -502,7 +502,7 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
     // 3. Inline Switch set_enabled -> false (updates fingerprint ID)
     let toggle_val = mgr
         .invoke(
-            "lk.cron",
+            "serverbox.cron",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "set_enabled", "payload": json!({"id": task_id, "enabled": false}).to_string()}),
@@ -521,7 +521,7 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
     // Stale pre-toggle ID must be rejected instead of mutating a changed entry.
     let stale_err = mgr
         .invoke(
-            "lk.cron",
+            "serverbox.cron",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "delete", "payload": json!({"id": task_id}).to_string()}),
@@ -540,7 +540,7 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
     })
     .to_string();
     let save_val = mgr
-        .invoke("lk.cron", ExportKind::Ui, "action", &json!({"actionId": "save", "payload": save_payload}), host.clone())
+        .invoke("serverbox.cron", ExportKind::Ui, "action", &json!({"actionId": "save", "payload": save_payload}), host.clone())
         .await
         .unwrap();
     let save_res = sbm_app_runtime::ui::parse_ui_action_result_str(save_val.as_str().unwrap()).unwrap();
@@ -549,7 +549,7 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
     // 5. run_now emits UiEffect::RunJob targeting jobs.runTask
     let run_now_val = mgr
         .invoke(
-            "lk.cron",
+            "serverbox.cron",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "run_now", "payload": json!({"id": toggled_id}).to_string()}),
@@ -565,7 +565,7 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
 
     // 6. Execute streaming jobs.runTask
     let exit_code = mgr
-        .invoke("lk.cron", ExportKind::Job, "runTask", &json!({"command": "/bin/echo hi"}), host.clone())
+        .invoke("serverbox.cron", ExportKind::Job, "runTask", &json!({"command": "/bin/echo hi"}), host.clone())
         .await
         .unwrap();
     assert_eq!(exit_code, json!(0));
@@ -573,9 +573,9 @@ async fn cron_pilot_plugin_reactive_ui_crud_and_streaming_job() {
     assert!(host.job_lines.lock().unwrap().iter().any(|l| l == "streamed output line"));
 
     // 7. Compact card & AI api.listTasks
-    let card_val = mgr.invoke("lk.cron", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val = mgr.invoke("serverbox.cron", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
-    let api_val = mgr.invoke("lk.cron", ExportKind::Api, "listTasks", &json!({}), host).await.unwrap();
+    let api_val = mgr.invoke("serverbox.cron", ExportKind::Api, "listTasks", &json!({}), host).await.unwrap();
     let api_tasks: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
     assert_eq!(api_tasks.as_array().unwrap().len(), 2);
 }
@@ -638,7 +638,7 @@ impl AppHost for MockUsersHost {
 #[tokio::test]
 async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/plugins/lk.users.fsba");
+        .join("../../assets/plugins/serverbox.users.fsba");
     let Ok(fsba) = std::fs::read(&path) else {
         return;
     };
@@ -651,14 +651,14 @@ async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
     let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
 
     let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
-    assert_eq!(snap.id, "lk.users");
+    assert_eq!(snap.id, "serverbox.users");
     assert!(snap.has_native_ui);
     assert!(snap.has_server_card);
 
     let host = Arc::new(MockUsersHost { root_scripts: std::sync::Mutex::new(Vec::new()) });
 
     // 1. Validate reactive UiSpec
-    let spec_val = mgr.invoke("lk.users", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec_val = mgr.invoke("serverbox.users", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
     assert_eq!(spec.init_action.as_deref(), Some("load"));
     assert!(spec.pages.contains_key("user_detail"));
@@ -669,7 +669,7 @@ async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
 
     // 2. Load catalog
     let load_val = mgr
-        .invoke("lk.users", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .invoke("serverbox.users", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
@@ -680,7 +680,7 @@ async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
     // 3. Inspect user detail (verifies duplicate SSH key counting & sudo rule)
     let inspect_val = mgr
         .invoke(
-            "lk.users",
+            "serverbox.users",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "inspect_user", "payload": json!({"name": "alice"}).to_string()}),
@@ -710,7 +710,7 @@ async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
     .to_string();
     let save_val = mgr
         .invoke(
-            "lk.users",
+            "serverbox.users",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "save_user", "payload": create_payload}),
@@ -730,7 +730,7 @@ async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
     // 5. Refuses deleting root or current user
     let del_root = mgr
         .invoke(
-            "lk.users",
+            "serverbox.users",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "delete_user", "payload": json!({"deleteUserName": "root"}).to_string()}),
@@ -740,9 +740,9 @@ async fn lk_users_plugin_reactive_spec_inspect_and_root_mutations_e2e() {
     assert!(del_root.is_err());
 
     // 6. Card & API
-    let card_val = mgr.invoke("lk.users", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val = mgr.invoke("serverbox.users", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
-    let api_val = mgr.invoke("lk.users", ExportKind::Api, "listCatalog", &json!({}), host).await.unwrap();
+    let api_val = mgr.invoke("serverbox.users", ExportKind::Api, "listCatalog", &json!({}), host).await.unwrap();
     let catalog: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
     assert_eq!(catalog["current_user"], json!("alice"));
 }
@@ -845,7 +845,7 @@ impl AppHost for MockServicesHost {
 #[tokio::test]
 async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/plugins/lk.services.fsba");
+        .join("../../assets/plugins/serverbox.services.fsba");
     let Ok(fsba) = std::fs::read(&path) else {
         return;
     };
@@ -858,7 +858,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
     let mgr = PluginManager::with_engine(root.path().to_path_buf(), engine).unwrap();
 
     let snap = mgr.install_fsba(&fsba, "en", true).unwrap();
-    assert_eq!(snap.id, "lk.services");
+    assert_eq!(snap.id, "serverbox.services");
     assert!(snap.has_native_ui);
     assert!(snap.has_server_card);
 
@@ -869,7 +869,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
     });
 
     // 1. Validate reactive UiSpec
-    let spec_val = mgr.invoke("lk.services", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec_val = mgr.invoke("serverbox.services", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
     assert_eq!(spec.init_action.as_deref(), Some("load"));
     assert!(spec.pages.contains_key("service_detail"));
@@ -878,7 +878,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
 
     // 2. Load units
     let load_val = mgr
-        .invoke("lk.services", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .invoke("serverbox.services", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
@@ -891,7 +891,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
     // 3. Inspect unit detail & logs
     let inspect_val = mgr
         .invoke(
-            "lk.services",
+            "serverbox.services",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "inspect_unit", "payload": json!({"key": "system:sshd.service"}).to_string()}),
@@ -906,7 +906,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
 
     // 4. System unit action uses exec_root; user unit action uses exec (never exec_root!)
     mgr.invoke(
-        "lk.services",
+        "serverbox.services",
         ExportKind::Ui,
         "action",
         &json!({"actionId": "unit_action", "payload": json!({"key": "system:sshd.service", "op": "restart"}).to_string()}),
@@ -918,7 +918,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
     assert!(host.user_scripts.lock().unwrap().is_empty());
 
     mgr.invoke(
-        "lk.services",
+        "serverbox.services",
         ExportKind::Ui,
         "action",
         &json!({"actionId": "unit_action", "payload": json!({"key": "user:pipewire.service", "op": "restart"}).to_string()}),
@@ -932,7 +932,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
     // 5. Status sheet tolerates non-zero exit code from `systemctl status`
     let status_val = mgr
         .invoke(
-            "lk.services",
+            "serverbox.services",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "view_status", "payload": json!({"key": "system:broken.service"}).to_string()}),
@@ -946,7 +946,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
     // 6. stream_logs emits RunJob & jobs.tailLogs validates unit key
     let stream_val = mgr
         .invoke(
-            "lk.services",
+            "serverbox.services",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "stream_logs", "payload": json!({"key": "system:sshd.service"}).to_string()}),
@@ -961,21 +961,21 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
     )));
 
     let job_code = mgr
-        .invoke("lk.services", ExportKind::Job, "tailLogs", &json!({"unit": "system:sshd.service"}), host.clone())
+        .invoke("serverbox.services", ExportKind::Job, "tailLogs", &json!({"unit": "system:sshd.service"}), host.clone())
         .await
         .unwrap();
     assert_eq!(job_code, json!(0));
     assert!(host.job_cmds.lock().unwrap()[0].contains("journalctl"));
 
     let bad_job = mgr
-        .invoke("lk.services", ExportKind::Job, "tailLogs", &json!({"unit": "system:nonexistent.service; id"}), host.clone())
+        .invoke("serverbox.services", ExportKind::Job, "tailLogs", &json!({"unit": "system:nonexistent.service; id"}), host.clone())
         .await;
     assert!(bad_job.is_err());
 
     // 7. Card & API
-    let card_val = mgr.invoke("lk.services", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val = mgr.invoke("serverbox.services", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
-    let api_val = mgr.invoke("lk.services", ExportKind::Api, "listServices", &json!({}), host).await.unwrap();
+    let api_val = mgr.invoke("serverbox.services", ExportKind::Api, "listServices", &json!({}), host).await.unwrap();
     let api_json: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
     assert_eq!(api_json["available"], json!(true));
     assert_eq!(api_json["units"].as_array().unwrap().len(), 4);
@@ -984,7 +984,7 @@ async fn lk_services_plugin_reactive_spec_inspect_actions_and_jobs_e2e() {
 #[tokio::test]
 async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     let fsba_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../assets/plugins/lk.firewall.fsba");
+        .join("../../assets/plugins/serverbox.firewall.fsba");
     if !fsba_path.is_file() {
         panic!("missing bundled plugin artifact at {} — run `python3 scripts/plugin-dev.py build-bundled`", fsba_path.display());
     }
@@ -1050,7 +1050,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let bytes = std::fs::read(&fsba_path).unwrap();
     let snap = mgr.install_fsba(&bytes, "en", true).unwrap();
-    assert_eq!(snap.id, "lk.firewall");
+    assert_eq!(snap.id, "serverbox.firewall");
     assert!(snap.has_native_ui);
 
     let host = Arc::new(MockFirewallHost {
@@ -1060,18 +1060,18 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     });
 
     // 1. Validate reactive UI spec
-    let spec_val = mgr.invoke("lk.firewall", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec_val = mgr.invoke("serverbox.firewall", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
     assert_eq!(spec.init_action.as_deref(), Some("load"));
 
     // 2. Card must use non-root probe only (zero exec_root calls)
-    let card_val = mgr.invoke("lk.firewall", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val = mgr.invoke("serverbox.firewall", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
     assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 
     // 3. Load UFW rules
     let load_val = mgr
-        .invoke("lk.firewall", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .invoke("serverbox.firewall", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
@@ -1084,7 +1084,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     let tuples_json = rules[0]["tuplesJson"].as_str().unwrap();
     let propose_val = mgr
         .invoke(
-            "lk.firewall",
+            "serverbox.firewall",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "propose", "payload": json!({"op": "ufw_delete", "tuplesJson": tuples_json}).to_string()}),
@@ -1104,7 +1104,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     let change_json = propose_res.patch["planChangeJson"].as_str().unwrap();
     let fp = propose_res.patch["planFingerprint"].as_str().unwrap();
     mgr.invoke(
-        "lk.firewall",
+        "serverbox.firewall",
         ExportKind::Ui,
         "action",
         &json!({"actionId": "apply_plan", "payload": json!({"planChangeJson": change_json, "planFingerprint": "stale", "planKeepOpen": true}).to_string()}),
@@ -1116,7 +1116,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
 
     // 6. Matching fingerprint with keep-open prepends TCP:22 allow BEFORE delete
     mgr.invoke(
-        "lk.firewall",
+        "serverbox.firewall",
         ExportKind::Ui,
         "action",
         &json!({"actionId": "apply_plan", "payload": json!({"planChangeJson": change_json, "planFingerprint": fp, "planKeepOpen": true}).to_string()}),
@@ -1135,7 +1135,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     // 7. Safe add rule executes immediately and reloads inline without confirmation sheet
     let add_val = mgr
         .invoke(
-            "lk.firewall",
+            "serverbox.firewall",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "propose", "payload": json!({"op": "ufw_add", "ufwAddAction": "allow", "ufwAddFlow": "incoming", "ufwAddProto": "tcp", "ufwAddPort": "8443"}).to_string()}),
@@ -1149,7 +1149,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     assert!(host.root_scripts.lock().unwrap()[1].contains("ufw allow in proto tcp from any to any port 8443"));
 
     // 8. API export
-    let api_val = mgr.invoke("lk.firewall", ExportKind::Api, "getStatus", &json!({"kind": null}), host.clone()).await.unwrap();
+    let api_val = mgr.invoke("serverbox.firewall", ExportKind::Api, "getStatus", &json!({"kind": null}), host.clone()).await.unwrap();
     let api_json: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
     assert_eq!(api_json["available"], json!(true));
     assert_eq!(api_json["kind"], json!("ufw"));
@@ -1157,7 +1157,7 @@ async fn bundled_lk_firewall_plugin_runs_end_to_end_in_wasmtime() {
     // 9. Graceful needsRoot banner when sudo is cancelled instead of stuck loading
     host.deny_root.store(true, std::sync::atomic::Ordering::SeqCst);
     let locked_val = mgr
-        .invoke("lk.firewall", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host)
+        .invoke("serverbox.firewall", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host)
         .await
         .unwrap();
     let locked_res = sbm_app_runtime::ui::parse_ui_action_result_str(locked_val.as_str().unwrap()).unwrap();
@@ -1173,10 +1173,10 @@ async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
         .unwrap()
         .parent()
         .unwrap();
-    let fsba_path = repo_root.join("assets/plugins/lk.storage.fsba");
+    let fsba_path = repo_root.join("assets/plugins/serverbox.storage.fsba");
     if !fsba_path.exists() {
         eprintln!(
-            "skipping lk.storage e2e: {} not built (run `python3 scripts/plugin-dev.py build-bundled`)",
+            "skipping serverbox.storage e2e: {} not built (run `python3 scripts/plugin-dev.py build-bundled`)",
             fsba_path.display()
         );
         return;
@@ -1229,7 +1229,7 @@ async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let bytes = std::fs::read(&fsba_path).unwrap();
     let snap = mgr.install_fsba(&bytes, "en", true).unwrap();
-    assert_eq!(snap.id, "lk.storage");
+    assert_eq!(snap.id, "serverbox.storage");
     assert!(snap.has_native_ui);
 
     let host = Arc::new(MockStorageHost {
@@ -1238,18 +1238,18 @@ async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
     });
 
     // 1. Validate reactive UI spec against host bounds
-    let spec_val = mgr.invoke("lk.storage", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec_val = mgr.invoke("serverbox.storage", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     let spec = sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
     assert_eq!(spec.init_action.as_deref(), Some("load"));
 
     // 2. Card must be strictly non-root (zero exec_root calls)
-    let card_val = mgr.invoke("lk.storage", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val = mgr.invoke("serverbox.storage", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
     assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 
     // 3. Load non-root view + locked SMART banner
     let load_val = mgr
-        .invoke("lk.storage", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .invoke("serverbox.storage", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
@@ -1261,7 +1261,7 @@ async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
     // 4. Execute confirmed format on free /dev/sdb runs wipefs + mkfs.ext4 via exec_root
     let prep = mgr
         .invoke(
-            "lk.storage",
+            "serverbox.storage",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "prepare_confirm", "payload": json!({"op": "format", "activeDevice": "/dev/sdb", "formatFs": "ext4", "formatLabel": "backup", "formatEncrypt": false}).to_string()}),
@@ -1274,7 +1274,7 @@ async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
 
     // Wrong confirmation word must not execute
     mgr.invoke(
-        "lk.storage",
+        "serverbox.storage",
         ExportKind::Ui,
         "action",
         &json!({"actionId": "execute_confirmed", "payload": json!({"confirmActionJson": act_json, "confirmExpected": "/dev/sdb", "confirmInput": "wrong"}).to_string()}),
@@ -1286,7 +1286,7 @@ async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
 
     // Exact confirmation word executes checked root script
     mgr.invoke(
-        "lk.storage",
+        "serverbox.storage",
         ExportKind::Ui,
         "action",
         &json!({"actionId": "execute_confirmed", "payload": json!({"confirmActionJson": act_json, "confirmExpected": "/dev/sdb", "confirmInput": "/dev/sdb"}).to_string()}),
@@ -1301,7 +1301,7 @@ async fn bundled_lk_storage_plugin_runs_end_to_end_in_wasmtime() {
     }
 
     // 5. API export
-    let api_val = mgr.invoke("lk.storage", ExportKind::Api, "getView", &json!({}), host.clone()).await.unwrap();
+    let api_val = mgr.invoke("serverbox.storage", ExportKind::Api, "getView", &json!({}), host.clone()).await.unwrap();
     let api_json: serde_json::Value = serde_json::from_str(api_val.as_str().unwrap()).unwrap();
     assert_eq!(api_json["free"], json!(["/dev/sdb"]));
 }
@@ -1313,7 +1313,7 @@ async fn bundled_lk_shares_plugin_runs_end_to_end_in_wasmtime() {
         .unwrap()
         .parent()
         .unwrap();
-    let fsba_path = repo_root.join("assets/plugins/lk.shares.fsba");
+    let fsba_path = repo_root.join("assets/plugins/serverbox.shares.fsba");
     if !fsba_path.exists() {
         return;
     }
@@ -1359,7 +1359,7 @@ async fn bundled_lk_shares_plugin_runs_end_to_end_in_wasmtime() {
     let td = tempfile::tempdir().unwrap();
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
-    assert_eq!(snap.id, "lk.shares");
+    assert_eq!(snap.id, "serverbox.shares");
     assert!(snap.has_native_ui);
 
     let host = Arc::new(MockSharesHost {
@@ -1367,16 +1367,16 @@ async fn bundled_lk_shares_plugin_runs_end_to_end_in_wasmtime() {
         root_scripts: std::sync::Mutex::new(Vec::new()),
     });
 
-    let spec_val = mgr.invoke("lk.shares", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec_val = mgr.invoke("serverbox.shares", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
 
     // Card must be strictly non-root
-    let card_val = mgr.invoke("lk.shares", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val = mgr.invoke("serverbox.shares", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
     assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 
     let load_val = mgr
-        .invoke("lk.shares", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .invoke("serverbox.shares", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
@@ -1392,7 +1392,7 @@ async fn bundled_lk_iperf_plugin_runs_end_to_end_in_wasmtime() {
         .unwrap()
         .parent()
         .unwrap();
-    let fsba_path = repo_root.join("assets/plugins/lk.iperf.fsba");
+    let fsba_path = repo_root.join("assets/plugins/serverbox.iperf.fsba");
     if !fsba_path.exists() {
         return;
     }
@@ -1429,7 +1429,7 @@ async fn bundled_lk_iperf_plugin_runs_end_to_end_in_wasmtime() {
     let td = tempfile::tempdir().unwrap();
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
-    assert_eq!(snap.id, "lk.iperf");
+    assert_eq!(snap.id, "serverbox.iperf");
     assert!(snap.has_native_ui);
 
     let host = Arc::new(MockIperfHost {
@@ -1437,26 +1437,26 @@ async fn bundled_lk_iperf_plugin_runs_end_to_end_in_wasmtime() {
         job_cmds: std::sync::Mutex::new(Vec::new()),
     });
 
-    let spec_val = mgr.invoke("lk.iperf", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec_val = mgr.invoke("serverbox.iperf", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
 
-    let card_val = mgr.invoke("lk.iperf", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val = mgr.invoke("serverbox.iperf", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
     assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 
     let load_val = mgr
-        .invoke("lk.iperf", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .invoke("serverbox.iperf", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
     assert_eq!(load_res.patch["unavailable"], json!(false));
 
-    let probe_api = mgr.invoke("lk.iperf", ExportKind::Api, "probe", &json!({}), host.clone()).await.unwrap();
+    let probe_api = mgr.invoke("serverbox.iperf", ExportKind::Api, "probe", &json!({}), host.clone()).await.unwrap();
     assert!(probe_api.as_str().unwrap().contains("iperf3"));
 
     let run_val = mgr
         .invoke(
-            "lk.iperf",
+            "serverbox.iperf",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "start_client", "payload": json!({"host": "10.0.0.1", "port": "5201", "protocol": "tcp", "duration": "10", "streams": "4"}).to_string()}),
@@ -1469,7 +1469,7 @@ async fn bundled_lk_iperf_plugin_runs_end_to_end_in_wasmtime() {
 
     let code = mgr
         .invoke(
-            "lk.iperf",
+            "serverbox.iperf",
             ExportKind::Job,
             "runClient",
             &json!({"host": "10.0.0.1", "port": 5201, "protocol": "tcp", "duration": 10, "streams": 4, "reverse": false, "bitrate": ""}),
@@ -1480,7 +1480,7 @@ async fn bundled_lk_iperf_plugin_runs_end_to_end_in_wasmtime() {
     assert_eq!(code, json!(0));
     let srv_code = mgr
         .invoke(
-            "lk.iperf",
+            "serverbox.iperf",
             ExportKind::Job,
             "runServer",
             &json!({"port": 5201, "bindAddr": "", "oneOff": true}),
@@ -1502,7 +1502,7 @@ async fn bundled_lk_process_plugin_runs_end_to_end_in_wasmtime() {
         .unwrap()
         .parent()
         .unwrap();
-    let fsba_path = repo_root.join("assets/plugins/lk.process.fsba");
+    let fsba_path = repo_root.join("assets/plugins/serverbox.process.fsba");
     if !fsba_path.exists() {
         return;
     }
@@ -1569,7 +1569,7 @@ async fn bundled_lk_process_plugin_runs_end_to_end_in_wasmtime() {
     let td = tempfile::tempdir().unwrap();
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
-    assert_eq!(snap.id, "lk.process");
+    assert_eq!(snap.id, "serverbox.process");
     assert!(snap.has_native_ui);
 
     let host = Arc::new(MockProcHost {
@@ -1577,24 +1577,24 @@ async fn bundled_lk_process_plugin_runs_end_to_end_in_wasmtime() {
         store: std::sync::Mutex::new(std::collections::HashMap::new()),
     });
 
-    let spec_val = mgr.invoke("lk.process", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec_val = mgr.invoke("serverbox.process", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
 
-    let card_val = mgr.invoke("lk.process", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val = mgr.invoke("serverbox.process", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
     assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 
     let load_val = mgr
-        .invoke("lk.process", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
+        .invoke("serverbox.process", ExportKind::Ui, "action", &json!({"actionId": "load", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let load_res = sbm_app_runtime::ui::parse_ui_action_result_str(load_val.as_str().unwrap()).unwrap();
     assert_eq!(load_res.patch["totalCountText"], json!("2"));
-    let api_list = mgr.invoke("lk.process", ExportKind::Api, "listProcesses", &json!({}), host.clone()).await.unwrap();
+    let api_list = mgr.invoke("serverbox.process", ExportKind::Api, "listProcesses", &json!({}), host.clone()).await.unwrap();
     assert!(api_list.as_str().unwrap().contains("nginx"));
     let sig_val = mgr
         .invoke(
-            "lk.process",
+            "serverbox.process",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "signal", "payload": json!({"sig": "term", "pid": 456, "startId": "200", "os": "Linux"}).to_string()}),
@@ -1614,7 +1614,7 @@ async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
         .unwrap()
         .parent()
         .unwrap();
-    let fsba_path = repo_root.join("assets/plugins/lk.benchmark.fsba");
+    let fsba_path = repo_root.join("assets/plugins/serverbox.benchmark.fsba");
     if !fsba_path.exists() {
         return;
     }
@@ -1704,7 +1704,7 @@ async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
     let td = tempfile::tempdir().unwrap();
     let mgr = PluginManager::new(td.path().to_path_buf()).unwrap();
     let snap = mgr.install_fsba(&std::fs::read(&fsba_path).unwrap(), "en", true).unwrap();
-    assert_eq!(snap.id, "lk.benchmark");
+    assert_eq!(snap.id, "serverbox.benchmark");
     assert!(snap.has_native_ui);
 
     let host = Arc::new(MockBenchHost {
@@ -1713,17 +1713,17 @@ async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
         installed: std::sync::atomic::AtomicBool::new(false),
     });
 
-    let spec_val = mgr.invoke("lk.benchmark", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
+    let spec_val = mgr.invoke("serverbox.benchmark", ExportKind::Ui, "spec", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_spec_str(spec_val.as_str().unwrap()).unwrap();
 
-    let card_val = mgr.invoke("lk.benchmark", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
+    let card_val = mgr.invoke("serverbox.benchmark", ExportKind::Ui, "card", &json!({}), host.clone()).await.unwrap();
     sbm_app_runtime::ui::parse_ui_tree_str(card_val.as_str().unwrap()).unwrap();
     assert_eq!(host.root_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
 
     // Start installs vendored YABS via stdin and starts detached launcher
     let start_val = mgr
         .invoke(
-            "lk.benchmark",
+            "serverbox.benchmark",
             ExportKind::Ui,
             "action",
             &json!({"actionId": "start", "payload": json!({"optDisk": true, "optNetwork": false, "optCpu": false}).to_string()}),
@@ -1737,7 +1737,7 @@ async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
 
     // Poll reconciles completed run and stores parsed metrics
     let poll_val = mgr
-        .invoke("lk.benchmark", ExportKind::Ui, "action", &json!({"actionId": "poll", "payload": "{}"}), host.clone())
+        .invoke("serverbox.benchmark", ExportKind::Ui, "action", &json!({"actionId": "poll", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let poll_res = sbm_app_runtime::ui::parse_ui_action_result_str(poll_val.as_str().unwrap()).unwrap();
@@ -1746,14 +1746,14 @@ async fn bundled_lk_benchmark_plugin_runs_end_to_end_in_wasmtime() {
 
     let run_id = poll_res.patch["runs"][0]["id"].as_str().unwrap().to_string();
     let cmp_val = mgr
-        .invoke("lk.benchmark", ExportKind::Ui, "action", &json!({"actionId": "open_compare", "payload": "{}"}), host.clone())
+        .invoke("serverbox.benchmark", ExportKind::Ui, "action", &json!({"actionId": "open_compare", "payload": "{}"}), host.clone())
         .await
         .unwrap();
     let cmp_res = sbm_app_runtime::ui::parse_ui_action_result_str(cmp_val.as_str().unwrap()).unwrap();
     assert!(!cmp_res.effects.is_empty());
 
     let del_val = mgr
-        .invoke("lk.benchmark", ExportKind::Ui, "action", &json!({"actionId": "delete_run", "payload": json!({"id": run_id}).to_string()}), host.clone())
+        .invoke("serverbox.benchmark", ExportKind::Ui, "action", &json!({"actionId": "delete_run", "payload": json!({"id": run_id}).to_string()}), host.clone())
         .await
         .unwrap();
     let del_res = sbm_app_runtime::ui::parse_ui_action_result_str(del_val.as_str().unwrap()).unwrap();
@@ -1978,4 +1978,91 @@ fn cached_metadata_restores_lazily_and_prunes_orphan_cwasm_cache() {
     assert_eq!(listed[0].id, "lk.lazy_probe");
     assert_eq!(listed[0].wasm_digest, active_digest);
     assert!(!orphan.exists(), "orphan .cwasm cache file should be pruned on restore");
+}
+
+#[test]
+fn install_fsba_with_grants_honors_only_fresh_installs() {
+    const MINIMAL_COMPONENT_WASM: &[u8] = b"\x00asm\x0d\x00\x01\x00";
+    let dir = tempfile::tempdir().unwrap();
+    let mgr = PluginManager::new(dir.path().to_path_buf()).unwrap();
+    let manifest = serde_json::to_vec(&json!({
+        "publisher": "lk",
+        "name": "partial_grant",
+        "version": "0.1.0",
+        "api": 2,
+        "kind": "wasm",
+        "title": "Partial Grant",
+        "glyph": "shield",
+        "tone": "teal",
+        "permissions": ["status", "process"]
+    }))
+    .unwrap();
+    let fsba = make_fsba(&manifest, MINIMAL_COMPONENT_WASM);
+
+    // Fresh install intersects `pre_approved_permissions` with declared permissions
+    // and honors `initial_enabled`.
+    let grants = vec!["status".to_string(), "root".to_string(), "status".to_string()];
+    let snap1 = mgr
+        .install_fsba_with_grants(&fsba, "en", false, None, Some(&grants), Some(false))
+        .unwrap();
+    assert_eq!(snap1.approved_permissions, vec!["status".to_string()]);
+    assert_eq!(snap1.pending_permissions, vec!["process".to_string()]);
+    assert!(!snap1.enabled);
+
+    // Existing live record must ignore `pre_approved_permissions` and `initial_enabled`.
+    let wider = vec!["status".to_string(), "process".to_string()];
+    let snap2 = mgr
+        .install_fsba_with_grants(&fsba, "en", false, None, Some(&wider), Some(true))
+        .unwrap();
+    assert_eq!(snap2.approved_permissions, vec!["status".to_string()]);
+    assert_eq!(snap2.pending_permissions, vec!["process".to_string()]);
+    assert!(!snap2.enabled);
+
+    // Unresolved registry record (`prev.is_none() && unresolved.is_some()`) must
+    // also ignore `pre_approved_permissions` and `initial_enabled`.
+    let dir2 = tempfile::tempdir().unwrap();
+    let root2 = dir2.path().to_path_buf();
+    let missing_path = root2.join("packages/missing.fsba");
+    std::fs::write(
+        root2.join("registry.json"),
+        serde_json::to_vec(&json!({
+            "plugins": [{
+                "id": "lk.partial_grant",
+                "source": { "kind": "installed", "file": missing_path },
+                "enabled": false,
+                "approved_permissions": ["status"]
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let mgr_unresolved = PluginManager::new(root2).unwrap();
+    let snap3 = mgr_unresolved
+        .install_fsba_with_grants(&fsba, "en", false, None, Some(&wider), Some(true))
+        .unwrap();
+    assert!(snap3.approved_permissions.is_empty());
+    assert!(!snap3.enabled);
+}
+
+#[tokio::test]
+async fn dispatch_hook_filtered_skips_excluded_plugins() {
+    let dir = tempfile::tempdir().unwrap();
+    let mgr = PluginManager::new(dir.path().to_path_buf()).unwrap();
+    let ev = sbm_app_runtime::hooks::HookEvent::ServerConnected(
+        sbm_app_runtime::hooks::ServerEvent {
+            server_id: "srv-1".into(),
+            transport: "ssh".into(),
+        },
+    );
+    let excluded = std::collections::BTreeSet::from(["serverbox.cron".to_string()]);
+    let out = mgr
+        .dispatch_hook_filtered(&ev, Some(&excluded), |_| {
+            Arc::new(MockCronHost {
+                crontab: std::sync::Mutex::new(String::new()),
+                job_lines: std::sync::Mutex::new(Vec::new()),
+                job_scripts: std::sync::Mutex::new(Vec::new()),
+            })
+        })
+        .await;
+    assert!(out.is_empty());
 }

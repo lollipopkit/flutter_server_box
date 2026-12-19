@@ -105,7 +105,7 @@ extension on _ServerDetailPageState {
       if (flat.isNotEmpty) '${flat.length} mounts',
       if (blocks.isNotEmpty) '${blocks.length} drives',
     ].join(' · ');
-    final hasStorageInline = inlinePlugins.any((p) => p.id == 'lk.storage');
+    final hasStorageInline = inlinePlugins.any((p) => p.id == 'serverbox.storage');
     final smart = hasStorageInline
         ? readStorageSmartSummary(ref, srv.spi.id)
         : null;

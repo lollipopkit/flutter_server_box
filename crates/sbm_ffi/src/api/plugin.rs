@@ -101,6 +101,9 @@ impl From<PackageError> for PluginBridgeError {
             PackageError::MissingFile(name) => Self::MissingFile { name: name.to_string() },
             PackageError::InvalidManifest(detail) => Self::InvalidManifest { detail },
             PackageError::UnsupportedKind(kind) => Self::UnsupportedKind { kind },
+            PackageError::UnsupportedHost(host) => Self::InvalidManifest {
+                detail: format!("package does not support host `{host}`"),
+            },
             PackageError::UnsupportedApi(version) => Self::UnsupportedApi { version },
             PackageError::BadSignature => Self::BadSignature,
             PackageError::ReservedPublisher => Self::ReservedPublisher,
@@ -822,16 +825,20 @@ pub async fn plugin_install_fsba(
     locale: String,
     approve_permissions: bool,
     reviewed_permissions: Option<Vec<String>>,
+    pre_approved_permissions: Option<Vec<String>>,
+    initial_enabled: Option<bool>,
 ) -> Result<PluginInfo, PluginBridgeError> {
     let mgr = get_manager().await?;
     let mgr_install = mgr.clone();
     let loc = locale.clone();
     let snap = tokio::task::spawn_blocking(move || {
-        mgr_install.install_fsba_checked(
+        mgr_install.install_fsba_with_grants(
             &bytes,
             &loc,
             approve_permissions,
             reviewed_permissions.as_deref(),
+            pre_approved_permissions.as_deref(),
+            initial_enabled,
         )
     })
     .await
@@ -1047,6 +1054,7 @@ pub async fn plugin_invoke_cancellable(
 pub async fn plugin_dispatch_hook(
     event: PluginHookEvent,
     target_id: Option<String>,
+    excluded_plugins: Option<Vec<String>>,
     host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
 ) -> Result<Vec<String>, PluginBridgeError> {
     let mgr = get_manager().await?;
@@ -1054,8 +1062,9 @@ pub async fn plugin_dispatch_hook(
     let kind = hook_event.kind();
     let shared_cb = Arc::new(host_call);
     let metrics = mgr.metrics();
+    let excluded_set = excluded_plugins.map(|v| v.into_iter().collect::<std::collections::BTreeSet<_>>());
     let results = mgr
-        .dispatch_hook(&hook_event, |plugin_id| {
+        .dispatch_hook_filtered(&hook_event, excluded_set.as_ref(), |plugin_id| {
             let pid = plugin_id.to_string();
             let cb = shared_cb.clone();
             let cb_pid = pid.clone();
@@ -1255,11 +1264,20 @@ impl PluginProbeBatch {
     }
 }
 
+/// Per-plugin timing and outcome captured during `probes.parse()`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginProbeTiming {
+    pub plugin_id: String,
+    pub duration_ms: u64,
+    pub ok: bool,
+}
+
 /// Summary returned after delivering probe payloads to subscribing plugins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginProbeRunSummary {
     pub parsed_plugins: Vec<String>,
     pub failed_plugins: Vec<String>,
+    pub timings: Vec<PluginProbeTiming>,
     pub metrics_revision: u64,
 }
 
@@ -1439,6 +1457,7 @@ async fn fan_out_and_parse(
     plan: &ProbePlan,
     slot_payloads: &std::collections::HashMap<String, ProbePayload>,
     target_id: &str,
+    excluded_plugins: Option<&std::collections::BTreeSet<String>>,
     host_call: Arc<dyn Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync>,
 ) -> PluginProbeRunSummary {
     let grouped = plan.fan_out(slot_payloads);
@@ -1446,6 +1465,9 @@ async fn fan_out_and_parse(
     let mut join_set = tokio::task::JoinSet::new();
 
     for ((plugin_id, reg_id, generation), results) in grouped {
+        if excluded_plugins.is_some_and(|ex| ex.contains(&plugin_id)) {
+            continue;
+        }
         let mgr_c = mgr.clone();
         let cb = host_call.clone();
         let pid_cb = plugin_id.clone();
@@ -1456,32 +1478,43 @@ async fn fan_out_and_parse(
             metrics: metrics.clone(),
         });
         join_set.spawn(async move {
+            let started = std::time::Instant::now();
             let res = mgr_c
                 .invoke_probe_parse(&plugin_id, Some((reg_id, generation)), &results, host, None)
                 .await;
-            (plugin_id, res)
+            let duration_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+            (plugin_id, duration_ms, res)
         });
     }
 
     let mut parsed_plugins = Vec::new();
     let mut failed_plugins = Vec::new();
+    let mut timings = Vec::new();
     while let Some(joined) = join_set.join_next().await {
-        if let Ok((plugin_id, res)) = joined {
+        if let Ok((plugin_id, duration_ms, res)) = joined {
+            let ok = res.is_ok();
             match res {
-                Ok(()) => parsed_plugins.push(plugin_id),
+                Ok(()) => parsed_plugins.push(plugin_id.clone()),
                 Err(err) => {
                     log::warn!("probe parse failed for {plugin_id}: {err:?}");
-                    failed_plugins.push(plugin_id);
+                    failed_plugins.push(plugin_id.clone());
                 }
             }
+            timings.push(PluginProbeTiming {
+                plugin_id,
+                duration_ms,
+                ok,
+            });
         }
     }
     parsed_plugins.sort();
     failed_plugins.sort();
+    timings.sort_by(|a, b| a.plugin_id.cmp(&b.plugin_id));
 
     PluginProbeRunSummary {
         parsed_plugins,
         failed_plugins,
+        timings,
         metrics_revision: metrics.revision(target_id),
     }
 }
@@ -1500,13 +1533,15 @@ pub async fn plugin_plan_ssh_probes(
     target_id: String,
     target_os: String,
     focused: bool,
+    excluded_plugins: Option<Vec<String>>,
 ) -> Result<Option<PluginProbeBatch>, PluginBridgeError> {
     let mgr = get_manager().await?;
     if !mgr.has_any_probe_plugins() {
         return Ok(None);
     }
+    let excluded_set = excluded_plugins.map(|v| v.into_iter().collect::<std::collections::BTreeSet<_>>());
     let plan = mgr
-        .plan_probes(&target_id, &target_os, focused, monotonic_ms())
+        .plan_probes_filtered(&target_id, &target_os, focused, monotonic_ms(), excluded_set.as_ref())
         .await;
     if plan.is_empty() {
         return Ok(None);
@@ -1521,6 +1556,7 @@ pub async fn plugin_complete_ssh_probes(
     batch: &PluginProbeBatch,
     stdout: Vec<u8>,
     target_id: String,
+    excluded_plugins: Option<Vec<String>>,
     host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
 ) -> Result<PluginProbeRunSummary, PluginBridgeError> {
     if target_id != batch.plan.target_id {
@@ -1533,7 +1569,16 @@ pub async fn plugin_complete_ssh_probes(
     }
     let mgr = get_manager().await?;
     let slot_payloads = parse_ssh_batch_output(&batch.compiled, &stdout);
-    Ok(fan_out_and_parse(mgr, &batch.plan, &slot_payloads, &target_id, Arc::new(host_call)).await)
+    let excluded_set = excluded_plugins.map(|v| v.into_iter().collect::<std::collections::BTreeSet<_>>());
+    Ok(fan_out_and_parse(
+        mgr,
+        &batch.plan,
+        &slot_payloads,
+        &target_id,
+        excluded_set.as_ref(),
+        Arc::new(host_call),
+    )
+    .await)
 }
 
 /// Local probes (child processes and blocking reads) running at once.
@@ -1546,6 +1591,7 @@ pub async fn plugin_run_local_probes(
     target_id: String,
     target_os: String,
     focused: bool,
+    excluded_plugins: Option<Vec<String>>,
     host_call: impl Fn(String, PluginHostCall) -> DartFnFuture<PluginHostReply> + Send + Sync + 'static,
 ) -> Result<PluginProbeRunSummary, PluginBridgeError> {
     let mgr = get_manager().await?;
@@ -1554,16 +1600,19 @@ pub async fn plugin_run_local_probes(
         return Ok(PluginProbeRunSummary {
             parsed_plugins: Vec::new(),
             failed_plugins: Vec::new(),
+            timings: Vec::new(),
             metrics_revision: metrics.revision(&target_id),
         });
     }
+    let excluded_set = excluded_plugins.map(|v| v.into_iter().collect::<std::collections::BTreeSet<_>>());
     let plan = mgr
-        .plan_probes(&target_id, &target_os, focused, monotonic_ms())
+        .plan_probes_filtered(&target_id, &target_os, focused, monotonic_ms(), excluded_set.as_ref())
         .await;
     if plan.is_empty() {
         return Ok(PluginProbeRunSummary {
             parsed_plugins: Vec::new(),
             failed_plugins: Vec::new(),
+            timings: Vec::new(),
             metrics_revision: metrics.revision(&target_id),
         });
     }
@@ -1612,7 +1661,15 @@ pub async fn plugin_run_local_probes(
         }
     }
 
-    Ok(fan_out_and_parse(mgr, &plan, &slot_payloads, &target_id, host_cb).await)
+    Ok(fan_out_and_parse(
+        mgr,
+        &plan,
+        &slot_payloads,
+        &target_id,
+        excluded_set.as_ref(),
+        host_cb,
+    )
+    .await)
 }
 
 /// Drops probe scheduler timing state for a removed or reconfigured target.

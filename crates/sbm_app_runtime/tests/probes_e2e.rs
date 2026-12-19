@@ -1,15 +1,14 @@
 //! End-to-end Wasmtime tests for `sbm:app/probes@0.1.0` using the real
-//! `lk.process` and `lk.storage` pilot plugins, verifying:
+//! `serverbox.process` and `serverbox.storage` pilot plugins, verifying:
 //! - `probes.spec()` discovery & per-generation caching
 //! - Single-RTT SSH batch compilation & parsing into per-plugin payloads
 //! - Frequency bucketing (focused vs background) and priority ordering
 //! - Resident instance pool reuse across repeated `probes.parse()` calls
-//! - Metric publication into `MetricStore` (`plugin.lk.process.*` / `plugin.lk.storage.*`)
+//! - Metric publication into `MetricStore` (`plugin.serverbox.process.*` / `plugin.serverbox.storage.*`)
 //! - Stale generation rejection & permission enforcement.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -24,41 +23,14 @@ use sbm_app_runtime::probes::{
 use sbm_app_runtime::runtime::{AppError, AppHost, ExecOutput, ExportKind};
 use serde_json::json;
 
-fn build_plugin_wasm(plugin_dir: &Path) -> Vec<u8> {
-    let output = Command::new("cargo")
-        .args([
-            "build",
-            "--release",
-            "--target",
-            "wasm32-wasip2",
-            "--message-format=json",
-        ])
-        .current_dir(plugin_dir)
-        .output()
-        .expect("cargo build wasm32-wasip2");
-    assert!(
-        output.status.success(),
-        "failed to build {} for wasm32-wasip2: {}",
-        plugin_dir.display(),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let wasm_path: PathBuf = stdout
-        .lines()
-        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .filter(|v| v["reason"] == "compiler-artifact")
-        .flat_map(|v| {
-            v["filenames"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|f| f.as_str().map(PathBuf::from))
-        })
-        .find(|p| p.extension().and_then(|e| e.to_str()) == Some("wasm"))
-        .unwrap_or_else(|| panic!("no .wasm artifact emitted for {}", plugin_dir.display()));
-    std::fs::read(&wasm_path)
-        .unwrap_or_else(|e| panic!("read {}: {e}", wasm_path.display()))
+fn load_signed_fsba(repo_root: &Path, plugin_id: &str) -> Vec<u8> {
+    let path = repo_root.join(format!("assets/plugins/{plugin_id}.fsba"));
+    std::fs::read(&path).unwrap_or_else(|e| {
+        panic!(
+            "missing signed bundle {} ({e}); run `python3 scripts/plugin-dev.py build-bundled --docker`",
+            path.display()
+        )
+    })
 }
 
 struct ProbeTestHost {
@@ -97,20 +69,10 @@ async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
         .unwrap()
         .parent()
         .unwrap();
-    let proc_dir = repo_root.join("plugins/process");
-    let stor_dir = repo_root.join("plugins/storage");
-
-    let proc_wasm = build_plugin_wasm(&proc_dir);
-    let stor_wasm = build_plugin_wasm(&stor_dir);
+    let proc_fsba = load_signed_fsba(repo_root, "serverbox.process");
+    let stor_fsba = load_signed_fsba(repo_root, "serverbox.storage");
 
     let root = tempdir().unwrap();
-    let proc_dev = tempdir().unwrap();
-    let stor_dev = tempdir().unwrap();
-
-    std::fs::copy(proc_dir.join("manifest.json"), proc_dev.path().join("manifest.json")).unwrap();
-    std::fs::write(proc_dev.path().join("backend.wasm"), &proc_wasm).unwrap();
-    std::fs::copy(stor_dir.join("manifest.json"), stor_dev.path().join("manifest.json")).unwrap();
-    std::fs::write(stor_dev.path().join("backend.wasm"), &stor_wasm).unwrap();
 
     #[cfg(feature = "pulley")]
     let engine = build_engine(true).unwrap();
@@ -125,15 +87,23 @@ async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
     )
     .unwrap();
 
-    let snap_proc = mgr
-        .mount_dev_dir(proc_dev.path().to_path_buf(), "en", true)
-        .unwrap();
-    let snap_stor = mgr
-        .mount_dev_dir(stor_dev.path().to_path_buf(), "en", true)
-        .unwrap();
-    assert!(snap_proc.has_probes, "lk.process should export probes");
-    assert!(snap_stor.has_probes, "lk.storage should export probes");
+    let snap_proc = mgr.install_fsba(&proc_fsba, "en", true).unwrap();
+    let snap_stor = mgr.install_fsba(&stor_fsba, "en", true).unwrap();
+    assert!(snap_proc.has_probes, "serverbox.process should export probes");
+    assert!(snap_stor.has_probes, "serverbox.storage should export probes");
     assert!(mgr.has_any_probe_plugins());
+
+    // Excluding a plugin suppresses discovery/scheduling on that server before any I/O.
+    let excluded = std::collections::BTreeSet::from(["serverbox.storage".to_string()]);
+    let filtered_plan = mgr
+        .plan_probes_filtered("srv-filtered", "linux", true, 10_000, Some(&excluded))
+        .await;
+    assert_eq!(
+        filtered_plan.plugin_ids(),
+        vec!["serverbox.process".to_string()],
+        "expected only serverbox.process probes when serverbox.storage is excluded"
+    );
+    assert!(!filtered_plan.items.is_empty());
 
     // Tick 1 (t=10_000, focused): all 4 probes across both plugins batched into ONE plan
     // ordered by priority DESC: proc-loadavg (200), diskstats (140), mdstat (120), smart-linux (80).
@@ -194,50 +164,50 @@ async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
 
     // Verify published metrics in MetricStore for `srv-pve`.
     let proc_metrics: HashMap<String, MetricValue> = metrics
-        .host_query_latest("srv-pve", "plugin.lk.process.")
+        .host_query_latest("srv-pve", "plugin.serverbox.process.")
         .into_iter()
         .map(|s| (s.key, s.value))
         .collect();
     assert_eq!(
-        proc_metrics.get("plugin.lk.process.load_1m"),
+        proc_metrics.get("plugin.serverbox.process.load_1m"),
         Some(&MetricValue::Gauge(0.75))
     );
     assert_eq!(
-        proc_metrics.get("plugin.lk.process.tasks_running"),
+        proc_metrics.get("plugin.serverbox.process.tasks_running"),
         Some(&MetricValue::Gauge(4.0))
     );
     assert_eq!(
-        proc_metrics.get("plugin.lk.process.tasks_total"),
+        proc_metrics.get("plugin.serverbox.process.tasks_total"),
         Some(&MetricValue::Gauge(380.0))
     );
 
     let stor_metrics: HashMap<String, MetricValue> = metrics
-        .host_query_latest("srv-pve", "plugin.lk.storage.")
+        .host_query_latest("srv-pve", "plugin.serverbox.storage.")
         .into_iter()
         .map(|s| (s.key, s.value))
         .collect();
     assert_eq!(
-        stor_metrics.get("plugin.lk.storage.block_devices"),
+        stor_metrics.get("plugin.serverbox.storage.block_devices"),
         Some(&MetricValue::Gauge(2.0))
     );
     assert_eq!(
-        stor_metrics.get("plugin.lk.storage.inflight_io"),
+        stor_metrics.get("plugin.serverbox.storage.inflight_io"),
         Some(&MetricValue::Gauge(8.0))
     );
     assert_eq!(
-        stor_metrics.get("plugin.lk.storage.raid_arrays"),
+        stor_metrics.get("plugin.serverbox.storage.raid_arrays"),
         Some(&MetricValue::Gauge(1.0))
     );
     assert_eq!(
-        stor_metrics.get("plugin.lk.storage.raid_degraded"),
+        stor_metrics.get("plugin.serverbox.storage.raid_degraded"),
         Some(&MetricValue::Gauge(1.0))
     );
     assert_eq!(
-        stor_metrics.get("plugin.lk.storage.smart_healthy"),
+        stor_metrics.get("plugin.serverbox.storage.smart_healthy"),
         Some(&MetricValue::Gauge(1.0))
     );
     assert_eq!(
-        stor_metrics.get("plugin.lk.storage.smart_max_temp"),
+        stor_metrics.get("plugin.serverbox.storage.smart_max_temp"),
         Some(&MetricValue::Gauge(39.0))
     );
 
@@ -246,27 +216,27 @@ async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
     assert!(mgr.plan_probes("srv-pve", "linux", true, 12_000).await.is_empty());
     // t=13_000 (background, +3s < 10s): throttled
     assert!(mgr.plan_probes("srv-pve", "linux", false, 13_000).await.is_empty());
-    // t=13_000 (focused, +3s): only Fast (`lk.process`) is due
+    // t=13_000 (focused, +3s): only Fast (`serverbox.process`) is due
     let plan_fast = mgr.plan_probes("srv-pve", "linux", true, 13_000).await;
     assert_eq!(plan_fast.items.len(), 1);
-    assert_eq!(plan_fast.items[0].subscribers[0].plugin_id, "lk.process");
+    assert_eq!(plan_fast.items[0].subscribers[0].plugin_id, "serverbox.process");
 
     // t=25_000 (focused, +15s from start, +12s from fast): Fast + Medium (`diskstats`) due
     let plan_med = mgr.plan_probes("srv-pve", "linux", true, 25_000).await;
     assert_eq!(plan_med.items.len(), 2);
 
-    // Stale generation guard: reload `lk.process` (gen 1 -> gen 2), then reject old identity.
+    // Stale generation guard: reload `serverbox.process` (gen 1 -> gen 2), then reject old identity.
     let stale_reg_id = plan1.items[0].subscribers[0].reg_id;
-    let reloaded = mgr.reload("lk.process", "en").unwrap();
+    let reloaded = mgr.reload("serverbox.process", "en").unwrap();
     assert_eq!(reloaded.generation, 2);
     let stale_host: Arc<dyn AppHost> = Arc::new(ProbeTestHost {
-        plugin_id: "lk.process".into(),
+        plugin_id: "serverbox.process".into(),
         target_id: "srv-pve".into(),
         metrics: metrics.clone(),
     });
     let stale_res = mgr
         .invoke_probe_parse(
-            "lk.process",
+            "serverbox.process",
             Some((stale_reg_id, 1)),
             &[ProbeResult {
                 probe_id: "proc-loadavg".into(),
@@ -287,19 +257,17 @@ async fn pilot_plugins_probes_schedule_batch_and_publish_metrics_e2e() {
 
     // Reinstall guard: removing and reinstalling resets generation to 1 with a new reg_id;
     // payloads tagged with the old `(stale_reg_id, 1)` must still be rejected.
-    mgr.remove("lk.process").unwrap();
-    let reinstalled = mgr
-        .mount_dev_dir(proc_dev.path().to_path_buf(), "en", true)
-        .unwrap();
+    mgr.remove("serverbox.process").unwrap();
+    let reinstalled = mgr.install_fsba(&proc_fsba, "en", true).unwrap();
     assert_eq!(reinstalled.generation, 1);
     let reinstall_host: Arc<dyn AppHost> = Arc::new(ProbeTestHost {
-        plugin_id: "lk.process".into(),
+        plugin_id: "serverbox.process".into(),
         target_id: "srv-pve".into(),
         metrics: metrics.clone(),
     });
     let reinstall_res = mgr
         .invoke_probe_parse(
-            "lk.process",
+            "serverbox.process",
             Some((stale_reg_id, 1)),
             &[ProbeResult {
                 probe_id: "proc-loadavg".into(),
@@ -356,13 +324,9 @@ async fn sensors_plugin_probes_and_auto_hide_card_e2e() {
         .unwrap()
         .parent()
         .unwrap();
-    let sensors_dir = repo_root.join("plugins/sensors");
-    let sensors_wasm = build_plugin_wasm(&sensors_dir);
+    let sensors_fsba = load_signed_fsba(repo_root, "serverbox.sensors");
 
     let root = tempdir().unwrap();
-    let dev = tempdir().unwrap();
-    std::fs::copy(sensors_dir.join("manifest.json"), dev.path().join("manifest.json")).unwrap();
-    std::fs::write(dev.path().join("backend.wasm"), &sensors_wasm).unwrap();
 
     #[cfg(feature = "pulley")]
     let engine = build_engine(true).unwrap();
@@ -377,18 +341,18 @@ async fn sensors_plugin_probes_and_auto_hide_card_e2e() {
     )
     .unwrap();
 
-    let snap = mgr.mount_dev_dir(dev.path().to_path_buf(), "en", true).unwrap();
-    assert!(snap.has_probes, "lk.sensors should export probes");
+    let snap = mgr.install_fsba(&sensors_fsba, "en", true).unwrap();
+    assert!(snap.has_probes, "serverbox.sensors should export probes");
 
     // 1. Card auto-hides when host has no lm-sensors output and no cached metrics.
     let empty_host: Arc<dyn AppHost> = Arc::new(SensorsCardTestHost {
-        plugin_id: "lk.sensors".into(),
+        plugin_id: "serverbox.sensors".into(),
         target_id: "srv-vps".into(),
         metrics: metrics.clone(),
         exec_stdout: String::new(),
     });
     let hidden_card_val = mgr
-        .invoke("lk.sensors", ExportKind::Ui, "card", &json!({}), empty_host)
+        .invoke("serverbox.sensors", ExportKind::Ui, "card", &json!({}), empty_host)
         .await
         .unwrap();
     let hidden_card: serde_json::Value =
@@ -429,28 +393,28 @@ fan1:         1250 RPM  (min =    0 RPM)
     }
 
     let sensor_metrics: HashMap<String, MetricValue> = metrics
-        .host_query_latest("srv-nas", "plugin.lk.sensors.")
+        .host_query_latest("srv-nas", "plugin.serverbox.sensors.")
         .into_iter()
         .map(|s| (s.key, s.value))
         .collect();
     assert_eq!(
-        sensor_metrics.get("plugin.lk.sensors.chip_count"),
+        sensor_metrics.get("plugin.serverbox.sensors.chip_count"),
         Some(&MetricValue::Gauge(2.0))
     );
     assert_eq!(
-        sensor_metrics.get("plugin.lk.sensors.max_temp"),
+        sensor_metrics.get("plugin.serverbox.sensors.max_temp"),
         Some(&MetricValue::Gauge(52.0))
     );
 
     // 3. Card renders visible summary once metrics are present (without even needing exec!).
     let visible_host: Arc<dyn AppHost> = Arc::new(SensorsCardTestHost {
-        plugin_id: "lk.sensors".into(),
+        plugin_id: "serverbox.sensors".into(),
         target_id: "srv-nas".into(),
         metrics: metrics.clone(),
         exec_stdout: String::new(),
     });
     let visible_card_val = mgr
-        .invoke("lk.sensors", ExportKind::Ui, "card", &json!({}), visible_host)
+        .invoke("serverbox.sensors", ExportKind::Ui, "card", &json!({}), visible_host)
         .await
         .unwrap();
     let visible_card: serde_json::Value =
@@ -465,18 +429,10 @@ async fn gpu_and_battery_plugins_probes_and_auto_hide_card_e2e() {
         .unwrap()
         .parent()
         .unwrap();
-    let gpu_dir = repo_root.join("plugins/gpu");
-    let bat_dir = repo_root.join("plugins/battery");
-    let gpu_wasm = build_plugin_wasm(&gpu_dir);
-    let bat_wasm = build_plugin_wasm(&bat_dir);
+    let gpu_fsba = load_signed_fsba(repo_root, "serverbox.gpu");
+    let bat_fsba = load_signed_fsba(repo_root, "serverbox.battery");
 
     let root = tempdir().unwrap();
-    let gpu_dev = tempdir().unwrap();
-    let bat_dev = tempdir().unwrap();
-    std::fs::copy(gpu_dir.join("manifest.json"), gpu_dev.path().join("manifest.json")).unwrap();
-    std::fs::write(gpu_dev.path().join("backend.wasm"), &gpu_wasm).unwrap();
-    std::fs::copy(bat_dir.join("manifest.json"), bat_dev.path().join("manifest.json")).unwrap();
-    std::fs::write(bat_dev.path().join("backend.wasm"), &bat_wasm).unwrap();
 
     #[cfg(feature = "pulley")]
     let engine = build_engine(true).unwrap();
@@ -491,13 +447,13 @@ async fn gpu_and_battery_plugins_probes_and_auto_hide_card_e2e() {
     )
     .unwrap();
 
-    let snap_gpu = mgr.mount_dev_dir(gpu_dev.path().to_path_buf(), "en", true).unwrap();
-    let snap_bat = mgr.mount_dev_dir(bat_dev.path().to_path_buf(), "en", true).unwrap();
-    assert!(snap_gpu.has_probes, "lk.gpu should export probes");
-    assert!(snap_bat.has_probes, "lk.battery should export probes");
+    let snap_gpu = mgr.install_fsba(&gpu_fsba, "en", true).unwrap();
+    let snap_bat = mgr.install_fsba(&bat_fsba, "en", true).unwrap();
+    assert!(snap_gpu.has_probes, "serverbox.gpu should export probes");
+    assert!(snap_bat.has_probes, "serverbox.battery should export probes");
 
     // 1. Both cards auto-hide on a headless host with no GPUs or batteries.
-    for plugin_id in ["lk.gpu", "lk.battery"] {
+    for plugin_id in ["serverbox.gpu", "serverbox.battery"] {
         let empty_host: Arc<dyn AppHost> = Arc::new(SensorsCardTestHost {
             plugin_id: plugin_id.into(),
             target_id: "srv-headless".into(),
@@ -579,31 +535,31 @@ POWER_SUPPLY_TECHNOLOGY=Li-poly
 
     // Verify published GPU metrics.
     let gpu_metrics: HashMap<String, MetricValue> = metrics
-        .host_query_latest("srv-workstation", "plugin.lk.gpu.")
+        .host_query_latest("srv-workstation", "plugin.serverbox.gpu.")
         .into_iter()
         .filter(|s| s.labels.is_empty())
         .map(|s| (s.key, s.value))
         .collect();
-    assert_eq!(gpu_metrics.get("plugin.lk.gpu.count"), Some(&MetricValue::Gauge(2.0)));
-    assert_eq!(gpu_metrics.get("plugin.lk.gpu.max_util"), Some(&MetricValue::Gauge(64.0)));
-    assert_eq!(gpu_metrics.get("plugin.lk.gpu.max_temp"), Some(&MetricValue::Gauge(61.0)));
+    assert_eq!(gpu_metrics.get("plugin.serverbox.gpu.count"), Some(&MetricValue::Gauge(2.0)));
+    assert_eq!(gpu_metrics.get("plugin.serverbox.gpu.max_util"), Some(&MetricValue::Gauge(64.0)));
+    assert_eq!(gpu_metrics.get("plugin.serverbox.gpu.max_temp"), Some(&MetricValue::Gauge(61.0)));
 
     // Verify published Battery metrics.
     let bat_metrics: HashMap<String, MetricValue> = metrics
-        .host_query_latest("srv-workstation", "plugin.lk.battery.")
+        .host_query_latest("srv-workstation", "plugin.serverbox.battery.")
         .into_iter()
         .filter(|s| s.labels.is_empty())
         .map(|s| (s.key, s.value))
         .collect();
-    assert_eq!(bat_metrics.get("plugin.lk.battery.count"), Some(&MetricValue::Gauge(1.0)));
-    assert_eq!(bat_metrics.get("plugin.lk.battery.percent"), Some(&MetricValue::Gauge(78.0)));
+    assert_eq!(bat_metrics.get("plugin.serverbox.battery.count"), Some(&MetricValue::Gauge(1.0)));
+    assert_eq!(bat_metrics.get("plugin.serverbox.battery.percent"), Some(&MetricValue::Gauge(78.0)));
     assert_eq!(
-        bat_metrics.get("plugin.lk.battery.state"),
+        bat_metrics.get("plugin.serverbox.battery.state"),
         Some(&MetricValue::State("Discharging".into()))
     );
 
     // 3. Both cards render visible summaries from cached metrics (without needing exec).
-    for plugin_id in ["lk.gpu", "lk.battery"] {
+    for plugin_id in ["serverbox.gpu", "serverbox.battery"] {
         let visible_host: Arc<dyn AppHost> = Arc::new(SensorsCardTestHost {
             plugin_id: plugin_id.into(),
             target_id: "srv-workstation".into(),

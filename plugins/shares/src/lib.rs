@@ -1,4 +1,4 @@
-//! Standalone `lk.shares` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.shares` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
 //! dependency: SMB (Samba) & NFS probing, config rendering, atomic rollback
@@ -912,12 +912,12 @@ mod wasm_entry {
     use super::*;
 
     wit_bindgen::generate!({
-        world: "lk:shares/shares@0.1.0",
+        world: "serverbox:shares/shares@0.1.0",
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
         generate_all,
     });
 
-    use exports::lk::shares::{api, jobs};
+    use exports::serverbox::shares::{api, jobs};
     use exports::sbm::app::ui;
     use sbm::app::{job, root, shell, types::Error};
 

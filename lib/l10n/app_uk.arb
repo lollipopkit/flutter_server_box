@@ -2003,5 +2003,14 @@
   "pluginSmartFailCount": "SMART помилок: {count}",
   "pluginLoadFmt": "навантаження {value}",
   "pluginSortFrequent": "Часті",
-  "pluginSortInstalled": "За встановленням"
+  "pluginSortInstalled": "За встановленням",
+  "pluginServerScope": "Область серверів",
+  "pluginDiagnostics": "Діагностика",
+  "pluginExecAudit": "Аудит команд",
+  "pluginAllServers": "Усі сервери",
+  "pluginDiagCalls": "Виклики",
+  "pluginDiagAvg": "Сер.",
+  "pluginDiagErrors": "Помилки",
+  "pluginDiagHostCalls": "Хост",
+  "pluginDiagExitCode": "код {code}"
 }

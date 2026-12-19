@@ -576,9 +576,15 @@
 {:else if node.type === 'hidden'}
   <!-- intentionally empty -->
 {:else if node.type === 'empty'}
+  {@const sub = node.subtitleKey ? String(readVal(node.subtitleKey) ?? node.subtitle ?? '') : (node.subtitle ?? '')}
   <div class="r-empty-box">
     {#if node.icon}<Icon name={node.icon} size={28} />{/if}
     <span>{node.title}</span>
+    {#if sub}<span class="r-muted">{sub}</span>{/if}
+    {#if node.actionLabel && node.action}
+      {@const emptyAction = node.action}
+      <Button variant="secondary" disabled={userBusy} onclick={() => void ondispatch(emptyAction)}>{node.actionLabel}</Button>
+    {/if}
   </div>
 {/if}
 

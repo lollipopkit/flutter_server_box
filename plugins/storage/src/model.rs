@@ -1,5 +1,5 @@
 //! Self-contained Linux storage domain model, parsers, safety checker, and
-//! root shell script generator for the standalone `lk.storage` plugin.
+//! root shell script generator for the standalone `serverbox.storage` plugin.
 //!
 //! Zero host crate dependencies and zero `regex` dependency.
 
@@ -1902,7 +1902,7 @@ pub fn busy_reason_label(code: &str) -> &'static str {
 // Background maintenance & watch logic (#2162)
 // -----------------------------------------------------------------------------
 
-/// Scheduled maintenance tasks supported by `lk.storage`.
+/// Scheduled maintenance tasks supported by `serverbox.storage`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Maintenance {
     /// Every ZFS pool scrubbed and every idle redundant mdadm array checked.

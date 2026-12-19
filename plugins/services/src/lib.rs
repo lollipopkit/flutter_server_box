@@ -1,4 +1,4 @@
-//! Standalone `lk.services` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.services` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported): service manager
 //! detection, unit listing/details parsing, log parsing, and privileged action
@@ -887,13 +887,13 @@ mod guest {
     const RECENT_LOG_LINES: u32 = 50;
 
     wit_bindgen::generate!({
-        world: "lk:services/services@0.1.0",
+        world: "serverbox:services/services@0.1.0",
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
         generate_all,
     });
 
-    use exports::lk::services::api::Guest as ApiGuest;
-    use exports::lk::services::jobs::Guest as JobsGuest;
+    use exports::serverbox::services::api::Guest as ApiGuest;
+    use exports::serverbox::services::jobs::Guest as JobsGuest;
     use exports::sbm::app::ui::Guest as UiGuest;
     use sbm::app::job;
     use sbm::app::root;

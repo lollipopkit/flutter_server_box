@@ -1,5 +1,5 @@
 {
-  "publisher": "lk",
+  "publisher": "serverbox",
   "name": "users",
   "version": "0.2.2",
   "api": 2,
@@ -59,5 +59,9 @@
   "os": [
     "linux"
   ],
-  "cardSlot": "system"
+  "cardSlot": "system",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
 }

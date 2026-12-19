@@ -1182,7 +1182,7 @@ void main() {
         (ctx, spi) => ContainerPage.route.go(ctx, SpiRequiredArgs(spi)),
       );
 
-      // 6. process, 7. services & 8. users migrated to plugins (lk.process, lk.services, lk.users)
+      // 6. process, 7. services & 8. users migrated to plugins (serverbox.process, serverbox.services, serverbox.users)
       // 9. agent
       if (wanted.contains('agent')) {
         await goTab(AppTab.agent);
@@ -1198,7 +1198,7 @@ void main() {
         await snap('agent');
       }
 
-      // 10. bench migrated to plugin (lk.benchmark)
+      // 10. bench migrated to plugin (serverbox.benchmark)
       // 11. virt (PVE node)
       if (wanted.contains('virt')) {
         await goTab(AppTab.virt);
@@ -1442,7 +1442,7 @@ void main() {
         await snap('remote-desktop');
       }
 
-      // 17. storage & 19. shares migrated to plugins (lk.storage, lk.shares)
+      // 17. storage & 19. shares migrated to plugins (serverbox.storage, serverbox.shares)
       // 21. snippets
       if (wanted.contains('snippets')) {
         await goTab(AppTab.snippet);

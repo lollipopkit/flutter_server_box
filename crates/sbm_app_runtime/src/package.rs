@@ -45,6 +45,43 @@ pub const KNOWN_CARD_SLOTS: &[&str] = &[
     "system",
 ];
 
+/// Allowlisted host runtimes a `.fsba` package may target.
+pub const KNOWN_HOSTS: &[&str] = &["app", "monitor"];
+
+/// Validates an optional `hosts` allowlist (empty preserves backward
+/// compatibility for manifests that predate the field).
+pub fn validate_hosts(hosts: &[String]) -> Result<(), String> {
+    if hosts.len() > KNOWN_HOSTS.len() {
+        return Err("invalid hosts".into());
+    }
+    let mut seen = BTreeSet::new();
+    for host in hosts {
+        if !KNOWN_HOSTS.contains(&host.as_str()) {
+            return Err(format!("unknown host `{host}`"));
+        }
+        if !seen.insert(host.as_str()) {
+            return Err(format!("duplicate host `{host}`"));
+        }
+    }
+    Ok(())
+}
+
+/// Returns whether a package declaring `hosts` and `kind` may run on `host`.
+///
+/// Empty/omitted `hosts` falls back to backward-compatible inference:
+/// `"monitor"` accepts legacy `web` and `wasm` packages, while `"app"` accepts
+/// legacy `wasm` packages.
+pub fn supports_host(hosts: &[String], kind: &str, host: &str) -> bool {
+    if !hosts.is_empty() {
+        return hosts.iter().any(|h| h == host);
+    }
+    match host {
+        "monitor" => true,
+        "app" => kind == "wasm",
+        _ => false,
+    }
+}
+
 /// Supported package manifest compatible with Monitor's `.fsba` format.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -66,6 +103,8 @@ pub struct Manifest {
     pub keywords: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub os: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
     #[serde(default, rename = "cardSlot", skip_serializing_if = "Option::is_none")]
     pub card_slot: Option<String>,
 }
@@ -73,6 +112,10 @@ pub struct Manifest {
 impl Manifest {
     pub fn id(&self) -> String {
         format!("{}.{}", self.publisher, self.name)
+    }
+
+    pub fn supports_host(&self, host: &str) -> bool {
+        supports_host(&self.hosts, &self.kind, host)
     }
 
     pub fn title_for(&self, locale: &str) -> String {
@@ -139,6 +182,10 @@ impl Manifest {
             && !KNOWN_CARD_SLOTS.contains(&slot)
         {
             return Err(PackageError::InvalidManifest("invalid cardSlot".into()));
+        }
+        validate_hosts(&self.hosts).map_err(PackageError::InvalidManifest)?;
+        if !self.supports_host("app") {
+            return Err(PackageError::UnsupportedHost("app"));
         }
         let mut seen = BTreeSet::new();
         for perm in &self.permissions {
@@ -239,6 +286,8 @@ pub enum PackageError {
     InvalidManifest(String),
     #[error("unsupported package kind: {0}")]
     UnsupportedKind(String),
+    #[error("package does not support host `{0}`")]
+    UnsupportedHost(&'static str),
     #[error("unsupported API version: {0}")]
     UnsupportedApi(u32),
     #[error("bad package signature")]
@@ -486,5 +535,36 @@ mod tests {
         let bad_slot = br#"{"publisher":"acme","name":"demo","version":"1.0.0","api":2,"kind":"wasm","title":"Demo","cardSlot":"sidebar"}"#;
         let pkg = make_fsba(&[("manifest.json", bad_slot), ("backend.wasm", b"\0asm\x01\0\0\0")]);
         assert!(matches!(load_fsba(&pkg), Err(PackageError::InvalidManifest(_))));
+    }
+
+    #[test]
+    fn validates_hosts_and_rejects_monitor_only_packages() {
+        for hosts in [r#"[]"#, r#"["app"]"#, r#"["app","monitor"]"#] {
+            let manifest = format!(
+                r#"{{"publisher":"acme","name":"demo","version":"1.0.0","api":2,"kind":"wasm","title":"Demo","hosts":{hosts}}}"#
+            );
+            let pkg = make_fsba(&[
+                ("manifest.json", manifest.as_bytes()),
+                ("backend.wasm", b"\0asm\x01\0\0\0"),
+            ]);
+            assert!(load_fsba(&pkg).is_ok(), "hosts={hosts}");
+        }
+
+        let monitor_only = br#"{"publisher":"acme","name":"demo","version":"1.0.0","api":2,"kind":"wasm","title":"Demo","hosts":["monitor"]}"#;
+        let pkg = make_fsba(&[("manifest.json", monitor_only), ("backend.wasm", b"\0asm\x01\0\0\0")]);
+        assert!(matches!(load_fsba(&pkg), Err(PackageError::UnsupportedHost("app"))));
+
+        for bad in [
+            br#"{"publisher":"acme","name":"demo","version":"1.0.0","api":2,"kind":"wasm","title":"Demo","hosts":["cli"]}"#.as_slice(),
+            br#"{"publisher":"acme","name":"demo","version":"1.0.0","api":2,"kind":"wasm","title":"Demo","hosts":["app","app"]}"#.as_slice(),
+        ] {
+            let pkg = make_fsba(&[("manifest.json", bad), ("backend.wasm", b"\0asm\x01\0\0\0")]);
+            assert!(matches!(load_fsba(&pkg), Err(PackageError::InvalidManifest(_))));
+        }
+
+        assert!(supports_host(&[], "web", "monitor"));
+        assert!(!supports_host(&[], "web", "app"));
+        assert!(supports_host(&[], "wasm", "app"));
+        assert!(supports_host(&[], "wasm", "monitor"));
     }
 }

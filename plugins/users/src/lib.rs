@@ -1,4 +1,4 @@
-//! Standalone `lk.users` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.users` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported): Linux passwd,
 //! group, shadow, authorized_keys, and sudoers parsing plus useradd/usermod/
@@ -1112,7 +1112,7 @@ mod spec_tests {
 mod guest {
     wit_bindgen::generate!({
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
-        world: "lk:users/users",
+        world: "serverbox:users/users",
         generate_all,
     });
 
@@ -1124,7 +1124,7 @@ mod guest {
         group_set_members_command, merge_group_edit, merge_user_edit, parse_csv_names,
         parse_detail, parse_list,
     };
-    use exports::lk::users::api::Guest as ApiGuest;
+    use exports::serverbox::users::api::Guest as ApiGuest;
     use exports::sbm::app::ui::Guest as UiGuest;
     use sbm::app::{root, shell};
     use sbm::app::types::Error;

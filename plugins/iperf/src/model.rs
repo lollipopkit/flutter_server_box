@@ -1,5 +1,5 @@
 //! Self-contained iPerf3/iPerf host & port validation, probe parser, and safe
-//! shell command builders for `lk.iperf`.
+//! shell command builders for `serverbox.iperf`.
 //!
 //! Zero host crate dependencies and zero `regex` dependency.
 

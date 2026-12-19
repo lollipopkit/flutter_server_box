@@ -1,4 +1,4 @@
-//! Standalone `lk.iperf` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.iperf` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
 //! dependency: iPerf3/iPerf environment probing, strict input validation,
@@ -338,12 +338,12 @@ mod wasm_entry {
     use super::*;
 
     wit_bindgen::generate!({
-        world: "lk:iperf/iperf@0.1.0",
+        world: "serverbox:iperf/iperf@0.1.0",
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
         generate_all,
     });
 
-    use exports::lk::iperf::{api, jobs};
+    use exports::serverbox::iperf::{api, jobs};
     use exports::sbm::app::ui;
     use sbm::app::{job, shell, types::Error};
 

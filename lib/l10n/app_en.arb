@@ -8484,5 +8484,21 @@
     }
   },
   "pluginSortFrequent": "Frequent",
-  "pluginSortInstalled": "Installed"
+  "pluginSortInstalled": "Installed",
+  "pluginServerScope": "Server scope",
+  "pluginDiagnostics": "Diagnostics",
+  "pluginExecAudit": "Command audit",
+  "pluginAllServers": "All servers",
+  "pluginDiagCalls": "Calls",
+  "pluginDiagAvg": "Avg",
+  "pluginDiagErrors": "Errors",
+  "pluginDiagHostCalls": "Host",
+  "pluginDiagExitCode": "exit {code}",
+  "@pluginDiagExitCode": {
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  }
 }

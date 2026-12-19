@@ -1,4 +1,4 @@
-package lk:process@0.1.0;
+package serverbox:process@0.1.0;
 
 interface api {
     use sbm:app/types@0.1.0.{error};

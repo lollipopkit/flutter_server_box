@@ -270,9 +270,6 @@ async fn fetch_plugin_index_files(
                     if pkg.manifest.id() != expected_id {
                         return Err(format!("id mismatch ({})", pkg.manifest.id()));
                     }
-                    if pkg.manifest.publisher == "lk" && pkg.signed_by.is_none() {
-                        return Err("unsigned remote lk.* package".to_string());
-                    }
                     if let Some(signer) = expected_signer.as_deref()
                         && pkg.signed_by != Some(signer)
                     {

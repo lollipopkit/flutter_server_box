@@ -5,10 +5,13 @@ import 'package:fl_lib/fl_lib.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_backup.dart';
 import 'package:server_box/core/plugin/plugin_catalog.dart';
 import 'package:server_box/core/plugin/plugin_service.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
 import 'package:server_box/data/res/url.dart';
+import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/page/plugin/error.dart';
 import 'package:server_box/view/page/plugin/run.dart';
@@ -29,6 +32,9 @@ class PluginsPage extends ConsumerStatefulWidget {
 
 class _PluginsPageState extends ConsumerState<PluginsPage> {
   static const _kCustomCatalogUrlKey = 'plugin_custom_catalog_url';
+  static int _catalogWriteSeq = 0;
+  static bool _hasExplicitCatalogWrite = false;
+  static Future<void> _catalogWriteChain = Future.value();
 
   _PluginsTab _tab = _PluginsTab.installed;
   bool _installing = false;
@@ -43,7 +49,39 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
 
   static String? _readSavedCatalogUrl() {
     try {
-      final saved = PrefStore.shared.get<String>(_kCustomCatalogUrlKey)?.trim();
+      String? saved;
+      if (getIt.isRegistered<SettingStore>()) {
+        saved = Stores.setting.pluginCustomCatalogUrl.fetch().trim();
+      }
+      // Skip legacy migration once the user explicitly saved or reset the URL
+      // so reopening the page mid-reset never restores the removed legacy key.
+      // TODO: remove legacy PrefStore fallback once migrated.
+      if (!_hasExplicitCatalogWrite && (saved == null || saved.isEmpty)) {
+        final legacy = PrefStore.shared
+            .get<String>(_kCustomCatalogUrlKey)
+            ?.trim();
+        if (legacy != null && legacy.isNotEmpty) {
+          saved = legacy;
+          if (getIt.isRegistered<SettingStore>()) {
+            final expectedSeq = _catalogWriteSeq;
+            _catalogWriteChain = _catalogWriteChain
+                .then((_) async {
+                  if (_hasExplicitCatalogWrite ||
+                      expectedSeq != _catalogWriteSeq) {
+                    return;
+                  }
+                  await Stores.setting.pluginCustomCatalogUrl.set(legacy);
+                  if (_hasExplicitCatalogWrite ||
+                      expectedSeq != _catalogWriteSeq) {
+                    return;
+                  }
+                  PluginBackup.touchUpdatedAt();
+                  await PrefStore.shared.remove(_kCustomCatalogUrlKey);
+                })
+                .catchError((_) {});
+          }
+        }
+      }
       if (saved == null || saved.isEmpty || saved == Urls.pluginCatalog) {
         return null;
       }
@@ -53,16 +91,26 @@ class _PluginsPageState extends ConsumerState<PluginsPage> {
     }
   }
 
-  static Future<void> _saveCatalogUrl(String? url) async {
-    try {
-      if (url == null) {
+  static Future<void> _saveCatalogUrl(String? url) {
+    _hasExplicitCatalogWrite = true;
+    final seq = ++_catalogWriteSeq;
+    final op = _catalogWriteChain.then((_) async {
+      try {
+        if (seq != _catalogWriteSeq) return;
+        if (getIt.isRegistered<SettingStore>()) {
+          await Stores.setting.pluginCustomCatalogUrl.set(url ?? '');
+          if (seq != _catalogWriteSeq) return;
+          PluginBackup.touchUpdatedAt();
+        }
+        // TODO: remove legacy PrefStore cleanup once migrated.
         await PrefStore.shared.remove(_kCustomCatalogUrlKey);
-      } else {
-        await PrefStore.shared.set(_kCustomCatalogUrlKey, url);
+      } catch (_) {
+        // Ignore when PrefStore is not initialized (e.g. isolated widget tests)
+        // or persistence fails (keep the legacy key intact).
       }
-    } catch (_) {
-      // Ignore when PrefStore is not initialized (e.g. isolated widget tests).
-    }
+    });
+    _catalogWriteChain = op;
+    return op;
   }
 
   @override

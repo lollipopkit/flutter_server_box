@@ -27,15 +27,15 @@
 
 // Section: imports
 
-use crate::api::remote_desktop::*;
+use crate::api::bmc::*;
 use crate::api::pve::*;
-use crate::api::virt::*;
+use crate::api::ssh_crypto::*;
+use crate::api::remote_desktop::*;
+use crate::api::agent_pipe::*;
 use crate::api::control_master::*;
 use crate::api::plugin::*;
+use crate::api::virt::*;
 use crate::api::cloudflare::*;
-use crate::api::bmc::*;
-use crate::api::agent_pipe::*;
-use crate::api::ssh_crypto::*;
 use crate::api::mosh::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};
@@ -3718,6 +3718,7 @@ let api_expected_permissions = <Option<Vec<String>>>::sse_decode(&mut deserializ
             let api_batch = <RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<PluginProbeBatch>>>::sse_decode(&mut deserializer);
 let api_stdout = <Vec<u8>>::sse_decode(&mut deserializer);
 let api_target_id = <String>::sse_decode(&mut deserializer);
+let api_excluded_plugins = <Option<Vec<String>>>::sse_decode(&mut deserializer);
 let api_host_call = decode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(<flutter_rust_bridge::DartOpaque>::sse_decode(&mut deserializer));deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::api::plugin::PluginBridgeError>((move || async move {
                         let mut api_batch_guard = None;
@@ -3729,7 +3730,7 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             }
         }
         let api_batch_guard = api_batch_guard.unwrap();
- let output_ok = crate::api::plugin::plugin_complete_ssh_probes(&*api_batch_guard, api_stdout, api_target_id, api_host_call).await?;   std::result::Result::Ok(output_ok)
+ let output_ok = crate::api::plugin::plugin_complete_ssh_probes(&*api_batch_guard, api_stdout, api_target_id, api_excluded_plugins, api_host_call).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
             }fn wire__crate__api__plugin__plugin_dispatch_hook_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -3738,9 +3739,10 @@ let decode_indices_ = flutter_rust_bridge::for_generated::lockable_compute_decod
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_event = <crate::api::plugin::PluginHookEvent>::sse_decode(&mut deserializer);
 let api_target_id = <Option<String>>::sse_decode(&mut deserializer);
+let api_excluded_plugins = <Option<Vec<String>>>::sse_decode(&mut deserializer);
 let api_host_call = decode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(<flutter_rust_bridge::DartOpaque>::sse_decode(&mut deserializer));deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::api::plugin::PluginBridgeError>((move || async move {
-                         let output_ok = crate::api::plugin::plugin_dispatch_hook(api_event, api_target_id, api_host_call).await?;   std::result::Result::Ok(output_ok)
+                         let output_ok = crate::api::plugin::plugin_dispatch_hook(api_event, api_target_id, api_excluded_plugins, api_host_call).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
             }fn wire__crate__api__plugin__plugin_has_known_id_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -3806,9 +3808,11 @@ let api_locale = <String>::sse_decode(&mut deserializer);deserializer.end(); mov
             let api_bytes = <Vec<u8>>::sse_decode(&mut deserializer);
 let api_locale = <String>::sse_decode(&mut deserializer);
 let api_approve_permissions = <bool>::sse_decode(&mut deserializer);
-let api_reviewed_permissions = <Option<Vec<String>>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
+let api_reviewed_permissions = <Option<Vec<String>>>::sse_decode(&mut deserializer);
+let api_pre_approved_permissions = <Option<Vec<String>>>::sse_decode(&mut deserializer);
+let api_initial_enabled = <Option<bool>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::api::plugin::PluginBridgeError>((move || async move {
-                         let output_ok = crate::api::plugin::plugin_install_fsba(api_bytes, api_locale, api_approve_permissions, api_reviewed_permissions).await?;   std::result::Result::Ok(output_ok)
+                         let output_ok = crate::api::plugin::plugin_install_fsba(api_bytes, api_locale, api_approve_permissions, api_reviewed_permissions, api_pre_approved_permissions, api_initial_enabled).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
             }fn wire__crate__api__plugin__plugin_invoke_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -3913,9 +3917,10 @@ let api_reviewed_permissions = <Option<Vec<String>>>::sse_decode(&mut deserializ
             let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_target_id = <String>::sse_decode(&mut deserializer);
 let api_target_os = <String>::sse_decode(&mut deserializer);
-let api_focused = <bool>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
+let api_focused = <bool>::sse_decode(&mut deserializer);
+let api_excluded_plugins = <Option<Vec<String>>>::sse_decode(&mut deserializer);deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::api::plugin::PluginBridgeError>((move || async move {
-                         let output_ok = crate::api::plugin::plugin_plan_ssh_probes(api_target_id, api_target_os, api_focused).await?;   std::result::Result::Ok(output_ok)
+                         let output_ok = crate::api::plugin::plugin_plan_ssh_probes(api_target_id, api_target_os, api_focused, api_excluded_plugins).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
             }fn wire__crate__api__plugin__plugin_probes_remove_target_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -3953,9 +3958,10 @@ let api_locale = <String>::sse_decode(&mut deserializer);deserializer.end(); mov
             let api_target_id = <String>::sse_decode(&mut deserializer);
 let api_target_os = <String>::sse_decode(&mut deserializer);
 let api_focused = <bool>::sse_decode(&mut deserializer);
+let api_excluded_plugins = <Option<Vec<String>>>::sse_decode(&mut deserializer);
 let api_host_call = decode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(<flutter_rust_bridge::DartOpaque>::sse_decode(&mut deserializer));deserializer.end(); move |context| async move {
                     transform_result_sse::<_, crate::api::plugin::PluginBridgeError>((move || async move {
-                         let output_ok = crate::api::plugin::plugin_run_local_probes(api_target_id, api_target_os, api_focused, api_host_call).await?;   std::result::Result::Ok(output_ok)
+                         let output_ok = crate::api::plugin::plugin_run_local_probes(api_target_id, api_target_os, api_focused, api_excluded_plugins, api_host_call).await?;   std::result::Result::Ok(output_ok)
                     })().await)
                 } })
             }fn wire__crate__api__plugin__plugin_set_enabled_impl(port_: flutter_rust_bridge::for_generated::MessagePort,ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,rust_vec_len_: i32,data_len_: i32)  {
@@ -8213,6 +8219,14 @@ return crate::api::virt_model::Limits{host_cpus: var_hostCpus, host_memory_bytes
         return ans_;}
                 }
                 
+                impl SseDecode for Vec<crate::api::plugin::PluginProbeTiming> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ { ans_.push(<crate::api::plugin::PluginProbeTiming>::sse_decode(deserializer)); }
+        return ans_;}
+                }
+                
                 impl SseDecode for Vec<crate::api::plugin::PluginSeriesPoint> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut len_ = <i32>::sse_decode(deserializer);
@@ -9815,8 +9829,17 @@ return crate::api::plugin::PluginPreview{id: var_id, version: var_version, title
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_parsedPlugins = <Vec<String>>::sse_decode(deserializer);
 let mut var_failedPlugins = <Vec<String>>::sse_decode(deserializer);
+let mut var_timings = <Vec<crate::api::plugin::PluginProbeTiming>>::sse_decode(deserializer);
 let mut var_metricsRevision = <u64>::sse_decode(deserializer);
-return crate::api::plugin::PluginProbeRunSummary{parsed_plugins: var_parsedPlugins, failed_plugins: var_failedPlugins, metrics_revision: var_metricsRevision};}
+return crate::api::plugin::PluginProbeRunSummary{parsed_plugins: var_parsedPlugins, failed_plugins: var_failedPlugins, timings: var_timings, metrics_revision: var_metricsRevision};}
+                }
+                
+                impl SseDecode for crate::api::plugin::PluginProbeTiming {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {let mut var_pluginId = <String>::sse_decode(deserializer);
+let mut var_durationMs = <u64>::sse_decode(deserializer);
+let mut var_ok = <bool>::sse_decode(deserializer);
+return crate::api::plugin::PluginProbeTiming{plugin_id: var_pluginId, duration_ms: var_durationMs, ok: var_ok};}
                 }
                 
                 impl SseDecode for crate::api::plugin::PluginScheduleCadence {
@@ -15033,6 +15056,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginPreview> for cr
                     [
                     self.parsed_plugins.into_into_dart().into_dart(),
 self.failed_plugins.into_into_dart().into_dart(),
+self.timings.into_into_dart().into_dart(),
 self.metrics_revision.into_into_dart().into_dart()
                 ].into_dart()
                 }
@@ -15040,6 +15064,22 @@ self.metrics_revision.into_into_dart().into_dart()
             impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::plugin::PluginProbeRunSummary {}
 impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginProbeRunSummary> for crate::api::plugin::PluginProbeRunSummary {
             fn into_into_dart(self) -> crate::api::plugin::PluginProbeRunSummary {
+                self
+            }
+        }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+            impl flutter_rust_bridge::IntoDart for crate::api::plugin::PluginProbeTiming {
+                fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+                    [
+                    self.plugin_id.into_into_dart().into_dart(),
+self.duration_ms.into_into_dart().into_dart(),
+self.ok.into_into_dart().into_dart()
+                ].into_dart()
+                }
+            }
+            impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::plugin::PluginProbeTiming {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::plugin::PluginProbeTiming> for crate::api::plugin::PluginProbeTiming {
+            fn into_into_dart(self) -> crate::api::plugin::PluginProbeTiming {
                 self
             }
         }
@@ -19270,6 +19310,12 @@ crate::api::virt_model::HwIssue::Unsupported => { 20 }
         for item in self { <crate::api::plugin::PluginMetricSample>::sse_encode(item, serializer); }}
                 }
                 
+                impl SseEncode for Vec<crate::api::plugin::PluginProbeTiming> {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
+        for item in self { <crate::api::plugin::PluginProbeTiming>::sse_encode(item, serializer); }}
+                }
+                
                 impl SseEncode for Vec<crate::api::plugin::PluginSeriesPoint> {
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<i32>::sse_encode(self.len() as _, serializer);
@@ -20654,7 +20700,15 @@ crate::api::plugin::PluginMetricValue::State{value} => { <i32>::sse_encode(4, se
                     // Codec=Sse (Serialization based), see doc to use other codecs
                     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<Vec<String>>::sse_encode(self.parsed_plugins, serializer);
 <Vec<String>>::sse_encode(self.failed_plugins, serializer);
+<Vec<crate::api::plugin::PluginProbeTiming>>::sse_encode(self.timings, serializer);
 <u64>::sse_encode(self.metrics_revision, serializer);}
+                }
+                
+                impl SseEncode for crate::api::plugin::PluginProbeTiming {
+                    // Codec=Sse (Serialization based), see doc to use other codecs
+                    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {<String>::sse_encode(self.plugin_id, serializer);
+<u64>::sse_encode(self.duration_ms, serializer);
+<bool>::sse_encode(self.ok, serializer);}
                 }
                 
                 impl SseEncode for crate::api::plugin::PluginScheduleCadence {
@@ -22264,15 +22318,15 @@ crate::api::virt_libvirt::VirtResourceOp::NetDelete{name} => { <i32>::sse_encode
 
 // Section: imports
 
-use crate::api::remote_desktop::*;
+use crate::api::bmc::*;
 use crate::api::pve::*;
-use crate::api::virt::*;
+use crate::api::ssh_crypto::*;
+use crate::api::remote_desktop::*;
+use crate::api::agent_pipe::*;
 use crate::api::control_master::*;
 use crate::api::plugin::*;
+use crate::api::virt::*;
 use crate::api::cloudflare::*;
-use crate::api::bmc::*;
-use crate::api::agent_pipe::*;
-use crate::api::ssh_crypto::*;
 use crate::api::mosh::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;
@@ -22500,15 +22554,15 @@ flutter_rust_bridge::frb_generated_boilerplate_io!();
 
 // Section: imports
 
-use crate::api::remote_desktop::*;
+use crate::api::bmc::*;
 use crate::api::pve::*;
-use crate::api::virt::*;
+use crate::api::ssh_crypto::*;
+use crate::api::remote_desktop::*;
+use crate::api::agent_pipe::*;
 use crate::api::control_master::*;
 use crate::api::plugin::*;
+use crate::api::virt::*;
 use crate::api::cloudflare::*;
-use crate::api::bmc::*;
-use crate::api::agent_pipe::*;
-use crate::api::ssh_crypto::*;
 use crate::api::mosh::*;use flutter_rust_bridge::{Handler, IntoIntoDart};
 use flutter_rust_bridge::for_generated::{Lockable, transform_result_dco, Lifetimeable};
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, WriteBytesExt, ReadBytesExt};use super::*;

@@ -63,6 +63,7 @@ pub fn parse_plugin_index(bytes: &[u8], base_url: &url::Url) -> Result<Vec<Plugi
     };
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
+    let mut valid_seen = 0usize;
     for item in items {
         if out.len() >= MAX_PLUGIN_INDEX_ENTRIES {
             break;
@@ -75,6 +76,31 @@ pub fn parse_plugin_index(bytes: &[u8], base_url: &url::Url) -> Result<Vec<Plugi
         let Some(version) = obj.get("version").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
             continue;
         };
+        let manifest_obj = obj.get("manifest").and_then(|v| v.as_object());
+        let raw_hosts = obj
+            .get("hosts")
+            .filter(|v| !v.is_null())
+            .or_else(|| manifest_obj.and_then(|m| m.get("hosts")).filter(|v| !v.is_null()));
+        let hosts = match raw_hosts {
+            None | Some(serde_json::Value::Null) => Vec::new(),
+            Some(serde_json::Value::Array(arr)) => {
+                let Some(parsed) = arr.iter().map(|v| v.as_str().map(str::to_string)).collect::<Option<Vec<_>>>() else {
+                    continue;
+                };
+                if sbm_app_runtime::package::validate_hosts(&parsed).is_err() {
+                    continue;
+                }
+                parsed
+            }
+            Some(_) => continue,
+        };
+        let kind = obj
+            .get("kind")
+            .or_else(|| manifest_obj.and_then(|m| m.get("kind")))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("wasm");
         let sha256 = match obj.get("sha256") {
             None | Some(serde_json::Value::Null) => None,
             Some(serde_json::Value::String(raw)) => {
@@ -107,6 +133,10 @@ pub fn parse_plugin_index(bytes: &[u8], base_url: &url::Url) -> Result<Vec<Plugi
         if base_url.scheme() == "https" && resolved.scheme() != "https" {
             continue;
         }
+        valid_seen += 1;
+        if !sbm_app_runtime::package::supports_host(&hosts, kind, "monitor") {
+            continue;
+        }
         if seen.insert(id.to_string()) {
             out.push(PluginIndexEntry {
                 id: id.to_string(),
@@ -117,7 +147,7 @@ pub fn parse_plugin_index(bytes: &[u8], base_url: &url::Url) -> Result<Vec<Plugi
             });
         }
     }
-    if !items.is_empty() && out.is_empty() {
+    if !items.is_empty() && valid_seen == 0 {
         return Err("catalog contains no valid plugin entries".to_string());
     }
     Ok(out)
@@ -363,11 +393,10 @@ impl DeskCatalog {
     }
 }
 
-/// Whether [o] is a trusted local bundled first-party package (either signed
-/// with a first-party key or a locally bundled `lk.*` plugin).
+/// Whether [o] is a trusted local bundled first-party package (signed with a
+/// first-party key).
 fn is_first_party_bundled(o: &Offered) -> bool {
-    o.source == Source::Bundled
-        && (o.package.signed_by.is_some() || o.package.manifest.publisher == "lk")
+    o.source == Source::Bundled && o.package.signed_by.is_some()
 }
 
 /// Whether a package signed by [signer] may replace an installed copy signed
@@ -403,12 +432,6 @@ fn packages_in(address: &str, files: &[(String, Vec<u8>)]) -> BTreeMap<String, A
         let Some(id) = path.strip_prefix("desk/").and_then(|n| n.strip_suffix(".fsba")).filter(|n| !n.contains('/')) else { continue };
         match read_package(bytes) {
             Ok(package) if package.manifest.id() == id => {
-                // Remote stores must never offer unsigned packages under the
-                // first-party `lk.*` namespace (prevents third-party squatting).
-                if package.manifest.publisher == "lk" && package.signed_by.is_none() {
-                    tracing::warn!("desk app catalog: refusing unsigned remote first-party package {id} from {address}");
-                    continue;
-                }
                 out.insert(id.to_string(), Arc::new(Offered { bytes: bytes.clone(), package, source: Source::Store, repo: Some(address.to_string()) }));
             }
             Ok(p) => tracing::warn!("desk app catalog: {path} names {}", p.manifest.id()),
@@ -484,12 +507,12 @@ mod tests {
         let make = |version: &str, source: Source, signed_by: Option<&'static str>| {
             let (_, bytes) = BUNDLED.iter().find(|(id, _)| *id == "serverbox.cleanup").unwrap();
             let mut package = read_package(bytes).unwrap();
-            package.manifest.publisher = "lk".into();
+            package.manifest.publisher = "serverbox".into();
             package.manifest.version = version.into();
             package.signed_by = signed_by;
             Arc::new(Offered { bytes: bytes.to_vec(), package, source, repo: None })
         };
-        let bundled = make("0.1.0", Source::Bundled, None);
+        let bundled = make("0.1.0", Source::Bundled, Some("serverbox-2026"));
         let unsigned_store = make("9.9.9", Source::Store, None);
         let signed_store = make("0.2.0", Source::Store, Some("serverbox-2026"));
 
@@ -582,6 +605,21 @@ mod tests {
         // all invalid entries returns Err so callers fail over to a fallback.
         assert!(parse_plugin_index(br#"{"plugins":[]}"#, &base).unwrap().is_empty());
         assert!(parse_plugin_index(br#"{"plugins":[{"id":"../bad","version":"1.0.0"}]}"#, &base).is_err());
+
+        // Entries targeting only `app` are skipped without failing the index,
+        // while unknown or malformed `hosts` entries are rejected.
+        let hosts_raw = serde_json::json!({
+            "plugins": [
+                {"id": "acme.app_only", "version": "1.0.0", "hosts": ["app"]},
+                {"id": "acme.dual", "version": "1.0.0", "hosts": null, "manifest": {"hosts": ["app", "monitor"]}},
+                {"id": "acme.empty_kind", "version": "1.0.0", "kind": "  "},
+                {"id": "acme.bad_host", "version": "1.0.0", "hosts": ["cli"]},
+            ]
+        });
+        let host_entries = parse_plugin_index(hosts_raw.to_string().as_bytes(), &base).unwrap();
+        assert_eq!(host_entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["acme.dual", "acme.empty_kind"]);
+        assert!(parse_plugin_index(br#"{"plugins":[{"id":"acme.app_only","version":"1.0.0","hosts":["app"]}]}"#, &base).unwrap().is_empty());
+        assert!(parse_plugin_index(br#"{"plugins":[{"id":"acme.bad","version":"1.0.0","hosts":["cli"]}]}"#, &base).is_err());
     }
 
     #[test]

@@ -1227,6 +1227,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PluginMetricSample> dco_decode_list_plugin_metric_sample(dynamic raw);
 
   @protected
+  List<PluginProbeTiming> dco_decode_list_plugin_probe_timing(dynamic raw);
+
+  @protected
   List<PluginSeriesPoint> dco_decode_list_plugin_series_point(dynamic raw);
 
   @protected
@@ -1736,6 +1739,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PluginProbeRunSummary dco_decode_plugin_probe_run_summary(dynamic raw);
+
+  @protected
+  PluginProbeTiming dco_decode_plugin_probe_timing(dynamic raw);
 
   @protected
   PluginScheduleCadence dco_decode_plugin_schedule_cadence(dynamic raw);
@@ -3384,6 +3390,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PluginProbeTiming> sse_decode_list_plugin_probe_timing(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PluginSeriesPoint> sse_decode_list_plugin_series_point(
     SseDeserializer deserializer,
   );
@@ -4043,6 +4054,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PluginProbeRunSummary sse_decode_plugin_probe_run_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  PluginProbeTiming sse_decode_plugin_probe_timing(
     SseDeserializer deserializer,
   );
 
@@ -6049,6 +6065,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_plugin_probe_timing(
+    List<PluginProbeTiming> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_plugin_series_point(
     List<PluginSeriesPoint> self,
     SseSerializer serializer,
@@ -6905,6 +6927,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_plugin_probe_run_summary(
     PluginProbeRunSummary self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_plugin_probe_timing(
+    PluginProbeTiming self,
     SseSerializer serializer,
   );
 

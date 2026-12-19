@@ -7171,4 +7171,33 @@ class AppLocalizationsFa extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'ترتیب نصب';
+
+  @override
+  String get pluginServerScope => 'محدوده سرور';
+
+  @override
+  String get pluginDiagnostics => 'عیب‌یابی';
+
+  @override
+  String get pluginExecAudit => 'ممیزی دستور';
+
+  @override
+  String get pluginAllServers => 'همه سرورها';
+
+  @override
+  String get pluginDiagCalls => 'فراخوانی‌ها';
+
+  @override
+  String get pluginDiagAvg => 'میانگین';
+
+  @override
+  String get pluginDiagErrors => 'خطاها';
+
+  @override
+  String get pluginDiagHostCalls => 'میزبان';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'خروج $code';
+  }
 }

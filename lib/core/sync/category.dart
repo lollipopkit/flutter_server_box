@@ -27,7 +27,11 @@ enum SyncCategory {
   passphrases,
 
   /// Imported fonts, background images and the Agent's skills.
-  files;
+  files,
+
+  /// Installed plugin metadata, placement, catalog URL, and non-sensitive KV
+  /// state. High-risk permissions (`process`, `root`) are never synced.
+  plugins;
 
   /// This device's switch; all default on. [passphrases] also requires
   /// `rememberKeyPassphrase` to be enabled (see [group]).
@@ -37,6 +41,7 @@ enum SyncCategory {
     secrets => const PrefPropDefault('sync_secrets', true, updateLastUpdateTsOnSetProp: false),
     passphrases => const PrefPropDefault('sync_passphrases', true, updateLastUpdateTsOnSetProp: false),
     files => const PrefPropDefault('sync_files', true, updateLastUpdateTsOnSetProp: false),
+    plugins => const PrefPropDefault('sync_plugins', true, updateLastUpdateTsOnSetProp: false),
   };
 
   /// Its group, as the engines ask it: the one place what decides [on] is

@@ -45,5 +45,8 @@
   },
   "os": [
     "linux"
+  ],
+  "hosts": [
+    "monitor"
   ]
 }

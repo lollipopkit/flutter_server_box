@@ -1,4 +1,4 @@
-//! Standalone `lk.cron` pilot plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.cron` pilot plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported): crontab parsing,
 //! validation, schedule summarization, next-run calculation, and lossless
@@ -375,7 +375,7 @@ mod spec_tests {
 mod guest {
     wit_bindgen::generate!({
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
-        world: "lk:cron/cron",
+        world: "serverbox:cron/cron",
         generate_all,
     });
 
@@ -383,8 +383,8 @@ mod guest {
     use crate::crontab::{
         CrontabDoc, WallClock, is_missing_crontab_error, render_crontab_command_for_sh,
     };
-    use exports::lk::cron::api::Guest as ApiGuest;
-    use exports::lk::cron::jobs::Guest as JobsGuest;
+    use exports::serverbox::cron::api::Guest as ApiGuest;
+    use exports::serverbox::cron::jobs::Guest as JobsGuest;
     use exports::sbm::app::ui::Guest as UiGuest;
     use sbm::app::types::Error;
     use sbm::app::{host, job, shell};

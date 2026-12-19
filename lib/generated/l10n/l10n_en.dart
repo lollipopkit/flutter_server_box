@@ -7144,4 +7144,33 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'Installed';
+
+  @override
+  String get pluginServerScope => 'Server scope';
+
+  @override
+  String get pluginDiagnostics => 'Diagnostics';
+
+  @override
+  String get pluginExecAudit => 'Command audit';
+
+  @override
+  String get pluginAllServers => 'All servers';
+
+  @override
+  String get pluginDiagCalls => 'Calls';
+
+  @override
+  String get pluginDiagAvg => 'Avg';
+
+  @override
+  String get pluginDiagErrors => 'Errors';
+
+  @override
+  String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'exit $code';
+  }
 }

@@ -2003,5 +2003,14 @@
   "pluginSmartFailCount": "SMART 오류 {count}건",
   "pluginLoadFmt": "부하 {value}",
   "pluginSortFrequent": "자주 사용",
-  "pluginSortInstalled": "설치 순"
+  "pluginSortInstalled": "설치 순",
+  "pluginServerScope": "서버 범위",
+  "pluginDiagnostics": "진단",
+  "pluginExecAudit": "명령 감사",
+  "pluginAllServers": "모든 서버",
+  "pluginDiagCalls": "호출",
+  "pluginDiagAvg": "평균",
+  "pluginDiagErrors": "오류",
+  "pluginDiagHostCalls": "호스트",
+  "pluginDiagExitCode": "종료 코드 {code}"
 }

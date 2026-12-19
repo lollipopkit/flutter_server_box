@@ -1,5 +1,5 @@
 {
-  "publisher": "lk",
+  "publisher": "serverbox",
   "name": "battery",
   "version": "0.2.2",
   "api": 2,
@@ -60,5 +60,9 @@
     "macos",
     "windows"
   ],
-  "cardSlot": "hardware"
+  "cardSlot": "hardware",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
 }

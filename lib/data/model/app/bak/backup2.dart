@@ -103,6 +103,11 @@ abstract class BackupV2 with _$BackupV2 {
     /// (`SyncRecorder.syncedStores`): the Agent's. Absent from files written
     /// before they synced.
     @Default(<String, Object?>{}) Map<String, Object?> stores,
+
+    /// Plugin metadata, placement, custom catalog URL, and non-sensitive
+    /// `PluginStore` KV entries (gated by `SyncCategory.plugins`). High-risk
+    /// permissions (`process`, `root`) and Wasm binaries are never included.
+    @Default(<String, Object?>{}) Map<String, Object?> plugins,
   }) = _BackupV2;
 
   /// Must stay a single expression with a cascade, not a block body.

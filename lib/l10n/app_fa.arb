@@ -2014,5 +2014,14 @@
   "pluginSmartFailCount": "{count} خطای SMART",
   "pluginLoadFmt": "بار {value}",
   "pluginSortFrequent": "پرکاربرد",
-  "pluginSortInstalled": "ترتیب نصب"
+  "pluginSortInstalled": "ترتیب نصب",
+  "pluginServerScope": "محدوده سرور",
+  "pluginDiagnostics": "عیب‌یابی",
+  "pluginExecAudit": "ممیزی دستور",
+  "pluginAllServers": "همه سرورها",
+  "pluginDiagCalls": "فراخوانی‌ها",
+  "pluginDiagAvg": "میانگین",
+  "pluginDiagErrors": "خطاها",
+  "pluginDiagHostCalls": "میزبان",
+  "pluginDiagExitCode": "خروج {code}"
 }

@@ -1,9 +1,9 @@
-//! Standalone `lk.gpu` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.gpu` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
 //! dependency. Exports:
 //! - `probes.spec` / `probes.parse`: Medium-tier NVIDIA, AMD, and Intel GPU
-//!   probes publishing `plugin.lk.gpu.*` metrics (persisted in per-plugin store
+//!   probes publishing `plugin.serverbox.gpu.*` metrics (persisted in per-plugin store
 //!   on Monitor; live-only on SSH).
 //! - `ui.card`: Compact GPU utilization & temperature summary card with
 //!   sparkline; automatically returns `UiNode::Hidden` when the host has no GPUs.
@@ -45,7 +45,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     label: pick_zh_tw(lang, "Peak Load", "峰值负载", "峰值負載").into(),
                     values: Vec::new(),
                     values_key: None,
-                    metric_key: Some("plugin.lk.gpu.max_util".into()),
+                    metric_key: Some("plugin.serverbox.gpu.max_util".into()),
                     labels: Vec::new(),
                     tone: Some(UiTone::Info),
                 }],
@@ -61,7 +61,7 @@ pub fn build_spec(lang: Lang) -> UiSpec {
                     label: pick_zh_tw(lang, "Peak Temp", "最高温度", "最高溫度").into(),
                     values: Vec::new(),
                     values_key: None,
-                    metric_key: Some("plugin.lk.gpu.max_temp".into()),
+                    metric_key: Some("plugin.serverbox.gpu.max_temp".into()),
                     labels: Vec::new(),
                     tone: Some(UiTone::Warning),
                 }],
@@ -476,7 +476,7 @@ pub fn build_card_node(
                 label: Some(pick_zh_tw(lang, "Load", "负载", "負載").into()),
                 values: Vec::new(),
                 values_key: None,
-                metric_key: Some("plugin.lk.gpu.max_util".into()),
+                metric_key: Some("plugin.serverbox.gpu.max_util".into()),
                 labels: Vec::new(),
                 window_secs: Some(300),
                 tone: Some(gpu_tone(max_util, max_temp.map(|t| t.round() as i64))),
@@ -491,12 +491,12 @@ mod guest {
     use super::*;
 
     wit_bindgen::generate!({
-        world: "lk:gpu/gpu@0.1.0",
+        world: "serverbox:gpu/gpu@0.1.0",
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
         generate_all,
     });
 
-    use exports::lk::gpu::api;
+    use exports::serverbox::gpu::api;
     use exports::sbm::app::{probes, ui};
     use sbm::app::{metrics, shell};
     use sbm::app::types::{Error, Os};
@@ -522,7 +522,7 @@ mod guest {
         let (count, max_util, max_temp, vram_pct) = summarize(gpus);
         let mut samples = Vec::new();
         samples.push(metrics::MetricSample {
-            key: "plugin.lk.gpu.count".into(),
+            key: "plugin.serverbox.gpu.count".into(),
             labels: Vec::new(),
             value: metrics::MetricValue::Gauge(count as f64),
             ts_ms: 0,
@@ -530,7 +530,7 @@ mod guest {
         });
         if let Some(u) = max_util {
             samples.push(metrics::MetricSample {
-                key: "plugin.lk.gpu.max_util".into(),
+                key: "plugin.serverbox.gpu.max_util".into(),
                 labels: Vec::new(),
                 value: metrics::MetricValue::Gauge(u),
                 ts_ms: 0,
@@ -539,7 +539,7 @@ mod guest {
         }
         if let Some(t) = max_temp {
             samples.push(metrics::MetricSample {
-                key: "plugin.lk.gpu.max_temp".into(),
+                key: "plugin.serverbox.gpu.max_temp".into(),
                 labels: Vec::new(),
                 value: metrics::MetricValue::Gauge(t),
                 ts_ms: 0,
@@ -548,7 +548,7 @@ mod guest {
         }
         if let Some(vp) = vram_pct {
             samples.push(metrics::MetricSample {
-                key: "plugin.lk.gpu.vram_used_pct".into(),
+                key: "plugin.serverbox.gpu.vram_used_pct".into(),
                 labels: Vec::new(),
                 value: metrics::MetricValue::Gauge(vp),
                 ts_ms: 0,
@@ -559,7 +559,7 @@ mod guest {
             let gid = truncate_utf8(&gpu.id, MAX_LABEL_BYTES);
             if let Some(u) = gpu.utilization.filter(|v| v.is_finite()) {
                 samples.push(metrics::MetricSample {
-                    key: "plugin.lk.gpu.util".into(),
+                    key: "plugin.serverbox.gpu.util".into(),
                     labels: vec![("gpu".into(), gid.clone())],
                     value: metrics::MetricValue::Gauge(u),
                     ts_ms: 0,
@@ -568,7 +568,7 @@ mod guest {
             }
             if let Some(t) = gpu.temperature {
                 samples.push(metrics::MetricSample {
-                    key: "plugin.lk.gpu.temp".into(),
+                    key: "plugin.serverbox.gpu.temp".into(),
                     labels: vec![("gpu".into(), gid.clone())],
                     value: metrics::MetricValue::Gauge(t as f64),
                     ts_ms: 0,
@@ -577,7 +577,7 @@ mod guest {
             }
             if let Some(w) = gpu.power.as_deref().and_then(model::power_draw_watts) {
                 samples.push(metrics::MetricSample {
-                    key: "plugin.lk.gpu.power_w".into(),
+                    key: "plugin.serverbox.gpu.power_w".into(),
                     labels: vec![("gpu".into(), gid)],
                     value: metrics::MetricValue::Gauge(w),
                     ts_ms: 0,
@@ -619,9 +619,9 @@ mod guest {
         }
 
         fn card() -> Result<String, Error> {
-            if let Ok(samples) = metrics::query_latest("plugin.lk.gpu.") {
+            if let Ok(samples) = metrics::query_latest("plugin.serverbox.gpu.") {
                 let count_sample = samples.iter().find_map(|s| {
-                    if s.key == "plugin.lk.gpu.count"
+                    if s.key == "plugin.serverbox.gpu.count"
                         && let metrics::MetricValue::Gauge(v) = s.value
                     {
                         Some((v.max(0.0).round() as usize, s.ts_ms))
@@ -648,9 +648,9 @@ mod guest {
                             continue;
                         }
                         match s.key.as_str() {
-                            "plugin.lk.gpu.max_util" => max_util = Some(v),
-                            "plugin.lk.gpu.max_temp" => max_temp = Some(v),
-                            "plugin.lk.gpu.vram_used_pct" => vram_pct = Some(v),
+                            "plugin.serverbox.gpu.max_util" => max_util = Some(v),
+                            "plugin.serverbox.gpu.max_temp" => max_temp = Some(v),
+                            "plugin.serverbox.gpu.vram_used_pct" => vram_pct = Some(v),
                             _ => {}
                         }
                     }

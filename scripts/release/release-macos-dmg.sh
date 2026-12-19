@@ -472,17 +472,9 @@ RELEASE_TAG="${RELEASE_TAG:-v${MARKETING_VERSION}}"
 RELEASE_TITLE="${RELEASE_TITLE:-$RELEASE_TAG}"
 DMG_BASENAME="${DMG_BASENAME:-${APP_ASSET_NAME}-${MARKETING_VERSION}}"
 
-# Build all first-party Wasm plugins deterministically into `assets/plugins/`
-# before Flutter bundles assets into the macOS archive.
-RUST_TOOLCHAIN="$(sed -n -E 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' \
-  "$REPO_ROOT/crates/sbm_ffi/rust-toolchain.toml")"
-if [[ -z "$RUST_TOOLCHAIN" ]]; then
-  echo "could not read pinned Rust toolchain from crates/sbm_ffi/rust-toolchain.toml" >&2
-  exit 1
-fi
-rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
-rustup target add --toolchain "$RUST_TOOLCHAIN" wasm32-wasip2
-(cd "$REPO_ROOT" && python3 scripts/plugin-dev.py build-bundled --toolchain "$RUST_TOOLCHAIN")
+# Build all first-party Wasm plugins in the pinned reproducible Linux container
+# and verify their committed `plugins/*/SIGNATURE` files before bundling.
+(cd "$REPO_ROOT" && python3 scripts/plugin-dev.py build-bundled --docker)
 
 # The archive builds the Flutter side from files `flutter build` writes into
 # macos/Flutter/ephemeral (Generated.xcconfig, the plugins' Swift package). A

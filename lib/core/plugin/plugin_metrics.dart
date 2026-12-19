@@ -593,7 +593,7 @@ final class PluginStorageSmartSummary {
   }
 }
 
-/// Value-equal projection of `plugin.lk.storage.smart_*` for [serverId].
+/// Value-equal projection of `plugin.serverbox.storage.smart_*` for [serverId].
 ///
 /// Watching this provider only notifies dependents when the SMART summary
 /// itself changes, avoiding detail-page rebuilds on unrelated metric ticks.
@@ -603,7 +603,7 @@ final pluginStorageSmartSummaryProvider =
       ref.watch(pluginOnlyMetricsRevisionProvider(serverId));
       final samples = ref
           .read(pluginMetricsBackendProvider)
-          .queryLatest(serverId, 'plugin.lk.storage.smart_');
+          .queryLatest(serverId, 'plugin.serverbox.storage.smart_');
       if (samples.isEmpty) return null;
 
       var healthy = 0;
@@ -616,16 +616,16 @@ final pluginStorageSmartSummaryProvider =
         final val = s.value.whenOrNull(gauge: (v) => v);
         if (val == null || !val.isFinite) continue;
         switch (s.key) {
-          case 'plugin.lk.storage.smart_healthy':
+          case 'plugin.serverbox.storage.smart_healthy':
             healthy = val.max0Round();
             if (s.tsMs > batchTs) batchTs = s.tsMs;
-          case 'plugin.lk.storage.smart_warning':
+          case 'plugin.serverbox.storage.smart_warning':
             warning = val.max0Round();
             if (s.tsMs > batchTs) batchTs = s.tsMs;
-          case 'plugin.lk.storage.smart_failed':
+          case 'plugin.serverbox.storage.smart_failed':
             failed = val.max0Round();
             if (s.tsMs > batchTs) batchTs = s.tsMs;
-          case 'plugin.lk.storage.smart_max_temp':
+          case 'plugin.serverbox.storage.smart_max_temp':
             maxTempC = val;
             maxTempTs = s.tsMs;
         }
@@ -642,7 +642,7 @@ final pluginStorageSmartSummaryProvider =
       );
     });
 
-/// Reads the latest `plugin.lk.storage.smart_*` summary for [serverId].
+/// Reads the latest `plugin.serverbox.storage.smart_*` summary for [serverId].
 PluginStorageSmartSummary? readStorageSmartSummary(
   WidgetRef ref,
   String serverId,
@@ -686,14 +686,14 @@ final class PluginProcessSummary {
   }
 }
 
-/// Value-equal projection of `plugin.lk.process.*` for [serverId].
+/// Value-equal projection of `plugin.serverbox.process.*` for [serverId].
 final pluginProcessSummaryProvider =
     Provider.family<PluginProcessSummary?, String>((ref, serverId) {
       if (serverId.isEmpty) return null;
       ref.watch(pluginOnlyMetricsRevisionProvider(serverId));
       final samples = ref
           .read(pluginMetricsBackendProvider)
-          .queryLatest(serverId, 'plugin.lk.process.');
+          .queryLatest(serverId, 'plugin.serverbox.process.');
       if (samples.isEmpty) return null;
 
       int? total;
@@ -703,11 +703,11 @@ final pluginProcessSummaryProvider =
         final val = s.value.whenOrNull(gauge: (v) => v);
         if (val == null || !val.isFinite) continue;
         switch (s.key) {
-          case 'plugin.lk.process.tasks_total':
+          case 'plugin.serverbox.process.tasks_total':
             total = val.max0Round();
-          case 'plugin.lk.process.tasks_running':
+          case 'plugin.serverbox.process.tasks_running':
             running = val.max0Round();
-          case 'plugin.lk.process.load_1m':
+          case 'plugin.serverbox.process.load_1m':
             load1m = val;
         }
       }
@@ -719,7 +719,7 @@ final pluginProcessSummaryProvider =
       );
     });
 
-/// Reads the latest `plugin.lk.process.*` summary for [serverId].
+/// Reads the latest `plugin.serverbox.process.*` summary for [serverId].
 PluginProcessSummary? readProcessSummary(WidgetRef ref, String serverId) =>
     ref.watch(pluginProcessSummaryProvider(serverId));
 

@@ -22,9 +22,12 @@ import 'package:server_box/data/model/app/error.dart';
 import 'package:server_box/data/model/plugin/ui_node.dart';
 import 'package:server_box/data/provider/plugin/plugin_store.dart';
 import 'package:server_box/data/provider/plugin/plugins.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 import 'package:server_box/view/agent/plugin_tools.dart';
 import 'package:server_box/view/page/plugin/error.dart';
+
+import '../../helpers/test_db.dart';
 
 final class _FakeCancelHandle implements PluginCancelHandle {
   final Completer<void> _cancelled = Completer<void>();
@@ -80,6 +83,8 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
     String locale, {
     required bool approvePermissions,
     List<String>? reviewedPermissions,
+    List<String>? preApprovedPermissions,
+    bool? initialEnabled,
   }) => throw UnimplementedError();
 
   @override
@@ -162,6 +167,7 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
+    List<String>? excludedPlugins,
   }) async {
     dispatchedHooks.add(event);
     lastHookEvent = event;
@@ -187,6 +193,7 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
   }) async => null;
 
   @override
@@ -194,6 +201,7 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
     required ffi.PluginProbeBatch batch,
     required Uint8List stdout,
     required String targetId,
+    List<String>? excludedPlugins,
     required FutureOr<ffi.PluginHostReply> Function(
       String pluginId,
       ffi.PluginHostCall,
@@ -202,6 +210,7 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
   }) async => ffi.PluginProbeRunSummary(
     parsedPlugins: const [],
     failedPlugins: const [],
+    timings: const [],
     metricsRevision: BigInt.zero,
   );
 
@@ -210,6 +219,7 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
     required FutureOr<ffi.PluginHostReply> Function(
       String pluginId,
       ffi.PluginHostCall,
@@ -218,6 +228,7 @@ final class _FakeFfiAdapter implements PluginFfiAdapter {
   }) async => ffi.PluginProbeRunSummary(
     parsedPlugins: const [],
     failedPlugins: const [],
+    timings: const [],
     metricsRevision: BigInt.zero,
   );
 
@@ -366,22 +377,22 @@ void main() {
     });
 
     test('isolates scoped stores per server and deletes all scopes with plugin', () async {
-      await store.set('lk.benchmark', 'default', 'runs_v1', bytes('server-a'), scope: 'srv-a');
-      await store.set('lk.benchmark', 'default', 'runs_v1', bytes('server-b'), scope: 'srv-b');
-      await store.set('lk.benchmark', 'default', 'runs_v1', bytes('global'));
+      await store.set('serverbox.benchmark', 'default', 'runs_v1', bytes('server-a'), scope: 'srv-a');
+      await store.set('serverbox.benchmark', 'default', 'runs_v1', bytes('server-b'), scope: 'srv-b');
+      await store.set('serverbox.benchmark', 'default', 'runs_v1', bytes('global'));
 
       final reopened = PluginStore(tmp, maxStoreBytes: 64 * 1024, now: () => clock);
-      expect(decode(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-a')), 'server-a');
-      expect(decode(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-b')), 'server-b');
-      expect(decode(await reopened.get('lk.benchmark', 'default', 'runs_v1')), 'global');
+      expect(decode(await reopened.get('serverbox.benchmark', 'default', 'runs_v1', scope: 'srv-a')), 'server-a');
+      expect(decode(await reopened.get('serverbox.benchmark', 'default', 'runs_v1', scope: 'srv-b')), 'server-b');
+      expect(decode(await reopened.get('serverbox.benchmark', 'default', 'runs_v1')), 'global');
 
-      await reopened.delete('lk.benchmark', 'default', 'runs_v1', scope: 'srv-a');
-      expect(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-a'), isNull);
-      expect(decode(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-b')), 'server-b');
+      await reopened.delete('serverbox.benchmark', 'default', 'runs_v1', scope: 'srv-a');
+      expect(await reopened.get('serverbox.benchmark', 'default', 'runs_v1', scope: 'srv-a'), isNull);
+      expect(decode(await reopened.get('serverbox.benchmark', 'default', 'runs_v1', scope: 'srv-b')), 'server-b');
 
-      await reopened.deletePlugin('lk.benchmark');
-      expect(await reopened.get('lk.benchmark', 'default', 'runs_v1', scope: 'srv-b'), isNull);
-      expect(await reopened.get('lk.benchmark', 'default', 'runs_v1'), isNull);
+      await reopened.deletePlugin('serverbox.benchmark');
+      expect(await reopened.get('serverbox.benchmark', 'default', 'runs_v1', scope: 'srv-b'), isNull);
+      expect(await reopened.get('serverbox.benchmark', 'default', 'runs_v1'), isNull);
     });
 
     test('rejects invalid ids, invalid buckets/keys, and oversized payloads', () async {
@@ -1217,6 +1228,34 @@ void main() {
       );
     });
 
+    test('filters catalog entries by hosts and kind', () {
+      final base = Uri.parse('https://plugins.example.com/index.json');
+      final mixed = utf8.encode(jsonEncode({
+        'plugins': [
+          {'id': 'acme.monitor_only', 'version': '1.0.0', 'hosts': ['monitor']},
+          {'id': 'acme.web_legacy', 'version': '1.0.0', 'kind': 'web'},
+          {'id': 'acme.dual', 'version': '1.0.0', 'hosts': ['app', 'monitor']},
+          {'id': 'acme.bad', 'version': '1.0.0', 'hosts': ['cli']},
+        ],
+      }));
+      final entries = PluginCatalog.parseBytes(mixed, base);
+      expect(entries.map((e) => e.id).toList(), ['acme.dual']);
+
+      final monitorOnly = utf8.encode(jsonEncode({
+        'plugins': [
+          {'id': 'acme.monitor_only', 'version': '1.0.0', 'hosts': ['monitor']},
+        ],
+      }));
+      expect(PluginCatalog.parseBytes(monitorOnly, base), isEmpty);
+
+      final invalidOnly = utf8.encode(jsonEncode({
+        'plugins': [
+          {'id': 'acme.bad', 'version': '1.0.0', 'hosts': ['cli']},
+        ],
+      }));
+      expect(() => PluginCatalog.parseBytes(invalidOnly, base), throwsFormatException);
+    });
+
     test('parses glyph/tone/os/size, survives cross-origin 302, enforces official signing, and falls back across mirrors', () async {
       final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(http.close);
@@ -1231,7 +1270,7 @@ void main() {
             'schema': 1,
             'plugins': [
               {
-                'id': 'lk.gpu',
+                'id': 'serverbox.gpu',
                 'version': '9.9.9',
                 'url': 'http://[::1',
                 'sha256': sha,
@@ -1264,9 +1303,9 @@ void main() {
           'schema': 1,
           'plugins': [
             {
-              'id': 'lk.gpu',
+              'id': 'serverbox.gpu',
               'version': '0.2.0',
-              'url': 'lk.gpu-0.2.0.fsba',
+              'url': 'serverbox.gpu-0.2.0.fsba',
               'sha256': sha,
               'size': 155000,
               'glyph': 'memory',
@@ -1294,7 +1333,7 @@ void main() {
       expect(res.sourceUrl, fallback);
       expect(res.entries, hasLength(1));
       final entry = res.entries.first;
-      expect(entry.id, 'lk.gpu');
+      expect(entry.id, 'serverbox.gpu');
       expect(entry.title, '显卡');
       expect(entry.glyph, 'memory');
       expect(entry.tone, 'violet');
@@ -1305,7 +1344,7 @@ void main() {
       // cross-origin presigned storage redirect target).
       expect(
         entry.downloadUrl,
-        'http://127.0.0.1:${http.port}/releases/download/plugins-latest/lk.gpu-0.2.0.fsba',
+        'http://127.0.0.1:${http.port}/releases/download/plugins-latest/serverbox.gpu-0.2.0.fsba',
       );
     });
   });
@@ -1521,9 +1560,9 @@ void main() {
       addTearDown(() => tmp.delete(recursive: true));
       final tracker = BundledPluginTracker(tmp.path);
       const def = BundledPluginDef(
-        id: 'lk.cron',
+        id: 'serverbox.cron',
         version: '0.2.0',
-        assetPath: 'assets/plugins/lk.cron.fsba',
+        assetPath: 'assets/plugins/serverbox.cron.fsba',
       );
 
       // Fresh install -> seed bundled plugin.
@@ -1613,9 +1652,9 @@ void main() {
         isTrue,
       );
 
-      await tracker.markDismissed('lk.cron');
+      await tracker.markDismissed('serverbox.cron');
       final dismissed = await tracker.loadDismissed();
-      expect(dismissed, {'lk.cron'});
+      expect(dismissed, {'serverbox.cron'});
       expect(
         BundledPluginTracker.shouldSeed(
           def: def,
@@ -1625,12 +1664,12 @@ void main() {
         ),
         isFalse,
       );
-      await tracker.clearDismissed('lk.cron');
+      await tracker.clearDismissed('serverbox.cron');
       expect(await tracker.loadDismissed(), isEmpty);
 
       expect(await tracker.loadAutoGranted(), isEmpty);
-      await tracker.markAutoGranted('lk.benchmark');
-      expect(await tracker.loadAutoGranted(), {'lk.benchmark'});
+      await tracker.markAutoGranted('serverbox.benchmark');
+      expect(await tracker.loadAutoGranted(), {'serverbox.benchmark'});
     });
 
     test('ensureBundledPlugins auto-grants only fresh bundled installs, preserving existing installs', () async {
@@ -1638,43 +1677,43 @@ void main() {
       addTearDown(() => tmp.delete(recursive: true));
 
       const defFresh = BundledPluginDef(
-        id: 'lk.benchmark',
+        id: 'serverbox.benchmark',
         version: '0.2.0',
-        assetPath: 'assets/plugins/lk.benchmark.fsba',
+        assetPath: 'assets/plugins/serverbox.benchmark.fsba',
       );
       const defExistingSame = BundledPluginDef(
-        id: 'lk.cron',
+        id: 'serverbox.cron',
         version: '0.2.0',
-        assetPath: 'assets/plugins/lk.cron.fsba',
+        assetPath: 'assets/plugins/serverbox.cron.fsba',
       );
       const defExistingUpgrade = BundledPluginDef(
-        id: 'lk.users',
+        id: 'serverbox.users',
         version: '0.2.0',
-        assetPath: 'assets/plugins/lk.users.fsba',
+        assetPath: 'assets/plugins/serverbox.users.fsba',
       );
       const defUnresolvedInstalled = BundledPluginDef(
-        id: 'lk.process',
+        id: 'serverbox.process',
         version: '0.2.0',
-        assetPath: 'assets/plugins/lk.process.fsba',
+        assetPath: 'assets/plugins/serverbox.process.fsba',
       );
       const defUnresolvedDev = BundledPluginDef(
-        id: 'lk.firewall',
+        id: 'serverbox.firewall',
         version: '0.2.0',
-        assetPath: 'assets/plugins/lk.firewall.fsba',
+        assetPath: 'assets/plugins/serverbox.firewall.fsba',
       );
 
       final installed = <String, ffi.PluginInfo>{
         // Pre-existing equal-version install with pending permission (could be
         // a prior user revocation or an unrecorded non-bundled sideload).
-        'lk.cron': _stubPluginInfo(
-          id: 'lk.cron',
+        'serverbox.cron': _stubPluginInfo(
+          id: 'serverbox.cron',
           version: '0.2.0',
           permissions: const ['process'],
           pendingPermissions: const ['process'],
         ),
         // Pre-existing older-version install without an auto-grant ledger entry.
-        'lk.users': _stubPluginInfo(
-          id: 'lk.users',
+        'serverbox.users': _stubPluginInfo(
+          id: 'serverbox.users',
           version: '0.1.0',
           permissions: const ['process'],
           pendingPermissions: const ['process'],
@@ -1687,10 +1726,10 @@ void main() {
         onList: (_) async => installed.values.toList(),
         onHasKnownId: (id) async =>
             installed.containsKey(id) ||
-            id == 'lk.process' ||
-            id == 'lk.firewall',
+            id == 'serverbox.process' ||
+            id == 'serverbox.firewall',
         onHasLiveOrUnresolvedDev: (id) async =>
-            installed.containsKey(id) || id == 'lk.firewall',
+            installed.containsKey(id) || id == 'serverbox.firewall',
         onInstallFsba: (bytes, locale, approvePermissions) async {
           final id = utf8.decode(bytes);
           installApprovals[id] = approvePermissions;
@@ -1727,19 +1766,302 @@ void main() {
       await svc.init(rootDir: tmp);
       await svc.ensureBundledPlugins(locale: 'en');
 
-      expect(installApprovals['lk.benchmark'], isTrue);
-      expect(installApprovals.containsKey('lk.cron'), isFalse);
-      expect(installApprovals['lk.users'], isFalse);
+      expect(installApprovals['serverbox.benchmark'], isTrue);
+      expect(installApprovals.containsKey('serverbox.cron'), isFalse);
+      expect(installApprovals['serverbox.users'], isFalse);
       // Pre-ledger unresolved installed record recovers without silent auto-approval.
-      expect(installApprovals['lk.process'], isFalse);
+      expect(installApprovals['serverbox.process'], isFalse);
       // Unresolved dev mount is never clobbered by bundled seeding.
-      expect(installApprovals.containsKey('lk.firewall'), isFalse);
+      expect(installApprovals.containsKey('serverbox.firewall'), isFalse);
       expect(approveCalls, 0);
-      expect(installed['lk.benchmark']!.pendingPermissions, isEmpty);
-      expect(installed['lk.cron']!.pendingPermissions, ['process']);
-      expect(installed['lk.users']!.pendingPermissions, ['process']);
-      expect(installed['lk.process']!.pendingPermissions, ['process']);
-      expect(installed.containsKey('lk.firewall'), isFalse);
+      expect(installed['serverbox.benchmark']!.pendingPermissions, isEmpty);
+      expect(installed['serverbox.cron']!.pendingPermissions, ['process']);
+      expect(installed['serverbox.users']!.pendingPermissions, ['process']);
+      expect(installed['serverbox.process']!.pendingPermissions, ['process']);
+      expect(installed.containsKey('serverbox.firewall'), isFalse);
+    });
+
+    test('ensureBundledPlugins cleans up legacy lk.* and avoids auto-granting added permissions', () async {
+      final tmp = await Directory.systemTemp.createTemp('sb_legacy_mig_');
+      addTearDown(() => tmp.delete(recursive: true));
+
+      final tracker = BundledPluginTracker(tmp.path);
+      await tracker.markDismissed('serverbox.iperf');
+
+      const defInstalled = BundledPluginDef(
+        id: 'serverbox.cron',
+        version: '0.2.3',
+        assetPath: 'assets/plugins/serverbox.cron.fsba',
+      );
+      const defDismissed = BundledPluginDef(
+        id: 'serverbox.iperf',
+        version: '0.2.3',
+        assetPath: 'assets/plugins/serverbox.iperf.fsba',
+      );
+      const defAddedPerms = BundledPluginDef(
+        id: 'serverbox.gpu',
+        version: '0.2.2',
+        assetPath: 'assets/plugins/serverbox.gpu.fsba',
+      );
+
+      final installed = <String, ffi.PluginInfo>{
+        'serverbox.cron': _stubPluginInfo(
+          id: 'serverbox.cron',
+          version: '0.2.3',
+          permissions: const ['process'],
+          approvedPermissions: const ['process'],
+        ),
+        'lk.cron': _stubPluginInfo(
+          id: 'lk.cron',
+          version: '0.2.2',
+          permissions: const ['process'],
+          approvedPermissions: const ['process'],
+        ),
+        'lk.iperf': _stubPluginInfo(
+          id: 'lk.iperf',
+          version: '0.2.2',
+          permissions: const ['process'],
+          approvedPermissions: const ['process'],
+        ),
+        'lk.gpu': _stubPluginInfo(
+          id: 'lk.gpu',
+          version: '0.2.1',
+          permissions: const ['status'],
+          approvedPermissions: const ['status'],
+        ),
+      };
+      final removed = <String>[];
+      final installApprovals = <String, bool>{};
+      final installPreGrants = <String, List<String>?>{};
+      final fake = _SeedFfiAdapter(
+        onList: (_) async => installed.values.toList(),
+        onInspectFsba: (bytes, locale) async => const ffi.PluginPreview(
+          id: 'serverbox.gpu',
+          version: '0.2.2',
+          title: 'GPU',
+          glyph: 'memory',
+          tone: 'teal',
+          permissions: ['status', 'process'],
+          os: ['linux'],
+          hasWebUi: false,
+        ),
+        onRemove: (id) async {
+          removed.add(id);
+          installed.remove(id);
+        },
+        onInstallFsba: (bytes, locale, approvePermissions) async {
+          final id = utf8.decode(bytes);
+          installApprovals[id] = approvePermissions;
+          final info = _stubPluginInfo(
+            id: id,
+            version: '0.2.2',
+            permissions: const ['status', 'process'],
+            approvedPermissions: approvePermissions ? const ['status', 'process'] : const [],
+            pendingPermissions: approvePermissions ? const [] : const ['status', 'process'],
+          );
+          installed[id] = info;
+          return info;
+        },
+        onPreApprovedCaptured: (id, grants) => installPreGrants[id] = grants,
+        onApprovePermissions: (id) async => installed[id]!,
+      );
+
+      final svc = PluginService(
+        ffiAdapter: fake,
+        bundledDefs: const [defInstalled, defDismissed, defAddedPerms],
+        bundledLoader: (path) async {
+          final id = path.split('/').last.replaceAll('.fsba', '');
+          return Uint8List.fromList(utf8.encode(id));
+        },
+      );
+      addTearDown(svc.dispose);
+      await svc.init(rootDir: tmp);
+      await svc.ensureBundledPlugins(locale: 'en');
+
+      expect(removed, containsAll(['lk.cron', 'lk.iperf', 'lk.gpu']));
+      expect(installApprovals['serverbox.gpu'], isFalse);
+      expect(installPreGrants['serverbox.gpu'], ['status']);
+      expect(installed.containsKey('serverbox.iperf'), isFalse);
+      expect(await tracker.loadDismissed(), {'serverbox.iperf'});
+    });
+
+    test('ensureBundledPlugins migrates legacy lk.* pluginAllowedServers with serverbox.* precedence', () async {
+      await openTestDb();
+      addTearDown(closeTestDb);
+      Stores.setting.pluginAllowedServers.put({
+        'lk.cron': <String>[],
+        'lk.gpu': ['srv-old'],
+        'serverbox.gpu': ['srv-new'],
+      });
+      final tmp = await Directory.systemTemp.createTemp('sb_legacy_scope_');
+      addTearDown(() => tmp.delete(recursive: true));
+      final fake = _SeedFfiAdapter(
+        onList: (_) async => const [],
+        onInstallFsba: (bytes, locale, approvePermissions) async =>
+            throw UnimplementedError(),
+        onApprovePermissions: (id) async => throw UnimplementedError(),
+      );
+      final svc = PluginService(
+        ffiAdapter: fake,
+        bundledDefs: const [
+          BundledPluginDef(
+            id: 'serverbox.cron',
+            version: '0.2.3',
+            assetPath: 'assets/plugins/serverbox.cron.fsba',
+          ),
+        ],
+        bundledLoader: (_) async => null,
+      );
+      addTearDown(svc.dispose);
+      await svc.init(rootDir: tmp);
+      await svc.ensureBundledPlugins(locale: 'en');
+      // Legacy keys stay restricted until the legacy plugin is actually retired.
+      expect(Stores.setting.pluginAllowedServers.fetch(), {
+        'lk.cron': <String>[],
+        'lk.gpu': ['srv-old'],
+        'serverbox.cron': <String>[],
+        'serverbox.gpu': ['srv-new'],
+      });
+      expect(svc.allowedServersFor('serverbox.cron'), isEmpty);
+      expect(svc.isServerAllowed('serverbox.cron', 'srv-1'), isFalse);
+      expect(svc.isServerAllowed('lk.cron', 'srv-1'), isFalse);
+
+      // Verify non-sensitive StoreSet bumps pluginStateUpdatedAtMs while sensitive keys do not.
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      Stores.setting.pluginStateUpdatedAtMs.put(10);
+      await svc.handleHostCall(
+        container: container,
+        pluginId: 'serverbox.gpu',
+        serverId: 'srv-new',
+        call: ffi.PluginHostCall.storeSet(
+          bucket: 'prefs',
+          key: 'api_token',
+          value: Uint8List.fromList(utf8.encode('secret')),
+        ),
+      );
+      expect(Stores.setting.pluginStateUpdatedAtMs.fetch(), 10);
+      await svc.handleHostCall(
+        container: container,
+        pluginId: 'serverbox.gpu',
+        serverId: 'srv-new',
+        call: ffi.PluginHostCall.storeSet(
+          bucket: 'prefs',
+          key: 'unit',
+          value: Uint8List.fromList(utf8.encode('C')),
+        ),
+      );
+      final afterFirstWrite = Stores.setting.pluginStateUpdatedAtMs.fetch();
+      expect(afterFirstWrite, greaterThan(10));
+
+      // Re-writing identical bytes or deleting a missing key must not bump timestamp.
+      await svc.handleHostCall(
+        container: container,
+        pluginId: 'serverbox.gpu',
+        serverId: 'srv-new',
+        call: ffi.PluginHostCall.storeSet(
+          bucket: 'prefs',
+          key: 'unit',
+          value: Uint8List.fromList(utf8.encode('C')),
+        ),
+      );
+      await svc.handleHostCall(
+        container: container,
+        pluginId: 'serverbox.gpu',
+        serverId: 'srv-new',
+        call: const ffi.PluginHostCall.storeDelete(
+          bucket: 'prefs',
+          key: 'missing',
+        ),
+      );
+      expect(Stores.setting.pluginStateUpdatedAtMs.fetch(), afterFirstWrite);
+
+      // Verify probe scheduling forwards excludedPlugins and records per-plugin timing.
+      final probeFake = _ProbeTestFfiAdapter();
+      final probeSvc = PluginService(ffiAdapter: probeFake);
+      addTearDown(probeSvc.dispose);
+      await probeSvc.init(rootDir: tmp);
+      await probeSvc.runScheduledLocalProbes(
+        container: container,
+        serverId: 'srv-new',
+        targetOs: 'linux',
+      );
+      expect(
+        probeFake.lastExcludedPlugins,
+        unorderedEquals(['lk.cron', 'lk.gpu', 'serverbox.cron']),
+      );
+      expect(
+        probeSvc.diagnostics.callsFor('serverbox.process').single.durationMs,
+        7,
+      );
+    });
+
+    test('ensureBundledPlugins cleans up legacy lk.* when same-version serverbox.* is skipped by live signer check', () async {
+      await openTestDb();
+      addTearDown(closeTestDb);
+      Stores.setting.pluginAllowedServers.put({'lk.gpu': ['srv-1']});
+      Stores.setting.pluginCardPlacements.put({'lk.gpu': 'hidden'});
+      final tmp = await Directory.systemTemp.createTemp('sb_legacy_same_ver_');
+      addTearDown(() => tmp.delete(recursive: true));
+      final installed = <String, ffi.PluginInfo>{
+        'lk.gpu': _stubPluginInfo(
+          id: 'lk.gpu',
+          version: '0.2.2',
+          permissions: const ['status'],
+          approvedPermissions: const ['status'],
+        ),
+        'serverbox.gpu': _stubPluginInfo(
+          id: 'serverbox.gpu',
+          version: '0.2.2',
+          permissions: const ['status'],
+          approvedPermissions: const ['status'],
+          signer: 'serverbox-2026',
+        ),
+      };
+      final removed = <String>[];
+      final fake = _SeedFfiAdapter(
+        onList: (_) async => installed.values.toList(),
+        onInspectFsba: (_, _) async => const ffi.PluginPreview(
+          id: 'serverbox.gpu',
+          version: '0.2.2',
+          title: 'GPU',
+          glyph: 'memory',
+          tone: 'teal',
+          permissions: ['status'],
+          os: [],
+          signer: 'serverbox-2026',
+          hasWebUi: false,
+        ),
+        onInstallFsba: (bytes, locale, approvePermissions) async =>
+            throw StateError('should not reinstall same-version signed plugin'),
+        onApprovePermissions: (id) async => throw UnimplementedError(),
+        onRemove: (id) async {
+          removed.add(id);
+          installed.remove(id);
+        },
+      );
+      final svc = PluginService(
+        ffiAdapter: fake,
+        bundledDefs: const [
+          BundledPluginDef(
+            id: 'serverbox.gpu',
+            version: '0.2.2',
+            assetPath: 'assets/plugins/serverbox.gpu.fsba',
+          ),
+        ],
+        bundledLoader: (_) async => Uint8List.fromList([1, 2, 3]),
+      );
+      addTearDown(svc.dispose);
+      await svc.init(rootDir: tmp);
+      await svc.ensureBundledPlugins(locale: 'en');
+
+      expect(removed, ['lk.gpu']);
+      expect(Stores.setting.pluginAllowedServers.fetch(), {
+        'serverbox.gpu': ['srv-1'],
+      });
+      expect(Stores.setting.pluginCardPlacements.fetch(), {
+        'serverbox.gpu': 'hidden',
+      });
     });
 
     test('PluginStore ignores cyclic derived definitions without infinite recursion', () {
@@ -1954,7 +2276,7 @@ void main() {
 
     test('parseScheduleResponse rejects malformed 2xx payloads', () {
       Response<dynamic> makeResp(int status, dynamic data) => Response<dynamic>(
-        requestOptions: RequestOptions(path: '/api/v1/apps/lk.storage/schedules'),
+        requestOptions: RequestOptions(path: '/api/v1/apps/serverbox.storage/schedules'),
         statusCode: status,
         data: data,
       );
@@ -2031,33 +2353,33 @@ void main() {
       addTearDown(() => tmp.delete(recursive: true));
 
       final bundledBytes = Uint8List.fromList([0x1f, 0x8b, 1, 2, 3, 4, 5]);
-      final installedFile = File('${tmp.path}/lk.firewall.fsba');
+      final installedFile = File('${tmp.path}/serverbox.firewall.fsba');
       await installedFile.writeAsBytes(bundledBytes);
 
-      final tamperedFile = File('${tmp.path}/lk.firewall.tampered.fsba');
+      final tamperedFile = File('${tmp.path}/serverbox.firewall.tampered.fsba');
       final tamperedBytes = Uint8List.fromList(bundledBytes)..[6] ^= 0xff;
       await tamperedFile.writeAsBytes(tamperedBytes);
 
-      final linkFile = Link('${tmp.path}/lk.firewall.link.fsba');
+      final linkFile = Link('${tmp.path}/serverbox.firewall.link.fsba');
       await linkFile.create(installedFile.path);
 
       final svc = PluginService(
         ffiAdapter: _FakeFfiAdapter(),
         bundledDefs: const [
           BundledPluginDef(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
-            assetPath: 'assets/plugins/lk.firewall.fsba',
+            assetPath: 'assets/plugins/serverbox.firewall.fsba',
           ),
         ],
         bundledLoader: (path) async =>
-            path == 'assets/plugins/lk.firewall.fsba' ? bundledBytes : null,
+            path == 'assets/plugins/serverbox.firewall.fsba' ? bundledBytes : null,
       );
 
       expect(
         await svc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             sourcePath: installedFile.path,
           ),
@@ -2067,7 +2389,7 @@ void main() {
       expect(
         await svc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             sourcePath: tamperedFile.path,
           ),
@@ -2077,7 +2399,7 @@ void main() {
       expect(
         await svc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             isDev: true,
             sourcePath: installedFile.path,
@@ -2088,7 +2410,7 @@ void main() {
       expect(
         await svc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.2',
             sourcePath: installedFile.path,
           ),
@@ -2108,7 +2430,7 @@ void main() {
       expect(
         await svc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             sourcePath: linkFile.path,
           ),
@@ -2117,12 +2439,12 @@ void main() {
       );
 
       // Missing, empty, directory, and mismatched-length source paths fail closed.
-      final shorterFile = File('${tmp.path}/lk.firewall.short.fsba');
+      final shorterFile = File('${tmp.path}/serverbox.firewall.short.fsba');
       await shorterFile.writeAsBytes(bundledBytes.sublist(0, 3));
       expect(
         await svc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             sourcePath: shorterFile.path,
           ),
@@ -2132,7 +2454,7 @@ void main() {
       expect(
         await svc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             sourcePath: tmp.path,
           ),
@@ -2142,7 +2464,7 @@ void main() {
       expect(
         await svc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             sourcePath: '${tmp.path}/does_not_exist.fsba',
           ),
@@ -2152,7 +2474,7 @@ void main() {
       expect(
         await svc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             sourcePath: '',
           ),
@@ -2165,9 +2487,9 @@ void main() {
         ffiAdapter: _FakeFfiAdapter(),
         bundledDefs: const [
           BundledPluginDef(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
-            assetPath: 'assets/plugins/lk.firewall.fsba',
+            assetPath: 'assets/plugins/serverbox.firewall.fsba',
           ),
         ],
         bundledLoader: (_) async => throw StateError('asset error'),
@@ -2175,7 +2497,7 @@ void main() {
       expect(
         await throwingSvc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             sourcePath: installedFile.path,
           ),
@@ -2186,9 +2508,9 @@ void main() {
         ffiAdapter: _FakeFfiAdapter(),
         bundledDefs: const [
           BundledPluginDef(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
-            assetPath: 'assets/plugins/lk.firewall.fsba',
+            assetPath: 'assets/plugins/serverbox.firewall.fsba',
           ),
         ],
         bundledLoader: (_) async => Uint8List(0),
@@ -2196,7 +2518,7 @@ void main() {
       expect(
         await emptySvc.isVerifiedBundled(
           _stubPluginInfo(
-            id: 'lk.firewall',
+            id: 'serverbox.firewall',
             version: '0.2.1',
             sourcePath: installedFile.path,
           ),
@@ -2222,6 +2544,7 @@ ffi.PluginInfo _stubPluginInfo({
   List<String> approvedPermissions = const [],
   List<String> pendingPermissions = const [],
   bool isDev = false,
+  String? signer,
   String? sourcePath,
 }) => ffi.PluginInfo(
   id: id,
@@ -2233,6 +2556,7 @@ ffi.PluginInfo _stubPluginInfo({
   os: const [],
   approvedPermissions: approvedPermissions,
   pendingPermissions: pendingPermissions,
+  signer: signer,
   wasmDigest: 'digest-$id-$version',
   generation: BigInt.one,
   enabled: true,
@@ -2257,15 +2581,29 @@ final class _SeedFfiAdapter extends _FakeFfiAdapter {
     bool approvePermissions,
   )
   onInstallFsba;
+  final Future<ffi.PluginPreview> Function(List<int> bytes, String locale)?
+  onInspectFsba;
+  final Future<void> Function(String id)? onRemove;
+  final void Function(String id, List<String>? grants)? onPreApprovedCaptured;
   final Future<ffi.PluginInfo> Function(String id) onApprovePermissions;
 
   _SeedFfiAdapter({
     required this.onList,
     this.onHasKnownId,
     this.onHasLiveOrUnresolvedDev,
+    this.onInspectFsba,
+    this.onRemove,
+    this.onPreApprovedCaptured,
     required this.onInstallFsba,
     required this.onApprovePermissions,
   });
+
+  @override
+  Future<ffi.PluginPreview> inspectFsba(List<int> bytes, String locale) =>
+      onInspectFsba?.call(bytes, locale) ?? super.inspectFsba(bytes, locale);
+
+  @override
+  Future<void> remove(String id) => onRemove?.call(id) ?? super.remove(id);
 
   @override
   Future<List<ffi.PluginInfo>> list(String locale) => onList(locale);
@@ -2284,7 +2622,12 @@ final class _SeedFfiAdapter extends _FakeFfiAdapter {
     String locale, {
     required bool approvePermissions,
     List<String>? reviewedPermissions,
-  }) => onInstallFsba(bytes, locale, approvePermissions);
+    List<String>? preApprovedPermissions,
+    bool? initialEnabled,
+  }) {
+    onPreApprovedCaptured?.call(utf8.decode(bytes), preApprovedPermissions);
+    return onInstallFsba(bytes, locale, approvePermissions);
+  }
 
   @override
   Future<ffi.PluginInfo> approvePermissions(
@@ -2298,6 +2641,7 @@ final class _ProbeTestFfiAdapter extends _FakeFfiAdapter {
   int localCalls = 0;
   bool? lastFocused;
   String? lastTargetOs;
+  List<String>? lastExcludedPlugins;
   String? removedTarget;
   final Completer<void>? blockLocal;
 
@@ -2311,6 +2655,7 @@ final class _ProbeTestFfiAdapter extends _FakeFfiAdapter {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
     required FutureOr<ffi.PluginHostReply> Function(
       String pluginId,
       ffi.PluginHostCall,
@@ -2320,12 +2665,20 @@ final class _ProbeTestFfiAdapter extends _FakeFfiAdapter {
     localCalls++;
     lastFocused = focused;
     lastTargetOs = targetOs;
+    lastExcludedPlugins = excludedPlugins;
     if (blockLocal != null) {
       await blockLocal!.future;
     }
     return ffi.PluginProbeRunSummary(
-      parsedPlugins: const ['lk.process'],
+      parsedPlugins: const ['serverbox.process'],
       failedPlugins: const [],
+      timings: [
+        ffi.PluginProbeTiming(
+          pluginId: 'serverbox.process',
+          durationMs: BigInt.from(7),
+          ok: true,
+        ),
+      ],
       metricsRevision: BigInt.from(localCalls),
     );
   }

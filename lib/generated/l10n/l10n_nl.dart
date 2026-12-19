@@ -7199,4 +7199,33 @@ class AppLocalizationsNl extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => 'Geïnstalleerd';
+
+  @override
+  String get pluginServerScope => 'Serverbereik';
+
+  @override
+  String get pluginDiagnostics => 'Diagnostiek';
+
+  @override
+  String get pluginExecAudit => 'Opdrachtaudit';
+
+  @override
+  String get pluginAllServers => 'Alle servers';
+
+  @override
+  String get pluginDiagCalls => 'Aanroepen';
+
+  @override
+  String get pluginDiagAvg => 'Gem.';
+
+  @override
+  String get pluginDiagErrors => 'Fouten';
+
+  @override
+  String get pluginDiagHostCalls => 'Host';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return 'exit $code';
+  }
 }

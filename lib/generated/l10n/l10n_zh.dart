@@ -6769,6 +6769,35 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get pluginSortInstalled => '安装顺序';
+
+  @override
+  String get pluginServerScope => '适用服务器';
+
+  @override
+  String get pluginDiagnostics => '运行诊断';
+
+  @override
+  String get pluginExecAudit => '命令审计';
+
+  @override
+  String get pluginAllServers => '全部服务器';
+
+  @override
+  String get pluginDiagCalls => '调用';
+
+  @override
+  String get pluginDiagAvg => '平均';
+
+  @override
+  String get pluginDiagErrors => '错误';
+
+  @override
+  String get pluginDiagHostCalls => '宿主';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return '退出码 $code';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -13541,4 +13570,33 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get pluginSortInstalled => '安裝順序';
+
+  @override
+  String get pluginServerScope => '適用伺服器';
+
+  @override
+  String get pluginDiagnostics => '執行診斷';
+
+  @override
+  String get pluginExecAudit => '指令稽核';
+
+  @override
+  String get pluginAllServers => '全部伺服器';
+
+  @override
+  String get pluginDiagCalls => '呼叫';
+
+  @override
+  String get pluginDiagAvg => '平均';
+
+  @override
+  String get pluginDiagErrors => '錯誤';
+
+  @override
+  String get pluginDiagHostCalls => '宿主';
+
+  @override
+  String pluginDiagExitCode(int code) {
+    return '結束碼 $code';
+  }
 }

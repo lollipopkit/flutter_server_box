@@ -2003,5 +2003,14 @@
   "pluginSmartFailCount": "SMART 障害 {count} 件",
   "pluginLoadFmt": "負荷 {value}",
   "pluginSortFrequent": "よく使う",
-  "pluginSortInstalled": "インストール順"
+  "pluginSortInstalled": "インストール順",
+  "pluginServerScope": "対象サーバー",
+  "pluginDiagnostics": "診断",
+  "pluginExecAudit": "コマンド監査",
+  "pluginAllServers": "すべてのサーバー",
+  "pluginDiagCalls": "呼び出し",
+  "pluginDiagAvg": "平均",
+  "pluginDiagErrors": "エラー",
+  "pluginDiagHostCalls": "ホスト",
+  "pluginDiagExitCode": "終了コード {code}"
 }

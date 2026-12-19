@@ -140,7 +140,7 @@ jobs:
           # files the crates read from outside themselves: the catalogs and
           # themes the agent embeds or tests, sbm_virt's fixtures, and the
           # clients `protocol_clients.rs` holds to the protocol number.
-          rust="$shared|^crates/|^third_party/|^monitor/|^plugins/|^scripts/plugin-dev\.py$|^Cargo\.(toml|lock)$|^\.config/nextest\.toml$"
+          rust="$shared|^crates/|^third_party/|^monitor/|^plugins/|^scripts/(plugin-dev\.py|build-desk-app\.sh)$|^Cargo\.(toml|lock)$|^\.config/nextest\.toml$"
           rust_exclude='^monitor/(frontend|sdk)/'
           rust_reads='^store/|^test/fixtures/(pve|virt_tls)/|^assets/catalog/|^docs/examples/|^ios/(StatusWidget|WatchApp)/|^android/app/src/main/kotlin/tech/lolli/toolbox/widget/|^monitor/frontend/src/lib/protocol\.ts$'
           rust_files="$({ covered "$rust" "$rust_exclude"; covered "$rust_reads"; } | sort -u)"
@@ -301,6 +301,33 @@ jobs:
           go vet -tags="$tags" ./...
           go test -race -v -tags="$tags" ./...
 
+  # Desk app packages (`store/desk/*.fsba`) are built from source in pinned
+  # Node/Rust containers and verified against committed `monitor/apps/*/SIGNATURE`.
+  deskApps:
+    name: Build desk apps
+    needs: changes
+    if: >-
+      needs.changes.outputs.rust == 'true'
+      || needs.changes.outputs.frontend == 'true'
+      || needs.changes.outputs.docker == 'true'
+      || needs.changes.outputs.dual_transport_e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build desk apps (pinned containers)
+        run: python3 scripts/plugin-dev.py build-desk --docker
+      - name: Upload desk apps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: monitor-desk-apps
+          path: store/desk/*.fsba
+          if-no-files-found: error
+          retention-days: 3
+
   # Four runners side by side: the workspace's tests, the two Rust workspaces
   # of the submodules (fl_lib's `fl_theme`, which the agent depends on by
   # path, and fl_pi_llm's host, which the agent runs pi through; neither is
@@ -308,7 +335,7 @@ jobs:
   # for Windows. One runner did all of the Linux part in a row in ~10 min.
   rustTests:
     name: Rust ${{ matrix.part }}
-    needs: changes
+    needs: [changes, deskApps]
     if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
@@ -429,15 +456,20 @@ jobs:
           workspaces: ${{ matrix.workspaces }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # Bundled `.fsba` packages are not committed; build them before Rust
-      # tests (`hot_reload_e2e`, `background_api`) read `assets/plugins/*.fsba`.
-      - name: Build bundled plugins
-        if: (matrix.part == 'tests' || matrix.part == 'tests (Windows)') && steps.plan.outputs.skip != 'true'
+      - name: Download desk apps
+        if: matrix.part != 'package tests' && steps.plan.outputs.skip != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
+
+      # Bundled `.fsba` packages are not committed; build and verify their
+      # committed `plugins/*/SIGNATURE` files in the pinned Linux container
+      # before Rust tests (`hot_reload_e2e`, `background_api`) read them.
+      - name: Build bundled plugins (pinned container)
+        if: matrix.part == 'tests' && steps.plan.outputs.skip != 'true'
         shell: bash
-        run: |
-          python=python3
-          [[ "$RUNNER_OS" == Windows ]] && python=python
-          "$python" scripts/plugin-dev.py build-bundled
+        run: python3 scripts/plugin-dev.py build-bundled --docker
 
       # cargo test runs the test binaries one after another; nextest runs
       # them side by side (`.config/nextest.toml` for what must not be). It
@@ -479,7 +511,9 @@ jobs:
 
       - name: Test Windows-specific crates
         if: matrix.part == 'tests (Windows)' && steps.plan.outputs.skip != 'true'
-        run: cargo test -p sbm_parser -p sbm_native -p sbm_fs -p server_box_monitor --no-fail-fast
+        run: |
+          cargo test -p sbm_parser -p sbm_native -p sbm_fs --no-fail-fast
+          cargo test -p server_box_monitor --lib --bins --no-fail-fast
 
       - name: Verify WIT copies stay in sync
         if: matrix.part == 'clippy'
@@ -499,7 +533,7 @@ jobs:
 
   stacksDocker:
     name: Monitor Docker stack e2e
-    needs: changes
+    needs: [changes, deskApps]
     if: needs.changes.outputs.docker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -518,12 +552,18 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Download desk apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
+
       - name: Test web apps with Docker
         run: SBM_E2E_DOCKER=1 cargo test -p server_box_monitor --test stacks_docker -- --ignored --nocapture
 
   dualTransportE2e:
     name: Dual-transport failover e2e
-    needs: changes
+    needs: [changes, deskApps]
     if: needs.changes.outputs.dual_transport_e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -566,6 +606,12 @@ jobs:
       - uses: ./.github/actions/build-hook-cache
         with:
           step: restore
+
+      - name: Download desk apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
 
       - name: Build monitor agent for dual-transport e2e
         env:

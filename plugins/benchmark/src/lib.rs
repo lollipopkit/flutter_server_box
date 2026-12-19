@@ -1,4 +1,4 @@
-//! Standalone `lk.benchmark` plugin for ServerBox App & Monitor.
+//! Standalone `serverbox.benchmark` plugin for ServerBox App & Monitor.
 //!
 //! Zero host crate dependencies (`sbm_parser` is NOT imported) and zero `regex`
 //! dependency: vendored YABS script decoding, detached `setsid` execution,
@@ -586,12 +586,12 @@ mod wasm {
     };
 
     wit_bindgen::generate!({
-        world: "lk:benchmark/benchmark@0.1.0",
+        world: "serverbox:benchmark/benchmark@0.1.0",
         path: ["../../crates/sbm_app_runtime/wit", "wit"],
         generate_all,
     });
 
-    use exports::lk::benchmark::api;
+    use exports::serverbox::benchmark::api;
     use exports::sbm::app::ui;
     use sbm::app::shell;
     use sbm::app::types::Error;

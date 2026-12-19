@@ -1,4 +1,4 @@
-//! Pure NVIDIA / AMD / Intel GPU parsers for the standalone `lk.gpu` plugin.
+//! Pure NVIDIA / AMD / Intel GPU parsers for the standalone `serverbox.gpu` plugin.
 //!
 //! Zero host crate dependencies and zero `regex` dependency.
 

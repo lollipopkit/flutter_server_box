@@ -88,7 +88,7 @@ async fn api_call(
 
 fn storage_fsba_bytes() -> Vec<u8> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../assets/plugins/lk.storage.fsba");
+        .join("../assets/plugins/serverbox.storage.fsba");
     std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
@@ -121,7 +121,7 @@ async fn install_and_approve_storage(srv: &TestServer) -> String {
     let (st, approved) = api_call(
         srv,
         Method::PUT,
-        "/api/v1/apps/lk.storage/approval",
+        "/api/v1/apps/serverbox.storage/approval",
         Some((approval, "application/json")),
     )
     .await;
@@ -134,9 +134,9 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
     let (srv, state) = server_and_state().await;
     let _sha = install_and_approve_storage(&srv).await;
 
-    // 1. Validate background.spec() from real compiled lk.storage.fsba.
+    // 1. Validate background.spec() from real compiled serverbox.storage.fsba.
     let sha: String = sqlx::query_scalar(
-        "SELECT sha256 FROM desk_app_file WHERE app_id = 'lk.storage' AND path = 'backend.wasm'",
+        "SELECT sha256 FROM desk_app_file WHERE app_id = 'serverbox.storage' AND path = 'backend.wasm'",
     )
     .fetch_one(&state.db)
     .await
@@ -159,7 +159,7 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
     assert!(matches!(
         background::set_schedule_for_os(
             &state,
-            "lk.storage",
+            "serverbox.storage",
             "scrub",
             Some(TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 }),
             "macos",
@@ -169,7 +169,7 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
 
     let rows = background::set_schedule_for_os(
         &state,
-        "lk.storage",
+        "serverbox.storage",
         "scrub",
         Some(TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 }),
         "linux",
@@ -182,7 +182,7 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
 
     let rows = background::set_schedule_for_os(
         &state,
-        "lk.storage",
+        "serverbox.storage",
         "smartShort",
         Some(TaskCadence::Monthly { day: 15, hour: 2, minute: 30 }),
         "linux",
@@ -194,7 +194,7 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
     assert!(matches!(
         background::set_schedule_for_os(
             &state,
-            "lk.storage",
+            "serverbox.storage",
             "unknownTask",
             Some(TaskCadence::Weekly { weekday: 1, hour: 3, minute: 0 }),
             "linux",
@@ -204,7 +204,7 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
     assert!(matches!(
         background::set_schedule_for_os(
             &state,
-            "lk.storage",
+            "serverbox.storage",
             "scrub",
             Some(TaskCadence::Weekly { weekday: 9, hour: 3, minute: 0 }),
             "linux",
@@ -214,7 +214,7 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
     assert!(matches!(
         background::set_schedule_for_os(
             &state,
-            "lk.storage",
+            "serverbox.storage",
             "scrub",
             Some(TaskCadence::Monthly { day: 1, hour: 99, minute: 99 }),
             "linux",
@@ -223,7 +223,7 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
     ));
 
     // Disable smartShort.
-    let rows = background::set_schedule_for_os(&state, "lk.storage", "smartShort", None, "linux")
+    let rows = background::set_schedule_for_os(&state, "serverbox.storage", "smartShort", None, "linux")
         .await
         .unwrap();
     assert_eq!(rows.len(), 1);
@@ -234,12 +234,12 @@ async fn lk_storage_background_spec_schedule_crud_and_removal_cleanup() {
     let (st, _) = api_call(
         &srv,
         Method::DELETE,
-        "/api/v1/apps/lk.storage",
+        "/api/v1/apps/serverbox.storage",
         Some((reauth, "application/json")),
     )
     .await;
     assert_eq!(st, 204);
-    let remaining = background::list_schedules(&state.db, "lk.storage").await.unwrap();
+    let remaining = background::list_schedules(&state.db, "serverbox.storage").await.unwrap();
     assert!(remaining.is_empty());
 }
 
@@ -249,7 +249,7 @@ async fn plugin_notify_writes_desk_notification_and_enforces_rate_limit() {
 
     dispatch_plugin_notice(
         &state,
-        "lk.storage",
+        "serverbox.storage",
         Notice {
             key: "md:md0".into(),
             level: NoticeSeverity::Warning,
@@ -270,7 +270,7 @@ async fn plugin_notify_writes_desk_notification_and_enforces_rate_limit() {
     .await
     .unwrap();
     assert_eq!(row.0, "warning");
-    assert_eq!(row.1, "app:lk.storage");
+    assert_eq!(row.1, "app:serverbox.storage");
     assert_eq!(row.2, "RAID array md0 is degraded");
     assert_eq!(row.3.as_deref(), Some("storage.arrayDegraded"));
     assert_eq!(row.4.as_deref(), Some(r#"{"array":"md0"}"#));
@@ -279,7 +279,7 @@ async fn plugin_notify_writes_desk_notification_and_enforces_rate_limit() {
     for i in 1..DEFAULT_NOTICE_MAX_PER_WINDOW {
         dispatch_plugin_notice(
             &state,
-            "lk.storage",
+            "serverbox.storage",
             Notice {
                 key: format!("k:{i}"),
                 level: NoticeSeverity::Info,
@@ -295,7 +295,7 @@ async fn plugin_notify_writes_desk_notification_and_enforces_rate_limit() {
     }
     let blocked = dispatch_plugin_notice(
         &state,
-        "lk.storage",
+        "serverbox.storage",
         Notice {
             key: "k:overflow".into(),
             level: NoticeSeverity::Info,
@@ -318,7 +318,7 @@ async fn scheduler_runs_due_task_once_per_slot_and_records_last_run() {
     // Schedule `scrub` for Wednesday 03:00.
     background::set_schedule_for_os(
         &state,
-        "lk.storage",
+        "serverbox.storage",
         "scrub",
         Some(TaskCadence::Weekly { weekday: 2, hour: 3, minute: 0 }),
         "linux",
@@ -332,20 +332,20 @@ async fn scheduler_runs_due_task_once_per_slot_and_records_last_run() {
         .unwrap();
     let t0 = Instant::now();
     background::run_tick_at(&state, before_creation, t0, "linux").await;
-    let rows0 = background::list_schedules(&state.db, "lk.storage").await.unwrap();
+    let rows0 = background::list_schedules(&state.db, "serverbox.storage").await.unwrap();
     assert!(
         rows0[0].last_run.is_none(),
         "newly created schedule must not retroactively fire a past slot"
     );
 
     // Backdate `updated_at` to before the Wednesday 03:00 slot and tick at 10:00.
-    sqlx::query("UPDATE plugin_task_schedule SET updated_at = '2026-10-01T00:00:00Z' WHERE app_id = 'lk.storage'")
+    sqlx::query("UPDATE plugin_task_schedule SET updated_at = '2026-10-01T00:00:00Z' WHERE app_id = 'serverbox.storage'")
         .execute(&state.db)
         .await
         .unwrap();
     background::run_tick_at(&state, before_creation, t0 + std::time::Duration::from_secs(10), "linux").await;
 
-    let rows = background::list_schedules(&state.db, "lk.storage").await.unwrap();
+    let rows = background::list_schedules(&state.db, "serverbox.storage").await.unwrap();
     assert_eq!(rows.len(), 1);
     let first_run = rows[0]
         .last_run
@@ -358,7 +358,7 @@ async fn scheduler_runs_due_task_once_per_slot_and_records_last_run() {
         .unwrap();
     background::run_tick_at(&state, now_later, t0 + std::time::Duration::from_secs(60), "linux").await;
 
-    let rows2 = background::list_schedules(&state.db, "lk.storage").await.unwrap();
+    let rows2 = background::list_schedules(&state.db, "serverbox.storage").await.unwrap();
     assert_eq!(rows2[0].last_run.as_deref(), Some(first_run.as_str()));
 }
 
@@ -412,7 +412,7 @@ async fn migration_046_moves_legacy_storage_maintenance_rows() {
     .unwrap();
     assert_eq!(legacy_exists, 0);
 
-    let migrated = background::list_schedules(&pool, "lk.storage").await.unwrap();
+    let migrated = background::list_schedules(&pool, "serverbox.storage").await.unwrap();
     assert_eq!(migrated.len(), 1);
     assert_eq!(migrated[0].task_id, "scrub");
     assert_eq!(migrated[0].cadence, TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 });
@@ -427,24 +427,24 @@ async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
     let (srv, state) = server_and_state().await;
 
     // 1. Uninstalled app returns 404.
-    let (st, _) = api_call(&srv, Method::GET, "/api/v1/apps/lk.storage/schedules", None).await;
+    let (st, _) = api_call(&srv, Method::GET, "/api/v1/apps/serverbox.storage/schedules", None).await;
     assert_eq!(st, 404);
 
     // 2. Install & approve, then strip `background` permission -> 403 permissionDenied.
     let _sha = install_and_approve_storage(&srv).await;
-    sqlx::query("UPDATE desk_app_package SET approved_permissions = '[\"process\",\"status\"]' WHERE app_id = 'lk.storage'")
+    sqlx::query("UPDATE desk_app_package SET approved_permissions = '[\"process\",\"status\"]' WHERE app_id = 'serverbox.storage'")
         .execute(&state.db)
         .await
         .unwrap();
 
-    let (st, body) = api_call(&srv, Method::GET, "/api/v1/apps/lk.storage/schedules", None).await;
+    let (st, body) = api_call(&srv, Method::GET, "/api/v1/apps/serverbox.storage/schedules", None).await;
     assert_eq!(st, 403);
     assert_eq!(body["error"], "permissionDenied");
 
     // 3. Grant `background` (intentionally omitting `root` so even on a Linux
     //    test host running as root, the spawned scrub task is refused at the
     //    Wasmtime permission boundary and never executes host maintenance).
-    sqlx::query("UPDATE desk_app_package SET approved_permissions = '[\"process\",\"status\",\"metrics\",\"background\",\"notifications\"]' WHERE app_id = 'lk.storage'")
+    sqlx::query("UPDATE desk_app_package SET approved_permissions = '[\"process\",\"status\",\"metrics\",\"background\",\"notifications\"]' WHERE app_id = 'serverbox.storage'")
         .execute(&state.db)
         .await
         .unwrap();
@@ -452,14 +452,14 @@ async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
     // Pre-populate a schedule row to test GET serialization regardless of host OS.
     background::set_schedule_for_os(
         &state,
-        "lk.storage",
+        "serverbox.storage",
         "scrub",
         Some(TaskCadence::Weekly { weekday: 6, hour: 3, minute: 0 }),
         "linux",
     )
     .await
     .unwrap();
-    let (st, body) = api_call(&srv, Method::GET, "/api/v1/apps/lk.storage/schedules", None).await;
+    let (st, body) = api_call(&srv, Method::GET, "/api/v1/apps/serverbox.storage/schedules", None).await;
     assert_eq!(st, 200, "GET schedules failed: {body}");
     let schedules = body["schedules"].as_array().unwrap();
     assert_eq!(schedules.len(), 1);
@@ -475,7 +475,7 @@ async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
     let (st, body) = api_call(
         &srv,
         Method::PUT,
-        "/api/v1/apps/lk.storage/schedules",
+        "/api/v1/apps/serverbox.storage/schedules",
         Some((bad, "application/json")),
     )
     .await;
@@ -491,7 +491,7 @@ async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
     let (st, body) = api_call(
         &srv,
         Method::PUT,
-        "/api/v1/apps/lk.storage/schedules",
+        "/api/v1/apps/serverbox.storage/schedules",
         Some((disable, "application/json")),
     )
     .await;
@@ -499,7 +499,7 @@ async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
     assert_eq!(body["schedules"].as_array().unwrap().len(), 0);
 
     let audit_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM access_log WHERE detail = 'app schedule lk.storage scrub off'",
+        "SELECT COUNT(*) FROM access_log WHERE detail = 'app schedule serverbox.storage scrub off'",
     )
     .fetch_one(&state.db)
     .await
@@ -510,7 +510,7 @@ async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
     let (st, body) = api_call(
         &srv,
         Method::POST,
-        "/api/v1/apps/lk.storage/schedules/nonexistent/run",
+        "/api/v1/apps/serverbox.storage/schedules/nonexistent/run",
         None,
     )
     .await;
@@ -521,7 +521,7 @@ async fn http_schedules_endpoints_enforce_permissions_and_roundtrip() {
     let (st, body) = api_call(
         &srv,
         Method::POST,
-        "/api/v1/apps/lk.storage/schedules/scrub/run",
+        "/api/v1/apps/serverbox.storage/schedules/scrub/run",
         None,
     )
     .await;

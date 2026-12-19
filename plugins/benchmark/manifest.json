@@ -1,5 +1,5 @@
 {
-  "publisher": "lk",
+  "publisher": "serverbox",
   "name": "benchmark",
   "version": "0.2.1",
   "api": 2,
@@ -61,5 +61,9 @@
     "cpu",
     "performance"
   ],
-  "cardSlot": "system"
+  "cardSlot": "system",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
 }

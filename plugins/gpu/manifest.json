@@ -1,5 +1,5 @@
 {
-  "publisher": "lk",
+  "publisher": "serverbox",
   "name": "gpu",
   "version": "0.2.2",
   "api": 2,
@@ -62,5 +62,9 @@
     "linux",
     "windows"
   ],
-  "cardSlot": "hardware"
+  "cardSlot": "hardware",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
 }

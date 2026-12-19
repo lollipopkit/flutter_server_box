@@ -184,8 +184,8 @@
   $effect(() => () => abort?.abort())
 
   const ITEM: Record<SearchItem['kind'], { app: string; glyph: string; tone: IconTone }> = {
-    service: { app: 'lk.services', glyph: 'settings_applications', tone: 'bright' },
-    process: { app: 'lk.process', glyph: 'memory', tone: 'ink' },
+    service: { app: 'serverbox.services', glyph: 'settings_applications', tone: 'bright' },
+    process: { app: 'serverbox.process', glyph: 'memory', tone: 'ink' },
     file: { app: 'serverbox.files', glyph: 'description', tone: 'soft' },
     container: { app: 'serverbox.containers', glyph: 'deployed_code', tone: 'pale' },
   }
@@ -205,10 +205,10 @@
         break
       }
       case 'service':
-        desk.open('lk.services', { appState: { query: i.ref } })
+        desk.open('serverbox.services', { appState: { query: i.ref } })
         break
       case 'process':
-        desk.open('lk.process', { appState: { query: i.title } })
+        desk.open('serverbox.process', { appState: { query: i.title } })
         break
       case 'container':
         desk.open('serverbox.containers')

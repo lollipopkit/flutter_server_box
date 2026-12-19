@@ -102,7 +102,7 @@ jobs:
     name: Build bundled plugins
     needs: meta
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -110,24 +110,25 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Install pinned Rust toolchain and wasm32-wasip2 target
-        shell: bash
-        run: |
-          set -euo pipefail
-          toolchain="$(sed -n -E 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' crates/sbm_ffi/rust-toolchain.toml)"
-          [ -n "$toolchain" ] || { echo "could not read pinned Rust toolchain" >&2; exit 1; }
-          echo "RUST_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
-          rustup toolchain install "$toolchain" --profile minimal --no-self-update
-          rustup target add --toolchain "$toolchain" wasm32-wasip2
+      - name: Build bundled plugins (pinned container)
+        run: python3 scripts/plugin-dev.py build-bundled --docker
 
-      - name: Build bundled plugins
-        run: python3 scripts/plugin-dev.py build-bundled --toolchain "$RUST_TOOLCHAIN"
+      - name: Build desk apps (pinned containers)
+        run: python3 scripts/plugin-dev.py build-desk --docker
 
       - name: Upload bundled plugins
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: monitor-bundled-plugins
           path: assets/plugins/*.fsba
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Upload desk apps
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: monitor-desk-apps
+          path: store/desk/*.fsba
           if-no-files-found: error
           retention-days: 3
 
@@ -172,6 +173,12 @@ jobs:
           fetch-depth: 1
           submodules: recursive
           persist-credentials: false
+
+      - name: Download desk apps
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: monitor-desk-apps
+          path: store/desk
 
       - name: Build (Linux)
         if: matrix.platform == 'linux'

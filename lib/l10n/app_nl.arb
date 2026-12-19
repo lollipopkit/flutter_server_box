@@ -2003,5 +2003,14 @@
   "pluginSmartFailCount": "{count, plural, =1{1 SMART-fout} other{{count} SMART-fouten}}",
   "pluginLoadFmt": "belasting {value}",
   "pluginSortFrequent": "Vaak gebruikt",
-  "pluginSortInstalled": "Geïnstalleerd"
+  "pluginSortInstalled": "Geïnstalleerd",
+  "pluginServerScope": "Serverbereik",
+  "pluginDiagnostics": "Diagnostiek",
+  "pluginExecAudit": "Opdrachtaudit",
+  "pluginAllServers": "Alle servers",
+  "pluginDiagCalls": "Aanroepen",
+  "pluginDiagAvg": "Gem.",
+  "pluginDiagErrors": "Fouten",
+  "pluginDiagHostCalls": "Host",
+  "pluginDiagExitCode": "exit {code}"
 }

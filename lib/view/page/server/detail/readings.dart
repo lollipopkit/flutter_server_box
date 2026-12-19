@@ -604,7 +604,7 @@ extension on _ServerDetailPageState {
         ? () => unawaited(
             PluginRunPage.route.go(
               context,
-              args: PluginRunArgs('lk.process', initialServerId: srv.spi.id),
+              args: PluginRunArgs('serverbox.process', initialServerId: srv.spi.id),
             ),
           )
         : null,
@@ -619,17 +619,17 @@ extension on _ServerDetailPageState {
       srv.spi,
       granted: srv.agentAccess,
     ).shell;
-    final hasProcessInline = inlinePlugins.any((p) => p.id == 'lk.process');
+    final hasProcessInline = inlinePlugins.any((p) => p.id == 'serverbox.process');
     final procSummary = hasProcessInline
         ? readProcessSummary(ref, srv.spi.id)
         : null;
-    // When `lk.process` is placed inline on a host with shell access, the
+    // When `serverbox.process` is placed inline on a host with shell access, the
     // native Process header already displays its MetricStore summary and taps
-    // directly into `lk.process` — omit the duplicate inline row consistently
+    // directly into `serverbox.process` — omit the duplicate inline row consistently
     // across cold start and non-Linux hosts while keeping other compute-slot
     // plugins visible.
     final remainingInline = hasShell
-        ? inlinePlugins.where((p) => p.id != 'lk.process').toList()
+        ? inlinePlugins.where((p) => p.id != 'serverbox.process').toList()
         : inlinePlugins;
     return [
       _topProcsTable(
@@ -655,12 +655,12 @@ extension on _ServerDetailPageState {
       srv.spi,
       granted: srv.agentAccess,
     ).shell;
-    final hasProcessInline = inlinePlugins.any((p) => p.id == 'lk.process');
+    final hasProcessInline = inlinePlugins.any((p) => p.id == 'serverbox.process');
     final procSummary = hasProcessInline
         ? readProcessSummary(ref, srv.spi.id)
         : null;
     final remainingInline = hasShell
-        ? inlinePlugins.where((p) => p.id != 'lk.process').toList()
+        ? inlinePlugins.where((p) => p.id != 'serverbox.process').toList()
         : inlinePlugins;
     return CardX(
       radius: BorderRadius.circular(14),

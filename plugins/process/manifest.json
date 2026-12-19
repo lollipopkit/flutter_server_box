@@ -1,5 +1,5 @@
 {
-  "publisher": "lk",
+  "publisher": "serverbox",
   "name": "process",
   "version": "0.2.2",
   "api": 2,
@@ -67,5 +67,9 @@
     "cpu",
     "memory"
   ],
-  "cardSlot": "compute"
+  "cardSlot": "compute",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
 }

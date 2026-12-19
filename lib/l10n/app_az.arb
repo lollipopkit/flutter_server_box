@@ -2003,5 +2003,14 @@
   "pluginSmartFailCount": "{count} SMART xətası",
   "pluginLoadFmt": "yük {value}",
   "pluginSortFrequent": "Tez-tez",
-  "pluginSortInstalled": "Quraşdırma sırası"
+  "pluginSortInstalled": "Quraşdırma sırası",
+  "pluginServerScope": "Server əhatəsi",
+  "pluginDiagnostics": "Diaqnostika",
+  "pluginExecAudit": "Əmr auditi",
+  "pluginAllServers": "Bütün serverlər",
+  "pluginDiagCalls": "Çağırışlar",
+  "pluginDiagAvg": "Ort.",
+  "pluginDiagErrors": "Xətalar",
+  "pluginDiagHostCalls": "Host",
+  "pluginDiagExitCode": "çıxış {code}"
 }

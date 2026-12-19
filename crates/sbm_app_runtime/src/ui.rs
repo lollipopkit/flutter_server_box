@@ -1698,4 +1698,15 @@ mod tests {
             "options": [{ "value": "cpu", "label": "CPU" }]
         })).is_err());
     }
+
+    #[test]
+    fn golden_fixture_validates_all_variants() {
+        let raw: Value = serde_json::from_str(include_str!("../tests/fixtures/ui_node_golden.json"))
+            .expect("valid golden fixture JSON");
+        let spec = parse_ui_spec(&raw["spec"]).expect("golden spec validates");
+        let result = parse_ui_action_result(&raw["actionResult"]).expect("golden actionResult validates");
+        assert_eq!(spec.init_action.as_deref(), Some("init"));
+        assert_eq!(spec.refresh_action.as_deref(), Some("refresh"));
+        assert_eq!(result.effects.len(), 8);
+    }
 }

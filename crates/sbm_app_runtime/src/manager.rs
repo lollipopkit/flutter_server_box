@@ -700,13 +700,13 @@ impl PluginManager {
 
         enum RestoreOutcome {
             Live {
-                rec: RegistryRecord,
-                pkg: LoadedPackage,
+                rec: Box<RegistryRecord>,
+                pkg: Box<LoadedPackage>,
                 file_fp: Option<(u64, u128)>,
                 backend: Arc<ComponentBackend>,
             },
             Unresolved {
-                rec: RegistryRecord,
+                rec: Box<RegistryRecord>,
                 signer_verified: bool,
             },
         }
@@ -741,19 +741,19 @@ impl PluginManager {
                             let outcome = match loaded {
                                 Err(_) => RestoreOutcome::Unresolved {
                                     signer_verified: rec.signer.is_some(),
-                                    rec,
+                                    rec: Box::new(rec),
                                 },
                                 Ok((mut pkg, file_fp)) => {
                                     if pkg.manifest.id() != rec.id {
                                         RestoreOutcome::Unresolved {
-                                            rec,
+                                            rec: Box::new(rec),
                                             signer_verified: false,
                                         }
                                     } else if let Some(expected) = rec.signer.as_deref()
                                         && pkg.signer.as_deref() != Some(expected)
                                     {
                                         RestoreOutcome::Unresolved {
-                                            rec,
+                                            rec: Box::new(rec),
                                             signer_verified: false,
                                         }
                                     } else {
@@ -775,14 +775,14 @@ impl PluginManager {
                                                 // not retain every decoded archive in memory until merge.
                                                 pkg.wasm_bytes = Vec::new();
                                                 RestoreOutcome::Live {
-                                                    rec,
-                                                    pkg,
+                                                    rec: Box::new(rec),
+                                                    pkg: Box::new(pkg),
                                                     file_fp,
                                                     backend: Arc::new(backend),
                                                 }
                                             }
                                             _ => RestoreOutcome::Unresolved {
-                                                rec,
+                                                rec: Box::new(rec),
                                                 signer_verified: true,
                                             },
                                         }
@@ -806,6 +806,7 @@ impl PluginManager {
                         rec,
                         signer_verified,
                     } => {
+                        let rec = *rec;
                         st.unresolved.insert(
                             rec.id.clone(),
                             UnresolvedRecord {
@@ -820,6 +821,8 @@ impl PluginManager {
                         file_fp,
                         backend,
                     } => {
+                        let rec = *rec;
+                        let pkg = *pkg;
                         if matches!(rec.source, PluginSource::Installed { .. }) {
                             persist_upgraded_registry = true;
                         }
@@ -1030,6 +1033,29 @@ impl PluginManager {
         approve_permissions: bool,
         reviewed_permissions: Option<&[String]>,
     ) -> Result<PluginSnapshot, ManagerError> {
+        self.install_fsba_with_grants(
+            bytes,
+            locale,
+            approve_permissions,
+            reviewed_permissions,
+            None,
+            None,
+        )
+    }
+
+    /// Installs a `.fsba` package with optional [pre_approved_permissions] and
+    /// [initial_enabled] honored only on genuinely fresh installs (no live or
+    /// unresolved record for the same plugin ID); grants are intersected with
+    /// the declared manifest permissions.
+    pub fn install_fsba_with_grants(
+        &self,
+        bytes: &[u8],
+        locale: &str,
+        approve_permissions: bool,
+        reviewed_permissions: Option<&[String]>,
+        pre_approved_permissions: Option<&[String]>,
+        initial_enabled: Option<bool>,
+    ) -> Result<PluginSnapshot, ManagerError> {
         let pkg = load_fsba(bytes)?;
         if approve_permissions
             && let Some(reviewed) = reviewed_permissions
@@ -1068,6 +1094,8 @@ impl PluginManager {
             Arc::new(backend),
             locale,
             approve_permissions,
+            pre_approved_permissions,
+            initial_enabled,
         ) {
             Ok((snapshot, was_existing)) => {
                 self.emit_post_commit(&snapshot, was_existing);
@@ -1127,6 +1155,8 @@ impl PluginManager {
             Arc::new(backend),
             locale,
             approve_permissions,
+            None,
+            None,
         )?;
         self.emit_post_commit(&snapshot, was_existing);
         self.dev_watch_notify.notify_one();
@@ -1287,6 +1317,8 @@ impl PluginManager {
         backend: Arc<ComponentBackend>,
         locale: &str,
         approve_permissions: bool,
+        pre_approved_permissions: Option<&[String]>,
+        initial_enabled: Option<bool>,
     ) -> Result<(PluginSnapshot, bool), ManagerError> {
         let _commit_guard = self.commit_lock.lock().unwrap_or_else(|e| e.into_inner());
         let id = pkg.manifest.id();
@@ -1306,16 +1338,23 @@ impl PluginManager {
                             Vec::new()
                         },
                     ),
-                    None => (1, true, Vec::new()),
+                    None => (
+                        1,
+                        initial_enabled.unwrap_or(true),
+                        pre_approved_permissions
+                            .map(|grants| grants.to_vec())
+                            .unwrap_or_default(),
+                    ),
                 },
             };
             let approved_permissions = if approve_permissions {
                 pkg.manifest.permissions.clone()
             } else {
                 let declared: BTreeSet<&str> = pkg.manifest.permissions.iter().map(String::as_str).collect();
+                let mut seen = BTreeSet::new();
                 prev_approved
                     .into_iter()
-                    .filter(|p| declared.contains(p.as_str()))
+                    .filter(|p| declared.contains(p.as_str()) && seen.insert(p.clone()))
                     .collect()
             };
             let mut by_id: BTreeMap<String, RegistryRecord> = st
@@ -1931,7 +1970,20 @@ impl PluginManager {
     /// plugin that subscribed to `event.kind()`. Cached subscribers begin
     /// delivery immediately without waiting for unrelated uncached discovery,
     /// and failures or timeouts in one plugin never block others.
-    pub async fn dispatch_hook<F>(&self, event: &HookEvent, mut host_for: F) -> Vec<(String, Result<(), InvokeFailure>)>
+    pub async fn dispatch_hook<F>(&self, event: &HookEvent, host_for: F) -> Vec<(String, Result<(), InvokeFailure>)>
+    where
+        F: FnMut(&str) -> Arc<dyn AppHost>,
+    {
+        self.dispatch_hook_filtered(event, None, host_for).await
+    }
+
+    /// Same as [`dispatch_hook`], skipping any plugin IDs listed in [excluded_ids].
+    pub async fn dispatch_hook_filtered<F>(
+        &self,
+        event: &HookEvent,
+        excluded_ids: Option<&BTreeSet<String>>,
+        mut host_for: F,
+    ) -> Vec<(String, Result<(), InvokeFailure>)>
     where
         F: FnMut(&str) -> Arc<dyn AppHost>,
     {
@@ -1945,16 +1997,20 @@ impl PluginManager {
                     Some(hooks) => hooks.contains(&kind),
                     None => true,
                 })
-                .map(|p| {
-                    (
-                        p.manifest.id(),
+                .filter_map(|p| {
+                    let id = p.manifest.id();
+                    if excluded_ids.is_some_and(|ex| ex.contains(&id)) {
+                        return None;
+                    }
+                    Some((
+                        id,
                         p.reg_id,
                         p.generation,
                         p.backend.clone(),
                         p.effective_permissions(),
                         p.subscribed_hooks.clone(),
                         p.scope_cancel.subscribe(),
-                    )
+                    ))
                 })
                 .collect()
         };
@@ -2023,20 +2079,38 @@ impl PluginManager {
         focused: bool,
         now_ms: u64,
     ) -> ProbePlan {
+        self.plan_probes_filtered(target_id, target_os, focused, now_ms, None)
+            .await
+    }
+
+    /// Same as [`plan_probes`], skipping discovery and scheduling for plugin
+    /// IDs listed in [excluded_ids] (e.g. disallowed by per-server scope).
+    pub async fn plan_probes_filtered(
+        &self,
+        target_id: &str,
+        target_os: &str,
+        focused: bool,
+        now_ms: u64,
+        excluded_ids: Option<&BTreeSet<String>>,
+    ) -> ProbePlan {
         // 1. Discover any enabled probe plugins whose `spec()` is not yet cached.
         let uncached: Vec<_> = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             st.plugins
                 .values()
                 .filter(|p| p.enabled && p.has_probes && p.probe_defs.is_none())
-                .map(|p| {
-                    (
-                        p.manifest.id(),
+                .filter_map(|p| {
+                    let id = p.manifest.id();
+                    if excluded_ids.is_some_and(|ex| ex.contains(&id)) {
+                        return None;
+                    }
+                    Some((
+                        id,
                         p.reg_id,
                         p.generation,
                         p.backend.clone(),
                         p.scope_cancel.subscribe(),
-                    )
+                    ))
                 })
                 .collect()
         };
@@ -2091,12 +2165,16 @@ impl PluginManager {
                 .values()
                 .filter(|p| p.enabled && p.has_probes)
                 .filter_map(|p| {
+                    let plugin_id = p.manifest.id();
+                    if excluded_ids.is_some_and(|ex| ex.contains(&plugin_id)) {
+                        return None;
+                    }
                     let probes = p.probe_defs.as_ref()?;
                     if probes.is_empty() {
                         return None;
                     }
                     Some(RegisteredPluginProbes {
-                        plugin_id: p.manifest.id(),
+                        plugin_id,
                         reg_id: p.reg_id,
                         generation: p.generation,
                         approved_permissions: p.effective_permissions(),

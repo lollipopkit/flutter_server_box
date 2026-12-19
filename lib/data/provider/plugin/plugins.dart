@@ -4,6 +4,7 @@ import 'package:fl_lib/fl_lib.dart' show Loggers;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:server_box/core/extension/context/locale.dart';
+import 'package:server_box/core/plugin/plugin_backup.dart';
 import 'package:server_box/core/plugin/plugin_bundled.dart';
 import 'package:server_box/core/plugin/plugin_dev_server.dart';
 import 'package:server_box/core/plugin/plugin_hooks.dart';
@@ -287,6 +288,7 @@ class PluginCardPlacementsNotifier extends Notifier<Map<String, String>> {
     _writing = true;
     try {
       Stores.setting.pluginCardPlacements.put(next);
+      PluginBackup.touchUpdatedAt();
     } catch (_) {
       // Tests without an initialized SettingStore keep in-memory state only.
     } finally {

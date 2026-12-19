@@ -1330,6 +1330,7 @@ abstract class RustLibApi extends BaseApi {
     required PluginProbeBatch batch,
     required List<int> stdout,
     required String targetId,
+    List<String>? excludedPlugins,
     required FutureOr<PluginHostReply> Function(String, PluginHostCall)
     hostCall,
   });
@@ -1337,6 +1338,7 @@ abstract class RustLibApi extends BaseApi {
   Future<List<String>> crateApiPluginPluginDispatchHook({
     required PluginHookEvent event,
     String? targetId,
+    List<String>? excludedPlugins,
     required FutureOr<PluginHostReply> Function(String, PluginHostCall)
     hostCall,
   });
@@ -1364,6 +1366,8 @@ abstract class RustLibApi extends BaseApi {
     required String locale,
     required bool approvePermissions,
     List<String>? reviewedPermissions,
+    List<String>? preApprovedPermissions,
+    bool? initialEnabled,
   });
 
   Future<String> crateApiPluginPluginInvoke({
@@ -1411,6 +1415,7 @@ abstract class RustLibApi extends BaseApi {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
   });
 
   Future<void> crateApiPluginPluginProbesRemoveTarget({
@@ -1428,6 +1433,7 @@ abstract class RustLibApi extends BaseApi {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
     required FutureOr<PluginHostReply> Function(String, PluginHostCall)
     hostCall,
   });
@@ -11820,6 +11826,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required PluginProbeBatch batch,
     required List<int> stdout,
     required String targetId,
+    List<String>? excludedPlugins,
     required FutureOr<PluginHostReply> Function(String, PluginHostCall)
     hostCall,
   }) {
@@ -11833,6 +11840,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_list_prim_u_8_loose(stdout, serializer);
           sse_encode_String(targetId, serializer);
+          sse_encode_opt_list_String(excludedPlugins, serializer);
           sse_encode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(
             hostCall,
             serializer,
@@ -11849,7 +11857,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_plugin_bridge_error,
         ),
         constMeta: kCrateApiPluginPluginCompleteSshProbesConstMeta,
-        argValues: [batch, stdout, targetId, hostCall],
+        argValues: [batch, stdout, targetId, excludedPlugins, hostCall],
         apiImpl: this,
       ),
     );
@@ -11858,13 +11866,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPluginPluginCompleteSshProbesConstMeta =>
       const TaskConstMeta(
         debugName: "plugin_complete_ssh_probes",
-        argNames: ["batch", "stdout", "targetId", "hostCall"],
+        argNames: [
+          "batch",
+          "stdout",
+          "targetId",
+          "excludedPlugins",
+          "hostCall",
+        ],
       );
 
   @override
   Future<List<String>> crateApiPluginPluginDispatchHook({
     required PluginHookEvent event,
     String? targetId,
+    List<String>? excludedPlugins,
     required FutureOr<PluginHostReply> Function(String, PluginHostCall)
     hostCall,
   }) {
@@ -11874,6 +11889,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_box_autoadd_plugin_hook_event(event, serializer);
           sse_encode_opt_String(targetId, serializer);
+          sse_encode_opt_list_String(excludedPlugins, serializer);
           sse_encode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(
             hostCall,
             serializer,
@@ -11890,7 +11906,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_plugin_bridge_error,
         ),
         constMeta: kCrateApiPluginPluginDispatchHookConstMeta,
-        argValues: [event, targetId, hostCall],
+        argValues: [event, targetId, excludedPlugins, hostCall],
         apiImpl: this,
       ),
     );
@@ -11899,7 +11915,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPluginPluginDispatchHookConstMeta =>
       const TaskConstMeta(
         debugName: "plugin_dispatch_hook",
-        argNames: ["event", "targetId", "hostCall"],
+        argNames: ["event", "targetId", "excludedPlugins", "hostCall"],
       );
 
   @override
@@ -12094,6 +12110,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String locale,
     required bool approvePermissions,
     List<String>? reviewedPermissions,
+    List<String>? preApprovedPermissions,
+    bool? initialEnabled,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -12103,6 +12121,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(locale, serializer);
           sse_encode_bool(approvePermissions, serializer);
           sse_encode_opt_list_String(reviewedPermissions, serializer);
+          sse_encode_opt_list_String(preApprovedPermissions, serializer);
+          sse_encode_opt_box_autoadd_bool(initialEnabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -12115,7 +12135,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_plugin_bridge_error,
         ),
         constMeta: kCrateApiPluginPluginInstallFsbaConstMeta,
-        argValues: [bytes, locale, approvePermissions, reviewedPermissions],
+        argValues: [
+          bytes,
+          locale,
+          approvePermissions,
+          reviewedPermissions,
+          preApprovedPermissions,
+          initialEnabled,
+        ],
         apiImpl: this,
       ),
     );
@@ -12129,6 +12156,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "locale",
           "approvePermissions",
           "reviewedPermissions",
+          "preApprovedPermissions",
+          "initialEnabled",
         ],
       );
 
@@ -12455,6 +12484,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -12463,6 +12493,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(targetId, serializer);
           sse_encode_String(targetOs, serializer);
           sse_encode_bool(focused, serializer);
+          sse_encode_opt_list_String(excludedPlugins, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -12476,7 +12507,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_plugin_bridge_error,
         ),
         constMeta: kCrateApiPluginPluginPlanSshProbesConstMeta,
-        argValues: [targetId, targetOs, focused],
+        argValues: [targetId, targetOs, focused, excludedPlugins],
         apiImpl: this,
       ),
     );
@@ -12485,7 +12516,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPluginPluginPlanSshProbesConstMeta =>
       const TaskConstMeta(
         debugName: "plugin_plan_ssh_probes",
-        argNames: ["targetId", "targetOs", "focused"],
+        argNames: ["targetId", "targetOs", "focused", "excludedPlugins"],
       );
 
   @override
@@ -12588,6 +12619,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
     required FutureOr<PluginHostReply> Function(String, PluginHostCall)
     hostCall,
   }) {
@@ -12598,6 +12630,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(targetId, serializer);
           sse_encode_String(targetOs, serializer);
           sse_encode_bool(focused, serializer);
+          sse_encode_opt_list_String(excludedPlugins, serializer);
           sse_encode_DartFn_Inputs_String_plugin_host_call_Output_plugin_host_reply_AnyhowException(
             hostCall,
             serializer,
@@ -12614,7 +12647,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_plugin_bridge_error,
         ),
         constMeta: kCrateApiPluginPluginRunLocalProbesConstMeta,
-        argValues: [targetId, targetOs, focused, hostCall],
+        argValues: [targetId, targetOs, focused, excludedPlugins, hostCall],
         apiImpl: this,
       ),
     );
@@ -12623,7 +12656,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPluginPluginRunLocalProbesConstMeta =>
       const TaskConstMeta(
         debugName: "plugin_run_local_probes",
-        argNames: ["targetId", "targetOs", "focused", "hostCall"],
+        argNames: [
+          "targetId",
+          "targetOs",
+          "focused",
+          "excludedPlugins",
+          "hostCall",
+        ],
       );
 
   @override
@@ -20743,6 +20782,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PluginProbeTiming> dco_decode_list_plugin_probe_timing(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_plugin_probe_timing).toList();
+  }
+
+  @protected
   List<PluginSeriesPoint> dco_decode_list_plugin_series_point(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_plugin_series_point).toList();
@@ -22312,12 +22357,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PluginProbeRunSummary dco_decode_plugin_probe_run_summary(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return PluginProbeRunSummary(
       parsedPlugins: dco_decode_list_String(arr[0]),
       failedPlugins: dco_decode_list_String(arr[1]),
-      metricsRevision: dco_decode_u_64(arr[2]),
+      timings: dco_decode_list_plugin_probe_timing(arr[2]),
+      metricsRevision: dco_decode_u_64(arr[3]),
+    );
+  }
+
+  @protected
+  PluginProbeTiming dco_decode_plugin_probe_timing(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return PluginProbeTiming(
+      pluginId: dco_decode_String(arr[0]),
+      durationMs: dco_decode_u_64(arr[1]),
+      ok: dco_decode_bool(arr[2]),
     );
   }
 
@@ -28310,6 +28369,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PluginProbeTiming> sse_decode_list_plugin_probe_timing(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PluginProbeTiming>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_plugin_probe_timing(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<PluginSeriesPoint> sse_decode_list_plugin_series_point(
     SseDeserializer deserializer,
   ) {
@@ -30732,11 +30805,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_parsedPlugins = sse_decode_list_String(deserializer);
     var var_failedPlugins = sse_decode_list_String(deserializer);
+    var var_timings = sse_decode_list_plugin_probe_timing(deserializer);
     var var_metricsRevision = sse_decode_u_64(deserializer);
     return PluginProbeRunSummary(
       parsedPlugins: var_parsedPlugins,
       failedPlugins: var_failedPlugins,
+      timings: var_timings,
       metricsRevision: var_metricsRevision,
+    );
+  }
+
+  @protected
+  PluginProbeTiming sse_decode_plugin_probe_timing(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_pluginId = sse_decode_String(deserializer);
+    var var_durationMs = sse_decode_u_64(deserializer);
+    var var_ok = sse_decode_bool(deserializer);
+    return PluginProbeTiming(
+      pluginId: var_pluginId,
+      durationMs: var_durationMs,
+      ok: var_ok,
     );
   }
 
@@ -36872,6 +36962,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_plugin_probe_timing(
+    List<PluginProbeTiming> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_plugin_probe_timing(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_plugin_series_point(
     List<PluginSeriesPoint> self,
     SseSerializer serializer,
@@ -39086,7 +39188,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_String(self.parsedPlugins, serializer);
     sse_encode_list_String(self.failedPlugins, serializer);
+    sse_encode_list_plugin_probe_timing(self.timings, serializer);
     sse_encode_u_64(self.metricsRevision, serializer);
+  }
+
+  @protected
+  void sse_encode_plugin_probe_timing(
+    PluginProbeTiming self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.pluginId, serializer);
+    sse_encode_u_64(self.durationMs, serializer);
+    sse_encode_bool(self.ok, serializer);
   }
 
   @protected

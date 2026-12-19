@@ -11,7 +11,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 import 'package:server_box/core/local/device.dart';
 import 'package:server_box/core/monitor/http.dart';
+import 'package:server_box/core/plugin/plugin_backup.dart';
 import 'package:server_box/core/plugin/plugin_bundled.dart';
+import 'package:server_box/core/plugin/plugin_diagnostics.dart';
 import 'package:server_box/core/plugin/plugin_metrics.dart';
 import 'package:server_box/core/plugin/plugin_store.dart';
 import 'package:server_box/core/route/dial_cancel.dart';
@@ -28,6 +30,8 @@ import 'package:server_box/data/model/server/server_exec.dart';
 import 'package:server_box/data/model/server/server_private_info.dart';
 import 'package:server_box/data/provider/server/all.dart';
 import 'package:server_box/data/provider/server/single.dart';
+import 'package:server_box/data/store/setting.dart';
+import 'package:server_box/data/store/stores.dart';
 import 'package:server_box/src/rust/api/plugin.dart' as ffi;
 
 /// Optional interactive sudo prompt supplied by an active UI page so
@@ -187,6 +191,8 @@ abstract interface class PluginFfiAdapter {
     String locale, {
     required bool approvePermissions,
     List<String>? reviewedPermissions,
+    List<String>? preApprovedPermissions,
+    bool? initialEnabled,
   });
   Future<ffi.PluginInfo> mountDevDir(
     String dir,
@@ -220,6 +226,7 @@ abstract interface class PluginFfiAdapter {
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
+    List<String>? excludedPlugins,
   });
   Future<int> trimIdleInstances(Duration maxAge);
   Future<bool> hasProbePlugins();
@@ -227,11 +234,13 @@ abstract interface class PluginFfiAdapter {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
   });
   Future<ffi.PluginProbeRunSummary> completeSshProbes({
     required ffi.PluginProbeBatch batch,
     required Uint8List stdout,
     required String targetId,
+    List<String>? excludedPlugins,
     required FutureOr<ffi.PluginHostReply> Function(
       String pluginId,
       ffi.PluginHostCall,
@@ -242,6 +251,7 @@ abstract interface class PluginFfiAdapter {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
     required FutureOr<ffi.PluginHostReply> Function(
       String pluginId,
       ffi.PluginHostCall,
@@ -275,11 +285,15 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
     String locale, {
     required bool approvePermissions,
     List<String>? reviewedPermissions,
+    List<String>? preApprovedPermissions,
+    bool? initialEnabled,
   }) => ffi.pluginInstallFsba(
     bytes: bytes,
     locale: locale,
     approvePermissions: approvePermissions,
     reviewedPermissions: reviewedPermissions,
+    preApprovedPermissions: preApprovedPermissions,
+    initialEnabled: initialEnabled,
   );
 
   @override
@@ -365,9 +379,11 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
     FutureOr<ffi.PluginHostReply> Function(String pluginId, ffi.PluginHostCall)
     hostCall, {
     String? targetId,
+    List<String>? excludedPlugins,
   }) => ffi.pluginDispatchHook(
     event: event,
     targetId: targetId,
+    excludedPlugins: excludedPlugins,
     hostCall: hostCall,
   );
 
@@ -390,10 +406,12 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
   }) => ffi.pluginPlanSshProbes(
     targetId: targetId,
     targetOs: targetOs,
     focused: focused,
+    excludedPlugins: excludedPlugins,
   );
 
   @override
@@ -401,6 +419,7 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
     required ffi.PluginProbeBatch batch,
     required Uint8List stdout,
     required String targetId,
+    List<String>? excludedPlugins,
     required FutureOr<ffi.PluginHostReply> Function(
       String pluginId,
       ffi.PluginHostCall,
@@ -410,6 +429,7 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
     batch: batch,
     stdout: stdout,
     targetId: targetId,
+    excludedPlugins: excludedPlugins,
     hostCall: hostCall,
   );
 
@@ -418,6 +438,7 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
     required String targetId,
     required String targetOs,
     required bool focused,
+    List<String>? excludedPlugins,
     required FutureOr<ffi.PluginHostReply> Function(
       String pluginId,
       ffi.PluginHostCall,
@@ -427,6 +448,7 @@ final class _RealPluginFfiAdapter implements PluginFfiAdapter {
     targetId: targetId,
     targetOs: targetOs,
     focused: focused,
+    excludedPlugins: excludedPlugins,
     hostCall: hostCall,
   );
 
@@ -486,6 +508,7 @@ final class PluginService {
   BundledPluginTracker? _bundledTracker;
   Future<void>? _bundledSeedFuture;
   Future<void>? _initFuture;
+  final PluginDiagnostics diagnostics = PluginDiagnostics();
 
   PluginService({
     PluginFfiAdapter? ffiAdapter,
@@ -500,6 +523,7 @@ final class PluginService {
 
   /// Releases the dev log broadcast stream and internally owned HTTP client.
   void dispose() {
+    PluginBackup.detachService(this);
     if (!_devLogs.isClosed) {
       unawaited(_devLogs.close());
     }
@@ -559,7 +583,10 @@ final class PluginService {
     if (existing != null && existing.root.path == dir.path) {
       return existing;
     }
-    final next = PluginStore(dir);
+    final next = PluginStore(
+      dir,
+      onNonSensitiveChanged: PluginBackup.touchUpdatedAt,
+    );
     _store = next;
     return next;
   }
@@ -571,6 +598,7 @@ final class PluginService {
     _ensureStore(rootDir: dir);
     _bundledTracker = BundledPluginTracker(dir.path);
     await _ffi.init(dir.path);
+    PluginBackup.attachService(this);
   }
 
   Future<ffi.PluginEventCursor> subscribeEvents() => _ffi.subscribeEvents();
@@ -593,19 +621,30 @@ final class PluginService {
     String locale = 'en',
     required bool approvePermissions,
     List<String>? reviewedPermissions,
+    List<String>? preApprovedPermissions,
+    bool? initialEnabled,
   }) async {
     final info = await _ffi.installFsba(
       bytes,
       locale,
       approvePermissions: approvePermissions,
       reviewedPermissions: reviewedPermissions,
+      preApprovedPermissions: preApprovedPermissions,
+      initialEnabled: initialEnabled,
     );
     await _bundledTracker?.clearDismissed(info.id);
+    // TODO: remove once legacy `lk.*` bundled plugin migration is retired.
+    for (final entry in kLegacyBundledPluginAliases.entries) {
+      if (entry.value == info.id) {
+        await _bundledTracker?.clearDismissed(entry.key);
+      }
+    }
     if (_bundledDefs.any((d) => d.id == info.id)) {
       // Mark manual/dev-server installs so bundled migration logic never
       // silently grants permissions on a non-bundled package.
       await _bundledTracker?.markAutoGranted(info.id);
     }
+    PluginBackup.touchUpdatedAt();
     return info;
   }
 
@@ -634,6 +673,25 @@ final class PluginService {
     final dismissed = await tracker.loadDismissed();
     final existing = await _ffi.list(locale);
     final byId = {for (final p in existing) p.id: p};
+    final legacyByNewId = <String, ffi.PluginInfo>{};
+    // TODO: remove once legacy `lk.*` bundled plugin migration is retired.
+    for (final entry in kLegacyBundledPluginAliases.entries) {
+      final oldId = entry.key;
+      final newId = entry.value;
+      if (dismissed.contains(oldId)) {
+        if (!dismissed.contains(newId)) {
+          dismissed.add(newId);
+          await tracker.markDismissed(newId);
+        }
+        dismissed.remove(oldId);
+        await tracker.clearDismissed(oldId);
+      }
+      final legacy = byId[oldId];
+      if (legacy != null && !legacy.isDev) {
+        legacyByNewId[newId] = legacy;
+      }
+    }
+    _migrateLegacyPluginSettings();
 
     // Pre-filter candidates once before doing any async asset I/O.
     final candidates = <BundledPluginDef>[];
@@ -659,81 +717,275 @@ final class PluginService {
       candidates.add(def);
     }
 
-    if (candidates.isEmpty) return;
+    final handledLegacyIds = <String>{};
+    if (candidates.isNotEmpty) {
+      final loadedBytes = await Future.wait([
+        for (final def in candidates) _bundledLoader(def.assetPath),
+      ]);
+      final latestAutoGranted = await tracker.loadAutoGranted();
 
-    final loadedBytes = await Future.wait([
-      for (final def in candidates) _bundledLoader(def.assetPath),
-    ]);
-    final latestAutoGranted = await tracker.loadAutoGranted();
-
-    for (var i = 0; i < candidates.length; i++) {
-      final def = candidates[i];
-      final bytes = loadedBytes[i];
-      if (bytes == null || bytes.isEmpty) {
-        hadTransientFailure = true;
-        continue;
-      }
-      // Re-read state right before each install so a concurrent remove(),
-      // dev mount, or manual install of the same id is observed.
-      final latestDismissed = await tracker.loadDismissed();
-      final latestCur = (await _ffi.list(
-        locale,
-      )).where((p) => p.id == def.id).firstOrNull;
-      if (latestCur == null && await _ffi.hasLiveOrUnresolvedDev(def.id)) {
-        continue;
-      }
-      final installedSigner = latestCur?.signer;
-      String? bundledSigner;
-      if (installedSigner != null) {
-        try {
-          final preview = await _ffi.inspectFsba(bytes, locale);
-          bundledSigner = preview.signer;
-        } catch (_) {
+      for (var i = 0; i < candidates.length; i++) {
+        final def = candidates[i];
+        final bytes = loadedBytes[i];
+        if (bytes == null || bytes.isEmpty) {
           hadTransientFailure = true;
           continue;
         }
-      }
-      if (!BundledPluginTracker.shouldSeed(
-        def: def,
-        dismissed: latestDismissed,
-        installedVersion: latestCur?.version,
-        installedIsDev: latestCur?.isDev ?? false,
-        installedSigner: installedSigner,
-        bundledSigner: bundledSigner,
-      )) {
-        continue;
-      }
-      try {
-        // Only auto-approve on genuinely fresh bundled installations: not
-        // currently loaded, not already tracked as an unresolved registry
-        // record (which may come from a pre-ledger install whose prior
-        // permission revocations must be preserved via `prev_approved ∩ declared`),
-        // and not already in the auto-grant ledger.
-        final hasExistingRecord =
-            latestCur != null || await _ffi.hasKnownId(def.id);
-        final shouldAutoApprove =
-            !hasExistingRecord && !latestAutoGranted.contains(def.id);
-        await _ffi.installFsba(
-          bytes,
+        // Re-read state right before each install so a concurrent remove(),
+        // dev mount, or manual install of the same id is observed.
+        final latestDismissed = await tracker.loadDismissed();
+        final latestCur = (await _ffi.list(
           locale,
-          approvePermissions: shouldAutoApprove,
-        );
-        if (shouldAutoApprove) {
-          latestAutoGranted.add(def.id);
-          await tracker.markAutoGranted(def.id);
+        )).where((p) => p.id == def.id).firstOrNull;
+        if (latestCur == null && await _ffi.hasLiveOrUnresolvedDev(def.id)) {
+          continue;
         }
-      } on ffi.PluginBridgeError catch (e) {
-        if (e is! ffi.PluginBridgeError_PublisherChanged) {
+        final installedSigner = latestCur?.signer;
+        final legacy = legacyByNewId[def.id];
+        ffi.PluginPreview? bundledPreview;
+        String? bundledSigner;
+        if (installedSigner != null || legacy != null) {
+          try {
+            bundledPreview = await _ffi.inspectFsba(bytes, locale);
+            bundledSigner = bundledPreview.signer;
+          } catch (_) {
+            hadTransientFailure = true;
+            continue;
+          }
+        }
+        if (!BundledPluginTracker.shouldSeed(
+          def: def,
+          dismissed: latestDismissed,
+          installedVersion: latestCur?.version,
+          installedIsDev: latestCur?.isDev ?? false,
+          installedSigner: installedSigner,
+          bundledSigner: bundledSigner,
+        )) {
+          continue;
+        }
+        try {
+          // Only auto-approve on genuinely fresh bundled installations: not
+          // currently loaded, not already tracked as an unresolved registry
+          // record (which may come from a pre-ledger install whose prior
+          // permission revocations must be preserved via `prev_approved ∩ declared`),
+          // and not already in the auto-grant ledger.
+          final hasExistingRecord =
+              latestCur != null || await _ffi.hasKnownId(def.id);
+          final legacyApproved = legacy?.approvedPermissions.toSet();
+          final legacyDeclared = legacy?.permissions.toSet();
+          final newDeclared = bundledPreview?.permissions.toSet();
+          final legacyWasRevoked =
+              legacy != null && !legacyApproved!.containsAll(legacyDeclared!);
+          final legacyAddsNewPermissions =
+              legacy != null &&
+              newDeclared != null &&
+              !legacyDeclared!.containsAll(newDeclared);
+          final shouldAutoApprove =
+              !hasExistingRecord &&
+              !latestAutoGranted.contains(def.id) &&
+              !legacyWasRevoked &&
+              !legacyAddsNewPermissions;
+          final carriedGrants =
+              (legacy != null &&
+                      !shouldAutoApprove &&
+                      !hasExistingRecord &&
+                      !latestAutoGranted.contains(def.id))
+                  ? (legacyApproved!
+                      .intersection(newDeclared ?? legacyDeclared!)
+                      .toList()
+                    ..sort())
+                  : null;
+          Future<void> installAndRetire(
+            Future<void> Function()? deleteLegacyStore,
+            void Function()? commitMigration,
+          ) async {
+            await _ffi.installFsba(
+              bytes,
+              locale,
+              approvePermissions: shouldAutoApprove,
+              preApprovedPermissions:
+                  (carriedGrants != null && carriedGrants.isNotEmpty)
+                      ? carriedGrants
+                      : null,
+              initialEnabled:
+                  (legacy != null && latestCur == null) ? legacy.enabled : null,
+            );
+            // Mark migration committed as soon as the canonical install
+            // succeeds so later legacy-cleanup failures never roll back
+            // migrated canonical store files.
+            commitMigration?.call();
+            if (shouldAutoApprove || legacy != null) {
+              latestAutoGranted.add(def.id);
+              await tracker.markAutoGranted(def.id);
+            }
+            if (legacy != null) {
+              await _ffi.remove(legacy.id);
+              if (deleteLegacyStore != null) {
+                await deleteLegacyStore();
+              } else {
+                await _store?.deletePlugin(legacy.id);
+              }
+              _retireLegacyPluginSettings(legacy.id);
+              handledLegacyIds.add(legacy.id);
+            }
+          }
+          if (legacy != null && _store != null) {
+            // Hold the dual store barrier across copy, install, and retirement;
+            // overwrite staged files only when no canonical record exists yet
+            // so broken installs absent from `list()` keep their store data.
+            await _store!.migratePlugin(
+              legacy.id,
+              def.id,
+              overwrite: !hasExistingRecord,
+              action: (deleteLegacy, commit) =>
+                  installAndRetire(deleteLegacy, commit),
+            );
+          } else {
+            await installAndRetire(null, null);
+          }
+        } on ffi.PluginBridgeError catch (e) {
+          if (e is! ffi.PluginBridgeError_PublisherChanged) {
+            hadTransientFailure = true;
+          }
+          _log.warning('Failed to seed bundled plugin ${def.id}: $e');
+        } catch (e) {
           hadTransientFailure = true;
+          _log.warning('Failed to seed bundled plugin ${def.id}: $e');
         }
-        _log.warning('Failed to seed bundled plugin ${def.id}: $e');
+      }
+    }
+
+    // Retire any legacy `lk.*` entries whose canonical `serverbox.*` target was
+    // already installed or dismissed (including targets skipped by the live
+    // signer/dismissal re-check inside the candidate loop).
+    // TODO: remove once legacy `lk.*` bundled plugin migration is retired.
+    for (final entry in legacyByNewId.entries) {
+      final newId = entry.key;
+      final legacy = entry.value;
+      if (handledLegacyIds.contains(legacy.id)) continue;
+      final latestDismissed = await tracker.loadDismissed();
+      final latestInstalled = (await _ffi.list(
+        locale,
+      )).any((p) => p.id == newId);
+      if (!latestInstalled && !latestDismissed.contains(newId)) continue;
+      try {
+        Future<void> retire(
+          Future<void> Function()? deleteLegacyStore,
+          void Function()? commitMigration,
+        ) async {
+          commitMigration?.call();
+          await _ffi.remove(legacy.id);
+          if (deleteLegacyStore != null) {
+            await deleteLegacyStore();
+          } else {
+            await _store?.deletePlugin(legacy.id);
+          }
+          _retireLegacyPluginSettings(legacy.id);
+        }
+        if (latestInstalled && _store != null) {
+          await _store!.migratePlugin(
+            legacy.id,
+            newId,
+            action: (deleteLegacy, commit) => retire(deleteLegacy, commit),
+          );
+        } else {
+          await retire(null, null);
+        }
       } catch (e) {
         hadTransientFailure = true;
-        _log.warning('Failed to seed bundled plugin ${def.id}: $e');
+        _log.warning('Failed to clean up legacy plugin ${legacy.id}: $e');
       }
     }
     if (hadTransientFailure) {
       _bundledSeedFuture = null;
+    }
+  }
+
+  /// Copies legacy `lk.*` keys to canonical `serverbox.*` defaults inside
+  /// `Stores.setting`, retaining legacy keys until retirement succeeds.
+  ///
+  /// TODO: remove once legacy `lk.*` bundled plugin migration is retired.
+  static void _migrateLegacyPluginSettings() {
+    if (!getIt.isRegistered<SettingStore>()) return;
+    try {
+      final placeProp = Stores.setting.pluginCardPlacements;
+      final placements = placeProp.fetch();
+      var placeChanged = false;
+      final nextPlacements = Map<String, String>.from(placements);
+      for (final e in placements.entries) {
+        final target = kLegacyBundledPluginAliases[e.key];
+        if (target == null || nextPlacements.containsKey(target)) continue;
+        nextPlacements[target] = e.value;
+        placeChanged = true;
+      }
+      if (placeChanged) placeProp.put(nextPlacements);
+
+      final usageProp = Stores.setting.pluginUsageCounts;
+      final usage = usageProp.fetch();
+      var usageChanged = false;
+      final nextUsage = Map<String, int>.from(usage);
+      for (final e in usage.entries) {
+        final target = kLegacyBundledPluginAliases[e.key];
+        if (target == null || nextUsage.containsKey(target)) continue;
+        nextUsage[target] = e.value;
+        usageChanged = true;
+      }
+      if (usageChanged) usageProp.put(nextUsage);
+
+      final orderProp = Stores.setting.pluginInstallOrder;
+      final order = orderProp.fetch();
+      var orderChanged = false;
+      final nextOrder = List<String>.from(order);
+      for (final id in order) {
+        final target = kLegacyBundledPluginAliases[id];
+        if (target == null || nextOrder.contains(target)) continue;
+        nextOrder.add(target);
+        orderChanged = true;
+      }
+      if (orderChanged) orderProp.put(nextOrder);
+
+      final allowedProp = Stores.setting.pluginAllowedServers;
+      final allowed = allowedProp.fetch();
+      var allowedChanged = false;
+      final nextAllowed = <String, List<String>>{
+        for (final e in allowed.entries) e.key: List<String>.from(e.value),
+      };
+      // Copy restrictions to canonical `serverbox.*` IDs while retaining legacy
+      // `lk.*` entries until the legacy plugin is actually retired (so dev
+      // mounts and failed migrations never become unrestricted).
+      for (final e in allowed.entries) {
+        final target = kLegacyBundledPluginAliases[e.key];
+        if (target == null || nextAllowed.containsKey(target)) continue;
+        nextAllowed[target] = List<String>.from(e.value);
+        allowedChanged = true;
+      }
+      if (allowedChanged) allowedProp.put(nextAllowed);
+    } catch (e, s) {
+      _log.warning('Failed to migrate legacy plugin settings', e, s);
+    }
+  }
+
+  static void _retireLegacyPluginSettings(String legacyId) {
+    if (!getIt.isRegistered<SettingStore>()) return;
+    final placeProp = Stores.setting.pluginCardPlacements;
+    final placements = placeProp.fetch();
+    if (placements.containsKey(legacyId)) {
+      placeProp.put(Map<String, String>.from(placements)..remove(legacyId));
+    }
+    final usageProp = Stores.setting.pluginUsageCounts;
+    final usage = usageProp.fetch();
+    if (usage.containsKey(legacyId)) {
+      usageProp.put(Map<String, int>.from(usage)..remove(legacyId));
+    }
+    final orderProp = Stores.setting.pluginInstallOrder;
+    final order = orderProp.fetch();
+    if (order.contains(legacyId)) {
+      orderProp.put([for (final id in order) if (id != legacyId) id]);
+    }
+    final allowedProp = Stores.setting.pluginAllowedServers;
+    final allowed = allowedProp.fetch();
+    if (allowed.containsKey(legacyId)) {
+      allowedProp.put(Map<String, List<String>>.from(allowed)..remove(legacyId));
     }
   }
 
@@ -797,8 +1049,16 @@ final class PluginService {
     expectedPermissions: expectedPermissions,
   );
 
-  Future<void> setEnabled(String id, {required bool enabled}) =>
-      _ffi.setEnabled(id, enabled);
+  Future<void> setEnabled(
+    String id, {
+    required bool enabled,
+    bool touchBackup = true,
+  }) async {
+    await _ffi.setEnabled(id, enabled);
+    if (touchBackup) {
+      PluginBackup.touchUpdatedAt();
+    }
+  }
 
   Future<void> remove(String id) async {
     await init();
@@ -822,6 +1082,45 @@ final class PluginService {
       rethrow;
     }
     await _store?.deletePlugin(id);
+    PluginBackup.touchUpdatedAt();
+  }
+
+  /// Returns the allowed server IDs for [pluginId], or `null` when all servers
+  /// are permitted on this device. An empty set denies all servers.
+  Set<String>? allowedServersFor(String pluginId) {
+    if (!getIt.isRegistered<SettingStore>()) return null;
+    final map = Stores.setting.pluginAllowedServers.fetch();
+    if (!map.containsKey(pluginId)) return null;
+    final list = map[pluginId];
+    if (list == null) return null;
+    return list.toSet();
+  }
+
+  /// Whether [pluginId] may target [serverId] under the local server-scope policy.
+  bool isServerAllowed(String pluginId, String? serverId) {
+    if (serverId == null || serverId.isEmpty) return true;
+    final allowed = allowedServersFor(pluginId);
+    if (allowed == null) return true;
+    return allowed.contains(serverId);
+  }
+
+  /// Restricts [pluginId] to [serverIds] (an empty iterable denies all servers),
+  /// or permits all servers when [serverIds] is `null`.
+  void setAllowedServers(String pluginId, Iterable<String>? serverIds) {
+    if (!getIt.isRegistered<SettingStore>()) return;
+    final prop = Stores.setting.pluginAllowedServers;
+    final next = Map<String, List<String>>.from(prop.fetch());
+    if (serverIds == null) {
+      next.remove(pluginId);
+    } else {
+      final cleaned = {
+        for (final id in serverIds)
+          if (id.isNotEmpty) id,
+      }.toList()
+        ..sort();
+      next[pluginId] = cleaned;
+    }
+    prop.put(next);
   }
 
   /// Invokes an exported `api`, `job`, or `ui` function of [pluginId] bound to
@@ -836,6 +1135,21 @@ final class PluginService {
     String? locale,
     PluginSudoPrompt? sudoPrompt,
   }) async {
+    if (serverId != null &&
+        serverId.isNotEmpty &&
+        !isServerAllowed(pluginId, serverId)) {
+      final err = ffi.PluginBridgeError.permissionDenied(
+        permission: 'server:$serverId',
+      );
+      diagnostics.recordCall(
+        pluginId: pluginId,
+        serverId: serverId,
+        entryPoint: '${kind.name}.$method',
+        durationMs: 0,
+        errorKind: err.runtimeType.toString(),
+      );
+      throw err;
+    }
     final req = ffi.PluginInvokeRequest(
       pluginId: pluginId,
       kind: kind,
@@ -845,6 +1159,9 @@ final class PluginService {
       targetId: serverId,
       locale: locale,
     );
+    final sw = Stopwatch()..start();
+    final hostCalls = <String, int>{};
+    String? errorKind;
     try {
       return await _ffi.invoke(
         req,
@@ -854,12 +1171,23 @@ final class PluginService {
           serverId: serverId,
           call: call,
           sudoPrompt: sudoPrompt,
+          hostCallCounts: hostCalls,
         ),
       );
     } catch (e) {
+      errorKind = e.runtimeType.toString();
       _emitDevLog(pluginId, 'error', '${kind.name}.$method failed: $e');
       rethrow;
     } finally {
+      sw.stop();
+      diagnostics.recordCall(
+        pluginId: pluginId,
+        serverId: serverId,
+        entryPoint: '${kind.name}.$method',
+        durationMs: sw.elapsedMilliseconds,
+        errorKind: errorKind,
+        hostCalls: hostCalls,
+      );
       _syncMetricRevision(container, serverId);
     }
   }
@@ -922,6 +1250,21 @@ final class PluginService {
     return _ffi.trimIdleInstances(maxAge);
   }
 
+  /// Returns sorted plugin IDs explicitly blocked from targeting [serverId].
+  List<String> _deniedPluginsFor(String? serverId) {
+    if (serverId == null ||
+        serverId.isEmpty ||
+        !getIt.isRegistered<SettingStore>()) {
+      return const [];
+    }
+    final map = Stores.setting.pluginAllowedServers.fetch();
+    final denied = <String>[
+      for (final e in map.entries)
+        if (!e.value.contains(serverId)) e.key,
+    ]..sort();
+    return denied;
+  }
+
   /// Dispatches a typed lifecycle [event] to all enabled plugins subscribed to
   /// its kind.
   Future<List<String>> dispatchHook({
@@ -929,6 +1272,7 @@ final class PluginService {
     required ffi.PluginHookEvent event,
     String? serverId,
   }) async {
+    final denied = _deniedPluginsFor(serverId);
     try {
       return await _ffi.dispatchHook(
         event,
@@ -939,6 +1283,7 @@ final class PluginService {
           call: call,
         ),
         targetId: serverId,
+        excludedPlugins: denied.isEmpty ? null : denied,
       );
     } finally {
       _syncMetricRevision(container, serverId);
@@ -986,13 +1331,16 @@ final class PluginService {
     final startEpoch = _probeTargetEpochs[serverId] ?? 0;
     ffi.PluginProbeBatch? batch;
     final cancel = Completer<void>();
+    final sw = Stopwatch()..start();
     Timer? timer;
     try {
       if (!await _ffi.hasProbePlugins()) return;
+      final denied = _deniedPluginsFor(serverId);
       batch = await _ffi.planSshProbes(
         targetId: serverId,
         targetOs: targetOs,
         focused: isProbeFocused(serverId),
+        excludedPlugins: denied.isEmpty ? null : denied,
       );
       if (batch == null) return;
       timer = Timer(_probeBatchTimeout, () {
@@ -1015,10 +1363,12 @@ final class PluginService {
         rawStdout = _boundedUtf8(res.stdout);
       }
       if ((_probeTargetEpochs[serverId] ?? 0) != startEpoch) return;
+      final parseDenied = _deniedPluginsFor(serverId);
       final summary = await _ffi.completeSshProbes(
         batch: batch,
         stdout: rawStdout,
         targetId: serverId,
+        excludedPlugins: parseDenied.isEmpty ? null : parseDenied,
         hostCall: (pluginId, call) => handleHostCall(
           container: container,
           pluginId: pluginId,
@@ -1027,6 +1377,13 @@ final class PluginService {
         ),
       );
       if ((_probeTargetEpochs[serverId] ?? 0) != startEpoch) return;
+      sw.stop();
+      _recordProbeSummary(
+        entryPoint: 'probe.ssh',
+        serverId: serverId,
+        durationMs: sw.elapsedMilliseconds,
+        summary: summary,
+      );
       if (summary.parsedPlugins.isNotEmpty || summary.failedPlugins.isNotEmpty) {
         container
             .read(pluginMetricsRevisionsProvider.notifier)
@@ -1053,12 +1410,15 @@ final class PluginService {
     if (_rootDir == null || _probesInFlight.contains(serverId)) return;
     _probesInFlight.add(serverId);
     final startEpoch = _probeTargetEpochs[serverId] ?? 0;
+    final sw = Stopwatch()..start();
     try {
       if (!await _ffi.hasProbePlugins()) return;
+      final denied = _deniedPluginsFor(serverId);
       final summary = await _ffi.runLocalProbes(
         targetId: serverId,
         targetOs: targetOs,
         focused: isProbeFocused(serverId),
+        excludedPlugins: denied.isEmpty ? null : denied,
         hostCall: (pluginId, call) => handleHostCall(
           container: container,
           pluginId: pluginId,
@@ -1067,6 +1427,13 @@ final class PluginService {
         ),
       );
       if ((_probeTargetEpochs[serverId] ?? 0) != startEpoch) return;
+      sw.stop();
+      _recordProbeSummary(
+        entryPoint: 'probe.local',
+        serverId: serverId,
+        durationMs: sw.elapsedMilliseconds,
+        summary: summary,
+      );
       if (summary.parsedPlugins.isNotEmpty || summary.failedPlugins.isNotEmpty) {
         container
             .read(pluginMetricsRevisionsProvider.notifier)
@@ -1076,6 +1443,43 @@ final class PluginService {
       _log.fine('Scheduled local probes failed for $serverId', e, s);
     } finally {
       _probesInFlight.remove(serverId);
+    }
+  }
+
+  void _recordProbeSummary({
+    required String entryPoint,
+    required String serverId,
+    required int durationMs,
+    required ffi.PluginProbeRunSummary summary,
+  }) {
+    if (summary.timings.isNotEmpty) {
+      for (final t in summary.timings) {
+        diagnostics.recordCall(
+          pluginId: t.pluginId,
+          serverId: serverId,
+          entryPoint: entryPoint,
+          durationMs: t.durationMs.toInt(),
+          errorKind: t.ok ? null : 'probeFailed',
+        );
+      }
+      return;
+    }
+    for (final pluginId in summary.parsedPlugins) {
+      diagnostics.recordCall(
+        pluginId: pluginId,
+        serverId: serverId,
+        entryPoint: entryPoint,
+        durationMs: durationMs,
+      );
+    }
+    for (final pluginId in summary.failedPlugins) {
+      diagnostics.recordCall(
+        pluginId: pluginId,
+        serverId: serverId,
+        entryPoint: entryPoint,
+        durationMs: durationMs,
+        errorKind: 'probeFailed',
+      );
     }
   }
 
@@ -1362,10 +1766,28 @@ final class PluginService {
       if (cancel.isCancelled) {
         throw const ffi.PluginBridgeError.cancelled();
       }
+      if (serverId != null &&
+          serverId.isNotEmpty &&
+          !isServerAllowed(pluginId, serverId)) {
+        final err = ffi.PluginBridgeError.permissionDenied(
+          permission: 'server:$serverId',
+        );
+        diagnostics.recordCall(
+          pluginId: pluginId,
+          serverId: serverId,
+          entryPoint: 'job.$method',
+          durationMs: 0,
+          errorKind: err.runtimeType.toString(),
+        );
+        throw err;
+      }
       await init();
       if (cancel.isCancelled) {
         throw const ffi.PluginBridgeError.cancelled();
       }
+      final sw = Stopwatch()..start();
+      final hostCalls = <String, int>{};
+      String? errorKind;
       try {
         return await _ffi.invokeCancellable(
           ffi.PluginInvokeRequest(
@@ -1385,17 +1807,48 @@ final class PluginService {
             sudoPrompt: sudoPrompt,
             onJobLine: onLine,
             cancel: cancel,
+            hostCallCounts: hostCalls,
           ),
         );
       } on ffi.PluginBridgeError catch (e) {
+        errorKind = e.runtimeType.toString();
         _emitDevLog(pluginId, 'error', 'job.$method: $e');
         rethrow;
+      } catch (e) {
+        errorKind = e.runtimeType.toString();
+        rethrow;
       } finally {
+        sw.stop();
+        diagnostics.recordCall(
+          pluginId: pluginId,
+          serverId: serverId,
+          entryPoint: 'job.$method',
+          durationMs: sw.elapsedMilliseconds,
+          errorKind: errorKind,
+          hostCalls: hostCalls,
+        );
         _syncMetricRevision(container, serverId);
       }
     }();
     return (cancel: cancel, result: future);
   }
+
+  static String _hostCallCategory(ffi.PluginHostCall call) => switch (call) {
+    ffi.PluginHostCall_Log() || ffi.PluginHostCall_JobLine() => 'log',
+    ffi.PluginHostCall_StoreGet() ||
+    ffi.PluginHostCall_StoreSet() ||
+    ffi.PluginHostCall_StoreDelete() ||
+    ffi.PluginHostCall_StoreClearBucket() ||
+    ffi.PluginHostCall_StoreList() ||
+    ffi.PluginHostCall_StoreUsage() => 'store',
+    ffi.PluginHostCall_Exec() => 'shell',
+    ffi.PluginHostCall_ExecRoot() => 'root',
+    ffi.PluginHostCall_JobRun() || ffi.PluginHostCall_JobRunRoot() => 'job',
+    ffi.PluginHostCall_HttpFetch() => 'http',
+    ffi.PluginHostCall_ScheduleList() ||
+    ffi.PluginHostCall_ScheduleSet() ||
+    ffi.PluginHostCall_ScheduleRunNow() => 'schedule',
+  };
 
   /// Services a single host capability call from a running Wasm plugin.
   Future<ffi.PluginHostReply> handleHostCall({
@@ -1406,7 +1859,25 @@ final class PluginService {
     PluginSudoPrompt? sudoPrompt,
     PluginJobLineCallback? onJobLine,
     PluginCancelHandle? cancel,
+    Map<String, int>? hostCallCounts,
   }) async {
+    if (hostCallCounts != null) {
+      final cat = _hostCallCategory(call);
+      hostCallCounts[cat] = (hostCallCounts[cat] ?? 0) + 1;
+    }
+    // Exec/JobRun/ExecRoot enforce the scope check themselves so denied
+    // attempts still land in the command audit ring buffer.
+    if (!isServerAllowed(pluginId, serverId) &&
+        call is! ffi.PluginHostCall_Log &&
+        call is! ffi.PluginHostCall_JobLine &&
+        call is! ffi.PluginHostCall_Exec &&
+        call is! ffi.PluginHostCall_ExecRoot &&
+        call is! ffi.PluginHostCall_JobRun &&
+        call is! ffi.PluginHostCall_JobRunRoot) {
+      return ffi.PluginHostReply.permissionDenied(
+        detail: 'Plugin $pluginId is not permitted on server $serverId',
+      );
+    }
     switch (call) {
       case ffi.PluginHostCall_Log(:final level, :final message):
         switch (level) {
@@ -1536,13 +2007,21 @@ final class PluginService {
         }
 
       case ffi.PluginHostCall_Exec(:final script, :final stdin):
-        return _handleExec(container, serverId, script, stdin, cancel: cancel);
+        return _handleExec(
+          container,
+          serverId,
+          script,
+          stdin,
+          pluginId: pluginId,
+          cancel: cancel,
+        );
 
       case ffi.PluginHostCall_ExecRoot(:final script):
         return _handleExecRoot(
           container,
           serverId,
           script,
+          pluginId: pluginId,
           sudoPrompt: sudoPrompt,
           cancel: cancel,
         );
@@ -1557,6 +2036,7 @@ final class PluginService {
           container,
           serverId,
           script,
+          pluginId: pluginId,
           onJobLine: onJobLine,
           cancel: cancel,
         );
@@ -1566,6 +2046,7 @@ final class PluginService {
           container,
           serverId,
           script,
+          pluginId: pluginId,
           sudoPrompt: sudoPrompt,
           exitCodeOnly: true,
           onJobLine: onJobLine,
@@ -1677,6 +2158,11 @@ final class PluginService {
         serverId == LocalDevice.id) {
       return const ffi.PluginHostReply.unimplemented(
         detail: 'schedulesNotSupported',
+      );
+    }
+    if (!isServerAllowed(pluginId, serverId)) {
+      return ffi.PluginHostReply.permissionDenied(
+        detail: 'Plugin $pluginId is not permitted on server $serverId',
       );
     }
     final spi = container.read(serversProvider).servers[serverId];
@@ -1851,6 +2337,7 @@ final class PluginService {
   _resolveExecTarget(
     ProviderContainer container,
     String? serverId, {
+    String? pluginId,
     PluginCancelHandle? cancel,
     bool forRoot = false,
   }) async {
@@ -1873,6 +2360,18 @@ final class PluginService {
         label: null,
         error: const ffi.PluginHostReply.unavailable(
           detail: 'No target server selected',
+        ),
+      );
+    }
+    if (pluginId != null && !isServerAllowed(pluginId, serverId)) {
+      return (
+        exec: null,
+        spi: null,
+        notifier: null,
+        isRoot: false,
+        label: null,
+        error: ffi.PluginHostReply.permissionDenied(
+          detail: 'Plugin $pluginId is not permitted on server $serverId',
         ),
       );
     }
@@ -1990,6 +2489,7 @@ final class PluginService {
     String? serverId,
     String script,
     Uint8List? stdin, {
+    String? pluginId,
     PluginCancelHandle? cancel,
   }) async {
     String? stdinText;
@@ -2003,26 +2503,49 @@ final class PluginService {
         );
       }
     }
+    final sw = Stopwatch()..start();
+    int? exitCode;
+    String? errorKind;
     try {
       final target = await _resolveExecTarget(
         container,
         serverId,
+        pluginId: pluginId,
         cancel: cancel,
       );
-      if (target.error case final err?) return err;
+      if (target.error case final err?) {
+        errorKind = err.runtimeType.toString();
+        return err;
+      }
       final res = await _runPosixSh(
         target.exec!,
         script,
         stdinText: stdinText,
         cancel: cancel?.onCancel,
       );
+      exitCode = res.exitCode ?? -1;
       return ffi.PluginHostReply.exec(
-        status: res.exitCode ?? -1,
+        status: exitCode,
         stdout: _boundedUtf8(res.stdout),
         stderr: _boundedUtf8(res.stderr),
       );
     } catch (e) {
-      return _mapExecException(e);
+      final mapped = _mapExecException(e);
+      errorKind = mapped.runtimeType.toString();
+      return mapped;
+    } finally {
+      sw.stop();
+      if (pluginId != null && serverId != null) {
+        diagnostics.recordExec(
+          pluginId: pluginId,
+          serverId: serverId,
+          kind: 'shell',
+          command: script,
+          durationMs: sw.elapsedMilliseconds,
+          exitCode: exitCode,
+          errorKind: errorKind,
+        );
+      }
     }
   }
 
@@ -2030,21 +2553,28 @@ final class PluginService {
     ProviderContainer container,
     String? serverId,
     String script, {
+    String? pluginId,
     PluginJobLineCallback? onJobLine,
     PluginCancelHandle? cancel,
   }) async {
+    final sw = Stopwatch()..start();
+    int? exitCode;
+    String? errorKind;
     try {
       final target = await _resolveExecTarget(
         container,
         serverId,
+        pluginId: pluginId,
         cancel: cancel,
       );
-      if (target.error case final err?) return err;
+      if (target.error case final err?) {
+        errorKind = err.runtimeType.toString();
+        return err;
+      }
       final exec = target.exec!;
       onJobLine?.call('# $script');
       final outEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
       final errEmitter = onJobLine != null ? _StreamLineEmitter(onJobLine) : null;
-      final int? exitCode;
       if (exec is CommandByteExec && !(Platform.isIOS && exec is LocalExec)) {
         exitCode = await PrivilegedExec.streamSession(
           exec,
@@ -2068,7 +2598,22 @@ final class PluginService {
       errEmitter?.flush();
       return ffi.PluginHostReply.exitCode(status: exitCode ?? -1);
     } catch (e) {
-      return _mapExecException(e);
+      final mapped = _mapExecException(e);
+      errorKind = mapped.runtimeType.toString();
+      return mapped;
+    } finally {
+      sw.stop();
+      if (pluginId != null && serverId != null) {
+        diagnostics.recordExec(
+          pluginId: pluginId,
+          serverId: serverId,
+          kind: 'job',
+          command: script,
+          durationMs: sw.elapsedMilliseconds,
+          exitCode: exitCode,
+          errorKind: errorKind,
+        );
+      }
     }
   }
 
@@ -2083,19 +2628,35 @@ final class PluginService {
     ProviderContainer container,
     String? serverId,
     String script, {
+    String? pluginId,
     PluginSudoPrompt? sudoPrompt,
     bool exitCodeOnly = false,
     PluginJobLineCallback? onJobLine,
     PluginCancelHandle? cancel,
   }) async {
+    final sw = Stopwatch()..start();
+    int? auditExitCode;
+    String? auditErrorKind;
+    ffi.PluginHostReply recordAndReturn(ffi.PluginHostReply reply) {
+      switch (reply) {
+        case ffi.PluginHostReply_Exec(:final status):
+        case ffi.PluginHostReply_ExitCode(:final status):
+          auditExitCode = status;
+        default:
+          auditErrorKind = reply.runtimeType.toString();
+      }
+      return reply;
+    }
+
     try {
       final target = await _resolveExecTarget(
         container,
         serverId,
+        pluginId: pluginId,
         cancel: cancel,
         forRoot: true,
       );
-      if (target.error case final err?) return err;
+      if (target.error case final err?) return recordAndReturn(err);
       final exec = target.exec!;
       final spi = target.spi;
       final serverNotifier = target.notifier;
@@ -2110,12 +2671,16 @@ final class PluginService {
         outEmitter?.flush();
         errEmitter?.flush();
         if (exitCodeOnly) {
-          return ffi.PluginHostReply.exitCode(status: res.exitCode ?? -1);
+          return recordAndReturn(
+            ffi.PluginHostReply.exitCode(status: res.exitCode ?? -1),
+          );
         }
-        return ffi.PluginHostReply.exec(
-          status: res.exitCode ?? -1,
-          stdout: _boundedUtf8(res.stdout),
-          stderr: _boundedUtf8(res.stderr),
+        return recordAndReturn(
+          ffi.PluginHostReply.exec(
+            status: res.exitCode ?? -1,
+            stdout: _boundedUtf8(res.stdout),
+            stderr: _boundedUtf8(res.stderr),
+          ),
         );
       }
 
@@ -2132,7 +2697,9 @@ final class PluginService {
           );
           outEmitter?.flush();
           errEmitter?.flush();
-          return ffi.PluginHostReply.exitCode(status: code ?? -1);
+          return recordAndReturn(
+            ffi.PluginHostReply.exitCode(status: code ?? -1),
+          );
         }
         final res = await PrivilegedExec.runVerified(
           exec,
@@ -2155,7 +2722,7 @@ final class PluginService {
         cancel: cancel?.onCancel,
       );
       if (cancel?.isCancelled ?? false) {
-        return const ffi.PluginHostReply.cancelled();
+        return recordAndReturn(const ffi.PluginHostReply.cancelled());
       }
       if (probeNoPwd.succeeded) {
         authed = true;
@@ -2176,7 +2743,7 @@ final class PluginService {
             cancel: cancel?.onCancel,
           );
           if (cancel?.isCancelled ?? false) {
-            return const ffi.PluginHostReply.cancelled();
+            return recordAndReturn(const ffi.PluginHostReply.cancelled());
           }
           if (probeKnown.succeeded) {
             verifiedPassword = candidate;
@@ -2185,8 +2752,10 @@ final class PluginService {
             SudoPassword.forget(resolvedServerId);
             if (!probeKnown.sudoRejected) {
               final detail = probeKnown.stderr.trim();
-              return ffi.PluginHostReply.permissionDenied(
-                detail: detail.isEmpty ? 'Sudo unavailable' : detail,
+              return recordAndReturn(
+                ffi.PluginHostReply.permissionDenied(
+                  detail: detail.isEmpty ? 'Sudo unavailable' : detail,
+                ),
               );
             }
           }
@@ -2196,19 +2765,23 @@ final class PluginService {
       if (!authed && sudoPrompt != null) {
         final typed = await sudoPrompt(resolvedServerId, label);
         if (cancel?.isCancelled ?? false) {
-          return const ffi.PluginHostReply.cancelled();
+          return recordAndReturn(const ffi.PluginHostReply.cancelled());
         }
         if (typed == null || typed.isEmpty) {
-          return const ffi.PluginHostReply.permissionDenied(
-            detail: 'Sudo password cancelled',
+          return recordAndReturn(
+            const ffi.PluginHostReply.permissionDenied(
+              detail: 'Sudo password cancelled',
+            ),
           );
         }
         // Re-verify exec is still current after awaiting user input.
         if (spi != null &&
             serverNotifier != null &&
             !serverNotifier.isExecCurrent(exec, spi)) {
-          return const ffi.PluginHostReply.unavailable(
-            detail: 'Server configuration changed while prompting for sudo',
+          return recordAndReturn(
+            const ffi.PluginHostReply.unavailable(
+              detail: 'Server configuration changed while prompting for sudo',
+            ),
           );
         }
         final probeTyped = await PrivilegedExec.runVerified(
@@ -2219,7 +2792,7 @@ final class PluginService {
           cancel: cancel?.onCancel,
         );
         if (cancel?.isCancelled ?? false) {
-          return const ffi.PluginHostReply.cancelled();
+          return recordAndReturn(const ffi.PluginHostReply.cancelled());
         }
         if (probeTyped.succeeded) {
           verifiedPassword = typed;
@@ -2228,16 +2801,20 @@ final class PluginService {
           SudoPassword.forget(resolvedServerId);
           if (!probeTyped.sudoRejected) {
             final detail = probeTyped.stderr.trim();
-            return ffi.PluginHostReply.permissionDenied(
-              detail: detail.isEmpty ? 'Sudo unavailable' : detail,
+            return recordAndReturn(
+              ffi.PluginHostReply.permissionDenied(
+                detail: detail.isEmpty ? 'Sudo unavailable' : detail,
+              ),
             );
           }
         }
       }
 
       if (!authed) {
-        return const ffi.PluginHostReply.permissionDenied(
-          detail: 'Sudo authentication required or rejected',
+        return recordAndReturn(
+          const ffi.PluginHostReply.permissionDenied(
+            detail: 'Sudo authentication required or rejected',
+          ),
         );
       }
 
@@ -2255,7 +2832,9 @@ final class PluginService {
         );
         outEmitter?.flush();
         errEmitter?.flush();
-        return ffi.PluginHostReply.exitCode(status: code ?? -1);
+        return recordAndReturn(
+          ffi.PluginHostReply.exitCode(status: code ?? -1),
+        );
       }
       final res = await PrivilegedExec.runVerified(
         exec,
@@ -2268,7 +2847,20 @@ final class PluginService {
       );
       return buildReply(res);
     } catch (e) {
-      return _mapExecException(e);
+      return recordAndReturn(_mapExecException(e));
+    } finally {
+      sw.stop();
+      if (pluginId != null && serverId != null) {
+        diagnostics.recordExec(
+          pluginId: pluginId,
+          serverId: serverId,
+          kind: exitCodeOnly ? 'job_root' : 'root',
+          command: script,
+          durationMs: sw.elapsedMilliseconds,
+          exitCode: auditExitCode,
+          errorKind: auditErrorKind,
+        );
+      }
     }
   }
 

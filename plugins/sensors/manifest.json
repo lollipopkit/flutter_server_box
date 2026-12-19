@@ -1,5 +1,5 @@
 {
-  "publisher": "lk",
+  "publisher": "serverbox",
   "name": "sensors",
   "version": "0.2.3",
   "api": 2,
@@ -61,5 +61,9 @@
     "linux",
     "windows"
   ],
-  "cardSlot": "hardware"
+  "cardSlot": "hardware",
+  "hosts": [
+    "app",
+    "monitor"
+  ]
 }
