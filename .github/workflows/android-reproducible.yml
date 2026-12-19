@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         include:
           - instance: one
@@ -164,6 +165,7 @@ jobs:
             unzip -p "$apk" "$entry" | tar -xOzf - backend.wasm > "$wasm"
             for forbidden in \
               "$RUNNER_TEMP/${{ matrix.source_directory }}" \
+              "/tmp/sbm-plugin-src" \
               "$HOME/.cargo" \
               "$HOME/.rustup" \
               "$rust_sysroot"; do

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import datetime
 import gzip
 import hashlib
@@ -27,8 +28,10 @@ import os
 import re
 import secrets
 import shlex
+import shutil
 import socket
 import ssl
+import stat
 import struct
 import subprocess
 import sys
@@ -55,6 +58,12 @@ DEFAULT_BUILDER_IMAGE = (
 DEFAULT_UI_BUILDER_IMAGE = (
     "node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f"
 )
+# Cargo hashes absolute source paths (manifest & path deps) into crate metadata
+# and symbol order, even with `--remap-path-prefix`. Staging reproducible builds
+# under a fixed POSIX path keeps emitted `wasm32-wasip2` bytes identical across
+# arbitrary checkout directories, CI runners, and F-Droid builders.
+REPRODUCIBLE_STAGE_ROOT = Path("/tmp/sbm-plugin-src")
+REPRODUCIBLE_STAGE_LOCK = Path("/tmp/sbm-plugin-src.lock")
 KNOWN_HOSTS = frozenset({"app", "monitor"})
 
 
@@ -90,6 +99,171 @@ def _inherited_encoded_rustflags(env: dict[str, str]) -> list[str]:
     return []
 
 
+def _check_no_symlink_components(base: Path, rel: Path) -> None:
+    cur = base
+    if cur.is_symlink():
+        raise RuntimeError(f"refused symlink in reproducible build path: {cur}")
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise RuntimeError(f"refused symlink in reproducible build path: {cur}")
+
+
+def _copy_stage_tree(src: Path, dst: Path) -> None:
+    dst.mkdir(parents=True, exist_ok=True)
+    with os.scandir(src) as it:
+        for entry in it:
+            name = entry.name
+            if name in ("target", "__pycache__", ".DS_Store") or name.startswith("._"):
+                continue
+            if name == "SIGNATURE" or name.endswith(".fsba"):
+                continue
+            if entry.is_symlink():
+                raise RuntimeError(f"refused symlink inside reproducible build tree: {entry.path}")
+            target = dst / name
+            if entry.is_dir(follow_symlinks=False):
+                _copy_stage_tree(Path(entry.path), target)
+            elif entry.is_file(follow_symlinks=False):
+                shutil.copy2(entry.path, target, follow_symlinks=False)
+                # Ensure copied files remain writable so stage cleanup never fails.
+                mode = os.lstat(target).st_mode
+                if not (mode & stat.S_IWUSR):
+                    os.chmod(target, stat.S_IMODE(mode) | stat.S_IWUSR)
+            else:
+                raise RuntimeError(f"refused special file inside reproducible build tree: {entry.path}")
+
+
+def _rmtree_stage(path: Path) -> None:
+    """Recursively remove a stage directory owned by the current user across Python 3.9+."""
+    root_st = os.lstat(path)
+    if not stat.S_ISDIR(root_st.st_mode):
+        raise RuntimeError(f"expected directory at stage root: {path}")
+    if stat.S_IMODE(root_st.st_mode) != 0o700:
+        os.chmod(path, 0o700)
+    with os.scandir(path) as it:
+        entries = list(it)
+    for entry in entries:
+        ep = Path(entry.path)
+        st = os.lstat(ep)
+        if stat.S_ISDIR(st.st_mode):
+            _rmtree_stage(ep)
+        else:
+            os.unlink(ep)
+    os.rmdir(path)
+
+
+@contextlib.contextmanager
+def _reproducible_stage(repo_root: Path, plugin_dir: Path):
+    import fcntl
+
+    if plugin_dir.is_symlink():
+        raise RuntimeError(f"refused symlinked plugin directory: {plugin_dir}")
+    repo_resolved = repo_root.resolve()
+    raw_plugin_abs = Path(os.path.abspath(str(plugin_dir)))
+    plugin_resolved = plugin_dir.resolve()
+    try:
+        raw_rel = raw_plugin_abs.relative_to(repo_resolved)
+    except ValueError:
+        raw_rel = None
+    if raw_rel is not None:
+        _check_no_symlink_components(repo_resolved, raw_rel)
+    try:
+        rel_plugin = plugin_resolved.relative_to(repo_resolved)
+    except ValueError:
+        yield repo_resolved, plugin_resolved
+        return
+
+    parts = rel_plugin.parts
+    if len(parts) == 2 and parts[0] == "plugins":
+        shared_rels = (
+            Path("crates/sbm_plugin_sdk"),
+            Path("crates/sbm_app_runtime/wit"),
+            Path("crates/sbm_app_runtime/wit-monitor"),
+        )
+    elif len(parts) == 3 and parts[0] == "monitor" and parts[1] == "apps":
+        shared_rels = (
+            Path("crates/sbm_parser"),
+            Path("crates/sbm_plugin_sdk"),
+            Path("monitor/wit"),
+            Path("monitor/wit-monitor"),
+        )
+    else:
+        yield repo_resolved, plugin_resolved
+        return
+
+    for rel in (*shared_rels, rel_plugin):
+        _check_no_symlink_components(repo_resolved, rel)
+        if not (repo_resolved / rel).resolve().is_relative_to(repo_resolved):
+            raise RuntimeError(f"reproducible build input escapes repo root: {rel}")
+
+    uid = os.getuid()
+    flags = (
+        os.O_CREAT
+        | os.O_RDWR
+        | getattr(os, "O_NOFOLLOW", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    lock_fd = None
+    for _ in range(3):
+        fd = os.open(str(REPRODUCIBLE_STAGE_LOCK), flags, 0o600)
+        try:
+            lst = os.fstat(fd)
+            if not stat.S_ISREG(lst.st_mode) or lst.st_uid != uid:
+                raise RuntimeError(f"unsafe reproducible build lock file: {REPRODUCIBLE_STAGE_LOCK}")
+            if stat.S_IMODE(lst.st_mode) & 0o077:
+                os.fchmod(fd, 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                cur_st = os.lstat(REPRODUCIBLE_STAGE_LOCK)
+            except FileNotFoundError:
+                os.close(fd)
+                continue
+            if (cur_st.st_dev, cur_st.st_ino) != (lst.st_dev, lst.st_ino):
+                os.close(fd)
+                continue
+            lock_fd = fd
+            break
+        except BaseException:
+            os.close(fd)
+            raise
+    if lock_fd is None:
+        raise RuntimeError(f"failed to acquire stable lock on {REPRODUCIBLE_STAGE_LOCK}")
+    try:
+        try:
+            st = os.lstat(REPRODUCIBLE_STAGE_ROOT)
+        except FileNotFoundError:
+            st = None
+        if st is not None:
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid:
+                raise RuntimeError(
+                    f"unsafe reproducible build stage directory: {REPRODUCIBLE_STAGE_ROOT}; "
+                    "remove it or use --docker"
+                )
+            if stat.S_IMODE(st.st_mode) != 0o700:
+                os.chmod(REPRODUCIBLE_STAGE_ROOT, 0o700)
+            _rmtree_stage(REPRODUCIBLE_STAGE_ROOT)
+        REPRODUCIBLE_STAGE_ROOT.mkdir(mode=0o700)
+        created_st = os.lstat(REPRODUCIBLE_STAGE_ROOT)
+        try:
+            for rel in (*shared_rels, rel_plugin):
+                _copy_stage_tree(repo_resolved / rel, REPRODUCIBLE_STAGE_ROOT / rel)
+            yield REPRODUCIBLE_STAGE_ROOT, REPRODUCIBLE_STAGE_ROOT / rel_plugin
+        finally:
+            try:
+                end_st = os.lstat(REPRODUCIBLE_STAGE_ROOT)
+            except FileNotFoundError:
+                end_st = None
+            if (
+                end_st is not None
+                and stat.S_ISDIR(end_st.st_mode)
+                and end_st.st_uid == uid
+                and (end_st.st_dev, end_st.st_ino) == (created_st.st_dev, created_st.st_ino)
+            ):
+                _rmtree_stage(REPRODUCIBLE_STAGE_ROOT)
+    finally:
+        os.close(lock_fd)
+
+
 def build_wasm(
     plugin_dir: Path,
     *,
@@ -98,89 +272,102 @@ def build_wasm(
     toolchain: str | None = None,
     reproducible: bool = False,
 ) -> Path:
+    raw_plugin_dir = plugin_dir
+    plugin_dir = plugin_dir.resolve()
     cargo_toml = plugin_dir / "Cargo.toml"
     if not cargo_toml.is_file():
         raise RuntimeError(f"Cargo.toml not found in {plugin_dir}")
-    cmd = (
-        ["rustup", "run", toolchain, "cargo"] if toolchain else ["cargo"]
-    ) + [
-        "build",
-        "--release",
-        "--target",
-        "wasm32-wasip2",
-        "--manifest-path",
-        str(cargo_toml),
-        "--message-format=json-render-diagnostics",
-    ]
-    if locked:
-        cmd.append("--locked")
-    if offline:
-        cmd.append("--offline")
-    env = os.environ.copy()
-    # Never expose the first-party signing key to cargo build scripts or proc-macros.
-    env.pop("SBM_APP_SIGNING_KEY", None)
-    if reproducible:
-        repo_root = Path(__file__).resolve().parent.parent
-        cargo_home = Path(env.get("CARGO_HOME", str(Path.home() / ".cargo"))).resolve()
-        rustup_home = Path(env.get("RUSTUP_HOME", str(Path.home() / ".rustup"))).resolve()
-        sysroot = _rustc_sysroot(toolchain, env)
-        commit_hash = _rustc_commit_hash(toolchain, env)
-        flags = _inherited_encoded_rustflags(env)
-        # rustc --remap-path-prefix uses last-match-wins: sort prefixes by length
-        # ascending so any containing path comes first and more specific nested
-        # paths (e.g. an in-repo CARGO_HOME or rust-src) always override it last.
-        home = Path.home().resolve()
-        remap_pairs: list[tuple[Path, str]] = [
-            (home, "/user"),
-            (rustup_home, "/rustup"),
-            (cargo_home, "/cargo"),
-            (repo_root, "/src"),
+    repo_root = Path(__file__).resolve().parent.parent
+    stage_cm = (
+        _reproducible_stage(repo_root, raw_plugin_dir)
+        if (reproducible and os.name == "posix")
+        else contextlib.nullcontext((repo_root.resolve(), plugin_dir))
+    )
+    with stage_cm as (build_root, build_plugin_dir):
+        build_manifest = build_plugin_dir / "Cargo.toml"
+        cmd = (
+            ["rustup", "run", toolchain, "cargo"] if toolchain else ["cargo"]
+        ) + [
+            "build",
+            "--release",
+            "--target",
+            "wasm32-wasip2",
+            "--manifest-path",
+            str(build_manifest),
+            "--message-format=json-render-diagnostics",
         ]
-        if sysroot is not None:
-            remap_pairs.append((sysroot, "/rustc"))
-            if commit_hash:
-                rust_src = sysroot / "lib" / "rustlib" / "src" / "rust"
-                remap_pairs.append((rust_src, f"/rustc/{commit_hash}"))
-        remap_pairs.sort(key=lambda pair: len(str(pair[0]).rstrip("/\\")))
-        seen: set[str] = set()
-        for src, dst in remap_pairs:
-            prefix = str(src).rstrip("/\\")
-            if prefix and prefix not in seen:
-                seen.add(prefix)
-                flags.append(f"--remap-path-prefix={prefix}={dst}")
-        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
-        env["CARGO_INCREMENTAL"] = "0"
-    print(f"[build] {' '.join(cmd)}", flush=True)
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, env=env)
-    if res.returncode != 0:
-        raise RuntimeError(f"cargo build failed with exit code {res.returncode}")
+        if locked:
+            cmd.append("--locked")
+        if offline:
+            cmd.append("--offline")
+        env = os.environ.copy()
+        # Never expose the first-party signing key to cargo build scripts or proc-macros.
+        env.pop("SBM_APP_SIGNING_KEY", None)
+        if build_plugin_dir != plugin_dir and not env.get("CARGO_TARGET_DIR"):
+            env["CARGO_TARGET_DIR"] = str(plugin_dir / "target")
+        if reproducible:
+            cargo_home = Path(env.get("CARGO_HOME", str(Path.home() / ".cargo"))).resolve()
+            rustup_home = Path(env.get("RUSTUP_HOME", str(Path.home() / ".rustup"))).resolve()
+            sysroot = _rustc_sysroot(toolchain, env)
+            commit_hash = _rustc_commit_hash(toolchain, env)
+            flags = _inherited_encoded_rustflags(env)
+            # rustc --remap-path-prefix uses last-match-wins: sort prefixes by length
+            # ascending so any containing path comes first and more specific nested
+            # paths (e.g. an in-repo CARGO_HOME or rust-src) always override it last.
+            home = Path.home().resolve()
+            remap_pairs: list[tuple[Path, str]] = [
+                (home, "/user"),
+                (rustup_home, "/rustup"),
+                (cargo_home, "/cargo"),
+                (repo_root.resolve(), "/src"),
+                (build_root, "/src"),
+                (build_root.resolve(), "/src"),
+            ]
+            if sysroot is not None:
+                remap_pairs.append((sysroot, "/rustc"))
+                if commit_hash:
+                    rust_src = sysroot / "lib" / "rustlib" / "src" / "rust"
+                    remap_pairs.append((rust_src, f"/rustc/{commit_hash}"))
+            remap_pairs.sort(key=lambda pair: len(str(pair[0]).rstrip("/\\")))
+            seen: set[str] = set()
+            for src, dst in remap_pairs:
+                prefix = str(src).rstrip("/\\")
+                if prefix and prefix not in seen:
+                    seen.add(prefix)
+                    flags.append(f"--remap-path-prefix={prefix}={dst}")
+            env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
+            env["CARGO_INCREMENTAL"] = "0"
+        print(f"[build] {' '.join(cmd)}", flush=True)
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, env=env)
+        if res.returncode != 0:
+            raise RuntimeError(f"cargo build failed with exit code {res.returncode}")
 
-    manifest_resolved = cargo_toml.resolve()
-    artifacts: list[Path] = []
-    for line in res.stdout.splitlines():
-        try:
-            msg = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if msg.get("reason") != "compiler-artifact":
-            continue
-        msg_manifest = msg.get("manifest_path")
-        if not msg_manifest or Path(msg_manifest).resolve() != manifest_resolved:
-            continue
-        for fname in msg.get("filenames", []):
-            p = Path(fname)
-            if p.suffix == ".wasm":
-                artifacts.append(p)
+        manifest_resolved = build_manifest.resolve()
+        artifacts: list[Path] = []
+        for line in res.stdout.splitlines():
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if msg.get("reason") != "compiler-artifact":
+                continue
+            msg_manifest = msg.get("manifest_path")
+            if not msg_manifest or Path(msg_manifest).resolve() != manifest_resolved:
+                continue
+            for fname in msg.get("filenames", []):
+                p = Path(fname)
+                if p.suffix == ".wasm":
+                    artifacts.append(p)
 
-    unique = list(dict.fromkeys(p.resolve() for p in artifacts))
-    if not unique:
-        raise RuntimeError(f"no .wasm artifact reported by cargo for {cargo_toml}")
-    if len(unique) > 1:
-        names = ", ".join(str(p) for p in unique)
-        raise RuntimeError(f"ambiguous .wasm artifacts produced for {cargo_toml}: {names}")
-    dest = plugin_dir / "backend.wasm"
-    dest.write_bytes(unique[0].read_bytes())
-    return dest
+        unique = list(dict.fromkeys(p.resolve() for p in artifacts))
+        if not unique:
+            raise RuntimeError(f"no .wasm artifact reported by cargo for {build_manifest}")
+        if len(unique) > 1:
+            names = ", ".join(str(p) for p in unique)
+            raise RuntimeError(f"ambiguous .wasm artifacts produced for {build_manifest}: {names}")
+        dest = plugin_dir / "backend.wasm"
+        dest.write_bytes(unique[0].read_bytes())
+        return dest
 
 
 def _safe_regular_file(path: Path, root: Path) -> None:
@@ -664,6 +851,8 @@ def _check_wasm_no_host_paths(
     ):
         if str(path).rstrip("/\\") != placeholder:
             candidates.append(str(path).encode("utf-8"))
+    for stage_path in (REPRODUCIBLE_STAGE_ROOT, REPRODUCIBLE_STAGE_ROOT.resolve()):
+        candidates.append(str(stage_path).encode("utf-8"))
     if str(home).rstrip("/\\") != "/user":
         # Require a trailing separator on HOME so `/root` literals in Linux
         # probe code do not false-positive inside root-owned build containers.
