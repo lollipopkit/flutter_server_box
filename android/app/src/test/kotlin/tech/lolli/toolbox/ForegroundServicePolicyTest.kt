@@ -190,7 +190,8 @@ class ForegroundServicePolicyTest {
         val actionNames = (0 until actions.length)
             .map { (actions.item(it) as Element).getAttributeNS(androidNs, "name") }
         assertFalse(actionNames.any { it.startsWith("tech.lolli.toolbox.") })
-        assertTrue(actionNames.contains("\${applicationId}.UPDATE_WIDGET"))
+        assertFalse(actionNames.contains("\${applicationId}.UPDATE_WIDGET"))
+        assertFalse(actionNames.contains("miui.appwidget.action.APPWIDGET_UPDATE"))
 
         val services = doc.getElementsByTagName("service")
         val fgService = (0 until services.length)

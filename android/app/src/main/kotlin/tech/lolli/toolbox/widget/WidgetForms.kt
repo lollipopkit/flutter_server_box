@@ -144,14 +144,20 @@ object WidgetForms {
      * and letters, a whole one for arrows (often full-width in CJK OEM fonts)
      * and CJK glyphs.
      */
-    fun width(text: String, sp: Float, fontScale: Float): Float =
-        text.sumOf {
-            when {
-                it.code in 0x2066..0x2069 -> 0.0 // bidi isolates, invisible
-                it.code in 0x2190..0x21FF || it.code >= 0x2E80 -> 1.0
+    fun width(text: String, sp: Float, fontScale: Float): Float {
+        var ems = 0.0
+        var i = 0
+        while (i < text.length) {
+            val cp = Character.codePointAt(text, i)
+            ems += when {
+                cp in 0x2066..0x2069 || cp == 0x200D || cp in 0xFE00..0xFE0F -> 0.0 // invisible controls
+                cp in 0x2190..0x21FF || cp >= 0x2E80 -> 1.0
                 else -> 0.56
             }
-        }.toFloat() * sp * fontScale
+            i += Character.charCount(cp)
+        }
+        return ems.toFloat() * sp * fontScale
+    }
 
     /**
      * Sizes in dp, from the layouts' sp at [fontScale] and [content]; with the

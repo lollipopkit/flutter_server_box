@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Serveur</string>
     <string name="widget_configure_metric">Mesure principale</string>
     <string name="widget_configure_save">Enregistrer</string>
+    <string name="widget_configure_open_app">Ouvrir ServerBox</string>
     <string name="widget_configure_empty">Aucun serveur avec ServerBox Monitor activé pour l’instant.\nAjoutez un serveur dans ServerBox, puis revenez ici.</string>
     <string name="widget_metric_cpu">Processeur</string>
     <string name="widget_metric_memory">Mémoire</string>

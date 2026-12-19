@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Sunucu</string>
     <string name="widget_configure_metric">Ana ölçüm</string>
     <string name="widget_configure_save">Kaydet</string>
+    <string name="widget_configure_open_app">ServerBox’ı aç</string>
     <string name="widget_configure_empty">Henüz ServerBox Monitor için yapılandırılmış bir sunucu yok.\nServerBox’a bir sunucu ekleyip buraya dönün.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">Bellek</string>

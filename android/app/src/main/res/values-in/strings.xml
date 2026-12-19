@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Server</string>
     <string name="widget_configure_metric">Metrik utama</string>
     <string name="widget_configure_save">Simpan</string>
+    <string name="widget_configure_open_app">Buka ServerBox</string>
     <string name="widget_configure_empty">Belum ada server yang menggunakan ServerBox Monitor.\nTambahkan server di ServerBox, lalu kembali ke sini.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">Memori</string>

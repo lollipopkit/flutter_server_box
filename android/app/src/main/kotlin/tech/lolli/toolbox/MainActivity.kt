@@ -98,6 +98,12 @@ class MainActivity: FlutterFragmentActivity() {
 
         /** Matches `AppLink.scheme` and the VIEW filter in the manifest. */
         const val LINK_SCHEME = "serverbox"
+
+        /**
+         * Process-wide FIFO queue for widget publish/state calls so activity
+         * recreation cannot let an older publish commit after a newer one.
+         */
+        private val widgetExecutor = Executors.newSingleThreadExecutor()
     }
 
     /**
@@ -153,6 +159,14 @@ class MainActivity: FlutterFragmentActivity() {
     private var isForeground = false
     private val shortcutExecutor = Executors.newSingleThreadExecutor()
     private val backgroundExecutor = Executors.newFixedThreadPool(2)
+
+    private fun runWidget(onRejected: () -> Unit, task: () -> Unit) {
+        try {
+            widgetExecutor.execute(task)
+        } catch (_: RejectedExecutionException) {
+            onRejected()
+        }
+    }
 
     private fun runBackground(task: () -> Unit) {
         try {
@@ -307,6 +321,8 @@ class MainActivity: FlutterFragmentActivity() {
                     "appLocale" -> result.success(AppLocale.read(this))
                     "setAppLocale" -> {
                         AppLocale.set(this, method.arguments as? String ?: "")
+                        val appContext = applicationContext
+                        runBackground { HomeWidget.publishPreviews(appContext) }
                         result.success(null)
                     }
                     "updateTransfers" -> {
@@ -419,16 +435,54 @@ class MainActivity: FlutterFragmentActivity() {
                             result.success(false)
                             return@setMethodCallHandler
                         }
-                        val persisted = WidgetStore.publish(applicationContext, payload)
-                        // Every placed widget of either size, not just one: a
-                        // republish can change a name, an address or a
-                        // credential, and which widget was pointed at which
-                        // server is not known here.
-                        HomeWidget.broadcastUpdate(applicationContext)
-                        result.success(persisted)
+                        val appContext = applicationContext
+                        runWidget(
+                            onRejected = {
+                                result.error("WIDGET_UNAVAILABLE", "Widget worker unavailable", null)
+                            },
+                        ) {
+                            val persisted = try {
+                                WidgetStore.publish(appContext, payload)
+                            } catch (e: Exception) {
+                                runOnUiThreadIfAlive {
+                                    result.error("WIDGET_PUBLISH", e.message ?: e.toString(), null)
+                                }
+                                return@runWidget
+                            }
+                            // Every placed widget of any size: a republish can
+                            // change a name, an address or a credential, and
+                            // which widget points at which server is not known here.
+                            try {
+                                HomeWidget.broadcastUpdate(appContext)
+                            } catch (e: Exception) {
+                                android.util.Log.w(
+                                    "MainActivity",
+                                    "Widget refresh broadcast failed after publish: ${e.message}",
+                                )
+                                runOnUiThreadIfAlive {
+                                    result.error("WIDGET_REFRESH", e.message ?: e.toString(), persisted)
+                                }
+                                return@runWidget
+                            }
+                            runOnUiThreadIfAlive { result.success(persisted) }
+                        }
                     }
                     "widgetTokenState" -> {
-                        result.success(WidgetStore.tokenState(applicationContext))
+                        val appContext = applicationContext
+                        runWidget(
+                            onRejected = {
+                                result.error("WIDGET_UNAVAILABLE", "Widget worker unavailable", null)
+                            },
+                        ) {
+                            try {
+                                val state = WidgetStore.tokenState(appContext)
+                                runOnUiThreadIfAlive { result.success(state) }
+                            } catch (e: Exception) {
+                                runOnUiThreadIfAlive {
+                                    result.error("WIDGET_TOKEN_STATE", e.message ?: e.toString(), null)
+                                }
+                            }
+                        }
                     }
                     "setKeepAliveInBackground" -> {
                         keepAliveInBackground = method.arguments as? Boolean ?: false

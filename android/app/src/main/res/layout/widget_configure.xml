@@ -23,14 +23,28 @@
             widget reads the agent's authenticated API, and the credential for
             that is minted by the app.
         -->
-        <TextView
-            android:id="@+id/empty_hint"
+        <LinearLayout
+            android:id="@+id/empty_state"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            android:text="@string/widget_configure_empty"
-            android:textSize="14sp"
-            android:visibility="gone" />
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/empty_hint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                android:text="@string/widget_configure_empty"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/open_app_button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="12dp"
+                android:text="@string/widget_configure_open_app" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/config_form"

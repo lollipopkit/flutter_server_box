@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Server</string>
     <string name="widget_configure_metric">Metrica principale</string>
     <string name="widget_configure_save">Salva</string>
+    <string name="widget_configure_open_app">Apri ServerBox</string>
     <string name="widget_configure_empty">Non hai ancora configurato un server con ServerBox Monitor.\nAggiungi un server in ServerBox, poi torna qui.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">Memoria</string>

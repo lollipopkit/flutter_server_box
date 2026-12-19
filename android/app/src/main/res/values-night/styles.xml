@@ -18,4 +18,5 @@
     <style name="NormalTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+    <style name="WidgetConfigureTheme" parent="@android:style/Theme.Material.Dialog" />
 </resources>

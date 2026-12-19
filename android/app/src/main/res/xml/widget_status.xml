@@ -7,9 +7,11 @@
     tap can open the server rather than the settings.
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:configure="tech.lolli.toolbox.widget.WidgetConfigureActivity"
     android:description="@string/widget_description"
     android:initialLayout="@layout/widget_message"
+    android:previewLayout="@layout/widget_preview"
     android:minWidth="250dp"
     android:minHeight="110dp"
     android:minResizeWidth="110dp"
@@ -19,4 +21,5 @@
     android:targetCellHeight="2"
     android:updatePeriodMillis="1800000"
     android:widgetCategory="home_screen"
-    android:widgetFeatures="reconfigurable" />
+    android:widgetFeatures="reconfigurable"
+    tools:targetApi="s" />

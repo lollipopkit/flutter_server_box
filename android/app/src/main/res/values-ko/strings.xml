@@ -13,6 +13,7 @@
     <string name="widget_configure_server">서버</string>
     <string name="widget_configure_metric">주요 지표</string>
     <string name="widget_configure_save">저장</string>
+    <string name="widget_configure_open_app">ServerBox 열기</string>
     <string name="widget_configure_empty">ServerBox Monitor를 설정한 서버가 아직 없습니다.\nServerBox에서 서버를 추가한 뒤 여기로 돌아오세요.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">메모리</string>

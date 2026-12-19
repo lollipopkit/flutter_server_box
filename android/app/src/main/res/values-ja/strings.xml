@@ -13,6 +13,7 @@
     <string name="widget_configure_server">サーバー</string>
     <string name="widget_configure_metric">主な指標</string>
     <string name="widget_configure_save">保存</string>
+    <string name="widget_configure_open_app">ServerBox を開く</string>
     <string name="widget_configure_empty">ServerBox Monitor を設定したサーバーがありません。\nServerBox でサーバーを追加してから、ここに戻ってください。</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">メモリ</string>

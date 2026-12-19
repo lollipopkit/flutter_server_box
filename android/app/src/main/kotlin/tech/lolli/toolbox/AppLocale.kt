@@ -24,12 +24,14 @@ object AppLocale {
         )
     }
 
-    fun set(context: Context, tags: String) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val lm = context.getSystemService(LocaleManager::class.java) ?: return
+    fun set(context: Context, tags: String): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return ""
+        val lm = context.getSystemService(LocaleManager::class.java) ?: return ""
         lm.applicationLocales = LocaleList.forLanguageTags(tags)
         // Read back rather than [tags]: the system normalizes what it is given.
-        prefs(context).edit().putString(KEY_AGREED, lm.applicationLocales.toLanguageTags()).apply()
+        val normalized = lm.applicationLocales.toLanguageTags()
+        prefs(context).edit().putString(KEY_AGREED, normalized).apply()
+        return normalized
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -7,6 +7,7 @@
     <string name="widget_configure_server">سرور</string>
     <string name="widget_configure_metric">معیار اصلی</string>
     <string name="widget_configure_save">ذخیره</string>
+    <string name="widget_configure_open_app">باز کردن ServerBox</string>
     <string name="widget_configure_empty">هنوز سروری با عامل Monitor وجود ندارد.\nیکی را در ServerBox اضافه کنید و سپس برگردید.</string>
 
     <string name="widget_metric_cpu">CPU</string>

@@ -19,6 +19,7 @@
     <string name="widget_configure_server">Server</string>
     <string name="widget_configure_metric">Leading metric</string>
     <string name="widget_configure_save">Save</string>
+    <string name="widget_configure_open_app">Open ServerBox</string>
     <!--
         Shown when the app has not published any server with ServerBox Monitor enabled. The
         widget reads a list this app writes, so there is nothing to pick from
