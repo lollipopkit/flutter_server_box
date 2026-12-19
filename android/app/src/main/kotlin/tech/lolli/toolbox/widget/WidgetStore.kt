@@ -441,6 +441,18 @@ object WidgetStore {
         data class Found(val token: String) : TokenLookup
         data object Missing : TokenLookup
         data object TransientUnavailable : TokenLookup
+        data class PolicyChanged(val plaintextDisabled: Boolean) : TokenLookup
+    }
+
+    internal fun hasMatchingTransportPolicy(
+        committedAllowInsecure: Boolean,
+        committedCertSha256: String?,
+        expectedAllowInsecure: Boolean,
+        expectedCertSha256: String?,
+    ): Boolean {
+        val normCommittedPin = committedCertSha256?.let { WidgetApi.normalizePin(it) }?.takeIf { it.isNotEmpty() }
+        val normExpectedPin = expectedCertSha256?.let { WidgetApi.normalizePin(it) }?.takeIf { it.isNotEmpty() }
+        return committedAllowInsecure == expectedAllowInsecure && normCommittedPin == normExpectedPin
     }
 
     internal fun authorizeRequestToken(
@@ -475,15 +487,28 @@ object WidgetStore {
 
     /**
      * Returns the stored token for [id] only when both the committed server row
-     * and the token binding agree on [primaryAddr] and [requestBase].
+     * (including transport policy) and the token binding agree with the request.
      */
     internal fun tokenForRequestResult(
         context: Context,
         id: String,
         requestBase: String,
         primaryAddr: String,
+        expectedAllowInsecure: Boolean,
+        expectedCertSha256: String?,
     ): TokenLookup = synchronized(publishLock) {
         val current = server(context, id) ?: return@synchronized TokenLookup.Missing
+        if (!hasMatchingTransportPolicy(
+                committedAllowInsecure = current.allowInsecure,
+                committedCertSha256 = current.certSha256,
+                expectedAllowInsecure = expectedAllowInsecure,
+                expectedCertSha256 = expectedCertSha256,
+            )
+        ) {
+            return@synchronized TokenLookup.PolicyChanged(
+                plaintextDisabled = expectedAllowInsecure && !current.allowInsecure,
+            )
+        }
         val raw = decryptRaw(context, id, dropOnUnrecoverable = true)
         val ok = when (raw) {
             DecryptResult.Missing -> return@synchronized TokenLookup.Missing
@@ -508,9 +533,23 @@ object WidgetStore {
         id: String,
         requestBase: String,
         primaryAddr: String,
-    ): String? = when (val res = tokenForRequestResult(context, id, requestBase, primaryAddr)) {
+        expectedAllowInsecure: Boolean,
+        expectedCertSha256: String?,
+    ): String? = when (
+        val res = tokenForRequestResult(
+            context,
+            id,
+            requestBase,
+            primaryAddr,
+            expectedAllowInsecure,
+            expectedCertSha256,
+        )
+    ) {
         is TokenLookup.Found -> res.token
-        TokenLookup.Missing, TokenLookup.TransientUnavailable -> null
+        TokenLookup.Missing,
+        TokenLookup.TransientUnavailable,
+        is TokenLookup.PolicyChanged,
+            -> null
     }
 
     private fun encryptTokenPayload(id: String, payload: String, key: SecretKey): String {

@@ -168,4 +168,17 @@ class WidgetStoreTest {
             ),
         )
     }
+
+    @Test
+    fun hasMatchingTransportPolicyDetectsAllowInsecureAndPinChanges() {
+        val pinA = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        val pinAColons = pinA.uppercase().chunked(2).joinToString(":")
+        val pinB = "000016bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+        assertTrue(WidgetStore.hasMatchingTransportPolicy(false, pinA, false, pinAColons))
+        assertTrue(WidgetStore.hasMatchingTransportPolicy(true, null, true, ""))
+        assertFalse(WidgetStore.hasMatchingTransportPolicy(false, pinA, true, pinA))
+        assertFalse(WidgetStore.hasMatchingTransportPolicy(false, pinB, false, pinA))
+        assertFalse(WidgetStore.hasMatchingTransportPolicy(false, null, false, pinA))
+    }
 }

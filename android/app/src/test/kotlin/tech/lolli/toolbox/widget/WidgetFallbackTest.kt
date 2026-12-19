@@ -264,14 +264,24 @@ class WidgetFallbackTest {
 
     @Test
     fun attachAfterCancelThrowsCancellationExceptionAndChildContextPropagatesParent() {
-        val parent = WidgetApi.HttpCallContext().apply { cancel() }
+        val parent = WidgetApi.HttpCallContext()
         val child = WidgetApi.HttpCallContext(parent = parent)
+        parent.registerChild(child)
+        parent.cancel()
         val url = java.net.URL("http://127.0.0.1:1/api/v1/metrics")
         val conn = url.openConnection() as java.net.HttpURLConnection
         assertThrows(CancellationException::class.java) {
             parent.attach(conn)
         }
         assertTrue(child.isCancelled())
+
+        val lateParent = WidgetApi.HttpCallContext()
+        val lateChild = WidgetApi.HttpCallContext(parent = lateParent)
+        lateParent.cancel()
+        lateParent.registerChild(lateChild)
+        assertTrue(lateChild.isCancelled())
+        lateParent.unregisterChild(lateChild)
+
         val childOnly = WidgetApi.HttpCallContext(parent = WidgetApi.HttpCallContext())
         childOnly.cancel()
         assertTrue(childOnly.isCancelled())

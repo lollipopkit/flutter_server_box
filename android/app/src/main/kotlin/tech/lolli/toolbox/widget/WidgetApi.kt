@@ -20,6 +20,7 @@ import java.security.cert.X509Certificate
 import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
@@ -158,8 +159,18 @@ object WidgetApi {
     ) {
         private val cancelled = AtomicBoolean(false)
         private val current = AtomicReference<HttpURLConnection?>()
+        private val children = CopyOnWriteArrayList<HttpCallContext>()
 
         fun isCancelled(): Boolean = cancelled.get() || parent?.isCancelled() == true
+
+        fun registerChild(child: HttpCallContext) {
+            children.add(child)
+            if (isCancelled()) child.cancel()
+        }
+
+        fun unregisterChild(child: HttpCallContext) {
+            children.remove(child)
+        }
 
         fun attach(conn: HttpURLConnection) {
             if (isCancelled()) {
@@ -182,6 +193,9 @@ object WidgetApi {
         fun cancel() {
             cancelled.set(true)
             current.getAndSet(null)?.let { abortAsync(it) }
+            for (child in children) {
+                child.cancel()
+            }
         }
 
         private fun abortAsync(conn: HttpURLConnection) {
@@ -242,11 +256,19 @@ object WidgetApi {
                     id = server.id,
                     requestBase = base,
                     primaryAddr = server.addr,
+                    expectedAllowInsecure = server.allowInsecure,
+                    expectedCertSha256 = server.certSha256,
                 )
             ) {
                 is WidgetStore.TokenLookup.Found -> lookup.token
                 WidgetStore.TokenLookup.Missing -> throw MissingTokenException()
                 WidgetStore.TokenLookup.TransientUnavailable -> throw TransientTokenException()
+                is WidgetStore.TokenLookup.PolicyChanged -> {
+                    if (lookup.plaintextDisabled) {
+                        throw InsecureException()
+                    }
+                    throw IOException("Server TLS policy changed")
+                }
             }
         }
         val reading = try {
@@ -266,6 +288,7 @@ object WidgetApi {
             emptyList()
         } else {
             val historyContext = HttpCallContext(parent = callContext)
+            callContext.registerChild(historyContext)
             try {
                 parseHistory(
                     get(
@@ -286,6 +309,8 @@ object WidgetApi {
             } catch (e: Exception) {
                 if (callContext.isCancelled()) throw CancellationException("Widget request cancelled", e)
                 emptyList()
+            } finally {
+                callContext.unregisterChild(historyContext)
             }
         }
         reading to history
