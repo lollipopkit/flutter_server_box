@@ -191,7 +191,7 @@ internal object ImpellerCompatibility {
                 clientVersion,
                 EGL14.EGL_PBUFFER_BIT,
                 samples,
-            ) ?: return@probe inconclusive("Impeller offscreen EGL config is unsupported")
+            ) ?: return@probe incompatible("Impeller offscreen EGL config is unsupported")
 
             val contextAttributes = intArrayOf(
                 EGL14.EGL_CONTEXT_CLIENT_VERSION,
