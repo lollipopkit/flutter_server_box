@@ -23,10 +23,10 @@ void main() {
           );
         });
 
-    expect(await MethodChans.publishWidgetServers('{}'), isTrue);
+    expect(await MethodChans.publishWidgetServersOn(channel, '{}'), isTrue);
   });
 
-  test('WIDGET_REFRESH without true details rethrows', () async {
+  test('WIDGET_REFRESH with details == false returns false for retry', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
           throw PlatformException(
@@ -36,8 +36,20 @@ void main() {
           );
         });
 
+    expect(await MethodChans.publishWidgetServersOn(channel, '{}'), isFalse);
+  });
+
+  test('WIDGET_REFRESH without boolean details rethrows', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          throw PlatformException(
+            code: 'WIDGET_REFRESH',
+            message: 'broadcast failed',
+          );
+        });
+
     await expectLater(
-      MethodChans.publishWidgetServers('{}'),
+      MethodChans.publishWidgetServersOn(channel, '{}'),
       throwsA(isA<PlatformException>()),
     );
   });
@@ -49,7 +61,7 @@ void main() {
         });
 
     await expectLater(
-      MethodChans.publishWidgetServers('{}'),
+      MethodChans.publishWidgetServersOn(channel, '{}'),
       throwsA(isA<PlatformException>()),
     );
   });

@@ -23,6 +23,7 @@ class WidgetHomePolicyTest {
         assertTrue(HomeWidget.shouldClearCachedData(WidgetApi.RejectedTokenException("t")))
         assertTrue(HomeWidget.shouldClearCachedData(WidgetApi.InsecureException()))
         assertFalse(HomeWidget.shouldClearCachedData(SocketTimeoutException("timeout")))
+        assertFalse(HomeWidget.shouldClearCachedData(WidgetApi.TransientTokenException()))
         assertFalse(HomeWidget.shouldClearCachedData(IOException("HTTP 403")))
         assertFalse(HomeWidget.shouldClearCachedData(IOException("HTTP 500")))
     }

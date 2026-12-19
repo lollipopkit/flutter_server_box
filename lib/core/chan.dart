@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:fl_lib/fl_lib.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
 import 'package:server_box/core/utils/drop_zones.dart';
@@ -101,16 +102,38 @@ abstract final class MethodChans {
   /// server absent from [payload] has its stored token dropped as well.
   static Future<bool> publishWidgetServers(String payload) async {
     if (!isIOS && !isMacOS && !isAndroid) return false;
+    return publishWidgetServersOn(_channel, payload);
+  }
+
+  @visibleForTesting
+  static Future<bool> publishWidgetServersOn(
+    MethodChannel channel,
+    String payload,
+  ) async {
     try {
-      final ack = await _channel.invokeMethod<bool>(
+      final ack = await channel.invokeMethod<bool>(
         'publishWidgetServers',
         payload,
       );
       return ack == true;
     } on PlatformException catch (e, s) {
-      if (e.code == 'WIDGET_REFRESH' && e.details == true) {
-        Loggers.app.warning('Widget servers saved, refresh broadcast failed', e, s);
-        return true;
+      if (e.code == 'WIDGET_REFRESH') {
+        if (e.details == true) {
+          Loggers.app.warning(
+            'Widget servers saved, refresh broadcast failed',
+            e,
+            s,
+          );
+          return true;
+        }
+        if (e.details == false) {
+          Loggers.app.warning(
+            'Widget servers partly saved, refresh broadcast failed',
+            e,
+            s,
+          );
+          return false;
+        }
       }
       rethrow;
     }

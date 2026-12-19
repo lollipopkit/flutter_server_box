@@ -58,22 +58,40 @@ class WidgetConfigureActivity : Activity() {
         }
 
         selectedServerId = savedInstanceState?.getString(KEY_SELECTED_SERVER_ID)
-        servers = WidgetStore.servers(applicationContext)
+        findViewById<Button>(R.id.open_app_button).setOnClickListener {
+            // Keep this activity on the stack so returning after adding a server
+            // reloads the list in `onResume` instead of canceling placement.
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            )
+        }
+        bindUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val latest = WidgetStore.servers(applicationContext)
+        if (latest != servers) {
+            bindUi(latest)
+        }
+    }
+
+    private fun bindUi(loadedServers: List<WidgetStore.WidgetServer> = WidgetStore.servers(applicationContext)) {
+        servers = loadedServers
         val form = findViewById<LinearLayout>(R.id.config_form)
         val emptyState = findViewById<LinearLayout>(R.id.empty_state)
         if (servers.isEmpty()) {
             form.visibility = View.GONE
             emptyState.visibility = View.VISIBLE
-            findViewById<Button>(R.id.open_app_button).setOnClickListener {
-                startActivity(
-                    Intent(this, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-                )
-                finish()
-            }
+            serverGroup = null
+            radioIdToServerId.clear()
             return
         }
 
+        emptyState.visibility = View.GONE
+        form.visibility = View.VISIBLE
         val existing = WidgetConfig.load(applicationContext, appWidgetId)
         val initialServerId = selectedServerId?.takeIf { id -> servers.any { it.id == id } }
             ?: existing.serverId
@@ -131,6 +149,8 @@ class WidgetConfigureActivity : Activity() {
             // generated view ids are per-process and must not be restored.
             isSaveEnabled = false
             isSaveFromParentEnabled = false
+            setOnCheckedChangeListener(null)
+            removeAllViews()
         }
         radioIdToServerId.clear()
         var firstButtonId = View.NO_ID

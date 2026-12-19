@@ -261,4 +261,19 @@ class WidgetFallbackTest {
         val second = WidgetApi.pinnedTlsFor(valid.uppercase().chunked(2).joinToString(":"))
         assertSame(first, second)
     }
+
+    @Test
+    fun attachAfterCancelThrowsCancellationExceptionAndChildContextPropagatesParent() {
+        val parent = WidgetApi.HttpCallContext().apply { cancel() }
+        val child = WidgetApi.HttpCallContext(parent = parent)
+        val url = java.net.URL("http://127.0.0.1:1/api/v1/metrics")
+        val conn = url.openConnection() as java.net.HttpURLConnection
+        assertThrows(CancellationException::class.java) {
+            parent.attach(conn)
+        }
+        assertTrue(child.isCancelled())
+        val childOnly = WidgetApi.HttpCallContext(parent = WidgetApi.HttpCallContext())
+        childOnly.cancel()
+        assertTrue(childOnly.isCancelled())
+    }
 }

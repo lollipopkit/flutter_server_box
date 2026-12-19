@@ -278,7 +278,7 @@ abstract class HomeWidget : AppWidgetProvider() {
         val jobs = appWidgetIds.map { id -> launchUpdate(appContext, appManager, id) }
         scope.launch {
             try {
-                withTimeoutOrNull(COROUTINE_TIMEOUT + 500L) {
+                withTimeoutOrNull(COROUTINE_TIMEOUT + 1_000L) {
                     jobs.joinAll()
                 }
             } finally {
@@ -323,23 +323,27 @@ abstract class HomeWidget : AppWidgetProvider() {
                     launchUpdate(appContext, appManager, appWidgetId).join()
                     return@launch
                 }
-                val views = render(appContext, appManager, appWidgetId, data, refreshing = refreshing)
-                applyIfCurrent(
-                    appWidgetId = appWidgetId,
-                    commitAndCheck = {
+                val targetSizes = sizesOf(appContext, appManager, appWidgetId)
+                val views = renderForSizes(appContext, appManager, appWidgetId, targetSizes, data, refreshing = refreshing)
+                val lock = applyLocks.computeIfAbsent(appWidgetId) { Any() }
+                synchronized(lock) {
+                    val sameSizes = sizesOf(appContext, appManager, appWidgetId) == targetSizes
+                    val shouldApply = sameSizes && synchronized(stateLock) {
                         val current = states[appWidgetId]
                         current != null &&
                             current.generation == gen &&
                             current.data === data &&
                             current.refreshing == refreshing
-                    },
-                    update = { safeUpdateAppWidget(appManager, appWidgetId, views) },
-                )
+                    }
+                    if (shouldApply) {
+                        safeUpdateAppWidget(appManager, appWidgetId, views)
+                    }
+                }
             }
         }
         scope.launch {
             try {
-                withTimeoutOrNull(COROUTINE_TIMEOUT + 500L) {
+                withTimeoutOrNull(COROUTINE_TIMEOUT + 1_000L) {
                     job.join()
                 }
             } finally {
@@ -422,7 +426,9 @@ abstract class HomeWidget : AppWidgetProvider() {
                     )
                 }
 
-                val outcome = withTimeoutOrNull(COROUTINE_TIMEOUT) {
+                // Outer guard leaves room for `WidgetApi.load`'s shorter history
+                // deadline to return fresh metrics before cancellation.
+                val outcome = withTimeoutOrNull(COROUTINE_TIMEOUT + 500L) {
                     try {
                         val (reading, history) = WidgetApi.load(context, server, COROUTINE_TIMEOUT)
                         val time = android.text.format.DateFormat.getTimeFormat(context)
@@ -611,6 +617,17 @@ abstract class HomeWidget : AppWidgetProvider() {
         refreshing: Boolean,
     ): RemoteViews {
         val sizes = sizesOf(context, manager, appWidgetId)
+        return renderForSizes(context, manager, appWidgetId, sizes, data, refreshing)
+    }
+
+    private fun renderForSizes(
+        context: Context,
+        manager: AppWidgetManager,
+        appWidgetId: Int,
+        sizes: List<SizeF>,
+        data: Data,
+        refreshing: Boolean,
+    ): RemoteViews {
         val tap = openIntent(context, appWidgetId, data.config.serverId)
         val refresh = refreshIntent(context, appWidgetId)
         val specs = sizes.map { size -> size to layoutSpec(context, size, data) }

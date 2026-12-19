@@ -437,38 +437,80 @@ object WidgetStore {
             if (normalizeAddr(current.addr) == expected) decoded.token else null
         }
 
+    internal sealed interface TokenLookup {
+        data class Found(val token: String) : TokenLookup
+        data object Missing : TokenLookup
+        data object TransientUnavailable : TokenLookup
+    }
+
+    internal fun authorizeRequestToken(
+        committedPrimary: String?,
+        committedFallback: String?,
+        expectedPrimary: String,
+        targetBase: String,
+        decodedPrimary: String?,
+        decodedFallback: String?,
+        token: String,
+    ): String? {
+        if (committedPrimary == null) return null
+        val normCommittedPrimary = normalizeAddr(committedPrimary)
+        val normCommittedFallback = committedFallback?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
+        val normExpected = normalizeAddr(expectedPrimary)
+        val normTarget = normalizeAddr(targetBase)
+        if (normExpected.isEmpty() || normTarget.isEmpty()) return null
+        if (normCommittedPrimary != normExpected) return null
+        val rowAllowsTarget = normTarget == normCommittedPrimary ||
+            (normCommittedFallback != null && normTarget == normCommittedFallback)
+        if (!rowAllowsTarget) return null
+        if (decodedPrimary != null) {
+            val normBoundPrimary = normalizeAddr(decodedPrimary)
+            val normBoundFallback = decodedFallback?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
+            if (normBoundPrimary != normCommittedPrimary) return null
+            val bindingAllowsTarget = normTarget == normBoundPrimary ||
+                (normBoundFallback != null && normTarget == normBoundFallback)
+            if (!bindingAllowsTarget) return null
+        }
+        return token
+    }
+
     /**
-     * Returns the stored token for [id] only when it belongs to [primaryAddr]
-     * and permits sending to [requestBase] (either the bound primary address
-     * or its bound fallback address).
+     * Returns the stored token for [id] only when both the committed server row
+     * and the token binding agree on [primaryAddr] and [requestBase].
      */
+    internal fun tokenForRequestResult(
+        context: Context,
+        id: String,
+        requestBase: String,
+        primaryAddr: String,
+    ): TokenLookup = synchronized(publishLock) {
+        val current = server(context, id) ?: return@synchronized TokenLookup.Missing
+        val raw = decryptRaw(context, id, dropOnUnrecoverable = true)
+        val ok = when (raw) {
+            DecryptResult.Missing -> return@synchronized TokenLookup.Missing
+            DecryptResult.TransientFailure -> return@synchronized TokenLookup.TransientUnavailable
+            is DecryptResult.Ok -> raw
+        }
+        val decoded = decodeTokenPlaintext(ok.plaintext) ?: return@synchronized TokenLookup.Missing
+        val authorized = authorizeRequestToken(
+            committedPrimary = current.addr,
+            committedFallback = current.fallbackAddr,
+            expectedPrimary = primaryAddr,
+            targetBase = requestBase,
+            decodedPrimary = decoded.primaryAddr,
+            decodedFallback = decoded.fallbackAddr,
+            token = decoded.token,
+        )
+        if (authorized != null) TokenLookup.Found(authorized) else TokenLookup.Missing
+    }
+
     fun tokenForRequest(
         context: Context,
         id: String,
         requestBase: String,
         primaryAddr: String,
-    ): String? = synchronized(publishLock) {
-        val expectedPrimary = normalizeAddr(primaryAddr)
-        val targetBase = normalizeAddr(requestBase)
-        if (expectedPrimary.isEmpty() || targetBase.isEmpty()) return@synchronized null
-        val decoded = decryptToken(context, id) ?: return@synchronized null
-        val boundPrimary = decoded.primaryAddr
-        if (boundPrimary != null) {
-            if (boundPrimary != expectedPrimary) return@synchronized null
-            if (targetBase == boundPrimary) return@synchronized decoded.token
-            val boundFallback = decoded.fallbackAddr
-            if (boundFallback != null && targetBase == boundFallback) return@synchronized decoded.token
-            return@synchronized null
-        }
-        val current = server(context, id) ?: return@synchronized null
-        val currentPrimary = normalizeAddr(current.addr)
-        if (currentPrimary != expectedPrimary) return@synchronized null
-        if (targetBase == currentPrimary) return@synchronized decoded.token
-        val currentFallback = current.fallbackAddr?.let { normalizeAddr(it) }
-        if (!currentFallback.isNullOrEmpty() && targetBase == currentFallback) {
-            return@synchronized decoded.token
-        }
-        null
+    ): String? = when (val res = tokenForRequestResult(context, id, requestBase, primaryAddr)) {
+        is TokenLookup.Found -> res.token
+        TokenLookup.Missing, TokenLookup.TransientUnavailable -> null
     }
 
     private fun encryptTokenPayload(id: String, payload: String, key: SecretKey): String {
@@ -483,50 +525,65 @@ object WidgetStore {
         return Base64.encodeToString(blob, Base64.NO_WRAP)
     }
 
-    fun setToken(
-        context: Context,
+    private fun buildTokenBlob(
         id: String,
-        token: String?,
-        boundAddr: String? = null,
-        boundFallbackAddr: String? = null,
+        token: String,
+        boundAddr: String?,
+        boundFallbackAddr: String?,
+    ): String? = synchronized(tokenLock) {
+        val normPrimary = boundAddr?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
+        val normFallback = boundFallbackAddr?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
+        val payload = if (normPrimary != null) {
+            JSONObject()
+                .put("__v", 1)
+                .put("t", token)
+                .put("a", normPrimary)
+                .apply { normFallback?.let { put("f", it) } }
+                .toString()
+        } else {
+            token
+        }
+        try {
+            encryptTokenPayload(id, payload, secretKey())
+        } catch (e: Exception) {
+            if (!isUnrecoverableKeyError(e)) {
+                Log.w(TAG, "Could not store a widget token: ${e.message}")
+                return@synchronized null
+            }
+            try {
+                // KeyPermanentlyInvalidatedException is raised by Cipher.init().
+                Log.w(TAG, "Replacing invalidated widget key on write: ${e.message}")
+                encryptTokenPayload(id, payload, replaceSecretKey())
+            } catch (retryError: Exception) {
+                Log.w(TAG, "Could not store a widget token after key replacement: ${retryError.message}")
+                null
+            }
+        }
+    }
+
+    private fun applyTokenMutations(
+        context: Context,
+        upserts: Map<String, String>,
+        removals: Set<String>,
+        pruneStaleForLiveIds: Set<String>? = null,
     ): Boolean = synchronized(tokenLock) {
         val prefs = context.getSharedPreferences(TOKEN_PREFS, Context.MODE_PRIVATE)
         val priorTokens = committedTokenMap(context)
         val nextTokens = HashMap(priorTokens)
-        if (token.isNullOrEmpty()) {
+        if (pruneStaleForLiveIds != null) {
+            nextTokens.keys.retainAll(pruneStaleForLiveIds)
+        }
+        for (id in removals) {
             nextTokens.remove(id)
+        }
+        nextTokens.putAll(upserts)
+        val staleKeys = if (pruneStaleForLiveIds != null) {
+            (priorTokens.keys + prefs.all.keys).filterNot { pruneStaleForLiveIds.contains(it) }
         } else {
-            val normPrimary = boundAddr?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
-            val normFallback = boundFallbackAddr?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
-            val payload = if (normPrimary != null) {
-                JSONObject()
-                    .put("__v", 1)
-                    .put("t", token)
-                    .put("a", normPrimary)
-                    .apply { normFallback?.let { put("f", it) } }
-                    .toString()
-            } else {
-                token
-            }
-            val encodedBlob = try {
-                encryptTokenPayload(id, payload, secretKey())
-            } catch (e: Exception) {
-                if (!isUnrecoverableKeyError(e)) {
-                    // Preserve the previous stored credential when replacement fails so
-                    // the widget stays working and Dart does not revoke the old token.
-                    Log.w(TAG, "Could not store a widget token: ${e.message}")
-                    return@synchronized false
-                }
-                try {
-                    // KeyPermanentlyInvalidatedException is raised by Cipher.init().
-                    Log.w(TAG, "Replacing invalidated widget key on write: ${e.message}")
-                    encryptTokenPayload(id, payload, replaceSecretKey())
-                } catch (retryError: Exception) {
-                    Log.w(TAG, "Could not store a widget token after key replacement: ${retryError.message}")
-                    return@synchronized false
-                }
-            }
-            nextTokens[id] = encodedBlob
+            emptyList()
+        }
+        if (upserts.isEmpty() && removals.isEmpty() && staleKeys.isEmpty() && !hasUncommittedTokenFailure) {
+            return@synchronized true
         }
         val editor = prefs.edit()
         if (hasUncommittedTokenFailure) {
@@ -534,10 +591,10 @@ object WidgetStore {
             for ((k, v) in nextTokens) {
                 editor.putString(k, v)
             }
-        } else if (token.isNullOrEmpty()) {
-            editor.remove(id)
         } else {
-            editor.putString(id, nextTokens[id])
+            for (k in staleKeys) editor.remove(k)
+            for (id in removals) editor.remove(id)
+            for ((id, blob) in upserts) editor.putString(id, blob)
         }
         val committed = editor.commit()
         if (committed) {
@@ -548,6 +605,29 @@ object WidgetStore {
             hasUncommittedTokenFailure = true
         }
         committed
+    }
+
+    fun setToken(
+        context: Context,
+        id: String,
+        token: String?,
+        boundAddr: String? = null,
+        boundFallbackAddr: String? = null,
+    ): Boolean = synchronized(tokenLock) {
+        if (token.isNullOrEmpty()) {
+            return@synchronized applyTokenMutations(
+                context,
+                upserts = emptyMap(),
+                removals = setOf(id),
+            )
+        }
+        val encodedBlob = buildTokenBlob(id, token, boundAddr, boundFallbackAddr)
+            ?: return@synchronized false
+        applyTokenMutations(
+            context,
+            upserts = mapOf(id to encodedBlob),
+            removals = emptySet(),
+        )
     }
 
     /**
@@ -617,64 +697,84 @@ object WidgetStore {
 
     // MARK: - The channel payload
 
-    /**
-     * Ensures any existing stored credential for [id] is bound to [addr] (and
-     * [fallbackAddr]) in a v1 envelope so a legacy unbound token or removed
-     * fallback address cannot outlive a publish. If the stored token is already
-     * bound to a different primary address (e.g. a prior deferred clear failed),
-     * deletes the mismatched ciphertext so retries converge cleanly.
-     */
-    private fun ensureBoundToAddress(
+    private sealed interface BindPreparation {
+        data object NoChange : BindPreparation
+        data class Rebind(val encodedBlob: String) : BindPreparation
+        data object ClearNeeded : BindPreparation
+        data object TransientFailure : BindPreparation
+    }
+
+    private fun prepareBoundToAddress(
         context: Context,
         id: String,
         addr: String,
         fallbackAddr: String? = null,
-        clearIfPrimaryMismatch: Boolean = false,
-    ): Boolean = synchronized(tokenLock) {
+    ): BindPreparation = synchronized(tokenLock) {
         val normPrimary = normalizeAddr(addr)
         val normFallback = fallbackAddr?.let { normalizeAddr(it) }?.takeIf { it.isNotEmpty() }
         val result = decryptRaw(context, id, dropOnUnrecoverable = false)
         val ok = when (result) {
-            DecryptResult.Missing -> return true
-            DecryptResult.TransientFailure -> return false
+            DecryptResult.Missing -> return@synchronized BindPreparation.NoChange
+            DecryptResult.TransientFailure -> return@synchronized BindPreparation.TransientFailure
             is DecryptResult.Ok -> result
         }
-        val decoded = decodeTokenPlaintext(ok.plaintext) ?: return true
+        val decoded = decodeTokenPlaintext(ok.plaintext)
+            ?: return@synchronized BindPreparation.ClearNeeded
         if (decoded.primaryAddr != null) {
             if (decoded.primaryAddr != normPrimary) {
-                return if (clearIfPrimaryMismatch) {
-                    setToken(context, id, null)
-                } else {
-                    false
-                }
+                return@synchronized BindPreparation.ClearNeeded
             }
             if (decoded.fallbackAddr == normFallback && !ok.usedLegacyNoAad) {
-                return true
+                return@synchronized BindPreparation.NoChange
             }
         }
-        return setToken(
-            context,
-            id,
-            decoded.token,
-            boundAddr = normPrimary,
-            boundFallbackAddr = normFallback,
-        )
+        val blob = buildTokenBlob(id, decoded.token, boundAddr = normPrimary, boundFallbackAddr = normFallback)
+            ?: return@synchronized BindPreparation.TransientFailure
+        BindPreparation.Rebind(blob)
     }
+
+    private fun commitServerListOnly(context: Context, servers: List<WidgetServer>): Boolean =
+        synchronized(listLock) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val priorCommitted = if (hasUncommittedListFailure) {
+                lastCommittedListRaw
+            } else {
+                prefs.getString(KEY_SERVERS, null)
+            }
+            val arr = JSONArray()
+            servers.forEach { arr.put(it.toJson()) }
+            val encoded = arr.toString()
+            val committed = prefs.edit().putString(KEY_SERVERS, encoded).commit()
+            if (committed) {
+                lastCommittedListRaw = encoded
+                hasUncommittedListFailure = false
+                WidgetApi.retainLastGood(servers.map { it.id }.toSet())
+            } else {
+                lastCommittedListRaw = priorCommitted
+                hasUncommittedListFailure = true
+            }
+            committed
+        }
 
     /**
      * Splits `WidgetSync`'s payload between the two stores: the list into
      * preferences, every token into the Keystore-backed one.
      *
-     * An entry with no `token` keeps whatever is already stored for it. The app
-     * publishes the full list on every change, and an agent that happened to be
-     * unreachable when it did so must not cost the widget a working credential.
+     * Uses two-phase staging: encrypt and prepare token updates in memory,
+     * commit the server list first, and apply all token mutations in one commit
+     * afterwards. If the list commit fails, existing rows and tokens stay
+     * intact; if the token commit fails, the previous list is restored.
      */
     fun publish(context: Context, payload: String): Boolean = synchronized(publishLock) {
         try {
             val root = JSONObject(payload)
             val raw = root.optJSONArray("servers") ?: JSONArray()
+            val priorServers = committedServers(context)
+            val priorTokens = committedTokenMap(context)
             val servers = ArrayList<WidgetServer>(raw.length())
-            val deferredClearIds = ArrayList<String>()
+            val stagedUpserts = HashMap<String, String>()
+            val stagedRemovals = HashSet<String>()
+            val preCommitBindings = HashMap<String, String>()
             var allPersisted = true
             for (i in 0 until raw.length()) {
                 val entry = raw.optJSONObject(i) ?: continue
@@ -690,10 +790,7 @@ object WidgetStore {
                 // Only while the entry still names the endpoint the stored
                 // credential was minted against. A token is scoped to one
                 // agent, so after an address change the held one is not a
-                // credential to fall back on — it is a secret sent to whatever
-                // now answers at the new address, and an `expiresAt` inherited
-                // beside it reports a working credential, so nothing ever asks
-                // for a real one. Matches `AppDelegate.swift`'s `sameEndpoint`.
+                // credential to fall back on.
                 val stored = server(context, parsed.id)
                 val sameEndpoint = stored != null &&
                     normalizeAddr(stored.addr) == normalizeAddr(parsed.addr)
@@ -702,71 +799,88 @@ object WidgetStore {
                 val hasNewToken = token != null
                 var tokenPersisted = true
                 if (token != null) {
-                    tokenPersisted = setToken(
-                        context,
-                        parsed.id,
-                        token,
+                    val newBlob = buildTokenBlob(
+                        id = parsed.id,
+                        token = token,
                         boundAddr = parsed.addr,
                         boundFallbackAddr = parsed.fallbackAddr,
                     )
-                    if (!tokenPersisted) {
+                    if (newBlob != null) {
+                        stagedUpserts[parsed.id] = newBlob
+                    } else {
+                        tokenPersisted = false
                         allPersisted = false
-                        // Defer clearing the old endpoint's token until the new
-                        // list commits so a failed list commit preserves the
-                        // old working credential; ensure any legacy unbound
-                        // token is bound to `stored.addr` first so the new
-                        // address can never read it even if clearing later fails.
                         if (!sameEndpoint) {
                             if (stored != null) {
-                                if (ensureBoundToAddress(
+                                when (
+                                    val prep = prepareBoundToAddress(
                                         context,
                                         parsed.id,
                                         stored.addr,
                                         stored.fallbackAddr,
                                     )
                                 ) {
-                                    deferredClearIds.add(parsed.id)
-                                } else if (!setToken(context, parsed.id, null)) {
-                                    servers.add(stored)
-                                    continue
+                                    BindPreparation.NoChange, BindPreparation.ClearNeeded -> {
+                                        stagedRemovals.add(parsed.id)
+                                    }
+                                    is BindPreparation.Rebind -> {
+                                        preCommitBindings[parsed.id] = prep.encodedBlob
+                                        stagedRemovals.add(parsed.id)
+                                    }
+                                    BindPreparation.TransientFailure -> {
+                                        servers.add(stored)
+                                        continue
+                                    }
                                 }
-                            } else if (committedTokenMap(context).containsKey(parsed.id)) {
-                                if (!setToken(context, parsed.id, null)) {
-                                    continue
-                                }
+                            } else if (priorTokens.containsKey(parsed.id)) {
+                                stagedRemovals.add(parsed.id)
                             }
                         }
                     }
                 } else if (!sameEndpoint) {
                     if (stored != null) {
-                        if (ensureBoundToAddress(
+                        when (
+                            val prep = prepareBoundToAddress(
                                 context,
                                 parsed.id,
                                 stored.addr,
                                 stored.fallbackAddr,
                             )
                         ) {
-                            deferredClearIds.add(parsed.id)
-                        } else if (!setToken(context, parsed.id, null)) {
+                            BindPreparation.NoChange, BindPreparation.ClearNeeded -> {
+                                stagedRemovals.add(parsed.id)
+                            }
+                            is BindPreparation.Rebind -> {
+                                preCommitBindings[parsed.id] = prep.encodedBlob
+                                stagedRemovals.add(parsed.id)
+                            }
+                            BindPreparation.TransientFailure -> {
+                                allPersisted = false
+                                servers.add(stored)
+                                continue
+                            }
+                        }
+                    } else if (priorTokens.containsKey(parsed.id)) {
+                        stagedRemovals.add(parsed.id)
+                    }
+                } else {
+                    when (
+                        val prep = prepareBoundToAddress(
+                            context,
+                            parsed.id,
+                            parsed.addr,
+                            parsed.fallbackAddr,
+                        )
+                    ) {
+                        BindPreparation.NoChange -> Unit
+                        is BindPreparation.Rebind -> stagedUpserts[parsed.id] = prep.encodedBlob
+                        BindPreparation.ClearNeeded -> stagedRemovals.add(parsed.id)
+                        BindPreparation.TransientFailure -> {
                             allPersisted = false
                             servers.add(stored)
                             continue
                         }
-                    } else if (committedTokenMap(context).containsKey(parsed.id)) {
-                        if (!setToken(context, parsed.id, null)) {
-                            allPersisted = false
-                            continue
-                        }
                     }
-                } else if (!ensureBoundToAddress(
-                        context,
-                        parsed.id,
-                        parsed.addr,
-                        parsed.fallbackAddr,
-                        clearIfPrimaryMismatch = true,
-                    )
-                ) {
-                    allPersisted = false
                 }
 
                 val expiresAt = entry.optLong("expiresAt", 0L)
@@ -787,17 +901,35 @@ object WidgetStore {
                     )
                 )
             }
-            val (listCommitted, staleCleaned) = setServersWithResult(context, servers)
-            if (!listCommitted) {
-                return false
-            }
-            if (!staleCleaned) {
-                allPersisted = false
-            }
-            for (clearId in deferredClearIds) {
-                if (!setToken(context, clearId, null)) {
-                    allPersisted = false
+
+            // Lock legacy unbound tokens to their old address before exposing a
+            // changed endpoint row; a failure leaves the row and token intact.
+            if (preCommitBindings.isNotEmpty()) {
+                val bound = applyTokenMutations(
+                    context,
+                    upserts = preCommitBindings,
+                    removals = emptySet(),
+                )
+                if (!bound) {
+                    return@synchronized false
                 }
+            }
+
+            if (!commitServerListOnly(context, servers)) {
+                return@synchronized false
+            }
+
+            val live = servers.map { it.id }.toSet()
+            val tokensCommitted = applyTokenMutations(
+                context,
+                upserts = stagedUpserts,
+                removals = stagedRemovals,
+                pruneStaleForLiveIds = live,
+            )
+            if (!tokensCommitted) {
+                // Roll back the list so rows and credentials stay aligned.
+                commitServerListOnly(context, priorServers)
+                return@synchronized false
             }
             allPersisted
         } catch (e: Exception) {

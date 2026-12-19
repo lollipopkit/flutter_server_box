@@ -20,8 +20,10 @@ import java.security.cert.X509Certificate
 import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -56,6 +58,11 @@ object WidgetApi {
     class InsecureException : IOException("HTTPS required")
 
     class MissingTokenException : IOException("No credential")
+
+    class TransientTokenException(
+        message: String = "Credential store temporarily unavailable",
+        cause: Throwable? = null,
+    ) : IOException(message, cause)
 
     /**
      * The agent refused the stored credential.
@@ -93,6 +100,8 @@ object WidgetApi {
 
     private const val SINGLE_ATTEMPT_TIMEOUT_MS = 6_500L
     private const val FALLBACK_ATTEMPT_TIMEOUT_MS = 3_500L
+    private const val HISTORY_RETURN_MARGIN_MS = 500L
+    private const val MIN_HISTORY_TIMEOUT_MS = 250L
 
     /** Response body cap (1 MiB), well above `/metrics` and 120-point `/metrics/history`. */
     internal const val MAX_RESPONSE_BYTES = 1024 * 1024
@@ -120,6 +129,10 @@ object WidgetApi {
         ThreadPoolExecutor.DiscardOldestPolicy(),
     ).apply { allowCoreThreadTimeOut(true) }
 
+    private val deadlineScheduler = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "widget-http-deadline").apply { isDaemon = true }
+    }
+
     internal data class PinnedTls(
         val sslSocketFactory: SSLSocketFactory,
         val hostnameVerifier: HostnameVerifier,
@@ -140,16 +153,24 @@ object WidgetApi {
         HttpsURLConnection.getDefaultHostnameVerifier()
     }
 
-    internal class HttpCallContext {
+    internal class HttpCallContext(
+        private val parent: HttpCallContext? = null,
+    ) {
         private val cancelled = AtomicBoolean(false)
         private val current = AtomicReference<HttpURLConnection?>()
 
-        fun isCancelled(): Boolean = cancelled.get()
+        fun isCancelled(): Boolean = cancelled.get() || parent?.isCancelled() == true
 
         fun attach(conn: HttpURLConnection) {
-            current.set(conn)
-            if (cancelled.get() && current.compareAndSet(conn, null)) {
+            if (isCancelled()) {
                 abortAsync(conn)
+                throw CancellationException("Widget request cancelled")
+            }
+            current.set(conn)
+            if (isCancelled()) {
+                if (current.compareAndSet(conn, null)) {
+                    abortAsync(conn)
+                }
                 throw CancellationException("Widget request cancelled")
             }
         }
@@ -215,12 +236,18 @@ object WidgetApi {
     ): Pair<Reading, List<HistoryPoint>> = runCancellable { callContext ->
         val deadlineNanos = System.nanoTime() + timeoutMs.coerceAtLeast(1L) * 1_000_000L
         val tokenProvider: (String) -> String = { base ->
-            WidgetStore.tokenForRequest(
-                context = context,
-                id = server.id,
-                requestBase = base,
-                primaryAddr = server.addr,
-            ) ?: throw MissingTokenException()
+            when (
+                val lookup = WidgetStore.tokenForRequestResult(
+                    context = context,
+                    id = server.id,
+                    requestBase = base,
+                    primaryAddr = server.addr,
+                )
+            ) {
+                is WidgetStore.TokenLookup.Found -> lookup.token
+                WidgetStore.TokenLookup.Missing -> throw MissingTokenException()
+                WidgetStore.TokenLookup.TransientUnavailable -> throw TransientTokenException()
+            }
         }
         val reading = try {
             parseMetrics(
@@ -232,11 +259,13 @@ object WidgetApi {
             throw e
         }
         if (callContext.isCancelled()) throw CancellationException("Widget request cancelled")
-        // History failing or running out of budget is not fatal: numbers
-        // with no chart beat discarding a fresh reading.
-        val history = if (remainingTimeoutMs(deadlineNanos) <= 0L) {
+        // History gets a shorter deadline so a slow history request returns
+        // the fresh metrics reading before the outer timeout cancels `load`.
+        val historyDeadlineNanos = deadlineNanos - HISTORY_RETURN_MARGIN_MS * 1_000_000L
+        val history = if (remainingTimeoutMs(historyDeadlineNanos) < MIN_HISTORY_TIMEOUT_MS) {
             emptyList()
         } else {
+            val historyContext = HttpCallContext(parent = callContext)
             try {
                 parseHistory(
                     get(
@@ -244,12 +273,13 @@ object WidgetApi {
                         "/api/v1/metrics/history?minutes=180" +
                             "&max_points=$MAX_HISTORY_POINTS",
                         tokenProvider,
-                        deadlineNanos,
-                        callContext,
+                        historyDeadlineNanos,
+                        historyContext,
                     ),
                 )
             } catch (e: CancellationException) {
-                throw e
+                if (callContext.isCancelled()) throw e
+                emptyList()
             } catch (e: RejectedTokenException) {
                 WidgetStore.invalidateToken(context, server.id, e.rejectedToken)
                 emptyList()
@@ -410,6 +440,8 @@ object WidgetApi {
 
         val token = tokenProvider()
         var connection: HttpURLConnection? = null
+        var deadlineAbort: ScheduledFuture<*>? = null
+        val deadlineExpired = AtomicBoolean(false)
         try {
             connection = (url.openConnection() as HttpURLConnection).apply {
                 // Never follow redirects while carrying `Authorization: Bearer`.
@@ -434,17 +466,32 @@ object WidgetApi {
                 setRequestProperty("X-SBM-Protocol", SBM_PROTOCOL)
             }
             callContext?.attach(connection)
+            val activeConn = connection
+            val abortDelayMs = remainingTimeoutMs(deadlineNanos)
+            if (abortDelayMs <= 0L) throw SocketTimeoutException("Timed out")
+            deadlineAbort = runCatching {
+                deadlineScheduler.schedule(
+                    {
+                        deadlineExpired.set(true)
+                        runCatching { abortExecutor.execute { runCatching { activeConn.disconnect() } } }
+                    },
+                    abortDelayMs,
+                    TimeUnit.MILLISECONDS,
+                )
+            }.getOrNull()
             try {
                 connection.connect()
             } catch (e: SSLException) {
                 if (callContext?.isCancelled() == true) {
                     throw CancellationException("Widget request cancelled", e)
                 }
+                if (deadlineExpired.get()) throw SocketTimeoutException("Timed out")
                 throw e
             } catch (e: IOException) {
                 if (callContext?.isCancelled() == true) {
                     throw CancellationException("Widget request cancelled", e)
                 }
+                if (deadlineExpired.get()) throw SocketTimeoutException("Timed out")
                 throw UnreachableException(e)
             }
             val code = try {
@@ -453,11 +500,13 @@ object WidgetApi {
                 if (callContext?.isCancelled() == true) {
                     throw CancellationException("Widget request cancelled", e)
                 }
+                if (deadlineExpired.get()) throw SocketTimeoutException("Timed out")
                 throw e
             }
             if (callContext?.isCancelled() == true) {
                 throw CancellationException("Widget request cancelled")
             }
+            if (deadlineExpired.get()) throw SocketTimeoutException("Timed out")
             if (code in 300..399) {
                 runCatching { connection.errorStream?.close() }
                 throw IOException("Redirect refused (HTTP $code)")
@@ -480,9 +529,11 @@ object WidgetApi {
                 if (callContext?.isCancelled() == true) {
                     throw CancellationException("Widget request cancelled", e)
                 }
+                if (deadlineExpired.get()) throw SocketTimeoutException("Timed out")
                 throw e
             }
         } finally {
+            deadlineAbort?.cancel(false)
             connection?.let {
                 callContext?.detach(it)
                 runCatching { it.disconnect() }

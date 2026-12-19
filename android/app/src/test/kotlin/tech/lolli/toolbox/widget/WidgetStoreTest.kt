@@ -104,4 +104,68 @@ class WidgetStoreTest {
         assertNull(changed.nodeId)
         assertNull(changed.tokenClientId)
     }
+
+    @Test
+    fun authorizeRequestTokenRequiresBothCommittedRowAndBindingToAgree() {
+        // Committed row moved fallback from f1 to f2 while token still binds f1.
+        assertNull(
+            WidgetStore.authorizeRequestToken(
+                committedPrimary = "https://a.example.com",
+                committedFallback = "https://f2.example.com",
+                expectedPrimary = "https://a.example.com",
+                targetBase = "https://f1.example.com",
+                decodedPrimary = "https://a.example.com",
+                decodedFallback = "https://f1.example.com",
+                token = "tok",
+            ),
+        )
+        assertNull(
+            WidgetStore.authorizeRequestToken(
+                committedPrimary = "https://a.example.com",
+                committedFallback = "https://f2.example.com",
+                expectedPrimary = "https://a.example.com",
+                targetBase = "https://f2.example.com",
+                decodedPrimary = "https://a.example.com",
+                decodedFallback = "https://f1.example.com",
+                token = "tok",
+            ),
+        )
+        // Once both agree on f2, f2 is authorized and f1 is rejected.
+        assertEquals(
+            "tok",
+            WidgetStore.authorizeRequestToken(
+                committedPrimary = "https://a.example.com/",
+                committedFallback = "https://f2.example.com/",
+                expectedPrimary = "https://a.example.com",
+                targetBase = "https://f2.example.com",
+                decodedPrimary = "https://a.example.com",
+                decodedFallback = "https://f2.example.com",
+                token = "tok",
+            ),
+        )
+        // Legacy pre-envelope token still follows committed row.
+        assertEquals(
+            "tok",
+            WidgetStore.authorizeRequestToken(
+                committedPrimary = "https://a.example.com",
+                committedFallback = "https://f2.example.com",
+                expectedPrimary = "https://a.example.com",
+                targetBase = "https://f2.example.com",
+                decodedPrimary = null,
+                decodedFallback = null,
+                token = "tok",
+            ),
+        )
+        assertNull(
+            WidgetStore.authorizeRequestToken(
+                committedPrimary = "https://a.example.com",
+                committedFallback = "https://f2.example.com",
+                expectedPrimary = "https://a.example.com",
+                targetBase = "https://f1.example.com",
+                decodedPrimary = null,
+                decodedFallback = null,
+                token = "tok",
+            ),
+        )
+    }
 }
