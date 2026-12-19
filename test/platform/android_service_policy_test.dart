@@ -150,4 +150,24 @@ void main() {
     },
     skip: !Platform.isAndroid ? 'Requires Android platform runtime' : false,
   );
+
+  test(
+    'deferred background start is handled without preventing a later update',
+    () async {
+      var attempts = 0;
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        attempts++;
+        if (attempts == 1) {
+          throw PlatformException(code: 'SERVICE_START_BLOCKED');
+        }
+        return null;
+      });
+      await MethodChans.updateSessions('{}');
+      await MethodChans.updateSessions('{}');
+      expect(attempts, 2);
+    },
+    skip: !Platform.isAndroid ? 'Requires Android platform runtime' : false,
+  );
 }

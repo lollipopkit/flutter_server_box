@@ -15,7 +15,7 @@
         tools:replace="android:maxSdkVersion" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Android 16 Live Updates: the transfer notification asks to be
@@ -200,8 +200,12 @@
         <service
             android:name=".ForegroundService"
             android:enabled="true"
-            android:foregroundServiceType="dataSync"
-            android:exported="false" />
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep user-initiated interactive SSH terminal sessions, live server status sessions, and active file transfers alive while the app is in the background." />
+        </service>
 
         <!-- Shares and selected text from other apps (`IncomingActivity`),
              apart from MainActivity so they never start a second one in the
