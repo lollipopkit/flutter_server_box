@@ -143,9 +143,10 @@ android {
             keyPassword releaseKeyPassword
             storeFile releaseStoreFilePath ? file(releaseStoreFilePath) : null
             storePassword releaseStorePassword
-            // Match CI/F-Droid reproducibility signing (v2 only): v1 adds
-            // META-INF/* entries that break unsigned-vs-signed entry equality.
-            enableV1Signing = false
+            // Match CI signing (v1+v2): v1 keeps META-INF signatures for OEM
+            // installers (e.g. realme UI, #2091); F-Droid's apksigcopier copies
+            // both v1 META-INF/* and the v2 block onto unsigned rebuilds.
+            enableV1Signing = true
             enableV2Signing = true
             enableV3Signing = false
             enableV4Signing = false
