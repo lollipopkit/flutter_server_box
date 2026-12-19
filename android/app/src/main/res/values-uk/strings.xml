@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Сервер</string>
     <string name="widget_configure_metric">Основний показник</string>
     <string name="widget_configure_save">Зберегти</string>
+    <string name="widget_configure_open_app">Відкрити ServerBox</string>
     <string name="widget_configure_empty">Поки немає сервера, налаштованого для ServerBox Monitor.\nДодайте сервер у ServerBox і поверніться сюди.</string>
     <string name="widget_metric_cpu">ЦП</string>
     <string name="widget_metric_memory">Пам\'ять</string>

@@ -17,9 +17,12 @@ import android.widget.RemoteViews
 import androidx.core.os.BundleCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import tech.lolli.toolbox.MainActivity
@@ -28,14 +31,26 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
+internal data class EndpointKey(
+    val id: String,
+    val addr: String,
+    val fallbackAddr: String?,
+    val certSha256: String?,
+    val allowInsecure: Boolean,
+)
+
 /** One fetch, kept to draw again at a new size or under a refresh. */
-private class Data(
+internal class Data(
     val reading: WidgetApi.Reading,
     val history: List<WidgetApi.HistoryPoint>,
     val config: WidgetConfig,
+    val endpointKey: EndpointKey,
     val time: String,
+    val stale: Boolean = false,
 )
 
 /**
@@ -64,13 +79,12 @@ abstract class HomeWidget : AppWidgetProvider() {
         fun broadcastUpdate(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             for (provider in providers) {
+                val ids = manager.getAppWidgetIds(ComponentName(context, provider))
+                if (ids.isEmpty()) continue
                 context.sendBroadcast(
                     Intent(context, provider).apply {
                         action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                        putExtra(
-                            AppWidgetManager.EXTRA_APPWIDGET_IDS,
-                            manager.getAppWidgetIds(ComponentName(context, provider)),
-                        )
+                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
                     }
                 )
             }
@@ -78,25 +92,77 @@ abstract class HomeWidget : AppWidgetProvider() {
 
         private const val TAG = "HomeWidget"
 
+        /** Matches `WidgetApi.TOTAL_TIMEOUT_MS` so broadcast updates finish inside `goAsync()`. */
+        private const val COROUTINE_TIMEOUT = WidgetApi.TOTAL_TIMEOUT_MS
+
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val nextGeneration = AtomicLong()
+        private val stateLock = Any()
+
+        private data class WidgetState(
+            val generation: Long,
+            val job: Job? = null,
+            val data: Data? = null,
+            val refreshing: Boolean = false,
+        )
+
+        /** Per-widget lifecycle state and last fetch, guarded by [stateLock]. */
+        private val states = HashMap<Int, WidgetState>()
+
         /**
-         * Longer than the request timeout, so a slow answer still lands. A
-         * broadcast receiver is not given long; overrunning means being killed
-         * mid-update with the loading state left on screen.
+         * Serializes each widget's final state check with `updateAppWidget`.
+         * Lock order: `applyLock` -> `stateLock`; never nest the other way.
          */
-        private const val COROUTINE_TIMEOUT = 20_000L
+        private val applyLocks = ConcurrentHashMap<Int, Any>()
 
-        private val activeUpdates = ConcurrentHashMap<Int, Boolean>()
+        internal fun endpointKeyOf(server: WidgetStore.WidgetServer): EndpointKey = EndpointKey(
+            id = server.id,
+            addr = WidgetStore.normalizeAddr(server.addr),
+            fallbackAddr = server.fallbackAddr?.let { WidgetStore.normalizeAddr(it) }?.takeIf { it.isNotEmpty() },
+            certSha256 = server.certSha256?.let { WidgetApi.normalizePin(it) }?.takeIf { it.isNotEmpty() },
+            allowInsecure = server.allowInsecure,
+        )
 
-        /**
-         * The last fetch per widget, while the process lives: a resize is
-         * drawn again from it without a round trip — which on a slow or
-         * unreachable server would have replaced readings with an error — and
-         * a refresh shows it, marked as refreshing, until the new one lands.
-         */
-        private val lastData = ConcurrentHashMap<Int, Data>()
+        internal fun isCacheCompatible(
+            cachedConfig: WidgetConfig,
+            cachedEndpoint: EndpointKey,
+            currentConfig: WidgetConfig,
+            currentServer: WidgetStore.WidgetServer,
+        ): Boolean = cachedConfig == currentConfig && cachedEndpoint == endpointKeyOf(currentServer)
 
-        /** Trends per rendering: `widget_large` has two. */
-        private const val MAX_CHARTS = 2
+        private inline fun applyIfCurrent(
+            appWidgetId: Int,
+            commitAndCheck: () -> Boolean,
+            update: () -> Unit,
+        ) {
+            val lock = applyLocks.computeIfAbsent(appWidgetId) { Any() }
+            synchronized(lock) {
+                val shouldApply = synchronized(stateLock) { commitAndCheck() }
+                if (shouldApply) update()
+            }
+        }
+
+        internal fun chartsFor(form: WidgetForm): Int = when (form) {
+            WidgetForm.LARGE -> 2
+            WidgetForm.MEDIUM -> 1
+            WidgetForm.SMALL, WidgetForm.TINY -> 0
+        }
+
+        internal fun chartPixelBudget(
+            forms: List<WidgetForm>,
+            totalBudget: Int = WidgetChart.BUDGET_PIXELS,
+        ): Int {
+            val totalCharts = forms.sumOf { chartsFor(it) }
+            return if (totalCharts > 0) totalBudget / totalCharts else totalBudget
+        }
+
+        internal fun shouldClearCachedData(error: Throwable): Boolean =
+            error is WidgetApi.MissingTokenException ||
+                error is WidgetApi.RejectedTokenException ||
+                error is WidgetApi.InsecureException
+
+        internal fun formatCompactBytes(bytes: Double): String =
+            WidgetApi.formatCompactBytes(bytes)
 
         /** A meter turns to the warning colour from here, in percent. */
         private const val WARN_PERCENT = 90.0
@@ -112,17 +178,26 @@ abstract class HomeWidget : AppWidgetProvider() {
 
         /**
          * The launcher picker's preview (Android 15+), drawn by the same code
-         * as a placed widget from made-up readings. Once per install and
-         * language: the system limits how often previews may be set, and a
-         * call it refuses is retried on a later launch.
+         * as a placed widget from made-up readings. Once per install, font
+         * scale, and language: the system limits how often previews may be set,
+         * and a call it refuses is retried on a later launch.
          */
+        @Synchronized
         fun publishPreviews(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+            val appLocales = context.getSystemService(android.app.LocaleManager::class.java)
+                ?.applicationLocales
+            val locales = if (appLocales != null && !appLocales.isEmpty) {
+                appLocales
+            } else {
+                android.content.res.Resources.getSystem().configuration.locales
+            }
+            val cfg = Configuration(context.resources.configuration).apply { setLocales(locales) }
+            val previewContext = context.createConfigurationContext(cfg)
             val prefs = context.getSharedPreferences(PREVIEW_PREFS, Context.MODE_PRIVATE)
             // The install, not the version: the system drops generated previews
             // on every package update, a reinstall of the same version included.
             val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-            val cfg = context.resources.configuration
             val stamp = "$installed/${cfg.locales.toLanguageTags()}/${cfg.fontScale}"
             val key = "$KEY_PREVIEW_STAMP/${StatusWidget::class.java.simpleName}"
             if (prefs.getString(key, null) == stamp) return
@@ -130,7 +205,7 @@ abstract class HomeWidget : AppWidgetProvider() {
                 AppWidgetManager.getInstance(context).setWidgetPreview(
                     ComponentName(context, StatusWidget::class.java),
                     android.appwidget.AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
-                    StatusWidget().preview(context),
+                    StatusWidget().preview(previewContext),
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "setWidgetPreview: ${e.message}")
@@ -171,12 +246,45 @@ abstract class HomeWidget : AppWidgetProvider() {
 
     /** This widget with [SAMPLE_READING], at the size the picker shows it. */
     fun preview(context: Context): RemoteViews {
-        val data = Data(SAMPLE_READING, SAMPLE_HISTORY, WidgetConfig("", WidgetMetric.CPU), "12:00")
-        return build(context, PREVIEW_SIZE, data, tap = null, refreshing = false, WidgetChart.BUDGET_PIXELS / MAX_CHARTS)
+        val sampleEndpoint = EndpointKey("", "", null, null, false)
+        val data = Data(SAMPLE_READING, SAMPLE_HISTORY, WidgetConfig("", WidgetMetric.CPU), sampleEndpoint, "12:00")
+        val spec = layoutSpec(context, PREVIEW_SIZE, data)
+        val budget = chartPixelBudget(listOf(spec.form))
+        return build(context, PREVIEW_SIZE, data, spec, tap = null, refreshing = false, chartPixels = budget)
+    }
+
+    private fun finishOnce(pendingResult: PendingResult?): () -> Unit {
+        val finished = AtomicBoolean(false)
+        return {
+            if (pendingResult != null && finished.compareAndSet(false, true)) {
+                runCatching { pendingResult.finish() }
+            }
+        }
+    }
+
+    private fun safeUpdateAppWidget(manager: AppWidgetManager, appWidgetId: Int, views: RemoteViews) {
+        try {
+            manager.updateAppWidget(appWidgetId, views)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "updateAppWidget($appWidgetId) failed: ${e.message}")
+        }
     }
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
-        for (id in appWidgetIds) update(context, manager, id)
+        if (appWidgetIds.isEmpty()) return
+        val appContext = context.applicationContext
+        val appManager = AppWidgetManager.getInstance(appContext)
+        val finish = finishOnce(goAsync())
+        val jobs = appWidgetIds.map { id -> launchUpdate(appContext, appManager, id) }
+        scope.launch {
+            try {
+                withTimeoutOrNull(COROUTINE_TIMEOUT + 500L) {
+                    jobs.joinAll()
+                }
+            } finally {
+                finish()
+            }
+        }
     }
 
     /**
@@ -189,98 +297,248 @@ abstract class HomeWidget : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        val data = lastData[appWidgetId]
-        if (data == null) {
-            update(context, manager, appWidgetId)
-            return
+        val appContext = context.applicationContext
+        val appManager = AppWidgetManager.getInstance(appContext)
+        val snapshot = synchronized(stateLock) { states[appWidgetId] }
+        val data = snapshot?.data
+        val finish = finishOnce(goAsync())
+        val job = if (data == null) {
+            launchUpdate(appContext, appManager, appWidgetId)
+        } else {
+            val gen = snapshot.generation
+            val refreshing = snapshot.refreshing
+            scope.launch(Dispatchers.Default) {
+                val currentConfig = WidgetConfig.load(appContext, appWidgetId)
+                val currentServer = currentConfig.serverId.takeIf { it.isNotEmpty() }
+                    ?.let { WidgetStore.server(appContext, it) }
+                if (currentServer == null ||
+                    !isCacheCompatible(data.config, data.endpointKey, currentConfig, currentServer)
+                ) {
+                    synchronized(stateLock) {
+                        val current = states[appWidgetId]
+                        if (current != null && current.generation == gen && current.data === data) {
+                            states[appWidgetId] = current.copy(data = null, refreshing = false)
+                        }
+                    }
+                    launchUpdate(appContext, appManager, appWidgetId).join()
+                    return@launch
+                }
+                val views = render(appContext, appManager, appWidgetId, data, refreshing = refreshing)
+                applyIfCurrent(
+                    appWidgetId = appWidgetId,
+                    commitAndCheck = {
+                        val current = states[appWidgetId]
+                        current != null &&
+                            current.generation == gen &&
+                            current.data === data &&
+                            current.refreshing == refreshing
+                    },
+                    update = { safeUpdateAppWidget(appManager, appWidgetId, views) },
+                )
+            }
         }
-        CoroutineScope(Dispatchers.Default).launch {
-            val views = render(context, manager, appWidgetId, data, refreshing = false)
-            withContext(Dispatchers.Main) { manager.updateAppWidget(appWidgetId, views) }
+        scope.launch {
+            try {
+                withTimeoutOrNull(COROUTINE_TIMEOUT + 500L) {
+                    job.join()
+                }
+            } finally {
+                finish()
+            }
         }
     }
 
     /** A widget dragged off the home screen must not leave its choices behind. */
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val appContext = context.applicationContext
+        val cancelled = ArrayList<Job>(appWidgetIds.size)
         for (id in appWidgetIds) {
-            WidgetConfig.forget(context, id)
-            lastData.remove(id)
+            val lock = applyLocks.computeIfAbsent(id) { Any() }
+            synchronized(lock) {
+                synchronized(stateLock) {
+                    states.remove(id)?.job?.let { cancelled.add(it) }
+                }
+            }
+            applyLocks.remove(id, lock)
+        }
+        cancelled.forEach { it.cancel() }
+        for (id in appWidgetIds) {
+            WidgetConfig.forget(appContext, id)
         }
     }
 
-    private fun update(context: Context, manager: AppWidgetManager, appWidgetId: Int) {
-        // Two updates for one widget would race each other onto the screen,
-        // and the loser's `updateAppWidget` is the one that sticks.
-        if (activeUpdates.putIfAbsent(appWidgetId, true) == true) {
-            Log.d(TAG, "Widget $appWidgetId is already updating, skipping")
-            return
-        }
-
-        val config = WidgetConfig.load(context, appWidgetId)
-        val server = config.serverId.takeIf { it.isNotEmpty() }
-            ?.let { WidgetStore.server(context, it) }
-        if (server == null) {
-            // Either nothing has been picked, or the server was deleted in the
-            // app after this widget was pointed at it. Both are fixed in the
-            // same place, which is where tapping the widget goes.
-            lastData.remove(appWidgetId)
-            showMessage(context, manager, appWidgetId, null, context.getString(R.string.widget_err_not_configured))
-            activeUpdates.remove(appWidgetId)
-            return
-        }
-
-        CoroutineScope(Dispatchers.IO).launch {
-            // The guard is released here and nowhere else: anything thrown past
-            // the handlers below — a cancellation, an Error — would otherwise
-            // leave it held for the life of the process, and every later
-            // update of this widget would be skipped.
+    private fun launchUpdate(context: Context, manager: AppWidgetManager, appWidgetId: Int): Job {
+        val gen = nextGeneration.incrementAndGet()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                // The only acknowledgement a refresh gets — a `RemoteViews`
-                // cannot animate, and a tap that changes nothing reads as one
-                // that missed: the readings stay, marked as refreshing. A full
-                // update, since a partial one does not reach the per-size
-                // renderings of Android 12+.
-                lastData[appWidgetId]?.takeIf { it.config == config }?.let { previous ->
-                    val views = render(context, manager, appWidgetId, previous, refreshing = true)
-                    withContext(Dispatchers.Main) { manager.updateAppWidget(appWidgetId, views) }
+                val config = WidgetConfig.load(context, appWidgetId)
+                val server = config.serverId.takeIf { it.isNotEmpty() }
+                    ?.let { WidgetStore.server(context, it) }
+                if (server == null) {
+                    applyIfCurrent(
+                        appWidgetId = appWidgetId,
+                        commitAndCheck = {
+                            val current = states[appWidgetId] ?: return@applyIfCurrent false
+                            if (current.generation != gen) return@applyIfCurrent false
+                            states[appWidgetId] = current.copy(data = null, refreshing = false)
+                            true
+                        },
+                        update = {
+                            showMessage(
+                                context,
+                                manager,
+                                appWidgetId,
+                                null,
+                                context.getString(R.string.widget_err_not_configured),
+                            )
+                        },
+                    )
+                    return@launch
                 }
-                withTimeoutOrNull(COROUTINE_TIMEOUT) {
+
+                val endpointKey = endpointKeyOf(server)
+                // Keep prior readings on screen marked as refreshing until the new
+                // fetch completes, only when both config and endpoint match.
+                val previous = synchronized(stateLock) {
+                    val current = states[appWidgetId] ?: return@synchronized null
+                    if (current.generation != gen) return@synchronized null
+                    val cached = current.data ?: return@synchronized null
+                    if (!isCacheCompatible(cached.config, cached.endpointKey, config, server)) {
+                        states[appWidgetId] = current.copy(data = null, refreshing = false)
+                        return@synchronized null
+                    }
+                    states[appWidgetId] = current.copy(refreshing = true)
+                    cached
+                }
+                previous?.let {
+                    val views = render(context, manager, appWidgetId, it, refreshing = true)
+                    applyIfCurrent(
+                        appWidgetId = appWidgetId,
+                        commitAndCheck = {
+                            val current = states[appWidgetId]
+                            current != null && current.generation == gen && current.refreshing
+                        },
+                        update = { safeUpdateAppWidget(manager, appWidgetId, views) },
+                    )
+                }
+
+                val outcome = withTimeoutOrNull(COROUTINE_TIMEOUT) {
                     try {
-                        val (reading, history) = WidgetApi.load(context, server)
+                        val (reading, history) = WidgetApi.load(context, server, COROUTINE_TIMEOUT)
                         val time = android.text.format.DateFormat.getTimeFormat(context)
                             .format(java.util.Date())
-                        val data = Data(reading, history, config, time)
-                        val views = render(context, manager, appWidgetId, data, refreshing = false)
-                        lastData[appWidgetId] = data
-                        withContext(Dispatchers.Main) { manager.updateAppWidget(appWidgetId, views) }
+                        Result.success(Data(reading, history, config, endpointKey, time, stale = false))
                     } catch (e: CancellationException) {
-                        // Belongs to `withTimeoutOrNull`, which is watching for it.
                         throw e
                     } catch (e: Exception) {
-                        Log.w(TAG, "Widget $appWidgetId update failed: ${e.message}")
-                        val message = when (e) {
-                            is WidgetApi.MissingTokenException,
-                            is WidgetApi.RejectedTokenException,
-                                -> R.string.widget_err_no_token
-                            is WidgetApi.InsecureException -> R.string.widget_err_insecure
-                            is SocketTimeoutException -> R.string.widget_err_timeout
-                            is JSONException, is IOException -> R.string.widget_err_network
-                            else -> R.string.widget_err_network
-                        }
-                        withContext(Dispatchers.Main) {
-                            showMessage(context, manager, appWidgetId, server, context.getString(message))
-                        }
-                    }
-                } ?: run {
-                    Log.w(TAG, "Widget $appWidgetId update timed out")
-                    withContext(Dispatchers.Main) {
-                        showMessage(context, manager, appWidgetId, server, context.getString(R.string.widget_err_timeout))
+                        Result.failure(e)
                     }
                 }
+
+                if (outcome == null) {
+                    Log.w(TAG, "Widget $appWidgetId update timed out")
+                    handleFailure(
+                        context,
+                        manager,
+                        appWidgetId,
+                        server,
+                        previous,
+                        SocketTimeoutException("Timed out"),
+                        gen,
+                    )
+                    return@launch
+                }
+
+                outcome.onSuccess { data ->
+                    val views = render(context, manager, appWidgetId, data, refreshing = false)
+                    applyIfCurrent(
+                        appWidgetId = appWidgetId,
+                        commitAndCheck = {
+                            val current = states[appWidgetId] ?: return@applyIfCurrent false
+                            if (current.generation != gen) return@applyIfCurrent false
+                            states[appWidgetId] = current.copy(data = data, refreshing = false)
+                            true
+                        },
+                        update = { safeUpdateAppWidget(manager, appWidgetId, views) },
+                    )
+                }.onFailure { e ->
+                    Log.w(TAG, "Widget $appWidgetId update failed: ${e.message}")
+                    handleFailure(context, manager, appWidgetId, server, previous, e, gen)
+                }
             } finally {
-                activeUpdates.remove(appWidgetId)
+                synchronized(stateLock) {
+                    val current = states[appWidgetId]
+                    if (current != null && current.generation == gen) {
+                        states[appWidgetId] = current.copy(job = null, refreshing = false)
+                    }
+                }
             }
         }
+        val previousJob = synchronized(stateLock) {
+            val prev = states[appWidgetId]
+            states[appWidgetId] = WidgetState(
+                generation = gen,
+                job = job,
+                data = prev?.data,
+                refreshing = false,
+            )
+            prev?.job
+        }
+        previousJob?.cancel()
+        job.start()
+        return job
+    }
+
+    private fun handleFailure(
+        context: Context,
+        manager: AppWidgetManager,
+        appWidgetId: Int,
+        server: WidgetStore.WidgetServer,
+        previous: Data?,
+        error: Throwable,
+        gen: Long,
+    ) {
+        if (previous != null && !shouldClearCachedData(error)) {
+            val staleData = Data(
+                previous.reading,
+                previous.history,
+                previous.config,
+                previous.endpointKey,
+                previous.time,
+                stale = true,
+            )
+            val views = render(context, manager, appWidgetId, staleData, refreshing = false)
+            applyIfCurrent(
+                appWidgetId = appWidgetId,
+                commitAndCheck = {
+                    val current = states[appWidgetId] ?: return@applyIfCurrent false
+                    if (current.generation != gen) return@applyIfCurrent false
+                    states[appWidgetId] = current.copy(data = staleData, refreshing = false)
+                    true
+                },
+                update = { safeUpdateAppWidget(manager, appWidgetId, views) },
+            )
+            return
+        }
+        val message = when (error) {
+            is WidgetApi.MissingTokenException,
+            is WidgetApi.RejectedTokenException,
+                -> R.string.widget_err_no_token
+            is WidgetApi.InsecureException -> R.string.widget_err_insecure
+            is SocketTimeoutException -> R.string.widget_err_timeout
+            is JSONException, is IOException -> R.string.widget_err_network
+            else -> R.string.widget_err_network
+        }
+        applyIfCurrent(
+            appWidgetId = appWidgetId,
+            commitAndCheck = {
+                val current = states[appWidgetId] ?: return@applyIfCurrent false
+                if (current.generation != gen) return@applyIfCurrent false
+                states[appWidgetId] = current.copy(data = null, refreshing = false)
+                true
+            },
+            update = { showMessage(context, manager, appWidgetId, server, context.getString(message)) },
+        )
     }
 
     // MARK: - Sizes
@@ -317,37 +575,15 @@ abstract class HomeWidget : AppWidgetProvider() {
 
     // MARK: - Rendering
 
-    private fun render(
-        context: Context,
-        manager: AppWidgetManager,
-        appWidgetId: Int,
-        data: Data,
-        refreshing: Boolean,
-    ): RemoteViews {
-        val sizes = sizesOf(context, manager, appWidgetId)
-        val tap = openIntent(context, appWidgetId, data.config.serverId)
-        val refresh = refreshIntent(context, appWidgetId)
-        // One transaction carries every rendering, so the bitmap budget is
-        // shared between all of their trends.
-        val perChart = WidgetChart.BUDGET_PIXELS / (sizes.size * MAX_CHARTS)
-        fun one(size: SizeF) = build(context, size, data, tap, refreshing, perChart).also {
-            it.setOnClickPendingIntent(R.id.widget_refresh, refresh)
-        }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && sizes.size > 1) {
-            RemoteViews(sizes.associateWith { one(it) })
-        } else {
-            one(sizes.first())
-        }
-    }
+    private class LayoutSpec(
+        val hero: WidgetMetric,
+        val others: List<WidgetMetric>,
+        val metered: List<WidgetMetric>,
+        val content: WidgetContent,
+        val form: WidgetForm,
+    )
 
-    private fun build(
-        context: Context,
-        size: SizeF,
-        data: Data,
-        tap: PendingIntent?,
-        refreshing: Boolean,
-        chartPixels: Int,
-    ): RemoteViews {
+    private fun layoutSpec(context: Context, size: SizeF, data: Data): LayoutSpec {
         val fontScale = context.resources.configuration.fontScale
         val hero = data.config.metric
         val others = hero.following(WidgetMetric.entries.size).drop(1)
@@ -364,14 +600,63 @@ abstract class HomeWidget : AppWidgetProvider() {
             name = data.reading.name,
         )
         val form = WidgetForms.formFor(size.width, size.height, fontScale, content)
+        return LayoutSpec(hero, others, metered, content, form)
+    }
+
+    private fun render(
+        context: Context,
+        manager: AppWidgetManager,
+        appWidgetId: Int,
+        data: Data,
+        refreshing: Boolean,
+    ): RemoteViews {
+        val sizes = sizesOf(context, manager, appWidgetId)
+        val tap = openIntent(context, appWidgetId, data.config.serverId)
+        val refresh = refreshIntent(context, appWidgetId)
+        val specs = sizes.map { size -> size to layoutSpec(context, size, data) }
+        // One transaction carries every rendering, so the bitmap budget is
+        // shared across the actual chart count rendered across all sizes.
+        val perChart = chartPixelBudget(specs.map { it.second.form })
+        fun one(size: SizeF, spec: LayoutSpec) = build(context, size, data, spec, tap, refreshing, perChart).also {
+            it.setOnClickPendingIntent(R.id.widget_refresh, refresh)
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && specs.size > 1) {
+            RemoteViews(specs.associate { (size, spec) -> size to one(size, spec) })
+        } else {
+            val (size, spec) = specs.first()
+            one(size, spec)
+        }
+    }
+
+    private fun build(
+        context: Context,
+        size: SizeF,
+        data: Data,
+        spec: LayoutSpec,
+        tap: PendingIntent?,
+        refreshing: Boolean,
+        chartPixels: Int,
+    ): RemoteViews {
+        val fontScale = context.resources.configuration.fontScale
+        val hero = spec.hero
+        val others = spec.others
+        val metered = spec.metered
+        val content = spec.content
+        val form = spec.form
         val views = RemoteViews(context.packageName, form.layout)
         val density = context.resources.displayMetrics.density
         tap?.let { views.setOnClickPendingIntent(R.id.widget_root, it) }
         setDirection(context, views)
 
         views.setTextViewText(R.id.widget_name, data.reading.name)
-        views.setTextViewText(R.id.widget_time, if (refreshing) "…" else data.time)
-        if (refreshing) views.setInt(R.id.widget_refresh, "setImageAlpha", REFRESHING_ALPHA)
+        views.setViewVisibility(R.id.widget_dot, if (data.stale) View.GONE else View.VISIBLE)
+        views.setViewVisibility(R.id.widget_dot_warn, if (data.stale) View.VISIBLE else View.GONE)
+        if (form != WidgetForm.TINY) {
+            views.setInt(R.id.widget_refresh, "setImageAlpha", if (refreshing) REFRESHING_ALPHA else 255)
+        }
+        if (form == WidgetForm.MEDIUM || form == WidgetForm.LARGE) {
+            views.setTextViewText(R.id.widget_time, if (refreshing) "…" else data.time)
+        }
         views.setTextViewText(R.id.hero_value, content.hero)
         views.setTextViewText(R.id.hero_caption, content.caption)
 
@@ -380,8 +665,11 @@ abstract class HomeWidget : AppWidgetProvider() {
                 val fit = WidgetForms.tiny(size.width, fontScale, content)
                 when (fit.caption) {
                     WidgetForms.TinyCaption.NONE -> views.setViewVisibility(R.id.hero_caption, View.GONE)
-                    WidgetForms.TinyCaption.LABEL -> views.setTextViewText(R.id.hero_caption, content.label)
-                    WidgetForms.TinyCaption.FULL -> Unit
+                    WidgetForms.TinyCaption.LABEL -> {
+                        views.setViewVisibility(R.id.hero_caption, View.VISIBLE)
+                        views.setTextViewText(R.id.hero_caption, content.label)
+                    }
+                    WidgetForms.TinyCaption.FULL -> views.setViewVisibility(R.id.hero_caption, View.VISIBLE)
                 }
                 views.setTextViewText(R.id.s1_value, content.side[0])
                 views.setTextViewText(R.id.s2_value, content.side[1])
@@ -503,9 +791,11 @@ abstract class HomeWidget : AppWidgetProvider() {
         if (server == null) {
             views.setViewVisibility(R.id.widget_refresh, View.GONE)
         } else {
+            views.setViewVisibility(R.id.widget_refresh, View.VISIBLE)
+            views.setInt(R.id.widget_refresh, "setImageAlpha", 255)
             views.setOnClickPendingIntent(R.id.widget_refresh, refreshIntent(context, appWidgetId))
         }
-        manager.updateAppWidget(appWidgetId, views)
+        safeUpdateAppWidget(manager, appWidgetId, views)
     }
 
     // MARK: - Intents
@@ -578,37 +868,19 @@ abstract class HomeWidget : AppWidgetProvider() {
         ltr(value?.let { String.format(Locale.US, "%.0f%%", it) } ?: "--")
 
     /**
-     * A byte count in as few glyphs as reads well: "340k", "1.2m". One
-     * decimal only below ten, where it is a tenth of the number rather than
-     * a hundredth.
-     */
-    private fun compact(bytes: Double): String {
-        val units = listOf("b", "k", "m", "g", "t")
-        var value = bytes.coerceAtLeast(0.0)
-        var unit = 0
-        while (value >= 1000 && unit < units.size - 1) {
-            value /= 1024
-            unit++
-        }
-        val number = if (unit == 0 || value >= 10) String.format(Locale.US, "%.0f", value)
-        else String.format(Locale.US, "%.1f", value)
-        return number + units[unit]
-    }
-
-    /**
      * Network as a rate, from the newest history point: the reading's own
      * byte counts are totals since boot, which say nothing about now.
      */
     private fun rate(bytesPerSecond: Double?): String =
-        bytesPerSecond?.let { "${compact(it)}/s" } ?: "--"
+        bytesPerSecond?.takeIf { it.isFinite() }?.let { "${formatCompactBytes(it)}/s" } ?: "--"
 
     /** Each direction its own run, so a stacked meter can split them at the space. */
     private fun valueText(metric: WidgetMetric, data: Data, long: Boolean): String {
         if (metric.isPercent) return percentText(percentOf(metric, data))
         val last = data.history.lastOrNull()
         if (long) return "${ltr("↓ ${rate(last?.netRx)}")}  ${ltr("↑ ${rate(last?.netTx)}")}"
-        val down = last?.netRx?.let { compact(it) } ?: "--"
-        val up = last?.netTx?.let { compact(it) } ?: "--"
+        val down = last?.netRx?.takeIf { it.isFinite() }?.let { formatCompactBytes(it) } ?: "--"
+        val up = last?.netTx?.takeIf { it.isFinite() }?.let { formatCompactBytes(it) } ?: "--"
         return "${ltr("↓$down")} ${ltr("↑$up")}"
     }
 

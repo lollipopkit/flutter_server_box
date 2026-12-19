@@ -1,0 +1,107 @@
+package tech.lolli.toolbox.widget
+
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import java.io.IOException
+import java.security.KeyStoreException
+import java.security.ProviderException
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WidgetStoreTest {
+    private val existing = WidgetStore.WidgetServer(
+        id = "s1",
+        name = "web-01",
+        addr = "https://example.com",
+        certSha256 = null,
+        allowInsecure = false,
+        tokenExpiresAt = 1_900_000_000L,
+        nodeId = "old-node",
+        tokenClientId = "widget3:old",
+    )
+
+    @Test
+    fun normalizeAddrTrimsWhitespaceAndAllTrailingSlashes() {
+        assertEquals("https://example.com", WidgetStore.normalizeAddr("  https://example.com///  "))
+        assertEquals("https://example.com/api", WidgetStore.normalizeAddr("https://example.com/api/"))
+        assertEquals("", WidgetStore.normalizeAddr("///"))
+    }
+
+    @Test
+    fun keyAndCiphertextDeletionMatchOnlyUnrecoverableExceptions() {
+        assertTrue(WidgetStore.isUnrecoverableKeyError(UnrecoverableKeyException("gone")))
+        assertTrue(WidgetStore.isUnrecoverableKeyError(KeyPermanentlyInvalidatedException("lock changed")))
+        assertFalse(WidgetStore.isUnrecoverableKeyError(KeyStoreException("busy")))
+        assertFalse(WidgetStore.isUnrecoverableKeyError(ProviderException("ipc")))
+        assertFalse(WidgetStore.isUnrecoverableKeyError(AEADBadTagException("bad tag")))
+
+        assertTrue(WidgetStore.isUnrecoverableCiphertextError(UnrecoverableKeyException("gone")))
+        assertTrue(WidgetStore.isUnrecoverableCiphertextError(KeyPermanentlyInvalidatedException("lock changed")))
+        assertTrue(WidgetStore.isUnrecoverableCiphertextError(AEADBadTagException("bad tag")))
+        assertTrue(WidgetStore.isUnrecoverableCiphertextError(IllegalArgumentException("bad base64")))
+        assertFalse(WidgetStore.isUnrecoverableCiphertextError(ProviderException("ipc")))
+        assertFalse(WidgetStore.isUnrecoverableCiphertextError(IOException("transient")))
+    }
+
+    @Test
+    fun newTokenWithoutExpiresAtDoesNotInheritPreviousExpiry() {
+        val meta = WidgetStore.resolvePublishMetadata(
+            hasNewToken = true,
+            newTokenPersisted = true,
+            newExpiresAt = 0L,
+            newNodeId = "new-node",
+            newClientId = "widget3:new",
+            sameEndpoint = true,
+            stored = existing,
+        )
+        assertEquals(0L, meta.tokenExpiresAt)
+        assertEquals("new-node", meta.nodeId)
+        assertEquals("widget3:new", meta.tokenClientId)
+    }
+
+    @Test
+    fun negativeExpiresAtClampsToZeroAndPreservesUnchangedEndpoint() {
+        val replaced = WidgetStore.resolvePublishMetadata(
+            hasNewToken = true,
+            newTokenPersisted = true,
+            newExpiresAt = -5L,
+            newNodeId = null,
+            newClientId = null,
+            sameEndpoint = true,
+            stored = existing,
+        )
+        assertEquals(0L, replaced.tokenExpiresAt)
+        assertNull(replaced.nodeId)
+        assertNull(replaced.tokenClientId)
+
+        val kept = WidgetStore.resolvePublishMetadata(
+            hasNewToken = false,
+            newTokenPersisted = true,
+            newExpiresAt = 999L,
+            newNodeId = "other",
+            newClientId = "other",
+            sameEndpoint = true,
+            stored = existing,
+        )
+        assertEquals(1_900_000_000L, kept.tokenExpiresAt)
+        assertEquals("old-node", kept.nodeId)
+        assertEquals("widget3:old", kept.tokenClientId)
+
+        val changed = WidgetStore.resolvePublishMetadata(
+            hasNewToken = false,
+            newTokenPersisted = true,
+            newExpiresAt = 999L,
+            newNodeId = "other",
+            newClientId = "other",
+            sameEndpoint = false,
+            stored = existing,
+        )
+        assertEquals(0L, changed.tokenExpiresAt)
+        assertNull(changed.nodeId)
+        assertNull(changed.tokenClientId)
+    }
+}

@@ -13,6 +13,7 @@
     <string name="widget_configure_server">服务器</string>
     <string name="widget_configure_metric">主要指标</string>
     <string name="widget_configure_save">保存</string>
+    <string name="widget_configure_open_app">打开 ServerBox</string>
     <string name="widget_configure_empty">还没有配置启用 Monitor 的服务器。\n请先在 ServerBox 中添加服务器，再返回此处。</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">内存</string>

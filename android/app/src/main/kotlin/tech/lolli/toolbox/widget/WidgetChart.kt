@@ -49,9 +49,62 @@ object WidgetChart {
      */
     private val PERCENT_CEILINGS = listOf(5.0, 10.0, 25.0, 50.0, 100.0)
 
+    internal data class PreparedSeries(
+        val values: List<Double>,
+        val secondary: List<Double>,
+        val ceiling: Double,
+    )
+
+    internal data class PlotBounds(
+        val left: Float,
+        val top: Float,
+        val width: Float,
+        val height: Float,
+    )
+
+    internal fun prepareSeries(
+        values: List<Double>,
+        secondary: List<Double>,
+        isPercent: Boolean,
+    ): PreparedSeries? {
+        val useSecondary = secondary.isNotEmpty() && secondary.size == values.size
+        val cleanValues = ArrayList<Double>(values.size)
+        val cleanSecondary = ArrayList<Double>(if (useSecondary) values.size else 0)
+        for (i in values.indices) {
+            val v = values[i]
+            if (!v.isFinite()) continue
+            if (useSecondary) {
+                val s = secondary[i]
+                if (!s.isFinite()) continue
+                cleanSecondary.add(s)
+            }
+            cleanValues.add(v)
+        }
+        if (cleanValues.size < 2) return null
+        val peak = max(cleanValues.maxOrNull() ?: 0.0, cleanSecondary.maxOrNull() ?: 0.0)
+        val ceiling = if (isPercent) {
+            PERCENT_CEILINGS.firstOrNull { peak * 1.2 <= it } ?: 100.0
+        } else if (peak > Double.MAX_VALUE / 1.15) {
+            Double.MAX_VALUE
+        } else {
+            max(peak * 1.15, 1.0)
+        }
+        return PreparedSeries(cleanValues, cleanSecondary, ceiling)
+    }
+
+    internal fun plotBounds(width: Int, height: Int, inset: Float): PlotBounds? {
+        val plotW = width - inset * 2f
+        val plotH = height - inset * 2f
+        if (!inset.isFinite() || !plotW.isFinite() || !plotH.isFinite() || plotW <= 0f || plotH <= 0f) {
+            return null
+        }
+        return PlotBounds(inset, inset, plotW, plotH)
+    }
+
     /**
      * [values] (and [secondary], thinner and unfilled, on the same scale) in
-     * [widthPx] x [heightPx], or null when there are not two points to join.
+     * [widthPx] x [heightPx], or null when there are not two finite points to
+     * join or the inset leaves no drawable area.
      */
     fun render(
         values: List<Double>,
@@ -62,27 +115,24 @@ object WidgetChart {
         density: Float,
         maxPixels: Int,
     ): Bitmap? {
-        if (values.size < 2 || widthPx < 2 || heightPx < 2) return null
+        if (widthPx < 2 || heightPx < 2 || maxPixels <= 0 || !density.isFinite() || density <= 0f) {
+            return null
+        }
+        val series = prepareSeries(values, secondary, isPercent) ?: return null
         val shrink = within(widthPx, heightPx, maxPixels)
         val w = (widthPx * shrink).toInt().coerceAtLeast(2)
         val h = (heightPx * shrink).toInt().coerceAtLeast(2)
         val px = density * shrink
-
-        val peak = (values + secondary).maxOrNull() ?: 0.0
-        val ceiling = if (isPercent) {
-            PERCENT_CEILINGS.firstOrNull { peak * 1.2 <= it } ?: 100.0
-        } else {
-            max(peak * 1.15, 1.0)
-        }
+        val stroke = STROKE_DP * px
+        // Inset by a stroke, so the line is not clipped at the edges.
+        val inset = stroke
+        val bounds = plotBounds(w, h, inset) ?: return null
 
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
         val canvas = Canvas(bitmap)
-        val stroke = STROKE_DP * px
-        // Inset by half a stroke, so the line is not clipped at the edges.
-        val inset = stroke
-        val plot = Plot(inset, inset, w - inset * 2, h - inset * 2, ceiling)
+        val plot = Plot(bounds.left, bounds.top, bounds.width, bounds.height, series.ceiling)
 
-        val line = smooth(plot, values)
+        val line = smooth(plot, series.values)
         val area = Path(line).apply {
             lineTo(plot.left + plot.width, plot.top + plot.height + inset)
             lineTo(plot.left, plot.top + plot.height + inset)
@@ -98,8 +148,11 @@ object WidgetChart {
         })
         canvas.drawPath(line, strokePaint(stroke, 255))
 
-        if (secondary.size >= 2) {
-            canvas.drawPath(smooth(plot, secondary), strokePaint(SECONDARY_STROKE_DP * px, SECONDARY_ALPHA))
+        if (series.secondary.size >= 2) {
+            canvas.drawPath(
+                smooth(plot, series.secondary),
+                strokePaint(SECONDARY_STROKE_DP * px, SECONDARY_ALPHA),
+            )
         }
         return bitmap
     }

@@ -101,11 +101,19 @@ abstract final class MethodChans {
   /// server absent from [payload] has its stored token dropped as well.
   static Future<bool> publishWidgetServers(String payload) async {
     if (!isIOS && !isMacOS && !isAndroid) return false;
-    final ack = await _channel.invokeMethod<bool>(
-      'publishWidgetServers',
-      payload,
-    );
-    return ack == true;
+    try {
+      final ack = await _channel.invokeMethod<bool>(
+        'publishWidgetServers',
+        payload,
+      );
+      return ack == true;
+    } on PlatformException catch (e, s) {
+      if (e.code == 'WIDGET_REFRESH' && e.details == true) {
+        Loggers.app.warning('Widget servers saved, refresh broadcast failed', e, s);
+        return true;
+      }
+      rethrow;
+    }
   }
 
   /// Which servers the native side currently holds a widget token for, and

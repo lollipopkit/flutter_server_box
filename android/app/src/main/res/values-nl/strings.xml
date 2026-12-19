@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Server</string>
     <string name="widget_configure_metric">Belangrijkste meting</string>
     <string name="widget_configure_save">Bewaren</string>
+    <string name="widget_configure_open_app">ServerBox openen</string>
     <string name="widget_configure_empty">Je hebt ServerBox Monitor nog niet ingesteld op een server.\nVoeg een server toe in ServerBox en kom daarna terug.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">Geheugen</string>

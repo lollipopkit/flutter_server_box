@@ -13,6 +13,7 @@
     <string name="widget_configure_server">Server</string>
     <string name="widget_configure_metric">Führender Messwert</string>
     <string name="widget_configure_save">Sichern</string>
+    <string name="widget_configure_open_app">ServerBox öffnen</string>
     <string name="widget_configure_empty">Noch kein Server mit Monitor eingerichtet. Füge in ServerBox einen Server hinzu und kehre dann hierher zurück.</string>
     <string name="widget_metric_cpu">CPU</string>
     <string name="widget_metric_memory">Speicher</string>

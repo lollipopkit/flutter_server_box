@@ -4,23 +4,29 @@
     View ids are shared by every `widget_*` layout so one renderer fills any
     of them; a view a layout lacks is simply not set.
 -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
-    android:textDirection="locale"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
-    android:orientation="vertical"
-    android:paddingStart="14dp"
-    android:paddingTop="12dp"
-    android:paddingEnd="14dp"
-    android:paddingBottom="12dp">
+    android:textDirection="locale">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:minHeight="24dp"
+        android:orientation="horizontal"
+        android:paddingEnd="34dp">
 
         <ImageView
             android:id="@+id/widget_dot"
@@ -31,27 +37,28 @@
             android:src="@drawable/widget_dot"
             android:tint="@color/widgetAccent" />
 
+        <ImageView
+            android:id="@+id/widget_dot_warn"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:layout_marginEnd="6dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/widget_dot"
+            android:tint="@color/widgetWarn"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/widget_name"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:ellipsize="end"
-            android:fontFamily="google-sans-medium"
+            android:fontFamily="sans-serif-medium"
             android:elegantTextHeight="false"
             android:includeFontPadding="false"
             android:singleLine="true"
             android:textColor="@color/widgetOnSurface"
             android:textSize="13sp" />
-
-        <ImageView
-            android:id="@+id/widget_refresh"
-            android:layout_width="24dp"
-            android:layout_height="24dp"
-            android:layout_marginEnd="-4dp"
-            android:contentDescription="@string/widget_refresh_desc"
-            android:padding="4dp"
-            android:src="@drawable/refresh_24" />
     </LinearLayout>
 
     <FrameLayout
@@ -63,7 +70,7 @@
         android:id="@+id/hero_value"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:fontFamily="google-sans"
+        android:fontFamily="sans-serif"
         android:elegantTextHeight="false"
         android:includeFontPadding="false"
         android:singleLine="true"
@@ -76,7 +83,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:layout_marginTop="2dp"
-        android:fontFamily="google-sans-text"
+        android:fontFamily="sans-serif"
         android:elegantTextHeight="false"
         android:includeFontPadding="false"
         android:singleLine="true"
@@ -105,7 +112,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
-                android:fontFamily="google-sans-text"
+                android:fontFamily="sans-serif"
                 android:elegantTextHeight="false"
                 android:includeFontPadding="false"
                 android:singleLine="true"
@@ -117,7 +124,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:fontFamily="google-sans-text-medium"
+                android:fontFamily="sans-serif-medium"
                 android:elegantTextHeight="false"
                 android:includeFontPadding="false"
                 android:singleLine="true"
@@ -163,7 +170,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:ellipsize="end"
-                android:fontFamily="google-sans-text"
+                android:fontFamily="sans-serif"
                 android:elegantTextHeight="false"
                 android:includeFontPadding="false"
                 android:singleLine="true"
@@ -175,7 +182,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:fontFamily="google-sans-text-medium"
+                android:fontFamily="sans-serif-medium"
                 android:elegantTextHeight="false"
                 android:includeFontPadding="false"
                 android:singleLine="true"
@@ -202,4 +209,17 @@
             android:progressDrawable="@drawable/widget_bar_warn"
             android:visibility="gone" />
     </LinearLayout>
-</LinearLayout>
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/widget_refresh"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_gravity="top|end"
+        android:contentDescription="@string/widget_refresh_desc"
+        android:paddingStart="18dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="16dp"
+        android:src="@drawable/refresh_24" />
+</FrameLayout>

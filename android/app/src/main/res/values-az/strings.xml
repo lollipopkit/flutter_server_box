@@ -7,6 +7,7 @@
     <string name="widget_configure_server">Server</string>
     <string name="widget_configure_metric">Əsas göstərici</string>
     <string name="widget_configure_save">Saxla</string>
+    <string name="widget_configure_open_app">ServerBox-u aç</string>
     <string name="widget_configure_empty">Hələ ServerBox Monitor aktiv edilmiş server yoxdur.\nServerBox-da server əlavə edin, sonra bura qayıdın.</string>
 
     <string name="widget_metric_cpu">CPU</string>

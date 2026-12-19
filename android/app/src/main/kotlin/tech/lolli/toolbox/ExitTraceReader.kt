@@ -45,13 +45,18 @@ internal object ExitTraceReader {
         return "$prefix\n... [truncated after $limit bytes]"
     }
 
-    private fun readUpTo(stream: InputStream, limit: Int): Pair<ByteArrayOutputStream, Boolean>? {
+    internal fun readUpTo(
+        stream: InputStream,
+        limit: Int,
+        shouldStop: (() -> Throwable?)? = null,
+    ): Pair<ByteArrayOutputStream, Boolean>? {
         if (limit <= 0) return null
         val cap = limit.toLong() + 1L
         val out = ByteArrayOutputStream()
         val buf = ByteArray(minOf(16 * 1024L, cap).toInt())
         var overflowed = false
         while (true) {
+            shouldStop?.invoke()?.let { throw it }
             val remaining = cap - out.size().toLong()
             if (remaining <= 0L) {
                 overflowed = true
