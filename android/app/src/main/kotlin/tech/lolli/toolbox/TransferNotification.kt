@@ -1,22 +1,21 @@
 package tech.lolli.toolbox
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.content.ContextCompat
+import android.os.SystemClock
 import org.json.JSONObject
 
 /**
  * File transfers in progress, as one ongoing notification.
  *
- * On Android 16 a Live Update: `ProgressStyle`, asking to be promoted, with the
- * percentage as the status bar chip. Earlier, a plain progress bar.
+ * On Android 16 a Live Update: `ProgressStyle`, with the percentage as the
+ * status bar chip; on Android 16.1+ also asks to be promoted. Earlier, a plain
+ * progress bar.
  *
  * The text arrives already localized: this is only posted while the app runs.
  */
@@ -25,33 +24,109 @@ object TransferNotification {
     private const val ID = 1100
 
     /** See `AndroidSystemSync.transferHeartbeat`, which must stay well below this. */
-    private const val TIMEOUT_MS = 30_000L
+    internal const val TIMEOUT_MS = 30_000L
+
+    @Volatile
+    private var lastPostedAtMs: Long? = null
+
+    internal var clockMs: () -> Long = { SystemClock.elapsedRealtime() }
 
     /**
-     * Whether Dart says a transfer is running: what keeps `ForegroundService`
-     * up through Stop All, since it could not be started again from the
-     * background once stopped.
+     * Whether a transfer notification is currently posted and unexpired: what
+     * keeps `ForegroundService` up through Stop All, since it could not be
+     * started again from the background once stopped.
      */
-    @Volatile
-    var active = false
-        private set
+    val active: Boolean
+        get() = isActiveAt(clockMs())
+
+    internal fun isActiveAt(nowMs: Long): Boolean {
+        val postedAt = lastPostedAtMs ?: return false
+        return (nowMs - postedAt) in 0 until TIMEOUT_MS
+    }
+
+    internal fun resetForTesting() {
+        lastPostedAtMs = null
+        clockMs = { SystemClock.elapsedRealtime() }
+    }
 
     /** `{"title","text","progress":0..100 or -1,"chip"}`, or null to take it down. */
     fun update(context: Context, json: String?) {
-        active = json != null
-        val nm = context.getSystemService(NotificationManager::class.java) ?: return
-        if (json == null) {
-            nm.cancel(ID)
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        applyUpdate(
+            json = json,
+            hasNotificationManager = nm != null,
+            notificationsAllowed = nm != null && AppNotifications.areAllowed(context),
+            cancel = { nm?.cancel(ID) },
+            post = { payload ->
+                val notificationManager = checkNotNull(nm)
+                ensureChannel(context, notificationManager)
+                notificationManager.notify(
+                    ID,
+                    build(
+                        context,
+                        payload.title,
+                        payload.text,
+                        payload.progress,
+                        payload.chip,
+                    ),
+                )
+            },
+        )
+    }
+
+    internal data class Payload(
+        val title: String,
+        val text: String,
+        val progress: Int,
+        val chip: String,
+    )
+
+    internal fun shouldRequestPromotedOngoing(sdkIntFull: Int): Boolean =
+        sdkIntFull >= Build.VERSION_CODES_FULL.BAKLAVA_1
+
+    internal fun parsePayload(json: String): Payload {
         val o = JSONObject(json)
-        val progress = o.optInt("progress", -1).coerceIn(-1, 100)
-        ensureChannel(context, nm)
-        nm.notify(ID, build(context, o.optString("title"), o.optString("text"), progress, o.optString("chip")))
+        return Payload(
+            title = o.optString("title"),
+            text = o.optString("text"),
+            progress = o.optInt("progress", -1).coerceIn(-1, 100),
+            chip = o.optString("chip"),
+        )
+    }
+
+    internal fun applyUpdate(
+        json: String?,
+        hasNotificationManager: Boolean,
+        notificationsAllowed: Boolean,
+        cancel: () -> Unit,
+        post: (Payload) -> Unit,
+        parse: (String) -> Payload = ::parsePayload,
+        nowMs: Long = clockMs(),
+    ): Boolean {
+        if (!hasNotificationManager) {
+            lastPostedAtMs = null
+            return false
+        }
+        if (json == null) {
+            lastPostedAtMs = null
+            cancel()
+            return false
+        }
+        if (!notificationsAllowed) {
+            lastPostedAtMs = null
+            return false
+        }
+        return try {
+            val payload = parse(json)
+            post(payload)
+            lastPostedAtMs = nowMs
+            true
+        } catch (e: Exception) {
+            // Keep notification state aligned with `active == false`.
+            runCatching { cancel() }
+            lastPostedAtMs = null
+            throw e
+        }
     }
 
     private fun build(context: Context, title: String, text: String, progress: Int, chip: String): Notification {
@@ -86,7 +161,9 @@ object TransferNotification {
                     .setProgressIndeterminate(progress < 0),
             )
             if (chip.isNotEmpty()) b.setShortCriticalText(chip)
-            b.extras.putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+            if (shouldRequestPromotedOngoing(Build.VERSION.SDK_INT_FULL)) {
+                b.setRequestPromotedOngoing(true)
+            }
         } else {
             b.setProgress(100, progress.coerceAtLeast(0), progress < 0)
         }

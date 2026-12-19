@@ -36,6 +36,8 @@
         <item quantity="other">%d 件のセッション</item>
     </plurals>
     <string name="channel_transfers">ファイル転送</string>
+    <string name="channel_sessions">アクティブなセッション</string>
+    <string name="channel_sessions_desc">SSH セッションと転送をバックグラウンドで維持します。</string>
     <string name="incoming_failed">共有されたファイルを受け取れませんでした</string>
     <string name="shortcut_server_gone">サーバーは削除されました</string>
     <string name="notification_disconnect_all">すべて切断</string>

@@ -39,6 +39,8 @@
         <item quantity="other">%d сеансу</item>
     </plurals>
     <string name="channel_transfers">Передавання файлів</string>
+    <string name="channel_sessions">Активні сеанси</string>
+    <string name="channel_sessions_desc">Підтримує SSH-сеанси та передавання файлів у фоновому режимі.</string>
     <string name="incoming_failed">Не вдалося прийняти файли</string>
     <string name="shortcut_server_gone">Сервер видалено</string>
     <string name="notification_disconnect_all">Відключити всі</string>

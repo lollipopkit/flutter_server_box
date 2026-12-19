@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import android.util.Log
 
 /**
  * The Quick Settings tile: on while anything is connected, saying how many.
@@ -34,9 +35,14 @@ class SessionsTileService : TileService() {
     }
 
     private fun stopAll() {
-        startService(
-            Intent(this, ForegroundService::class.java).setAction(ForegroundService.ACTION_STOP_FOREGROUND),
-        )
+        try {
+            startService(
+                Intent(this, ForegroundService::class.java)
+                    .setAction(ForegroundService.actionStopForeground(packageName)),
+            )
+        } catch (e: IllegalStateException) {
+            Log.w("SessionsTileService", "Failed to stop sessions: ${e.message}")
+        }
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
