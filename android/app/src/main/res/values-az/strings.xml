@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_chart_desc">Vəziyyət qrafikləri</string>
+    <string name="widget_refresh_desc">Yenilə</string>
+
+    <string name="widget_configure_title">Vidcet</string>
+    <string name="widget_configure_server">Server</string>
+    <string name="widget_configure_metric">Əsas göstərici</string>
+    <string name="widget_configure_save">Saxla</string>
+    <string name="widget_configure_empty">Hələ ServerBox Monitor aktiv edilmiş server yoxdur.\nServerBox-da server əlavə edin, sonra bura qayıdın.</string>
+
+    <string name="widget_metric_cpu">CPU</string>
+    <string name="widget_metric_memory">Yaddaş</string>
+    <string name="widget_metric_disk">Disk</string>
+    <string name="widget_metric_network">Şəbəkə</string>
+
+    <string name="widget_err_not_configured">Server seçmək üçün toxunun</string>
+    <string name="widget_err_no_token">Giriş məlumatları yoxdur. ServerBox-u açın.</string>
+    <string name="widget_err_insecure">HTTPS tələb olunur</string>
+    <string name="widget_err_network">Şəbəkə xətası</string>
+    <string name="widget_err_timeout">Vaxt bitdi</string>
+
+    <string name="widget_small_label">Server göstəriciləri</string>
+    <string name="widget_medium_label">Server qrafikləri</string>
+    <string name="widget_label">Server vəziyyəti</string>
+    <string name="widget_description">CPU, yaddaş, disk və şəbəkə vəziyyətinə tez baxın. Daha çox göstərmək üçün vidcetin ölçüsünü dəyişin.</string>
+
+    <string name="process_text_label">Snippet kimi saxla</string>
+    <string name="tile_no_sessions">İşləyən sessiya yoxdur</string>
+    <plurals name="tile_sessions">
+        <item quantity="one">%d sessiya</item>
+        <item quantity="other">%d sessiya</item>
+    </plurals>
+    <string name="channel_transfers">Fayl köçürmələri</string>
+    <string name="channel_sessions">Aktiv sessiyalar</string>
+    <string name="channel_sessions_desc">SSH sessiyalarını və köçürmələri arxa planda aktiv saxlayır.</string>
+    <string name="incoming_failed">Paylaşılan faylları qəbul etmək olmadı</string>
+    <string name="shortcut_server_gone">Server silinib</string>
+    <string name="notification_disconnect_all">Hamısını ayır</string>
+    <string name="session_connected">Qoşulub</string>
+    <string name="session_connecting">Qoşulur</string>
+    <string name="session_disconnected">Ayrılıb</string>
+    <plurals name="notification_more">
+        <item quantity="one">…və daha %d</item>
+        <item quantity="other">…və daha %d</item>
+    </plurals>
+</resources>

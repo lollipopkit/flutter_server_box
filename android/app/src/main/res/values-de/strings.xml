@@ -37,6 +37,8 @@
         <item quantity="other">%d Sitzungen</item>
     </plurals>
     <string name="channel_transfers">Dateiübertragungen</string>
+    <string name="channel_sessions">Aktive Sitzungen</string>
+    <string name="channel_sessions_desc">Hält SSH-Sitzungen und Übertragungen im Hintergrund aktiv.</string>
     <string name="incoming_failed">Geteilte Dateien konnten nicht übernommen werden</string>
     <string name="shortcut_server_gone">Server entfernt</string>
     <string name="notification_disconnect_all">Alle trennen</string>

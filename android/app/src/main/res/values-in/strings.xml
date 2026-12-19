@@ -36,6 +36,8 @@
         <item quantity="other">%d sesi</item>
     </plurals>
     <string name="channel_transfers">Transfer file</string>
+    <string name="channel_sessions">Sesi aktif</string>
+    <string name="channel_sessions_desc">Menjaga sesi SSH dan transfer tetap aktif di latar belakang.</string>
     <string name="incoming_failed">Tidak dapat menerima file yang dibagikan</string>
     <string name="shortcut_server_gone">Server dihapus</string>
     <string name="notification_disconnect_all">Putuskan semua</string>

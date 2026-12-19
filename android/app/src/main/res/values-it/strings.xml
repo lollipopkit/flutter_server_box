@@ -37,6 +37,8 @@
         <item quantity="other">%d sessioni</item>
     </plurals>
     <string name="channel_transfers">Trasferimenti di file</string>
+    <string name="channel_sessions">Sessioni attive</string>
+    <string name="channel_sessions_desc">Mantiene attive le sessioni SSH e i trasferimenti in background.</string>
     <string name="incoming_failed">Impossibile ricevere i file condivisi</string>
     <string name="shortcut_server_gone">Server rimosso</string>
     <string name="notification_disconnect_all">Disconnetti tutti</string>

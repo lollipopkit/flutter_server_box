@@ -603,12 +603,12 @@ jobs:
         uses: 1password/install-cli-action@1a3160d5e9de1ae0803eaa08a88746f5ae3daa50 # v4.1.0
         with:
           version: 2.42.0
-      # Signing adds a signing block and touches no entry, which is what lets
-      # F-Droid copy the signature onto its own build to compare the two.
-      # `--alignment-preserved` keeps the entries where Gradle put them; the
-      # check after it fails the job if any moved or changed. v2 alone, as Gradle
-      # signed: apksigner also adds a JAR (v1) signature by default, which is
-      # three more entries.
+      # Signing appends v1 META-INF signature entries and a v2 signing block
+      # without moving or modifying any app entry, so F-Droid's apksigcopier can
+      # copy both onto its unsigned rebuild. `--alignment-preserved` keeps app
+      # entries where Gradle put them; the check below compares all non-signature
+      # entries (name, header offset, CRC, compressed size). v1+v2 matches
+      # Gradle's signingConfigs.release (v1 for OEM installers such as realme UI, #2091).
       - name: Sign
         shell: bash
         env:
@@ -632,7 +632,7 @@ jobs:
             --ks-pass env:SBX_KEYSTORE_PASSWORD \
             --key-pass env:SBX_KEY_PASSWORD \
             --alignment-preserved \
-            --v1-signing-enabled false \
+            --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled false \
             --v4-signing-enabled false \
@@ -654,11 +654,25 @@ jobs:
           fi
           "$APKSIGNER" verify "$out"
 
-          entries() {
-            zipinfo -v "$1" | grep -E '^  (offset of local header|32-bit CRC value|compressed size)'
-          }
-          diff <(entries "$unsigned") <(entries "$out") ||
-            { echo "::error::signing changed the APK's entries"; exit 1; }
+          python3 - "$unsigned" "$out" <<'PY'
+          import re, sys, zipfile
+          def entries(path):
+              with zipfile.ZipFile(path) as zf:
+                  return [
+                      (info.filename, info.header_offset, info.CRC, info.compress_size)
+                      for info in zf.infolist()
+                      if not re.fullmatch(
+                          r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))",
+                          info.filename,
+                          re.IGNORECASE,
+                      )
+                  ]
+          unsigned_entries = entries(sys.argv[1])
+          signed_entries = entries(sys.argv[2])
+          if unsigned_entries != signed_entries:
+              print("::error::signing changed non-signature APK entries", file=sys.stderr)
+              sys.exit(1)
+          PY
           # Flutter's copies of the unsigned APKs, which are not published.
           rm -f build/app/outputs/flutter-apk/app-*-release.apk
       # `useLegacyPackaging` off means nothing is extracted from the APK, so

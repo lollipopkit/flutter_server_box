@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <resources>
-    <color name="colorLaunch">#EEEEEE</color>
-
     <!--
         The widget's palette, Material 3 roles. These are the fixed fallback
         for Android 11 and below; `values-v31` maps the same names onto the

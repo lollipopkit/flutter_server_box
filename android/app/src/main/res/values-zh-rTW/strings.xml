@@ -36,6 +36,8 @@
         <item quantity="other">%d 個工作階段</item>
     </plurals>
     <string name="channel_transfers">檔案傳輸</string>
+    <string name="channel_sessions">活動工作階段</string>
+    <string name="channel_sessions_desc">在背景維持 SSH 工作階段與檔案傳輸執行。</string>
     <string name="incoming_failed">無法接收分享的檔案</string>
     <string name="shortcut_server_gone">伺服器已刪除</string>
     <string name="notification_disconnect_all">全部斷開</string>

@@ -36,6 +36,8 @@
         <item quantity="other">%d oturum</item>
     </plurals>
     <string name="channel_transfers">Dosya aktarımları</string>
+    <string name="channel_sessions">Etkin oturumlar</string>
+    <string name="channel_sessions_desc">SSH oturumlarını ve aktarımlarını arka planda canlı tutar.</string>
     <string name="incoming_failed">Paylaşılan dosyalar alınamadı</string>
     <string name="shortcut_server_gone">Sunucu kaldırıldı</string>
     <string name="notification_disconnect_all">Tümünün bağlantısını kes</string>

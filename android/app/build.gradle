@@ -112,10 +112,9 @@ android {
     }
 
     // Per module since AGP 9, which dropped the project-wide defaults.
-    // BuildConfig for `ImpellerCompatibility`; resValues for the per-build-type
-    // `app_name` set in the root build.gradle.
+    // resValues for the per-build-type `app_name` set in buildTypes below.
     buildFeatures {
-        buildConfig = true
+        buildConfig = false
         resValues = true
     }
 
@@ -132,7 +131,7 @@ android {
         
         ndk {
             if(!splits.abi.enable) { // abiFilters cannot be present when splits abi filters are set
-                abiFilters 'arm64-v8a', 'armeabi-v7a'
+                abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
             }
 
         }
@@ -144,10 +143,13 @@ android {
             keyPassword releaseKeyPassword
             storeFile releaseStoreFilePath ? file(releaseStoreFilePath) : null
             storePassword releaseStorePassword
-            // AGP disables v1 signing by default for minSdk >= 24, but some OEM
-            // installers (e.g. realme UI) still check for META-INF v1 signatures.
+            // Match CI signing (v1+v2): v1 keeps META-INF signatures for OEM
+            // installers (e.g. realme UI, #2091); F-Droid's apksigcopier copies
+            // both v1 META-INF/* and the v2 block onto unsigned rebuilds.
             enableV1Signing = true
             enableV2Signing = true
+            enableV3Signing = false
+            enableV4Signing = false
         }
     }
 
@@ -161,6 +163,7 @@ android {
             // With allowUnsignedRelease no signingConfig is assigned. F-Droid
             // and the reproducibility workflow compare the unsigned APK.
             minifyEnabled true
+            shrinkResources true
             // `-optimize`: AGP 9 refuses the unoptimized default file.
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
 
@@ -184,11 +187,13 @@ android {
         }
 
         debug {
-            // No applicationIdSuffix or resValue here
+            applicationIdSuffix ".debug"
+            resValue "string", "app_name", "SrvBxD"
         }
 
         profile {
-            // No applicationIdSuffix or resValue here
+            applicationIdSuffix ".profile"
+            resValue "string", "app_name", "SrvBxP"
         }
     }
 

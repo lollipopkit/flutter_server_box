@@ -37,6 +37,8 @@
         <item quantity="other">%d sessies</item>
     </plurals>
     <string name="channel_transfers">Bestandsoverdrachten</string>
+    <string name="channel_sessions">Actieve sessies</string>
+    <string name="channel_sessions_desc">Houdt SSH-sessies en overdrachten actief op de achtergrond.</string>
     <string name="incoming_failed">Gedeelde bestanden konden niet worden ontvangen</string>
     <string name="shortcut_server_gone">Server verwijderd</string>
     <string name="notification_disconnect_all">Alles verbreken</string>

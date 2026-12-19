@@ -16,6 +16,8 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 class ForegroundServicePolicyTest {
+    private val registeredOwners = mutableListOf<Any>()
+
     @Before
     fun setUp() {
         ForegroundService.resetStartBlockForTesting()
@@ -23,6 +25,10 @@ class ForegroundServicePolicyTest {
 
     @After
     fun tearDown() {
+        for (owner in registeredOwners) {
+            ForegroundService.unregisterStopAllHandler(owner)
+        }
+        registeredOwners.clear()
         ForegroundService.resetStartBlockForTesting()
     }
 
@@ -138,6 +144,31 @@ class ForegroundServicePolicyTest {
     }
 
     @Test
+    fun actionsAreScopedToPackageName() {
+        val pkg = "tech.lolli.toolbox.debug"
+        assertEquals("$pkg.ACTION_UPDATE_SESSIONS", ForegroundService.actionUpdateSessions(pkg))
+        assertEquals("$pkg.ACTION_STOP_SERVICE", ForegroundService.actionStopService(pkg))
+        assertEquals("$pkg.ACTION_STOP_FOREGROUND", ForegroundService.actionStopForeground(pkg))
+        assertEquals("$pkg.EXTRA_FOREGROUND_START", ForegroundService.extraForegroundStart(pkg))
+    }
+
+    @Test
+    fun stopAllHandlerUsesOwnerIdentity() {
+        val firstOwner = Any().also(registeredOwners::add)
+        val secondOwner = Any().also(registeredOwners::add)
+        val calls = mutableListOf<String>()
+
+        ForegroundService.registerStopAllHandler(firstOwner) { calls.add("first") }
+        ForegroundService.registerStopAllHandler(secondOwner) { calls.add("second") }
+        ForegroundService.unregisterStopAllHandler(firstOwner)
+        assertTrue(ForegroundService.invokeStopAllHandlerForTesting())
+        assertEquals(listOf("second"), calls)
+
+        ForegroundService.unregisterStopAllHandler(secondOwner)
+        assertFalse(ForegroundService.invokeStopAllHandlerForTesting())
+    }
+
+    @Test
     fun manifestDeclaresSpecialUseWithSubtypeProperty() {
         val manifest = findManifest()
         val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
@@ -150,6 +181,16 @@ class ForegroundServicePolicyTest {
             .toSet()
         assertTrue(permissionNames.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE"))
         assertFalse(permissionNames.contains("android.permission.FOREGROUND_SERVICE_DATA_SYNC"))
+        assertFalse(permissionNames.any { it.endsWith(".permission.INTERNAL_BROADCAST") })
+
+        val declaredPermissions = doc.getElementsByTagName("permission")
+        assertEquals(0, declaredPermissions.length)
+
+        val actions = doc.getElementsByTagName("action")
+        val actionNames = (0 until actions.length)
+            .map { (actions.item(it) as Element).getAttributeNS(androidNs, "name") }
+        assertFalse(actionNames.any { it.startsWith("tech.lolli.toolbox.") })
+        assertTrue(actionNames.contains("\${applicationId}.UPDATE_WIDGET"))
 
         val services = doc.getElementsByTagName("service")
         val fgService = (0 until services.length)

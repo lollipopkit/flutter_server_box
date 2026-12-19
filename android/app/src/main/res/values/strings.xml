@@ -54,6 +54,8 @@
         <item quantity="other">%d sessions</item>
     </plurals>
     <string name="channel_transfers">File transfers</string>
+    <string name="channel_sessions">Active sessions</string>
+    <string name="channel_sessions_desc">Keeps SSH sessions and transfers alive in the background.</string>
     <string name="incoming_failed">Could not take in the shared files</string>
     <string name="shortcut_server_gone">Server removed</string>
     <!-- The sessions notification. -->

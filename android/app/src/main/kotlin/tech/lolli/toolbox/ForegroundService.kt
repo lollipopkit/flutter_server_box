@@ -9,8 +9,7 @@ import android.os.IBinder
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.util.*
+import java.util.concurrent.atomic.AtomicReference
 
 internal enum class ForegroundStartBlock {
     NONE,
@@ -93,10 +92,27 @@ class ForegroundService : Service() {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                 error is InvalidForegroundServiceTypeException
 
-        const val ACTION_STOP_SERVICE = "tech.lolli.toolbox.ACTION_STOP_SERVICE"
+        private val stopAllHandler = AtomicReference<Pair<Any, () -> Unit>?>(null)
+
+        fun registerStopAllHandler(owner: Any, handler: () -> Unit) {
+            stopAllHandler.set(owner to handler)
+        }
+
+        fun unregisterStopAllHandler(owner: Any) {
+            stopAllHandler.updateAndGet { current -> if (current?.first === owner) null else current }
+        }
+
+        internal fun invokeStopAllHandlerForTesting(): Boolean {
+            val handler = stopAllHandler.get()?.second ?: return false
+            handler()
+            return true
+        }
+
+        fun actionUpdateSessions(packageName: String): String = "$packageName.ACTION_UPDATE_SESSIONS"
+        fun actionStopService(packageName: String): String = "$packageName.ACTION_STOP_SERVICE"
         /** Disconnects everything: the notification's "Stop All", the tile's tap. */
-        const val ACTION_STOP_FOREGROUND = "ACTION_STOP_FOREGROUND"
-        const val EXTRA_FOREGROUND_START = "tech.lolli.toolbox.EXTRA_FOREGROUND_START"
+        fun actionStopForeground(packageName: String): String = "$packageName.ACTION_STOP_FOREGROUND"
+        fun extraForegroundStart(packageName: String): String = "$packageName.EXTRA_FOREGROUND_START"
 
         /** What the Quick Settings tile shows; 0 while stopped. */
         @Volatile
@@ -105,20 +121,11 @@ class ForegroundService : Service() {
     }
     private val chanId = "ForegroundServiceChannel"
     private val NOTIFICATION_ID = 1000
-    private val ACTION_UPDATE_SESSIONS = "tech.lolli.toolbox.ACTION_UPDATE_SESSIONS"
 
     private var isFgStarted = false
 
     private fun logError(message: String, error: Throwable? = null) {
         Log.e("ForegroundService", message, error)
-        try {
-            val logFile = File(getExternalFilesDir(null), "server_box.log")
-            val timestamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-            val logMessage = "$timestamp [ForegroundService] ERROR: $message\n${error?.stackTraceToString() ?: ""}\n"
-            logFile.appendText(logMessage)
-        } catch (e: Exception) {
-            Log.e("ForegroundService", "Failed to write log", e)
-        }
     }
 
     override fun onCreate() {
@@ -130,9 +137,9 @@ class ForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            if (intent?.action == ACTION_STOP_SERVICE) {
+            if (intent?.action == actionStopService(packageName)) {
                 Log.d("ForegroundService", "Stopping after queued starts")
-                stopForegroundService()
+                stopForegroundService(startId)
                 return START_NOT_STICKY
             }
 
@@ -141,32 +148,27 @@ class ForegroundService : Service() {
             // running still has the action on a notification the system has not
             // taken down yet, and it used to take the early exit — killing the
             // service without ever telling Flutter to disconnect anything.
-            if (intent?.action == ACTION_STOP_FOREGROUND) {
-                val stopAllIntent = Intent("tech.lolli.toolbox.STOP_ALL_CONNECTIONS")
-                    .setPackage(packageName)
-                sendBroadcast(stopAllIntent, "tech.lolli.toolbox.permission.INTERNAL_BROADCAST")
+            if (intent?.action == actionStopForeground(packageName)) {
+                stopAllHandler.get()?.second?.invoke()
                 // A transfer is not a session to end, and it needs the process
                 // kept out of the freezer; Dart stops the service once it is done.
-                if (TransferNotification.active) return START_STICKY
-                stopForegroundService()
+                if (TransferNotification.active && isFgStarted) return START_STICKY
+                stopForegroundService(startId)
                 return START_NOT_STICKY
             }
 
-            val startedAsForeground = intent?.getBooleanExtra(EXTRA_FOREGROUND_START, false) == true
+            val startedAsForeground =
+                intent?.getBooleanExtra(extraForegroundStart(packageName), false) == true
 
-            // Check notification permission for Android 13+. If this command
-            // came from `startForegroundService`, enter foreground briefly
-            // before stopping so Android's start contract is still discharged.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                androidx.core.content.ContextCompat.checkSelfPermission(
-                    this, android.Manifest.permission.POST_NOTIFICATIONS
-                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                Log.w("ForegroundService", "Notification permission denied. Stopping service gracefully.")
+            // If this command came from `startForegroundService` and
+            // notifications are unavailable, enter foreground briefly before
+            // stopping so Android's start contract is still discharged.
+            if (!AppNotifications.areAllowed(this)) {
+                Log.w("ForegroundService", "Notifications disabled or permission denied. Stopping service gracefully.")
                 if (startedAsForeground && !isFgStarted) {
                     dischargeForegroundStartSilently()
                 }
-                stopForegroundService()
+                stopForegroundService(startId)
                 return START_NOT_STICKY
             }
 
@@ -178,7 +180,7 @@ class ForegroundService : Service() {
                         dischargeForegroundStartSilently()
                     }
                 }
-                stopForegroundService()
+                stopForegroundService(startId)
                 return START_NOT_STICKY
             }
 
@@ -192,7 +194,7 @@ class ForegroundService : Service() {
             // through `updateSessions` as soon as an engine is up.
             if (intent == null) {
                 Log.w("ForegroundService", "Restarted with a null intent; going foreground with a placeholder")
-                val started = ensureForeground(createMergedNotification(0, emptyList(), emptyList()))
+                val started = ensureForeground(createMergedNotification(0, emptyList(), emptyList()), startId)
                 return ForegroundServicePolicy.startCommandReturn(started)
             }
 
@@ -200,7 +202,7 @@ class ForegroundService : Service() {
             Log.d("ForegroundService", "onStartCommand action=$action")
 
             return when (action) {
-                ACTION_UPDATE_SESSIONS -> {
+                actionUpdateSessions(packageName) -> {
                     // The promise `startForegroundService` made, kept before
                     // anything downstream can decide not to.
                     //
@@ -217,22 +219,22 @@ class ForegroundService : Service() {
                     // Entering the foreground and leaving it again is the
                     // sanctioned way to stand down. The placeholder is
                     // replaced within the same call, so nothing is shown.
-                    if (!isFgStarted && !ensureForeground(createMergedNotification(0, emptyList(), emptyList()))) {
+                    if (!isFgStarted && !ensureForeground(createMergedNotification(0, emptyList(), emptyList()), startId)) {
                         return START_NOT_STICKY
                     }
                     val payload = intent.getStringExtra("payload") ?: "{}"
-                    ForegroundServicePolicy.startCommandReturn(handleUpdateSessions(payload))
+                    ForegroundServicePolicy.startCommandReturn(handleUpdateSessions(payload, startId))
                 }
                 else -> {
                     // Default bring up foreground with placeholder
-                    val started = ensureForeground(createMergedNotification(0, emptyList(), emptyList()))
+                    val started = ensureForeground(createMergedNotification(0, emptyList(), emptyList()), startId)
                     ForegroundServicePolicy.startCommandReturn(started)
                 }
             }
             
         } catch (e: Exception) {
             logError("Error in onStartCommand", e)
-            stopForegroundService()
+            stopForegroundService(startId)
             return START_NOT_STICKY
         }
     }
@@ -244,7 +246,7 @@ class ForegroundService : Service() {
         // Stop immediately before doing any I/O so we stay well inside Android's
         // brief timeout grace window.
         markStartBlocked(ForegroundStartBlock.BACKGROUND_ONLY)
-        stopForegroundService()
+        stopForegroundService(startId = null)
         Log.e(
             "ForegroundService",
             "Foreground service timed out (startId=$startId, fgsType=$fgsType); stopped without disconnecting sessions",
@@ -263,12 +265,17 @@ class ForegroundService : Service() {
                     Log.e("ForegroundService", "Failed to get NotificationManager")
                     return
                 }
+                // Android O+ ignores importance/sound downgrades for an existing
+                // channel ID; keep this ID to preserve explicit user toggles.
                 val serviceChannel = NotificationChannel(
                     chanId,
-                    "ForegroundServiceChannel",
-                    NotificationManager.IMPORTANCE_DEFAULT
+                    getString(R.string.channel_sessions),
+                    NotificationManager.IMPORTANCE_LOW,
                 ).apply {
-                    description = "For foreground service"
+                    description = getString(R.string.channel_sessions_desc)
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
                 }
                 manager.createNotificationChannel(serviceChannel)
                 Log.d("ForegroundService", "Notification channel created successfully")
@@ -301,19 +308,15 @@ class ForegroundService : Service() {
         }
     }
 
-    private fun ensureForeground(notification: Notification): Boolean {
+    private fun ensureForeground(notification: Notification, startId: Int): Boolean {
         try {
-            // Double-check notification permission before starting foreground service
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                androidx.core.content.ContextCompat.checkSelfPermission(
-                    this, android.Manifest.permission.POST_NOTIFICATIONS
-                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
+            // Double-check notification availability before starting foreground service.
+            if (!AppNotifications.areAllowed(this)) {
                 Log.w("ForegroundService", "Cannot start foreground service without notification permission")
                 if (!isFgStarted) {
                     dischargeForegroundStartSilently()
                 }
-                stopForegroundService()
+                stopForegroundService(startId)
                 return false
             }
 
@@ -339,7 +342,7 @@ class ForegroundService : Service() {
         } catch (e: SecurityException) {
             markStartBlocked(ForegroundStartBlock.UNTIL_RESUME)
             logError("Security exception when starting foreground service (likely missing permission)", e)
-            stopForegroundService()
+            stopForegroundService(startId)
             return false
         } catch (e: Exception) {
             val startNotAllowed = isStartNotAllowed(e)
@@ -351,7 +354,7 @@ class ForegroundService : Service() {
             }
             logError("Failed to start/update foreground", e)
             if (ForegroundServicePolicy.shouldStopOnStartError(isFgStarted, startNotAllowed || invalidType)) {
-                stopForegroundService()
+                stopForegroundService(startId)
                 return false
             }
             return true
@@ -364,7 +367,9 @@ class ForegroundService : Service() {
         val pendingIntent = PendingIntent.getActivity(
             this, 0, notificationIntent, PendingIntent.FLAG_IMMUTABLE
         )
-        val stopIntent = Intent(this, ForegroundService::class.java).apply { action = ACTION_STOP_FOREGROUND }
+        val stopIntent = Intent(this, ForegroundService::class.java).apply {
+            action = actionStopForeground(packageName)
+        }
         val stopPending = PendingIntent.getService(this, 0, stopIntent, PendingIntent.FLAG_IMMUTABLE)
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -435,7 +440,7 @@ class ForegroundService : Service() {
         return notification.build()
     }
 
-    private fun handleUpdateSessions(payload: String): Boolean {
+    private fun handleUpdateSessions(payload: String, startId: Int): Boolean {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm == null) {
             logError("NotificationManager null")
@@ -479,14 +484,14 @@ class ForegroundService : Service() {
         if (sessions.isEmpty()) {
             setSessionCount(0)
             if (!keepAlive) {
-                stopForegroundService()
+                stopForegroundService(startId)
                 return false
             }
-            return ensureForeground(createMergedNotification(0, emptyList(), emptyList()))
+            return ensureForeground(createMergedNotification(0, emptyList(), emptyList()), startId)
         }
 
         val summaryLines = sessions.map { "${it.title}: ${lineOf(it)}" }
-        val ok = ensureForeground(createMergedNotification(sessions.size, summaryLines, sessions))
+        val ok = ensureForeground(createMergedNotification(sessions.size, summaryLines, sessions), startId)
         setSessionCount(if (ok) sessions.size else 0)
         return ok
     }
@@ -519,7 +524,11 @@ class ForegroundService : Service() {
      * as far as the system was concerned, and reset the flag so nothing here
      * would ever leave it.
      */
-    private fun stopForegroundService() {
+    private fun stopForegroundService(startId: Int? = null): Boolean {
+        if (startId != null && !stopSelfResult(startId)) {
+            Log.d("ForegroundService", "Skipping stop for stale startId=$startId")
+            return false
+        }
         isRunning = false
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -534,8 +543,11 @@ class ForegroundService : Service() {
             logError("Error cancelling notifications", e)
         }
         setSessionCount(0)
-        stopSelf()
+        if (startId == null) {
+            stopSelf()
+        }
         Log.d("ForegroundService", "ForegroundService stopped")
+        return true
     }
 
     private fun setSessionCount(count: Int) {
@@ -547,6 +559,7 @@ class ForegroundService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         Log.d("ForegroundService", "Service onDestroy")
+        isFgStarted = false
         isRunning = false
         setSessionCount(0)
     }
