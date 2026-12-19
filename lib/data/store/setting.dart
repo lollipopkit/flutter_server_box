@@ -1495,7 +1495,7 @@ class SettingStore extends SqliteStore with ThemeSettings {
         'sshConnectionMode',
         'desktopSshAutoCopyPassword',
         'desktopTerminal',
-        // SMART health moved to the `lk.storage` plugin.
+        // SMART health moved to the `serverbox.storage` plugin.
         'smartctlSudoServers',
       ]) {
         remove(key, updateLastUpdateTsOnRemove: false);

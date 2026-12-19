@@ -13,18 +13,18 @@ ServerBox ships with 12 first-party plugins installed on first launch:
 
 | Plugin | ID | Default detail slot | Purpose |
 |---|---|---|---|
-| Cron Tasks | `lk.cron` | `system` | Manage crontab entries and schedules |
-| Users & Groups | `lk.users` | `system` | Inspect system users, groups, and sudoers |
-| Services | `lk.services` | `system` | Control `systemd`, `Procd`, and `OpenRC` services and inspect logs |
-| Firewall | `lk.firewall` | `network` | Manage `ufw` and `firewalld` rules |
-| Storage | `lk.storage` | `storage` | Inspect block devices, S.M.A.R.T., RAID (`mdadm`), and ZFS |
-| Sensors | `lk.sensors` | `hardware` | Hardware temperatures, fan speeds, voltages, and power (`lm-sensors`, sysfs, WMI) |
-| GPU | `lk.gpu` | `hardware` | NVIDIA, AMD, and Intel GPU utilization, VRAM, and thermals |
-| Battery | `lk.battery` | `hardware` | Laptop and UPS battery health and charge state |
-| File Shares | `lk.shares` | `storage` | Manage SMB and NFS exports |
-| iPerf | `lk.iperf` | `network` | Run `iperf3` throughput tests |
-| Processes | `lk.process` | `compute` | Search, sort, and signal live processes |
-| Benchmark | `lk.benchmark` | `system` | Run server CPU, disk, and network benchmarks |
+| Cron Tasks | `serverbox.cron` | `system` | Manage crontab entries and schedules |
+| Users & Groups | `serverbox.users` | `system` | Inspect system users, groups, and sudoers |
+| Services | `serverbox.services` | `system` | Control `systemd`, `Procd`, and `OpenRC` services and inspect logs |
+| Firewall | `serverbox.firewall` | `network` | Manage `ufw` and `firewalld` rules |
+| Storage | `serverbox.storage` | `storage` | Inspect block devices, S.M.A.R.T., RAID (`mdadm`), and ZFS |
+| Sensors | `serverbox.sensors` | `hardware` | Hardware temperatures, fan speeds, voltages, and power (`lm-sensors`, sysfs, WMI) |
+| GPU | `serverbox.gpu` | `hardware` | NVIDIA, AMD, and Intel GPU utilization, VRAM, and thermals |
+| Battery | `serverbox.battery` | `hardware` | Laptop and UPS battery health and charge state |
+| File Shares | `serverbox.shares` | `storage` | Manage SMB and NFS exports |
+| iPerf | `serverbox.iperf` | `network` | Run `iperf3` throughput tests |
+| Processes | `serverbox.process` | `compute` | Search, sort, and signal live processes |
+| Benchmark | `serverbox.benchmark` | `system` | Run server CPU, disk, and network benchmarks |
 
 Built-in plugins can be disabled or removed at any time. Removing a built-in plugin records your choice so future launches will not reinstall it automatically.
 

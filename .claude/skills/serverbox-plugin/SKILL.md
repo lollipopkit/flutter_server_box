@@ -34,6 +34,7 @@ Worked first-party examples live in `plugins/` (`sensors`, `services`, `process`
 - `title` / `description`: string or locale map (`{"en": "...", "zh": "..."}`).
 - `glyph` / `tone`: Material icon key and semantic palette tone (`teal`, `sky`, `amber`, `green`, `purple`, `red`, etc.).
 - `os`: optional list (`linux`, `macos`/`darwin`, `windows`, `freebsd`, `bsd`, `other`); empty = all OSes (WIT `sbm:app/types.os` uses `darwin`).
+- `hosts`: optional list (`"app"`, `"monitor"`). Built-in `plugins/*` declare `["app", "monitor"]`; Monitor desk apps under `monitor/apps/*` declare `["monitor"]`. Empty or omitted keeps backward compatibility.
 - `cardSlot`: optional host card slot where `ui.card` blends inline on `ServerDetailPage`:
   - `"compute"`, `"storage"`, `"network"`, `"hardware"`, `"system"` — embeds inline inside that native server detail card (users can still override per plugin to `inline`, `card`, or `hidden`).
   - `"card"` or omitted — renders as a standalone card on `ServerDetailPage`.

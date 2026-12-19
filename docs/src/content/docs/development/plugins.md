@@ -35,6 +35,7 @@ my-plugin/
   "tone": "amber",
   "permissions": ["process", "metrics"],
   "os": ["linux", "windows"],
+  "hosts": ["app", "monitor"],
   "cardSlot": "hardware"
 }
 ```
@@ -48,6 +49,7 @@ my-plugin/
 | `glyph`, `tone` | Material icon key and semantic tone (`teal`, `sky`, `amber`, `green`, `purple`, `red`, etc.). |
 | `permissions` | Allowlisted capabilities: `status`, `metrics`, `process`, `root`, `network`, `notifications`, `background`, `providers`. |
 | `os` | Optional target OS filter (`linux`, `macos`, `darwin`, `windows`, `freebsd`, `bsd`, `other`); empty = all OSes. |
+| `hosts` | Optional target host runtimes (`"app"`, `"monitor"`). Empty or omitted keeps backward compatibility (inferred as `["monitor"]` for `"web"`, or both for `"wasm"`). |
 | `cardSlot` | Optional server-detail placement: `"compute"`, `"storage"`, `"network"`, `"hardware"`, `"system"`, or `"card"` (standalone). |
 
 ## WIT contracts (`sbm:app@0.1.0` & `sbm:monitor@0.1.0`)
@@ -102,10 +104,13 @@ python3 scripts/plugin-dev.py pack --build ./my-plugin -o my-plugin.fsba
 python3 scripts/plugin-dev.py watch --url http://<host>:<port> --token <hex> --build ./my-plugin
 ```
 
-To rebuild all 12 bundled first-party plugins into `assets/plugins/`:
+To rebuild and verify first-party plugins (`assets/plugins/`) and Monitor desk apps (`store/desk/`) inside the pinned containers against their committed `SIGNATURE` files:
 
 ```sh
-python3 scripts/plugin-dev.py build-bundled
+python3 scripts/plugin-dev.py build-bundled --docker
+python3 scripts/plugin-dev.py build-desk --docker
 ```
+
+First-party signatures are computed offline via `--emit-listings` and `sign-listings` so the signing key never enters build containers or CI.
 
 AI coding agents can install the built-in `serverbox-plugin` skill directly from this repository (`npx skills add lollipopkit/ServerBox`) for a complete authoring checklist.

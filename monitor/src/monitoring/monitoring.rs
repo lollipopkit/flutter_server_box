@@ -658,7 +658,7 @@ pub async fn store_metrics(
     let diskio_read_bytes = diskio_bytes(true)?;
     let diskio_write_bytes = diskio_bytes(false)?;
     // TODO: drop legacy `battery_percent` column once migration cleanup removes it;
-    // battery telemetry now lives in the `lk.battery` plugin's isolated store.
+    // battery telemetry now lives in the `serverbox.battery` plugin's isolated store.
     let battery_percent: Option<f64> = None;
 
     sqlx::query!(

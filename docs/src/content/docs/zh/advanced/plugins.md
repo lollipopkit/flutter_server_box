@@ -13,18 +13,18 @@ ServerBox 首次启动默认安装 12 款官方内置插件：
 
 | 插件 | ID | 默认详情页槽位 | 用途 |
 |---|---|---|---|
-| 定时任务 | `lk.cron` | `system` | 管理 crontab 条目与计划任务 |
-| 用户与组 | `lk.users` | `system` | 查看系统用户、用户组与 sudoers |
-| 系统服务 | `lk.services` | `system` | 管理 `systemd`、`Procd` 与 `OpenRC` 服务及日志 |
-| 防火墙 | `lk.firewall` | `network` | 管理 `ufw` 与 `firewalld` 规则 |
-| 存储 | `lk.storage` | `storage` | 查看磁盘、S.M.A.R.T.、RAID（`mdadm`）与 ZFS |
-| 传感器 | `lk.sensors` | `hardware` | 采集温度、风扇、电压与功耗（`lm-sensors`、sysfs、WMI） |
-| GPU | `lk.gpu` | `hardware` | 查看 NVIDIA / AMD / Intel 显卡占用、显存与温度 |
-| 电池 | `lk.battery` | `hardware` | 查看笔记本与 UPS 电池健康与电量 |
-| 网络共享 | `lk.shares` | `storage` | 管理 SMB 与 NFS 共享 |
-| iPerf | `lk.iperf` | `network` | 运行 `iperf3` 网络吞吐测速 |
-| 进程 | `lk.process` | `compute` | 搜索、排序与管理实时进程 |
-| 性能基准 | `lk.benchmark` | `system` | 运行 CPU、磁盘与网络基准测试 |
+| 定时任务 | `serverbox.cron` | `system` | 管理 crontab 条目与计划任务 |
+| 用户与组 | `serverbox.users` | `system` | 查看系统用户、用户组与 sudoers |
+| 系统服务 | `serverbox.services` | `system` | 管理 `systemd`、`Procd` 与 `OpenRC` 服务及日志 |
+| 防火墙 | `serverbox.firewall` | `network` | 管理 `ufw` 与 `firewalld` 规则 |
+| 存储 | `serverbox.storage` | `storage` | 查看磁盘、S.M.A.R.T.、RAID（`mdadm`）与 ZFS |
+| 传感器 | `serverbox.sensors` | `hardware` | 采集温度、风扇、电压与功耗（`lm-sensors`、sysfs、WMI） |
+| GPU | `serverbox.gpu` | `hardware` | 查看 NVIDIA / AMD / Intel 显卡占用、显存与温度 |
+| 电池 | `serverbox.battery` | `hardware` | 查看笔记本与 UPS 电池健康与电量 |
+| 网络共享 | `serverbox.shares` | `storage` | 管理 SMB 与 NFS 共享 |
+| iPerf | `serverbox.iperf` | `network` | 运行 `iperf3` 网络吞吐测速 |
+| 进程 | `serverbox.process` | `compute` | 搜索、排序与管理实时进程 |
+| 性能基准 | `serverbox.benchmark` | `system` | 运行 CPU、磁盘与网络基准测试 |
 
 内置插件可随时禁用或卸载；手动卸载后，后续启动不会自动重新安装。
 

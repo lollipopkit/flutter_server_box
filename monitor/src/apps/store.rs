@@ -1376,40 +1376,40 @@ mod tests {
         let mgr = PluginStoreManager::new(root.clone());
 
         // Arbitrary buckets & keys per plugin (no fixed table names required).
-        mgr.set("lk.gpu", "profiles", "rtx4090", br#"{"tdp":450}"#, None)
+        mgr.set("serverbox.gpu", "profiles", "rtx4090", br#"{"tdp":450}"#, None)
             .await
             .unwrap();
-        mgr.set("lk.gpu", "cache", "ephemeral", b"gone", Some(0))
+        mgr.set("serverbox.gpu", "cache", "ephemeral", b"gone", Some(0))
             .await
             .unwrap();
-        mgr.set("lk.battery", "profiles", "rtx4090", b"isolated", None)
+        mgr.set("serverbox.battery", "profiles", "rtx4090", b"isolated", None)
             .await
             .unwrap();
 
         assert_eq!(
-            mgr.get("lk.gpu", "profiles", "rtx4090").await.unwrap().as_deref(),
+            mgr.get("serverbox.gpu", "profiles", "rtx4090").await.unwrap().as_deref(),
             Some(&br#"{"tdp":450}"#[..])
         );
         assert_eq!(
-            mgr.get("lk.battery", "profiles", "rtx4090").await.unwrap().as_deref(),
+            mgr.get("serverbox.battery", "profiles", "rtx4090").await.unwrap().as_deref(),
             Some(&b"isolated"[..])
         );
         // TTL=0 expires immediately.
-        assert_eq!(mgr.get("lk.gpu", "cache", "ephemeral").await.unwrap(), None);
+        assert_eq!(mgr.get("serverbox.gpu", "cache", "ephemeral").await.unwrap(), None);
 
         // Separate SQLite files exist per plugin.
-        assert!(root.join("lk.gpu/store.db").exists());
-        assert!(root.join("lk.battery/store.db").exists());
+        assert!(root.join("serverbox.gpu/store.db").exists());
+        assert!(root.join("serverbox.battery/store.db").exists());
 
         // Case-sensitive binary prefix scan (no LIKE wildcard or case bleed).
-        mgr.set("lk.gpu", "logs", "100%_ok", b"a", None).await.unwrap();
-        mgr.set("lk.gpu", "logs", "1000_no", b"b", None).await.unwrap();
-        mgr.set("lk.gpu", "logs", "Foo_upper", b"c", None).await.unwrap();
-        mgr.set("lk.gpu", "logs", "foo_lower", b"d", None).await.unwrap();
-        let listed = mgr.list("lk.gpu", "logs", Some("100%_"), 10).await.unwrap();
+        mgr.set("serverbox.gpu", "logs", "100%_ok", b"a", None).await.unwrap();
+        mgr.set("serverbox.gpu", "logs", "1000_no", b"b", None).await.unwrap();
+        mgr.set("serverbox.gpu", "logs", "Foo_upper", b"c", None).await.unwrap();
+        mgr.set("serverbox.gpu", "logs", "foo_lower", b"d", None).await.unwrap();
+        let listed = mgr.list("serverbox.gpu", "logs", Some("100%_"), 10).await.unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].key, "100%_ok");
-        let case_listed = mgr.list("lk.gpu", "logs", Some("Foo"), 10).await.unwrap();
+        let case_listed = mgr.list("serverbox.gpu", "logs", Some("Foo"), 10).await.unwrap();
         assert_eq!(case_listed.len(), 1);
         assert_eq!(case_listed[0].key, "Foo_upper");
 
@@ -1421,13 +1421,13 @@ mod tests {
                 value: 20.0 + (i % 50) as f64,
             })
             .collect();
-        mgr.append_series("lk.gpu", "plugin.lk.gpu.spoof", &[("gpu".into(), "0".into())], &pts)
+        mgr.append_series("serverbox.gpu", "plugin.serverbox.gpu.spoof", &[("gpu".into(), "0".into())], &pts)
             .await
             .unwrap();
         let spoof_metric = mgr
             .query_metric_series_window(
-                "lk.gpu",
-                "plugin.lk.gpu.spoof",
+                "serverbox.gpu",
+                "plugin.serverbox.gpu.spoof",
                 &[("gpu".into(), "0".into())],
                 0,
                 60,
@@ -1438,8 +1438,8 @@ mod tests {
 
         let downsampled = mgr
             .query_series(
-                "lk.gpu",
-                "plugin.lk.gpu.spoof",
+                "serverbox.gpu",
+                "plugin.serverbox.gpu.spoof",
                 &[("gpu".into(), "0".into())],
                 base_ms,
                 base_ms + 500 * 60_000,
@@ -1451,15 +1451,15 @@ mod tests {
         assert!(downsampled.len() >= 40);
 
         // Non-existent plugin queries must not pollute `self.slots`.
-        assert_eq!(mgr.get("lk.missing", "b", "k").await.unwrap(), None);
-        assert!(!mgr.slots.read().await.contains_key("lk.missing"));
+        assert_eq!(mgr.get("acme.missing", "b", "k").await.unwrap(), None);
+        assert!(!mgr.slots.read().await.contains_key("acme.missing"));
 
-        // Removing lk.gpu deletes its store & slot without affecting lk.battery.
-        mgr.remove_plugin("lk.gpu").await;
-        assert!(!root.join("lk.gpu").exists());
-        assert!(!mgr.slots.read().await.contains_key("lk.gpu"));
+        // Removing serverbox.gpu deletes its store & slot without affecting serverbox.battery.
+        mgr.remove_plugin("serverbox.gpu").await;
+        assert!(!root.join("serverbox.gpu").exists());
+        assert!(!mgr.slots.read().await.contains_key("serverbox.gpu"));
         assert_eq!(
-            mgr.get("lk.battery", "profiles", "rtx4090").await.unwrap().as_deref(),
+            mgr.get("serverbox.battery", "profiles", "rtx4090").await.unwrap().as_deref(),
             Some(&b"isolated"[..])
         );
 
@@ -1476,21 +1476,21 @@ mod tests {
         let mgr = PluginStoreManager::with_config(root.clone(), cfg);
 
         // Small write fits; overwriting same key near quota succeeds without double-counting.
-        mgr.set("lk.alpha", "blobs", "small", &vec![1u8; 4096], None)
+        mgr.set("acme.alpha", "blobs", "small", &vec![1u8; 4096], None)
             .await
             .unwrap();
-        mgr.set("lk.alpha", "blobs", "small", &vec![3u8; 4096], None)
+        mgr.set("acme.alpha", "blobs", "small", &vec![3u8; 4096], None)
             .await
             .unwrap();
 
         // Oversized write exceeding the 64 KiB quota is rejected with storageFull.
         let err = mgr
-            .set("lk.alpha", "blobs", "huge", &vec![2u8; 56 * 1024], None)
+            .set("acme.alpha", "blobs", "huge", &vec![2u8; 56 * 1024], None)
             .await
             .unwrap_err();
         assert!(matches!(err, AppError::ResourceExhausted(ref s) if s == "storageFull"));
 
-        let usage = mgr.usage("lk.alpha").await.unwrap();
+        let usage = mgr.usage("acme.alpha").await.unwrap();
         assert_eq!(usage.max_bytes, 64 * 1024);
         assert!(usage.used_bytes > 0 && usage.used_bytes <= usage.max_bytes);
 
@@ -1505,7 +1505,7 @@ mod tests {
             ..Default::default()
         };
         let mgr = PluginStoreManager::with_config(root.clone(), cfg);
-        mgr.set("lk.alpha", "b", "base", &vec![1u8; 8 * 1024], None)
+        mgr.set("acme.alpha", "b", "base", &vec![1u8; 8 * 1024], None)
             .await
             .unwrap();
         // Re-upserting the same 100 points keeps the real size flat while the
@@ -1517,12 +1517,12 @@ mod tests {
             })
             .collect();
         for _ in 0..15 {
-            mgr.append_series("lk.alpha", "s", &[], &pts).await.unwrap();
+            mgr.append_series("acme.alpha", "s", &[], &pts).await.unwrap();
         }
-        mgr.set("lk.alpha", "b", "more", &vec![2u8; 16 * 1024], None)
+        mgr.set("acme.alpha", "b", "more", &vec![2u8; 16 * 1024], None)
             .await
             .unwrap();
-        let usage = mgr.usage("lk.alpha").await.unwrap();
+        let usage = mgr.usage("acme.alpha").await.unwrap();
         assert!(usage.used_bytes <= usage.max_bytes);
 
         let _ = std::fs::remove_dir_all(&root);
@@ -1540,10 +1540,10 @@ mod tests {
         let mgr = PluginStoreManager::with_config(root.clone(), cfg);
 
         // Create store file first.
-        mgr.set("lk.slow", "b", "k", b"v1", None).await.unwrap();
+        mgr.set("acme.slow", "b", "k", b"v1", None).await.unwrap();
 
-        // Hold an EXCLUSIVE lock on lk.slow's SQLite file from an external connection.
-        let db_path = root.join("lk.slow/store.db");
+        // Hold an EXCLUSIVE lock on acme.slow's SQLite file from an external connection.
+        let db_path = root.join("acme.slow/store.db");
         let mut blocker = sqlx::SqliteConnection::connect_with(
             &SqliteConnectOptions::new().filename(&db_path),
         )
@@ -1553,7 +1553,7 @@ mod tests {
 
         // Write must fail quickly with DeadlineExceeded (within write_timeout).
         let t0 = std::time::Instant::now();
-        let write_err = mgr.set("lk.slow", "b", "k2", b"v2", None).await.unwrap_err();
+        let write_err = mgr.set("acme.slow", "b", "k2", b"v2", None).await.unwrap_err();
         assert!(matches!(write_err, AppError::DeadlineExceeded));
         assert!(t0.elapsed() < Duration::from_secs(1));
 
@@ -1565,7 +1565,7 @@ mod tests {
                 ..cfg
             },
         );
-        let read_err = zero_read.get("lk.slow", "b", "k").await.unwrap_err();
+        let read_err = zero_read.get("acme.slow", "b", "k").await.unwrap_err();
         assert!(matches!(read_err, AppError::DeadlineExceeded));
 
         sqlx::query("ROLLBACK").execute(&mut blocker).await.unwrap();

@@ -35,6 +35,7 @@ my-plugin/
   "tone": "amber",
   "permissions": ["process", "metrics"],
   "os": ["linux", "windows"],
+  "hosts": ["app", "monitor"],
   "cardSlot": "hardware"
 }
 ```
@@ -48,6 +49,7 @@ my-plugin/
 | `glyph`、`tone` | Material 图标名与语义色调（`teal`、`sky`、`amber`、`green`、`purple`、`red` 等）。 |
 | `permissions` | 权限白名单：`status`、`metrics`、`process`、`root`、`network`、`notifications`、`background`、`providers`。 |
 | `os` | 可选目标系统过滤（`linux`、`macos`、`darwin`、`windows`、`freebsd`、`bsd`、`other`）；留空表示全平台。 |
+| `hosts` | 可选目标宿主运行时数组（`"app"`、`"monitor"`）。留空或省略时保持向后兼容（`"web"` 推断支持 `"monitor"`，`"wasm"` 推断支持两者）。 |
 | `cardSlot` | 可选详情页默认槽位：`"compute"`、`"storage"`、`"network"`、`"hardware"`、`"system"` 或 `"card"`（独立卡片）。 |
 
 ## WIT 契约（`sbm:app@0.1.0` 与 `sbm:monitor@0.1.0`）
@@ -102,10 +104,13 @@ python3 scripts/plugin-dev.py pack --build ./my-plugin -o my-plugin.fsba
 python3 scripts/plugin-dev.py watch --url http://<host>:<port> --token <hex> --build ./my-plugin
 ```
 
-重新编译全部 12 个内置官方插件到 `assets/plugins/`：
+在固定容器内重新构建并验签内置插件（`assets/plugins/`）与 Monitor desk apps（`store/desk/`），均校验仓库提交的 `SIGNATURE` 文件：
 
 ```sh
-python3 scripts/plugin-dev.py build-bundled
+python3 scripts/plugin-dev.py build-bundled --docker
+python3 scripts/plugin-dev.py build-desk --docker
 ```
+
+第一方签名通过 `--emit-listings` 与宿主机 `sign-listings` 离线完成，私钥不会进入构建容器或 CI。
 
 使用 AI 编程助手开发插件时，可直接通过 `npx skills add lollipopkit/ServerBox` 安装仓库自带的 `serverbox-plugin` skill。

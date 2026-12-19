@@ -79,13 +79,14 @@ make gen         # build_runner + gen-l10n — after touching any annotated mode
 make analyze     # flutter analyze lib test integration_test
 make test        # flutter test
 cargo test --workspace          # parser, plugin runtime, SDK, native sampler, FFI, monitor
-python3 scripts/plugin-dev.py build-bundled   # build bundled .fsba plugins into assets/plugins/
+python3 scripts/plugin-dev.py build-bundled --docker   # build & verify bundled .fsba plugins into assets/plugins/
+python3 scripts/plugin-dev.py build-desk --docker      # build & verify Monitor desk apps into store/desk/
 make monitor-dev                # Monitor API on :3770 + panel dev server on :3000
 make build PLATFORM=<android|ios|macos|linux|windows>
 ```
 
 Values as of writing: Flutter >= 3.50.0, Dart SDK >= 3.11.0, Rust pinned to
-1.98.1 for the FFI crate, Node 24 for the monitor panel and the docs site.
+1.100.1 for the FFI crate, Node 24 for the monitor panel and the docs site.
 
 ## What costs people an afternoon
 

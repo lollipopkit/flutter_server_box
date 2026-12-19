@@ -563,10 +563,10 @@ mod tests {
             "schema": 1,
             "plugins": [
                 {
-                    "id": "lk.gpu",
+                    "id": "serverbox.gpu",
                     "version": "0.2.0",
                     "url": null,
-                    "downloadUrl": "lk.gpu-0.2.0.fsba",
+                    "downloadUrl": "serverbox.gpu-0.2.0.fsba",
                     "sha256": sha,
                     "signedBy": "serverbox-2026",
                 },
@@ -576,18 +576,18 @@ mod tests {
                     "url": "bad.fsba",
                 },
                 {
-                    "id": "lk.downgrade",
+                    "id": "acme.downgrade",
                     "version": "1.0.0",
                     "url": "http://evil.example/a.fsba",
                 },
                 {
-                    "id": "lk.badsha",
+                    "id": "acme.badsha",
                     "version": "1.0.0",
                     "url": "badsha.fsba",
                     "sha256": "not-hex",
                 },
                 {
-                    "id": "lk.gpu",
+                    "id": "serverbox.gpu",
                     "version": "0.9.9",
                     "url": "dup.fsba",
                 }
@@ -595,9 +595,9 @@ mod tests {
         });
         let entries = parse_plugin_index(raw.to_string().as_bytes(), &base).unwrap();
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].id, "lk.gpu");
+        assert_eq!(entries[0].id, "serverbox.gpu");
         assert_eq!(entries[0].version, "0.2.0");
-        assert_eq!(entries[0].download_url, "https://serverbox.lollipopkit.com/plugins/lk.gpu-0.2.0.fsba");
+        assert_eq!(entries[0].download_url, "https://serverbox.lollipopkit.com/plugins/serverbox.gpu-0.2.0.fsba");
         assert_eq!(entries[0].sha256.as_deref(), Some(sha.as_str()));
         assert_eq!(entries[0].signed_by.as_deref(), Some("serverbox-2026"));
 
