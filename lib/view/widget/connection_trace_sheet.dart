@@ -279,16 +279,6 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
     );
 
     final newest = traces.firstOrNull;
-    if (newest == null) {
-      _selectedTrace = null;
-      _lastNewest = null;
-      _selectedAttemptIdx = 0;
-      _selectedHopPos = 0;
-      _showingFallbackForUnmatched = false;
-      _explicitSelection = false;
-      return;
-    }
-
     if (isInitial &&
         initialPreferred != null &&
         initialPreferred.serverId == widget.serverId) {
@@ -296,6 +286,16 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
       _explicitSelection = true;
       _lastNewest = newest;
       _selectTrace(initialPreferred);
+      return;
+    }
+
+    if (newest == null) {
+      _selectedTrace = null;
+      _lastNewest = null;
+      _selectedAttemptIdx = 0;
+      _selectedHopPos = 0;
+      _showingFallbackForUnmatched = false;
+      _explicitSelection = false;
       return;
     }
 
@@ -437,7 +437,7 @@ class _ConnectionTraceSheetState extends ConsumerState<_ConnectionTraceSheet> {
               ],
             ] else ...[
               _SummaryRow(trace: trace),
-              if (_traces.length > 1) ...[
+              if (_traces.any((t) => !identical(t, trace))) ...[
                 const SizedBox(height: 10),
                 _TraceHistoryStrip(
                   traces: _traces,

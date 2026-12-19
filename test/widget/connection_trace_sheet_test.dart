@@ -857,6 +857,8 @@ void main() {
     await pumpHost(tester, buffer: buffer, preferredTrace: evicted);
     expect(find.text('14:00:00'), findsOneWidget);
     expect(find.text('888ms'), findsOneWidget);
+    // Single buffered trace differs from evicted preferredTrace, so history strip stays visible.
+    expect(find.textContaining('14:05:00 · 200ms'), findsOneWidget);
 
     buffer.record(
       buildTrace(
@@ -876,6 +878,21 @@ void main() {
     expect(find.text('14:00:00'), findsOneWidget);
     expect(find.text('888ms'), findsOneWidget);
     expect(find.text('14:07:00'), findsNothing);
+  });
+
+  testWidgets('selects initial preferredTrace even when buffer is empty', (
+    tester,
+  ) async {
+    final buffer = newBuffer();
+    final preferred = buildTrace(
+      timestamp: DateTime(2026, 12, 19, 13, 30, 0),
+      totalDurationMs: 654,
+    );
+
+    await pumpHost(tester, buffer: buffer, preferredTrace: preferred);
+    expect(find.text('13:30:00'), findsOneWidget);
+    expect(find.text('654ms'), findsOneWidget);
+    expect(find.text(l10n.traceEmpty), findsNothing);
   });
 
   testWidgets('renders localized generic node labels', (tester) async {
