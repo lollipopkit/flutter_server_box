@@ -1706,6 +1706,70 @@ fn windows_cpu_rejects_invalid_ranges_and_core_counts() {
     }
 }
 
+#[test]
+fn windows_cpu_prefers_utility_and_falls_back_to_load_percentage() {
+    let cases = [
+        (
+            r#"{"PercentProcessorUtility":42,"LoadPercentage":5,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            Some((42, 58)),
+        ),
+        (
+            r#"{"PercentProcessorUtility":125,"LoadPercentage":88,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            Some((88, 12)),
+        ),
+        (
+            r#"{"PercentProcessorUtility":null,"LoadPercentage":33,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            Some((33, 67)),
+        ),
+        (
+            r#"{"PercentProcessorUtility":-1,"LoadPercentage":10,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            Some((10, 90)),
+        ),
+        (
+            r#"{"PercentProcessorUtility":0,"LoadPercentage":50,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            Some((0, 100)),
+        ),
+        (
+            r#"{"PercentProcessorUtility":100,"LoadPercentage":50,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            Some((100, 0)),
+        ),
+        (
+            r#"{"PercentProcessorUtility":101,"LoadPercentage":88,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            Some((88, 12)),
+        ),
+        (
+            r#"{"PercentProcessorUtility":"42","LoadPercentage":21,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            Some((21, 79)),
+        ),
+        (
+            r#"{"PercentProcessorUtility":[1,2],"LoadPercentage":17,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            Some((17, 83)),
+        ),
+        (
+            r#"{"PercentProcessorUtility":125,"LoadPercentage":null,"NumberOfCores":1,"NumberOfLogicalProcessors":1}"#,
+            None,
+        ),
+    ];
+    for (raw, expected) in cases {
+        let cores = windows::parse_cpu(raw, &[]);
+        match expected {
+            Some((user, idle)) => {
+                assert_eq!(cores.len(), 2, "expected summary + 1 core for {raw}");
+                assert_eq!((cores[0].user, cores[0].idle), (user, idle), "bad load for {raw}");
+            }
+            None => assert!(cores.is_empty(), "expected empty for {raw}"),
+        }
+    }
+
+    let multi = r#"[
+        {"PercentProcessorUtility":40,"LoadPercentage":5,"NumberOfCores":1,"NumberOfLogicalProcessors":1},
+        {"LoadPercentage":80,"NumberOfCores":1,"NumberOfLogicalProcessors":1}
+    ]"#;
+    let cores = windows::parse_cpu(multi, &[]);
+    assert_eq!(cores.len(), 3);
+    assert_eq!((cores[0].user, cores[0].idle), (120, 80));
+}
+
 /// Ported from `test/unit/server/server_status_update_req_test.dart`. Win32_Battery's
 /// enumeration has a distinct "fully charged" state; folding it into
 /// discharging reported a battery on mains at 100% as draining.
